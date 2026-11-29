@@ -1,0 +1,15 @@
+/.workbuddy/
+/参考/
+/reference/
+/WZ_YOLO_Suite_v1_7_0_win64/
+/prototype/.venv/
+/prototype/.ultralytics/
+/prototype/__pycache__/
+/prototype/logs/
+**/__pycache__/
+*.py[cod]
+*.pt
+*.onnx
+*.engine
+.pytest_cache/
+.mypy_cache/
