@@ -1,0 +1,40 @@
+# ===== 依赖 / 虚拟环境 =====
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# ===== 临时探针与调试产物（几百 MB，不入库）=====
+_probe/
+_unpacked/
+*.png.bak
+logs/*.png
+
+# ===== 运行日志（保留目录，忽略内容）=====
+logs/
+!logs/.gitkeep
+
+# ===== 数据集与模型权重（体积大，按需自行下载/训练）=====
+datasets/
+models/
+*.onnx
+*.pt
+*.pth
+
+# ===== 原始样本包（只读、不入库）=====
+*.zip
+*.rar
+*.7z
+*.wz
+
+# ===== 编辑器 / 系统 =====
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.tmp
+
+# ===== 本机私有配置（含客户端路径等环境相关信息可自行决定是否提交）=====
+# 如需提交 config.json 请注释下一行
+# config.json
