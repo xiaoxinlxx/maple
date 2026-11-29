@@ -1,0 +1,112 @@
+{
+  "map_id": 102000000,
+  "map_name": "勇士部落",
+  "client": "BeiDou-Client (GMS v83 系)",
+  "client_resolution": [1366, 768],
+  "captured_at": "2026-11-27",
+  "note": "回归样本，不是运行时配置。运行时 offset 随小地图卷轴变化，必须每帧重新匹配。",
+  "minimap": {
+    "canvas_w": 211,
+    "canvas_h": 184,
+    "world_w": 3378,
+    "world_h": 2958,
+    "center_x": 289,
+    "center_y": 746,
+    "world_px_per_canvas_px_x": 16.009,
+    "world_px_per_canvas_px_y": 16.076
+  },
+  "method": {
+    "inner_box": "MinimapTracker.detect() 自动探测",
+    "match": "cv2.matchTemplate(padded_canvas, view_gray, TM_CCOEFF_NORMED)，canvas 四周 BORDER_REPLICATE 填充 12px，1:1 匹配",
+    "formula": "world_x = (offset_x + local_x) * world_w / canvas_w - center_x; world_y 同理",
+    "snap": "get_snapped_player_world_pos()：站台 snapped_y = surface_y_at(x) - 45"
+  },
+  "convention": {
+    "dot_meaning": "小地图黄点 = 身体中心；脚下站立面 = world_y + 45",
+    "residual_definition": "|platform.surface_y_at(world_x) - (world_y + 45)|",
+    "use": "必须使用 TrackerResult.subpixel_pos（浮点质心）；用整数 pixel_pos 会把残差从均值 7.6px 抬到 15~21px"
+  },
+  "accuracy_measured": {
+    "samples": 5,
+    "mean_residual_px": 7.6,
+    "max_residual_px": 12.8,
+    "upsampling_2x_4x_gain": "无（相关峰始终落在整数格，1x 与 4x 残差相同）",
+    "parabolic_interp_gain": "≤0.3px，可省略",
+    "conclusion": "亚像素精度的收益来自黄点浮点质心，不来自匹配上采样"
+  },
+  "samples": [
+    {
+      "label": "最左",
+      "user_desc": "地图最左端",
+      "inner_box": [6, 89, 211, 95],
+      "match_score": 0.7849,
+      "offset": [0, 101],
+      "dot_in_box": [4, 68],
+      "world": [-225, 1971],
+      "snapped": [-225, 1950],
+      "platform": 3,
+      "residual_px": 21
+    },
+    {
+      "label": "最右",
+      "user_desc": "地图最右端",
+      "inner_box": [6, 72, 211, 112],
+      "match_score": 0.8229,
+      "offset": [0, 84],
+      "dot_in_box": [206, 80],
+      "world": [3009, 1890],
+      "snapped": [3009, 1890],
+      "platform": 3,
+      "residual_px": 0,
+      "residual_note": "world_y 恰好等于 platform.surface_y_at(x) - 45，佐证黄点=身体中心"
+    },
+    {
+      "label": "平台1",
+      "user_desc": "中间层出口右边的台子",
+      "inner_box": [6, 72, 211, 112],
+      "match_score": 0.9169,
+      "offset": [0, 72],
+      "dot_in_box": [194, 54],
+      "world": [2817, 1280],
+      "snapped": [2817, 1260],
+      "platform": 45,
+      "residual_px": 25,
+      "residual_note": "候选平台 48(surface=1279) 与 45(surface=1305)，两者相邻，需更多样本消歧"
+    },
+    {
+      "label": "平台2",
+      "user_desc": "武器店下面中间那个台阶",
+      "inner_box": [6, 72, 211, 112],
+      "match_score": 0.9235,
+      "offset": [0, 49],
+      "dot_in_box": [150, 54],
+      "world": [2104, 902],
+      "snapped": [2104, 900],
+      "platform": 69,
+      "residual_px": 1.8
+    },
+    {
+      "label": "屋顶",
+      "user_desc": "武器店屋顶",
+      "inner_box": [6, 72, 211, 112],
+      "match_score": 0.9038,
+      "offset": [0, 11],
+      "dot_in_box": [156, 54],
+      "world": [2200, 291],
+      "snapped": [2200, 287],
+      "platform": 93,
+      "residual_px": 3.5
+    }
+  ],
+  "accuracy": {
+    "match_score_range": [0.78, 0.92],
+    "world_error_est_px": "±16~32（1~2 个 canvas 像素，1 canvas px ≈ 16 world px）",
+    "conclusion": "X 精度足够走位；梯绳 ±6~8px 抓附仍需主视口视觉伺服（参考 08）"
+  },
+  "pitfalls": [
+    "canvas 匹配必须 1:1，禁止先 resize 再匹配（早期误判根因）",
+    "视口可能超出 canvas 底部（如 offset_y=101 + 112 > 184），必须给 canvas 做 BORDER_REPLICATE 填充，否则匹配直接失败（score 0.29）",
+    "offset_x/offset_y 为 0 是合法结果，必须用独立 matched_x/matched_y 判断",
+    "本图 inner_box 高度会随帧变化（95 或 112），以 detect() 当帧结果为准"
+  ]
+}

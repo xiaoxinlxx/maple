@@ -1,0 +1,828 @@
+"""grind_bot.py - 自动打怪主循环（本项目自研，遵守 AGENTS §5 性能红线）
+
+结构（双线程解耦）：
+    视觉线程  : 抓图 → 小地图定位 → YOLO 检测（每 N 帧）→ 发布带时间戳快照
+    控制线程  : 30~60Hz 只读最新快照 → 决策 → 发键（永不等待推理）
+
+决策优先级：射程内攻击 > 同平台靠近 > 平台巡逻 > 卡死脱困
+
+已知限制（v1）：
+  - 玩家屏幕横坐标用 `screen_center_x`（默认视口中心）近似；镜头在地图边缘会偏移，
+    等主视角人物识别接入后可替换为真实 `player_screen_x`。
+  - 垂直方向用"同层判定带"过滤，不做逐平台配对。
+"""
+from __future__ import annotations
+
+import math
+import os
+import random
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+import cv2
+
+from src.core.window import WindowManager
+from src.vision.capture import ScreenCapture
+from src.vision.tracker import MinimapTracker
+from src.vision.minimap_locator import MinimapLocator
+from src.vision.player_dot import find_player_dot
+from src.vision.yolo_detector import YoloDetector, Detection
+from src.vision.player_locator import PlayerLocator
+from src.engine.attack_range import AttackParams, build_box, targets_in_box
+from src.vision.status_bars import read_bars, BarsConfig
+from src.core.humanize import Humanizer, trunc_gauss
+from src.engine.climb_fsm import ClimbSession, ClimbCfg
+from src.vision.platform_probe import probe_platform, choose_patrol_direction
+from src.engine.platform_tracker import (identify_platform, world_x_from_norm,
+                                         find_ladder_back)
+
+
+# ---------------- 快照 ----------------
+@dataclass
+class Snapshot:
+    ts: float
+    world_x: float = 0.0
+    world_y: float = 0.0
+    platform_id: Optional[int] = None
+    monsters: List[Detection] = field(default_factory=list)
+    infer_ms: float = 0.0
+    frame_hw: tuple = (0, 0)
+    dot_norm: tuple = (0.0, 0.0)      # 黄点在内框内的归一化坐标（无画布匹配时也能用）
+    locate_ok: bool = False
+    dead: bool = False                # 检测到死亡/复活弹窗
+    player_anchor: Optional[tuple] = None   # 角色脚底中心（视口像素）
+    anchor_score: float = 0.0
+    hp_ratio: Optional[float] = None
+    mp_ratio: Optional[float] = None
+    platform_span: Optional[tuple] = None   # 脚下平台屏幕区间 (left, right, y)
+    map_platform_id: Optional[int] = None   # 地图文件认定的平台 id
+    platform_bounds: Optional[tuple] = None # (left_screen, right_screen, source)
+
+
+# ---------------- 视觉线程 ----------------
+class VisionWorker(threading.Thread):
+    def __init__(self, window: WindowManager, locator: MinimapLocator, detector: YoloDetector,
+                 tracker: MinimapTracker, yolo_every_n: int = 3, capture_fps: float = 60.0,
+                 log=print, frame_source=None, death_check_every: int = 10, graph=None):
+        super().__init__(daemon=True, name="vision")
+        self.window = window
+        self.locator = locator
+        self.detector = detector
+        self.tracker = tracker
+        self.yolo_every_n = max(1, int(yolo_every_n))
+        self.interval = 1.0 / max(5.0, capture_fps)
+        self.log = log
+        self.frame_source = frame_source      # 可选：() -> BGR frame（录像回放/测试用）
+        self.cap: Optional[ScreenCapture] = None
+        self._stopped = threading.Event()
+        self._snapshot = Snapshot(0.0)
+        self._lock = threading.Lock()
+        self.frames = 0
+        self.locate_fail = 0
+        self._death = None
+        _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
+        self._anchor_locator = PlayerLocator(os.path.dirname(_tpl)) if os.path.isfile(_tpl) else None
+        self._bars_cfg = BarsConfig()
+        self.graph = graph
+        self.map_x_range = None
+        if graph is not None and getattr(graph, "nodes", None):
+            xs = [(n.x_min, n.x_max) for n in graph.nodes.values()]
+            self.map_x_range = (float(min(a for a, _ in xs)), float(max(b for _, b in xs)))
+
+    def snapshot(self) -> Snapshot:
+        with self._lock:
+            return self._snapshot
+
+    def stop(self):
+        self._stopped.set()
+
+    def run(self):
+        if self.frame_source is None:
+            self.cap = ScreenCapture(self.window, use_async_thread=False, prefer_wgc=True, max_fps=60)
+        last_dets: List[Detection] = []
+        n = 0
+        prev_dot: Optional[tuple] = None
+        while not self._stopped.is_set():
+            t0 = time.perf_counter()
+            frame = self.cap.capture_frame() if self.cap else self.frame_source()
+            if frame is None:
+                time.sleep(0.05)
+                continue
+            n += 1
+            self.frames = n
+            res = self.tracker.detect(frame)
+            box = getattr(res, "inner_box", None)
+            loc = None
+            dot_norm = (self._snapshot.dot_norm[0], self._snapshot.dot_norm[1])
+            if box:
+                bx, by, bw, bh = box
+                inner = frame[by:by + bh, bx:bx + bw]
+                dot = find_player_dot(inner, prev=prev_dot) if inner.size else None
+                if dot is None and getattr(res, "is_detected", False) and res.pixel_pos:
+                    dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
+                if dot is not None:
+                    prev_dot = dot
+                    dot_norm = (dot[0] / max(1, bw), dot[1] / max(1, bh))
+                    loc = self.locator.locate_from_dot(frame, box, dot)
+            h, w = frame.shape[:2]
+            if self.detector is not None and n % self.yolo_every_n == 0:
+                last_dets = self.detector.detect(frame)
+            hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
+            anchor = self._snapshot.player_anchor
+            ascore = self._snapshot.anchor_score
+            if self._anchor_locator is not None and n % 2 == 0:
+                ar = self._anchor_locator.find(frame, prev=anchor)
+                if ar.matched:
+                    anchor, ascore = ar.anchor, ar.score
+            span = self._snapshot.platform_span
+            if anchor is not None and n % 6 == 0:
+                ps = probe_platform(frame, anchor)
+                span = (ps.left, ps.right, ps.surface_y) if ps else None
+            cur_pid = self._snapshot.map_platform_id
+            bounds = self._snapshot.platform_bounds
+            if anchor is not None and n % 6 == 0 and self.graph is not None:
+                # 只有 canvas 真实匹配成功才信世界坐标；否则（105040304 这类
+                # 小地图 Y 轴被裁剪的地图）退回纯视觉，避免认错平台
+                wx_est = loc.world_x if (loc is not None and loc.matched) else None
+                info = identify_platform(self.graph, frame, anchor, wx_est, w)
+                if info is not None:
+                    cur_pid = info.platform_id
+                    bounds = (info.left_screen, info.right_screen, info.source)
+            dead = self._snapshot.dead
+            if n % 10 == 0:
+                try:
+                    if self._death is None:
+                        from src.vision.death_dialog_detector import DeathDialogDetector
+                        self._death = DeathDialogDetector()
+                    dead = bool(self._death.detect(frame))
+                except Exception:
+                    cur_pid = self._snapshot.map_platform_id
+            bounds = self._snapshot.platform_bounds
+            if anchor is not None and n % 6 == 0 and self.graph is not None:
+                wx_est = (loc.world_x if (loc is not None and loc.matched)
+                          else (world_x_from_norm(dot_norm[0], *self.map_x_range)
+                                if self.map_x_range else None))
+                info = identify_platform(self.graph, frame, anchor, wx_est, w)
+                if info is not None:
+                    cur_pid = info.platform_id
+                    bounds = (info.left_screen, info.right_screen, info.source)
+            dead = self._snapshot.dead
+            with self._lock:
+                self._snapshot = Snapshot(
+                    ts=time.perf_counter(),
+                    world_x=float(loc.world_x) if (loc and loc.matched) else self._snapshot.world_x,
+                    world_y=float(loc.world_y) if (loc and loc.matched) else self._snapshot.world_y,
+                    platform_id=(loc.platform_id if (loc and loc.matched) else self._snapshot.platform_id),
+                    monsters=list(last_dets),
+                    infer_ms=float(self.detector.last_infer_ms) if self.detector is not None else 0.0,
+                    frame_hw=(h, w),
+                    dot_norm=dot_norm,
+                    locate_ok=bool(loc is not None and loc.matched),
+                    dead=dead,
+                    player_anchor=anchor,
+                    anchor_score=ascore,
+                    hp_ratio=hp_ratio,
+                    mp_ratio=mp_ratio,
+                    platform_span=span,
+                    map_platform_id=cur_pid,
+                    platform_bounds=bounds,
+                )
+                if loc is None:
+                    self.locate_fail += 1
+            sleep = self.interval - (time.perf_counter() - t0)
+            if sleep > 0:
+                time.sleep(sleep)
+        if self.cap:
+            self.cap.release()
+
+
+# ---------------- 控制线程 ----------------
+class ControlWorker(threading.Thread):
+    def __init__(self, vision: VisionWorker, driver: Any, graph: Any, cfg: Dict[str, Any],
+                 dry_run: bool = False, stop_hotkey: int = 0x7B, log=print):
+        super().__init__(daemon=True, name="control")
+        self.vision = vision
+        self.driver = driver
+        self.graph = graph
+        self.cfg = cfg
+        self.dry_run = dry_run
+        self.stop_hotkey = stop_hotkey      # VK_F12 = 0x7B
+        self.log = log
+        self._stopped = threading.Event()
+        self.state = "IDLE"
+        self.facing = "right"
+        self.patrol_dir = "right"
+        self._last_attack = 0.0
+        self._last_walk_log = 0.0
+        self._stuck_mark: Optional[tuple] = None
+        self._stuck_hits = 0
+        self.no_move_events = 0
+        self._mode_switched = False
+        self._focus_click_done = False
+        self._held_dir = None
+        self.actions = 0
+        acfg = (cfg.get("attack") or {})
+        self.attack_params = AttackParams(
+            front=int(acfg.get("front", 200)), back=int(acfg.get("back", 40)),
+            up=int(acfg.get("up", 150)), down=int(acfg.get("down", 40)),
+            two_way=bool(acfg.get("two_way", False)),
+            min_targets=int(acfg.get("min_targets", 1)),
+            mode=str(acfg.get("mode", "aabb")))
+        self.last_box = None
+        self.human = Humanizer()          # 拟人化节奏
+        self.climb_sess = None            # 非阻塞爬绳会话（P0）
+        # 药线随机化：每次运行在区间内取一个值（不必每 tick 摇）
+        self._hp_thr_rand = None
+        self._mp_thr_rand = None
+        # —— 平台巡逻 / 虚拟围栏参数（参考 PlatformPatrolFSM 的 POSITIONING+DWELLING）——
+        self.fence_margin = int(cfg.get("fence_margin_px", 40))
+        # 拟人：围栏宽度与折返点每轮都带随机容差，不在同一像素折返
+        self._fence_jitter = 0
+        self._edge_margin_rand = float(cfg.get("patrol_edge_margin", 70))
+        self.patrol_positions = [float(p) for p in (cfg.get("patrol_positions") or [0.5])]
+        dwell = cfg.get("dwell_sec") or [3, 8]
+        self.dwell_range = (float(dwell[0]), float(dwell[1]))
+        self.arrive_tolerance = int(cfg.get("arrive_tolerance_px", 30))
+        self.center_band_ratio = float(cfg.get("center_band_ratio", 0.5))
+        self._fence_target = None
+        self.home_pid: Optional[int] = None
+        self._last_recover_at = 0.0
+        self._home_bounds = None
+        self._recover_tries = 0
+        self._dwell_until = 0.0
+        self._patrol_target = None
+        self._patrol_index = 0
+        self._patrol_variant = 0
+        self._variant_left = 0
+        pc = (cfg.get("potions") or {})
+        self.potions = {
+            "hp_key": str(pc.get("hp_key", "1")),
+            "mp_key": str(pc.get("mp_key", "2")),
+            "hp_threshold": float(pc.get("hp_threshold", 60)),
+            "mp_threshold": float(pc.get("mp_threshold", 30)),
+            "cooldown_sec": float(pc.get("cooldown_sec", 0.8)),
+        }
+        self._last_hp_drink = 0.0
+        self._last_mp_drink = 0.0
+        # 阈值允许写成百分比（75）或小数（0.75）
+        for key in ("hp_threshold", "mp_threshold"):
+            v = float(self.potions[key])
+            self.potions[key] = v / 100.0 if v > 1.0 else v
+
+    # ---- 工具 ----
+    def stop(self):
+        self._stopped.set()
+
+    def _key_down(self, key: str):
+        self.actions += 1
+        if self.dry_run:
+            return
+        self._focus_if_needed()
+        self.driver.key_down(key)
+
+    def _focus_if_needed(self):
+        """驱动级注入是全局的：发键前确保游戏在前台，且客户端内部有键盘焦点。
+
+        实测（2026-11-28）：游戏在弹窗/对话后会把键盘焦点收走，此时注入的扫描码
+        游戏完全不处理；用鼠标在画面空白处点一下即可恢复。所以这里除了窗口前台，
+        还要在必要时点一下画面。
+        """
+        fn = getattr(self.driver, "ensure_focus", None)
+        if fn is not None:
+            try:
+                fn()
+            except TypeError:
+                try:
+                    fn(False)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+        if not self._focus_click_done:
+            self._click_game_view("启动")
+            self._focus_click_done = True
+
+    def _click_game_view(self, reason: str):
+        clicker = getattr(self.driver, "click_client", None)
+        if clicker is None:
+            return
+        spot = self.cfg.get("focus_click", [700, 300])
+        try:
+            ok = clicker(int(spot[0]), int(spot[1]))
+            self.log(f"[focus] 点击游戏画面恢复键盘焦点（{reason}）: {ok}")
+            time.sleep(0.25)   # 给客户端一点时间切回游戏内输入上下文
+        except Exception as exc:
+            self.log(f"[focus] 点击失败：{exc}")
+
+    def _key_up(self, key: str):
+        if self.dry_run:
+            return
+        self.driver.key_up(key)
+
+    def _tap(self, key: str, ms=None):
+        """点一下按键；ms=None 时用拟人驻留时长（50~120ms 截断正态）。"""
+        self.actions += 1
+        if self.dry_run:
+            return
+        self._focus_if_needed()
+        if ms is None:
+            ms = int(self.human.dwell() * 1000)
+        self.driver.press_key(key, duration_ms=ms)
+
+    def _release_moves(self):
+        for k in ("left", "right"):
+            if self._held_dir == k:
+                self._key_up(k)
+        if self._held_dir:
+            self._key_up(self._held_dir)
+        self._held_dir = None
+
+    def _hold_dir(self, direction: str):
+        """保持方向键按下；已按着就不重复发送（40Hz 刷 KEY_DOWN 会被客户端当成乱按）。"""
+        if self._held_dir == direction:
+            return
+        if self._held_dir and self._held_dir != direction:
+            self._key_up(self._held_dir)
+        self._key_down(direction)
+        self._held_dir = direction
+
+    def _set_state(self, state: str, why: str = ""):
+        if state != self.state:
+            self.state = state
+            self.log(f"[state] {state} {why}")
+
+    def _emergency_pressed(self) -> bool:
+        """F7：立即松开所有键（不退出程序），用于人工干预。"""
+        try:
+            import ctypes
+            vk = int(self.cfg.get("emergency_hotkey_vk", 0x76))
+            return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+        except Exception:
+            return False
+
+    def _hotkey_pressed(self) -> bool:
+        try:
+            import ctypes
+            return bool(ctypes.windll.user32.GetAsyncKeyState(self.stop_hotkey) & 0x8000)
+        except Exception:
+            return False
+
+    # ---- 主循环 ----
+    def run(self):
+        tick = 1.0 / max(20.0, float(self.cfg.get("control_hz", 40)))
+        while not self._stopped.is_set():
+            t0 = time.perf_counter()
+            if self._emergency_pressed():
+                self._release_moves()
+                if time.perf_counter() - getattr(self, "_last_emerg", 0) > 1.5:
+                    self._last_emerg = time.perf_counter()
+                    self.log("[stop] 检测到 F7：已松开全部方向键（程序继续运行）")
+            if self._hotkey_pressed():
+                self.log("[stop] 检测到 F12，急停")
+                self._stopped.set()
+                break
+            snap = self.vision.snapshot()
+            self._tick(snap)
+            sleep = tick - (time.perf_counter() - t0)
+            if sleep > 0:
+                time.sleep(sleep)
+        self._release_moves()
+        try:
+            if not self.dry_run:
+                self.driver.release_all_keys()
+        except Exception:
+            pass
+
+    # ---------------- 平台巡逻：虚拟围栏 + 定位停留 ----------------
+    def _span_of(self, snap: Snapshot):
+        bounds = getattr(snap, "platform_bounds", None)
+        if bounds:
+            left, right = int(bounds[0]), int(bounds[1])
+            w = snap.frame_hw[1] if snap.frame_hw else 1366
+            px = int(snap.player_anchor[0]) if snap.player_anchor else None
+            sane = (0 < right - left <= int(w * 1.25))
+            if px is not None:
+                sane = sane and (left - 60 <= px <= right + 60)
+            if sane:
+                return left, right
+        span = getattr(snap, "platform_span", None)
+        if span:
+            left, right, _y = span
+        else:
+            # 扫不到平台时的保守兜底：把视口当成可行走区（两端各让 60px）
+            w = snap.frame_hw[1] if snap.frame_hw else 1366
+            left, right = 60, w - 60
+        return int(left), int(right)
+
+    def _safe_band(self, snap: Snapshot):
+        left, right = self._span_of(snap)
+        margin = max(12, self.fence_margin + int(self._fence_jitter))
+        lo, hi = left + margin, right - margin
+        if hi - lo < 60:                      # 平台太窄，缩小围栏而不是放弃
+            mid = (left + right) // 2
+            lo, hi = mid - 30, mid + 30
+        return lo, hi
+
+    def _safe_target(self, snap: Snapshot) -> int:
+        """以平台中心为基准、在中心带内随机取一个安全驻留点。"""
+        left, right = self._span_of(snap)
+        lo, hi = self._safe_band(snap)
+        center = (left + right) // 2
+        half = int((right - left) * max(0.05, self.center_band_ratio) / 2.0)
+        block_lo = max(lo, center - half)
+        block_hi = min(hi, center + half)
+        if block_hi <= block_lo:
+            return max(lo, min(hi, center))
+        return random.randint(block_lo, block_hi)
+
+    def _recover_step(self, snap: Snapshot) -> bool:
+        """掉到别的平台后，走回巡逻平台：优先找梯/绳爬上去。"""
+        cur = snap.map_platform_id
+        anchor = snap.player_anchor
+        if anchor is None:
+            return False
+        now = time.perf_counter()
+        rope = find_ladder_back(self.graph, cur, self.home_pid)
+        if rope is not None and snap.world_x:
+            target_x = int(anchor[0] + (rope.x - snap.world_x))
+            if abs(target_x - anchor[0]) > 18:
+                self._release_moves()
+                self._hold_dir("right" if target_x > anchor[0] else "left")
+                self._set_state("RECOVER", f"走向{rope.kind_name} x={target_x}（回 #{self.home_pid}）")
+                return True
+            if now - self._last_recover_at > 1.6:
+                self._last_recover_at = now
+                self._release_moves()
+                self._key_down("up")
+                time.sleep(float(self.cfg.get("climb_sec", 1.4)))
+                self._key_up("up")
+                self.log(f"[recover] 在{rope.kind_name}#{rope.id} 上爬，目标平台 #{self.home_pid}")
+            self._set_state("RECOVER", f"爬{rope.kind_name}回 #{self.home_pid}")
+            return True
+
+        # 没有梯绳：朝原平台中心走并起跳（尽力而为）
+        if self._home_bounds:
+            home_center = (self._home_bounds[0] + self._home_bounds[1]) // 2
+            if abs(home_center - anchor[0]) > 24:
+                self._release_moves()
+                self._hold_dir("right" if home_center > anchor[0] else "left")
+                self._set_state("RECOVER", f"走回原平台中心 {home_center}")
+                return True
+        if now - self._last_recover_at > 1.2:
+            self._last_recover_at = now
+            self._hold_dir(self.patrol_dir)
+            time.sleep(0.1)
+            self._tap(str(self.cfg.get("jump_key", "alt")), 90)
+            self._recover_tries += 1
+            self.log(f"[recover] 无梯绳，尝试起跳回平台（第 {self._recover_tries} 次）")
+            self._set_state("RECOVER", "起跳尝试")
+            return True
+        return True
+
+    def _fence_guard(self, snap: Snapshot) -> bool:
+        """角色进入虚拟围栏 → 停止攻击，先走回安全区。返回 True 表示已接管本 tick。"""
+        px = int(snap.player_anchor[0])
+        lo, hi = self._safe_band(snap)
+        now = time.perf_counter()
+        if lo <= px <= hi:
+            return False
+        if self._fence_target is None:
+            self._fence_target = self._safe_target(snap)
+            self.log(f"[fence] x={px} 越过围栏[{lo},{hi}] -> 撤向 {self._fence_target}")
+        tx = self._fence_target
+        if abs(px - tx) <= self.arrive_tolerance:
+            self._release_moves()
+            self._fence_target = None
+            self._set_state("FENCE", f"已回到安全区 x={px}")
+            return False
+        self._release_moves()
+        self._hold_dir("right" if tx > px else "left")
+        self._set_state("FENCE", f"回撤中 {px} -> {tx}")
+        return True
+
+    def _patrol_step(self, snap: Snapshot):
+        """在安全区内选一个驻留点（按平台宽度百分比），走到位后停留 3~8 秒。"""
+        now = time.perf_counter()
+        px = int(snap.player_anchor[0]) if snap.player_anchor else None
+        left, right = self._span_of(snap)
+        lo, hi = self._safe_band(snap)
+        if px is None:
+            return
+        if now < self._dwell_until:
+            self._release_moves()
+            self._set_state("DWELL", f"停留至 {self._dwell_until - now:.1f}s")
+            return
+        if self._patrol_target is None:
+            self._patrol_index += 1
+            # 每轮换一个小变体：0=中心驻留 1=先走到一侧再回中 2=短停再走
+            if self._variant_left <= 0:
+                self._patrol_variant = random.choices([0, 1, 2], weights=[6, 3, 2])[0]
+                self._variant_left = random.randint(1, 3)
+                self._fence_jitter = random.randint(-10, 10)      # 每轮围栏小幅变化
+                self._edge_margin_rand = random.uniform(55, 95)   # 折返点浮动
+            self._variant_left -= 1
+            if self._patrol_variant == 1:
+                left, right = self._span_of(snap)
+                lo, hi = self._safe_band(snap)
+                side = random.choice([lo + 10, hi - 10])
+                self._patrol_target = max(lo, min(hi, side))
+            elif self.use_random_patrol:
+                self._patrol_target = self._safe_target(snap)
+            else:
+                ratio = self.patrol_positions[self._patrol_index % len(self.patrol_positions)]
+                target = int(left + (right - left) * ratio)
+                self._patrol_target = max(lo, min(hi, target))
+        if abs(px - self._patrol_target) <= self.arrive_tolerance:
+            self._release_moves()
+            self._patrol_target = None
+            rng = self.dwell_range
+            mid = rng[0] + (rng[1] - rng[0]) * 0.5
+            if self._patrol_variant == 2:
+                mid *= random.uniform(1.2, 1.8)      # 变体2：停更久
+            else:
+                mid *= random.uniform(0.8, 1.25)
+            self._dwell_until = now + mid
+            self._set_state("DWELL", f"到达 x={px}，停留 {self.dwell_range[0]:.0f}~{self.dwell_range[1]:.0f}s")
+            return
+        self._hold_dir("right" if self._patrol_target > px else "left")
+        self._set_state("POSITION", f"走向 {self._patrol_target}（当前 {px}）")
+
+    def _maybe_drink(self, snap: Snapshot):
+        """血/蓝低于阈值就按药水键（带冷却）。"""
+        now = time.perf_counter()
+        cd = self.potions["cooldown_sec"]
+        hp_ok = snap.hp_ratio is not None and snap.hp_ratio > 0.02   # <2% 视为读数异常，不刷药
+        if self._hp_thr_rand is None:
+            base = self.potions["hp_threshold"]
+            # 拟人：阈值不用固定值，取 base±8 区间内的随机点（一次会话内稳定）
+            self._hp_thr_rand = max(0.25, min(0.90, trunc_gauss(base, 0.05, base - 0.08, base + 0.08)))
+        if self._mp_thr_rand is None:
+            base = self.potions["mp_threshold"]
+            self._mp_thr_rand = max(0.10, min(0.80, trunc_gauss(base, 0.04, base - 0.07, base + 0.07)))
+        if hp_ok and snap.hp_ratio < self._hp_thr_rand:
+            if now - self._last_hp_drink >= cd:
+                self._last_hp_drink = now
+                self._tap(self.potions["hp_key"])
+                self.log("[potion] HP {:.0f}% -> 按 {}".format(snap.hp_ratio * 100, self.potions["hp_key"]))
+        mp_ok = snap.mp_ratio is not None and snap.mp_ratio > 0.02
+        if mp_ok and snap.mp_ratio < self._mp_thr_rand:
+            if now - self._last_mp_drink >= cd:
+                self._last_mp_drink = now
+                self._tap(self.potions["mp_key"])
+                self.log("[potion] MP {:.0f}% -> 按 {}".format(snap.mp_ratio * 100, self.potions["mp_key"]))
+
+    def _handle_death(self):
+        """死亡弹窗处理：松开方向键，点一次「确定」复活，然后等待场景切换。"""
+        self._release_moves()
+        self._set_state("DEAD", "检测到复活弹窗")
+        now = time.perf_counter()
+        if now - self._last_death_click < 3.0:
+            return
+        self._last_death_click = now
+        spot = self.cfg.get("death_confirm_xy", [683, 305])
+        clicker = getattr(self.driver, "click_client", None)
+        if clicker is not None:
+            try:
+                ok = clicker(int(spot[0]), int(spot[1]))
+                self.log(f"[death] 点击确定复活: {ok}")
+            except Exception as exc:
+                self.log(f"[death] 点击失败：{exc}")
+        else:
+            self.log("[death] 当前输入驱动不支持鼠标点击，需人工复活")
+
+    def start_climb(self, rope_world_x: float):
+        """由路由触发：启动非阻塞爬绳会话（不会阻塞控制循环）。"""
+        from src.engine.climb_fsm import ClimbCfg
+        rc = getattr(self, "_climber", None)
+        if rc is None:
+            self.log("[climb] 未配置 climber，忽略")
+            return False
+        self.climb_sess = ClimbSession(rc, ClimbCfg(), log=self.log)
+        self.climb_sess.start(rope_world_x)
+        return True
+
+    def _tick(self, snap: Snapshot):
+        now = time.perf_counter()
+        if self.climb_sess is not None:
+            ph = self.climb_sess.tick(now)
+            if self.climb_sess.done:
+                self.log(f"[climb] 会话结束 ok={self.climb_sess.ok} {self.climb_sess.result}")
+                self.climb_sess = None
+            return
+        if snap.dead:
+            self._handle_death()
+            return
+        self._maybe_drink(snap)
+        stale = (now - snap.ts) > float(self.cfg.get("snapshot_stale_sec", 0.5))
+        if stale or snap.dot_norm == (0.0, 0.0):
+            self._release_moves()
+            self._set_state("WAIT", "快照过期/无黄点")
+            return
+
+        # —— 掉落/换层恢复：当前平台 != 巡逻起始平台 时，先想办法回去 ——
+        if snap.map_platform_id is not None and snap.world_x:
+            if self.home_pid is None:
+                self.home_pid = snap.map_platform_id
+                self._home_bounds = getattr(snap, "platform_bounds", None)
+                self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}")
+            elif snap.map_platform_id != self.home_pid:
+                if self._recover_step(snap):
+                    return
+
+        # —— 虚拟围栏优先：进了边缘安全区就停止打怪、先走回安全区 ——
+        if snap.player_anchor is not None and self._fence_guard(snap):
+            return
+
+        # —— 攻击范围判定：优先用「角色脚底锚点 + 动态攻击盒」 ——
+        if snap.player_anchor is not None:
+            box = build_box(snap.player_anchor, self.facing, self.attack_params,
+                            snap.frame_hw[1] if snap.frame_hw else 1366)
+            self.last_box = box
+            hits = targets_in_box(snap.monsters, box, self.attack_params)
+            band = int(self.cfg.get("level_band_px", 70))
+            feet_y = float(snap.player_anchor[1])
+            hits = [m for m in hits
+                    if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
+            if len(hits) >= max(1, self.attack_params.min_targets):
+                anchor_x = float(snap.player_anchor[0])
+                hits.sort(key=lambda m: abs(m.center[0] - anchor_x))
+                t = hits[0]
+                self._attack(t, t.center[0] - anchor_x)
+                return
+            level = self._same_level_targets(snap)
+            if level:
+                anchor_x = float(snap.player_anchor[0])
+                level.sort(key=lambda m: abs(m.center[0] - anchor_x))
+                t = level[0]
+                dx = t.center[0] - anchor_x
+                if abs(dx) <= self.attack_params.front * float(self.cfg.get("approach_ratio", 3.2)):
+                    self._approach(dx, snap)
+                    return
+            self._patrol_step(snap)
+            return
+
+        # —— 没有锚点时的退化逻辑（旧版：假设角色在视口中心） ——
+        targets = self._same_level_targets(snap)
+        if targets:
+            t = targets[0]
+            dx = t.center[0] - float(self.cfg.get("screen_center_x", 683))
+            reach = float(self.cfg.get("reach_x", 200))
+            if abs(dx) <= reach * float(self.cfg.get("attack_enter_ratio", 0.85)):
+                self._attack(t, dx)
+                return
+            if abs(dx) <= reach * float(self.cfg.get("approach_ratio", 3.2)):
+                self._approach(dx, snap)
+                return
+        self._patrol(snap)
+
+    # ---- 目标筛选 ----
+    def _same_level_targets(self, snap: Snapshot) -> List[Detection]:
+        if not snap.monsters:
+            return []
+        band = float(self.cfg.get("same_platform_band_px", 190))
+        bottoms = sorted(m.bbox[1] + m.bbox[3] for m in snap.monsters)
+        ref = bottoms[len(bottoms) // 2]
+        keep = [m for m in snap.monsters if abs((m.bbox[1] + m.bbox[3]) - ref) <= band]
+        if not keep:
+            keep = list(snap.monsters)
+        cx = float(self.cfg.get("screen_center_x", 683))
+        keep.sort(key=lambda m: abs(m.center[0] - cx))
+        return keep
+
+    # ---- 动作 ----
+    def _attack(self, target: Detection, dx: float):
+        now = time.perf_counter()
+        self._release_moves()
+        self._set_state("ATTACK", f"{target.name} dx={dx:.0f}")
+        want = "right" if dx >= 0 else "left"
+        if want != self.facing:
+            self._tap(want)
+            self.facing = want
+            time.sleep(0.03)
+        interval = self.human.attack_interval(float(self.cfg.get("attack_interval_sec", 0.65)))
+        if now - self._last_attack >= interval:
+            self._tap(str(self.cfg.get("attack_key", "ctrl")))
+            self._last_attack = now
+
+    def _approach(self, dx: float, snap: Snapshot):
+        self._set_state("APPROACH", f"dx={dx:.0f}")
+        direction = "right" if dx > 0 else "left"
+        if self._edge_guard(snap, direction):
+            self._release_moves()
+            self._set_state("PATROL", "接近目标但到平台边缘")
+            self._patrol(snap)
+            return
+        other = "left" if direction == "right" else "right"
+        self._hold_dir(direction)
+        self._check_stuck(snap)
+
+    def _patrol(self, snap: Snapshot):
+        # 平台巡逻：优先用画面识别出的脚下平台区间决定方向
+        span = getattr(snap, "platform_span", None)
+        if span and snap.player_anchor is not None:
+            left, right, _y = span
+            px = int(snap.player_anchor[0])
+            margin = int(self.cfg.get("patrol_edge_margin", 70))
+            left_room, right_room = px - left, right - px
+            if left_room <= margin <= right_room:
+                self.patrol_dir = "right"
+            elif right_room <= margin <= left_room:
+                self.patrol_dir = "left"
+            elif left_room > margin and right_room > margin:
+                self.patrol_dir = "right" if right_room >= left_room else "left"
+            self._set_state("PATROL", f"dir={self.patrol_dir} span=[{left},{right}] px={px}")
+        else:
+            self._set_state("PATROL", f"dir={self.patrol_dir}")
+        self._hold_dir(self.patrol_dir)
+        self._check_stuck(snap)
+
+    def _edge_guard(self, snap: Snapshot, direction: str) -> bool:
+        """仅当世界坐标可信时才用平台边界；否则返回 False，交给停滞检测兜底。"""
+        if not snap.locate_ok or self.graph is None or snap.platform_id is None:
+            return False
+        try:
+            node = self.graph.nodes.get(snap.platform_id)
+        except Exception:
+            node = None
+        if node is None:
+            return False
+        margin = float(self.cfg.get("safe_margin", 25))
+        if direction == "right":
+            return snap.world_x >= node.x_max - margin
+        return snap.world_x <= node.x_min + margin
+
+    def _check_stuck(self, snap: Snapshot):
+        if self.dry_run:
+            return
+        """用黄点归一化坐标判断"按住方向却不动"：到墙/边缘就换向，换向两次仍卡就跳。
+
+        这条路不依赖世界坐标，因此即使该图没有可用的小地图画布匹配也能工作。
+        """
+        now = time.perf_counter()
+        nx = snap.dot_norm[0]
+        mark = self._stuck_mark
+        if mark is None:
+            self._stuck_mark = (now, nx)
+            return
+        t0, x0 = mark
+        window = float(self.cfg.get("stuck_check_sec", 1.2))
+        if now - t0 < window:
+            return
+        moved = abs(nx - x0)
+        self._stuck_mark = (now, nx)
+        if moved < float(self.cfg.get("stuck_min_norm", 0.004)):
+            self._stuck_hits += 1
+            self.no_move_events += 1
+            self.log(f"[stuck] {window:.1f}s 内黄点只移动 {moved:.4f}，处理 #{self._stuck_hits}"
+                     + ("（连续无位移：若一直是这个，说明按键没送达游戏）" if self.no_move_events >= 3 else ""))
+            # 实测（2026-11-28）：站在台阶/绳梯边缘时，纯左右无效，
+            # 但"按住方向 + 跳"可以横移出去（nx 0.2204 -> 0.3172）。按序尝试：
+            jump_key = str(self.cfg.get("jump_key", "alt"))
+            if self._stuck_hits == 1:
+                self._release_moves()
+                self._key_down("down")
+                time.sleep(0.35)
+                self._key_up("down")
+                self.log("[stuck] 尝试下移（脱绳/落到下层）")
+            elif self._stuck_hits == 2:
+                self._release_moves()
+                self._hold_dir(self.patrol_dir)
+                time.sleep(0.12)
+                self._tap(jump_key, 90)
+                time.sleep(0.35)
+                self.log(f"[stuck] 按住 {self.patrol_dir} 起跳（跨出台阶/边缘）")
+            else:
+                self.patrol_dir = "left" if self.patrol_dir == "right" else "right"
+                self._release_moves()
+                self._hold_dir(self.patrol_dir)
+                time.sleep(0.12)
+                self._tap(jump_key, 90)
+                time.sleep(0.35)
+                self.log(f"[stuck] 反向 {self.patrol_dir} 起跳")
+                self._stuck_hits = 0
+            self._click_game_view("检测到无位移")
+            self._maybe_switch_input_mode()
+        else:
+            self._stuck_hits = 0
+            self.no_move_events = 0
+
+    def _maybe_switch_input_mode(self):
+        """连续无位移时，自动在 background/foreground 之间切一次，避免"键发了但游戏没收到"。"""
+        if self._mode_switched or self.driver is None or not hasattr(self.driver, "set_mode"):
+            return
+        if self.no_move_events < 3:
+            return
+        cur = str(getattr(self.driver, "input_mode", "")).lower()
+        if cur.startswith("interception"):
+            return
+        nxt = "foreground" if cur.startswith("background") else "background"
+        try:
+            self.driver.set_mode(nxt)
+            self._mode_switched = True
+            self.no_move_events = 0
+            self.log(f"[fallback] 连续无位移，输入模式 {cur or '?'} -> {nxt}")
+        except Exception as exc:
+            self.log(f"[fallback] 切换输入模式失败：{exc}")
