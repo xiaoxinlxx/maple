@@ -28,6 +28,7 @@ DEFAULT_PAD_PX = 12
 DEFAULT_MIN_SCORE = 0.55
 MATCH_SCORE_STRONG = 0.80
 PLATFORM_ACCEPT_PX = 60.0   # 与站立面允许的最大残差（超过视为不在任何平台上）
+SAME_PLACE_PX = 480.0       # 两个滚动匹配候选世界 X 相距 ≤ 此值 → 视为同一位置的肩峰
 FOOT_OFFSET_PX = 45.0       # 黄点(身体中心) 与脚下站立面的固定高度差
 # 客户端渲染小地图时可能对 Canvas 做缩放（实测森林迷宫Ⅳ约 1.12×）。
 # 匹配时按这些倍率逐个试，取最高分；首次命中后优先复用上次倍率。
@@ -45,6 +46,45 @@ class LocateResult:
     inner_box: Optional[Tuple[int, int, int, int]]
     residual_px: Optional[float]
     degraded_reason: str = ""
+    margin: float = 0.0        # 区分度：比其它位置（世界 X 相距 >480px）高多少分，
+                               # 越小越歧义；没有其它候选时等于自身分数
+    hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
+
+
+def _edge_map(gray: np.ndarray) -> np.ndarray:
+    """Sobel 梯度幅值图（uint8）：用于重复纹理场景的辅助匹配。
+
+    小地图里的墙体/台阶边缘在灰度上常常整片同色（大块纯色区域），灰度相关
+    会在多个位置给出接近 1.0 的响应；梯度幅值只在真实边缘处有值，能把"这里有
+    一条缝"和"这里是一片平地"区分开。
+    """
+    if gray is None or gray.size == 0:
+        return np.zeros((1, 1), np.uint8)
+    g = cv2.GaussianBlur(gray, (3, 3), 0)
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+    mag = cv2.magnitude(gx, gy)
+    return cv2.convertScaleAbs(mag)
+
+
+def _top_peaks(res: np.ndarray, thr: float, nms_px: int,
+               max_peaks: int = 6) -> List[Tuple[float, Tuple[int, int]]]:
+    """响应图上取若干局部峰（贪心 + 矩形抑制 = 简单 NMS），按分数降序。"""
+    out: List[Tuple[float, Tuple[int, int]]] = []
+    if res is None or res.size == 0:
+        return out
+    work = res.copy()
+    r = max(1, int(nms_px))
+    for _ in range(max(1, int(max_peaks))):
+        _mn, mx, _ml, loc = cv2.minMaxLoc(work)
+        if float(mx) < float(thr):
+            break
+        out.append((float(mx), (int(loc[0]), int(loc[1]))))
+        x1, y1 = max(0, loc[0] - r), max(0, loc[1] - r)
+        x2 = min(work.shape[1], loc[0] + r + 1)
+        y2 = min(work.shape[0], loc[1] + r + 1)
+        work[y1:y2, x1:x2] = -1.0
+    return out
 
 
 class LocateFreezeWatchdog:
@@ -176,6 +216,7 @@ class MinimapLocator:
             except Exception:
                 gray = None
         self._canvas_gray = gray
+        self._canvas_grad = None
         if gray is None:
             self._canvas_padded = None
             self._canvas_size = (0.0, 0.0)
@@ -183,6 +224,7 @@ class MinimapLocator:
         h, w = gray.shape
         p = self.pad_px
         self._canvas_padded = cv2.copyMakeBorder(gray, p, p, p, p, cv2.BORDER_REPLICATE)
+        self._canvas_grad = _edge_map(gray)
         self._canvas_size = (float(w), float(h))
         self.canvas_w_mod4 = int(w) % 4          # 所有者提示：%4==3 时黄点→世界坐标误差放大
 
@@ -238,21 +280,37 @@ class MinimapLocator:
                             offset=(0.0, 0.0), inner_box=inner_box, residual_px=None,
                             degraded_reason="edge_clamped")
 
-    def locate_scrolled(self, frame_bgr, inner_box, dot_xy=None, min_score=None):
+    def locate_scrolled(self, frame_bgr, inner_box, dot_xy=None, min_score=None,
+                        hint_world_x=None, hint_px=450.0):
         """**滚动视口匹配**：游戏内小地图只显示地图局部（实测 116×130），
         与整图 canvas（144×114）长宽比不同，统一缩放匹配必然低分。
 
         做法：按"观测高 / canvas 高"缩放 canvas，再沿 x 滑动做模板匹配；
         命中后用 `(slide_x + dot_x)/scale` 换算到 canvas 像素，再转世界坐标。
+
+        C-166 增强（解决"重复纹理 → 全局匹配落回同一歧义点，永远接管不了"）：
+
+        1. **灰度 + 梯度双路融合**：`res = max(res_gray, 0.62*res_gray + 0.38*res_edge)`。
+           纯色大块区域灰度相关会在多处逼近 1.0，梯度幅值只对真实边缘响应，
+           融合后真实位置的分数会相对歧义位置抬起来；取 max 是保守做法 ——
+           梯度这一路只能加分、不能把原本有效的灰度匹配压低。
+        2. **多峰值候选**：每个倍率取前 4 个峰（NMS 去重），不再只信一个 minMaxLoc。
+        3. **hint_world_x 先验**：若给了上一位姿，优先在 ±`hint_px` 世界像素内的
+           候选里挑（分数允许比全局最佳低 0.03）；超出该范围的"最佳"多半是
+           重复纹理的另一个拷贝。**约束失败时自动回退全局最佳**，不会因为先验
+           过期而定位不到（角色真被传送走时靠这条兜底）。
+        4. **平台合理性复排**：分数与最佳差 ≤0.06 的候选里，优先落在平台
+           站立面上的（`_resolve_platform` 残差 ≤60px）。这一条专门治"周期纹理"：
+           几个候选分数一样时，只有真实位置脚下有平台。
+        5. 结果带 `margin`（选中峰比其它峰的分数优势）供上层做安全门控。
         """
-        import numpy as _np
         if frame_bgr is None or inner_box is None:
             return None
         bx, by, bw, bh = inner_box
         obs = frame_bgr[by:by + bh, bx:bx + bw]
         if obs.size == 0:
             return None
-        obs_gray = cv2.cvtColor(obs, cv2.COLOR_BGR2GRAY)
+        obs_gray = cv2.cvtColor(obs, cv2.COLOR_BGR2GRAY) if obs.ndim == 3 else obs
         canvas = getattr(self, "_canvas_gray", None)
         if canvas is None:
             return None
@@ -264,23 +322,9 @@ class MinimapLocator:
         h_wz = float(meta.get("height", 0) or 0)
         cx0 = float(meta.get("centerX", 0) or 0)
         cy0 = float(meta.get("centerY", 0) or 0)
-        best = (-1.0, None)
-        base = bh / float(ch)
-        for k in (1.0, 0.95, 1.05, 0.9, 1.1, 0.85, 1.15):
-            sc = base * k
-            tw, th = int(round(cw * sc)), int(round(ch * sc))
-            if tw < bw or th < bh:
-                continue
-            big = cv2.resize(canvas, (tw, th),
-                             interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR)
-            res = cv2.matchTemplate(big, obs_gray, cv2.TM_CCOEFF_NORMED)
-            _mn, mx, _ml, ml = cv2.minMaxLoc(res)
-            if mx > best[0]:
-                best = (mx, (sc, ml[0], ml[1]))
-        if best[1] is None:
-            return None
-        score, (sc, sx, sy) = best
-        thr = float(min_score if min_score is not None else getattr(self, "min_score", 0.55))
+        x_off = float(getattr(self, "x_offset", 0.0) or 0.0)
+
+        # 黄点要在匹配前取到：hint / 平台复排都要用它反推候选的世界坐标
         dot = dot_xy
         if dot is None:
             try:
@@ -290,15 +334,98 @@ class MinimapLocator:
                 dot = None
         if dot is None:
             dot = (bw / 2.0, bh / 2.0)
-        canvas_x = (sx + dot[0]) / sc
-        canvas_y = (sy + dot[1]) / sc
-        wx = canvas_x * (w_wz / cw) - cx0 - float(getattr(self, "x_offset", 0.0) or 0.0)
-        wy = canvas_y * (h_wz / ch) - cy0
+        dot_x = float(dot[0])
+
+        # ---- 逐倍率匹配，收集多峰值候选 ----
+        base = bh / float(ch)
+        cands: List[Tuple[float, float, int, int, float]] = []   # score, scale, sx, sy, s_gray
+        nms = max(10, int(bw * 0.10))     # 周期纹理的拷贝间距可能只有 ~40px，NMS 必须小；
+                                          # 同峰肩峰由 margin 的 SAME_PLACE_PX 过滤掉
+        edge = getattr(self, "_canvas_grad", None)
+        obs_edge = _edge_map(obs_gray) if edge is not None else None
+        for k in (1.0, 0.95, 1.05, 0.9, 1.1, 0.85, 1.15):
+            sc = base * k
+            tw, th = int(round(cw * sc)), int(round(ch * sc))
+            if tw < bw or th < bh:
+                continue
+            interp = cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR
+            big = cv2.resize(canvas, (tw, th), interpolation=interp)
+            res_g = cv2.matchTemplate(big, obs_gray, cv2.TM_CCOEFF_NORMED)
+            fused = res_g
+            if edge is not None and obs_edge is not None:
+                big_e = cv2.resize(edge, (tw, th), interpolation=interp)
+                if obs_edge.shape[0] <= big_e.shape[0] and obs_edge.shape[1] <= big_e.shape[1]:
+                    res_e = cv2.matchTemplate(big_e, obs_edge, cv2.TM_CCOEFF_NORMED)
+                    if res_e.shape == res_g.shape:
+                        fused = np.maximum(res_g, 0.62 * res_g + 0.38 * res_e)
+            for s, (lx, ly) in _top_peaks(fused, 0.30, nms, 4):
+                sg = float(res_g[ly, lx]) if (0 <= ly < res_g.shape[0]
+                                              and 0 <= lx < res_g.shape[1]) else float(s)
+                cands.append((float(s), float(sc), int(lx), int(ly), sg))
+        if not cands:
+            return None
+        cands.sort(key=lambda c: -c[0])
+        best = cands[0][0]
+
+        def _world(c):
+            _s, _sc, _lx, _ly, _sg = c
+            return ((_lx + dot_x) / _sc) * (w_wz / cw) - cx0 - x_off, \
+                   ((_ly + float(dot[1])) / _sc) * (h_wz / ch) - cy0
+
+        # ---- ① hint 先验：在合理位移范围内挑"分数不掉队"的候选 ----
+        chosen = cands[0]
+        hint_used = False
+        if hint_world_x is not None and w_wz > 0:
+            hx = float(hint_world_x)
+            best_h = None
+            for c in cands:
+                if c[0] < best - 0.03:
+                    continue
+                wx_h, _wy_h = _world(c)
+                if abs(wx_h - hx) <= float(hint_px) and (best_h is None or c[0] > best_h[0]):
+                    best_h = c
+            if best_h is not None:
+                chosen = best_h
+                hint_used = True
+
+        # ---- ② 平台合理性复排：分数并列时，只有真位置脚下有平台 ----
+        if not hint_used and w_wz > 0:
+            near = [c for c in cands if c[0] >= best - 0.06]
+            for c in near:
+                try:
+                    wx_c, wy_c = _world(c)
+                    pid, resid = self._resolve_platform(wx_c, wy_c)
+                except Exception:
+                    continue
+                if pid is not None and resid is not None and resid <= PLATFORM_ACCEPT_PX:
+                    chosen = c
+                    break
+
+        score, sc, sx, sy, s_gray = chosen
+        thr = float(min_score if min_score is not None else getattr(self, "min_score", 0.55))
+        wx, wy = _world(chosen)
+
+        # ---- ③ 区分度：选中的峰比"世界 X 相距 >SAME_PLACE_PX 的其它峰"高多少 ----
+        # 相距 ≤480px（≈30 canvas px）的算同一位置的"肩峰"，不算歧义；
+        # 没有其它候选时 margin = 自身分数（最干净的情形），有等价拷贝时 ≈0。
+        margin = float(score)
+        for c in cands:
+            if c is chosen:
+                continue
+            try:
+                wx_c, _wy_c = _world(c)
+            except Exception:
+                continue
+            if abs(wx_c - wx) > SAME_PLACE_PX:
+                margin = min(margin, float(score - c[0]))
+        margin = max(0.0, float(margin))
+
         ok = score >= thr
         return LocateResult(matched=ok, world_x=wx, world_y=wy, platform_id=None,
                             score=float(score), offset=(0.0, 0.0), inner_box=inner_box,
                             residual_px=None,
-                            degraded_reason="" if ok else f"scroll score {score:.2f}")
+                            degraded_reason="" if ok else f"scroll score {score:.2f}",
+                            margin=margin, hint_used=hint_used)
 
     def locate(self, frame_bgr: np.ndarray, tracker_result: Any) -> Optional[LocateResult]:
         if frame_bgr is None or tracker_result is None:

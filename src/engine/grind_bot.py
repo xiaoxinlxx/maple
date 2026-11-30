@@ -29,7 +29,7 @@ from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog
 from src.vision.player_dot import find_player_dot
 from src.vision.yolo_detector import YoloDetector, Detection
-from src.vision.player_locator import PlayerLocator
+from src.vision.player_locator import PlayerLocator, AnchorTracker
 from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
@@ -86,6 +86,12 @@ class VisionWorker(threading.Thread):
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
         self._anchor_locator = PlayerLocator(os.path.dirname(_tpl)) if os.path.isfile(_tpl) else None
+        # 锚点连续性看门狗（C-166）：连续 6 次 miss 清空锚点强制全局重定位；
+        # 大跳变（>260px）要求高分或连续 2 帧一致才切换，防锁到其他玩家。
+        self._anchor_guard = AnchorTracker(miss_reset=6, jump_px=260.0,
+                                           jump_min_score=0.78)
+        self._anchor_log_n = 0
+        self._anchor_hold_n = 0
         self._bars_cfg = BarsConfig()
         self.graph = graph
         self.map_x_range = None
@@ -178,20 +184,36 @@ class VisionWorker(threading.Thread):
                         # （全局沿 x 滑动 + 多倍率，不会锁在旧偏移上）。只有与当前读数差 >80px
                         # 才接管，避免把正常读数换成低分结果。
                         if time.perf_counter() < getattr(self, "_prefer_scrolled_until", 0.0):
+                            # C-166：带上"上一个滚动匹配结果"当位移先验（±450px 内优先），
+                            # 重复纹理场景下可以把最佳峰从歧义拷贝拉回真实位置。
+                            _sp = getattr(self, "_scrolled_prev", None)
+                            _now_ts = time.perf_counter()
+                            _hint = (_sp[0] if (_sp is not None and _now_ts - _sp[2] < 1.5)
+                                     else None)
                             try:
-                                _rs = self.locator.locate_scrolled(frame, box, dot, min_score=0.45)
+                                _rs = self.locator.locate_scrolled(
+                                    frame, box, dot, min_score=0.45, hint_world_x=_hint)
                             except Exception:
                                 _rs = None
                             if _rs is not None and getattr(_rs, "matched", False):
+                                _m = float(getattr(_rs, "margin", 0.0))
+                                _hint_used = bool(getattr(_rs, "hint_used", False))
                                 # 安全门控：滚动匹配的分数普遍偏低（实测 0.46~0.55），
                                 # 单帧接管可能把好坐标换成坏坐标。要求
-                                #   ① 分数 ≥0.55；② 与上一次滚动匹配结果差 <80px（连续一致）。
-                                _prev = getattr(self, "_scrolled_prev", None)
-                                _now_ts = time.perf_counter()
-                                _stable = (_prev is not None and _now_ts - _prev[2] < 1.5
-                                           and abs(float(_rs.world_x) - _prev[0]) < 80.0)
-                                self._scrolled_prev = (float(_rs.world_x), float(_rs.world_y), _now_ts)
-                                if (float(_rs.score) >= 0.55 and _stable
+                                #   ① 分数 ≥0.55，或 ≥0.48 且区分度 margin ≥0.10；
+                                #   ② 与上一次滚动匹配结果差 <80px（连续一致），
+                                #      或区分度够大（≥0.15，说明歧义峰已经拉开）。
+                                _stable = (_sp is not None and _now_ts - _sp[2] < 1.5
+                                           and abs(float(_rs.world_x) - _sp[0]) < 80.0)
+                                _score_ok = (float(_rs.score) >= 0.55
+                                             or (float(_rs.score) >= 0.48 and _m >= 0.10))
+                                # 只有"够可信"的结果才更新位移先验：否则错误结果会
+                                # 通过 hint 自我强化，把下一帧也拉到同一个歧义峰上。
+                                if _score_ok:
+                                    self._scrolled_prev = (float(_rs.world_x),
+                                                           float(_rs.world_y), _now_ts)
+                                _confirmed = _stable or _m >= 0.15
+                                if (_score_ok and _confirmed
                                         and (loc is None or not getattr(loc, "matched", False)
                                              or abs(float(_rs.world_x) - float(loc.world_x)) > 80.0)):
                                     loc = _rs
@@ -199,7 +221,9 @@ class VisionWorker(threading.Thread):
                                     if self._scrolled_hits % 5 == 1:
                                         self.log(f"[locate] 滚动视口匹配接管 "
                                                  f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
-                                                 f"score={_rs.score:.2f}")
+                                                 f"score={_rs.score:.2f} margin={_m:.2f} "
+                                                 f"hint={'Y' if _hint_used else 'N'} "
+                                                 f"stable={'Y' if _stable else 'N'}")
                         # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
                         # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
                         _pw = getattr(self, "_prev_world", None)
@@ -251,9 +275,22 @@ class VisionWorker(threading.Thread):
             if self._anchor_locator is not None and n % 4 == 1:
                 _t3 = time.perf_counter()
                 ar = self._anchor_locator.find(frame, prev=anchor)
+                # 防误锁 + 防跳变（C-166）：见 AnchorTracker 文档
+                anchor, ascore, _aev = self._anchor_guard.update(ar, time.perf_counter())
+                if _aev == "reset_miss":
+                    self.log("[anchor] 连续 6 次定位失败 → 清空锚点，"
+                             "下一轮重新全局定位（多峰值+中心偏好）")
+                elif _aev.startswith("hold_jump"):
+                    self._anchor_hold_n += 1
+                    if self._anchor_hold_n <= 5 or self._anchor_hold_n % 20 == 0:
+                        self.log(f"[anchor] 拒绝低分跳变 {_aev}（保持旧锚点）")
+                elif _aev in ("jump_forced", "confirm", "accept_jump"):
+                    self._anchor_log_n += 1
+                    if self._anchor_log_n <= 5 or self._anchor_log_n % 20 == 0:
+                        _p = getattr(ar, "peaks", 0)
+                        self.log(f"[anchor] {_aev} anchor={anchor} score={ascore:.2f}"
+                                 f" peaks={_p}")
                 self._vision_stage("anchor", (time.perf_counter() - _t3) * 1000)
-                if ar.matched:
-                    anchor, ascore = ar.anchor, ar.score
             # ---- 移动-坐标一致性看门狗（C-163 / D-124）----
             # 锚点在横向移动（累计 ≥40px）但世界 X 连续 1.5s 一点没变 → 说明快路径
             # 把旧滚动偏移当成了有效匹配。这里清偏移 + 清定位缓存，逼下一次走全局匹配。

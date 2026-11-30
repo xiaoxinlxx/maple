@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -29,6 +30,7 @@ class AnchorResult:
     source: str = "none"
     hat_score: float = 0.0
     votes: int = 0
+    peaks: int = 0          # 全局搜索时命中的候选峰数量（>1 说明同屏可能有人抢锁）
 
 
 class PlayerLocator:
@@ -94,12 +96,28 @@ class PlayerLocator:
     EARLY_EXIT_SCORE = 0.80
     # 有 prev 时的搜索半径（4 帧内人物移动不了多远，150px 足够）
     PREV_RADIUS = 150
+    # 全局搜索的多峰值参数（C-166）：
+    #   PEAK_THR    低于此分的位置不进候选池（避免把噪声当候选）；
+    #   PEAK_TOL    "得分足够高" 的容差：与最高分差 ≤ 该值都视为同一档，
+    #               同档内改按"离画面中心近"择优 —— 同屏有别的玩家时，
+    #               别人铭牌常常也能打到 0.9+，单取 minMaxLoc 会直接锁错人；
+    #   PEAK_MAX    最多保留的局部峰值数（够用即可，多了只是白算）；
+    #   NMS 半径    按铭牌宽度的一半做抑制，两个铭牌横向相距 <半宽时合并。
+    PEAK_THR = 0.65
+    PEAK_TOL = 0.06
+    PEAK_MAX = 10
 
-    def find(self, frame: np.ndarray, prev=None) -> AnchorResult:
+    def find(self, frame: np.ndarray, prev=None, prefer_x: Optional[float] = None) -> AnchorResult:
+        """定位角色脚底。
+
+        prev 非 None 时只在上帧位置周边 150px 内找（快、稳）；
+        prev 为 None（首帧 / 连续 miss 后重建）时走**全局多峰值**搜索：
+        先找出所有 >=PEAK_THR 的局部峰，NMS 去重，再在"分数够高"的一档里优先
+        选离画面中心（或 `prefer_x`）最近的那个，避免直接锁到同屏其他玩家身上。
+        """
         if frame is None or not self.available:
             return AnchorResult(None, 0.0, False)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-        votes: List[Tuple[float, float, float]] = []
 
         # ---- 有 prev：小窗口 + 整块铭牌早退（1 次匹配，通常 <10ms）----
         if prev is not None:
@@ -125,20 +143,86 @@ class PlayerLocator:
                 # 分不够 → 走完整投票（仍然只在窗口内）
                 return self._vote(gray, prev, crop=(gx1, gy1, sub))
 
-        # ---- 无 prev：整图搜索（先整块铭牌，命中即早退）----
+        # ---- 无 prev：全局多峰值搜索（NMS + 中心偏好），避免误锁其他玩家 ----
         full = next((p for p in self.parts if p[0] == "full"), None)
         if full is not None:
             _n, tpl, dx, dy = full
             th, tw = tpl.shape[:2]
             if gray.shape[0] >= th and gray.shape[1] >= tw:
                 res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
-                _, score, _, loc = cv2.minMaxLoc(res)
-                if score >= self.EARLY_EXIT_SCORE:
-                    feet_x = loc[0] + tw / 2.0 + dx
-                    feet_y = loc[1] + dy
-                    return AnchorResult((int(feet_x), int(feet_y)), float(score),
-                                        True, "nametag_fast", 0.0, 1)
-        return self._vote(gray, prev, crop=None)
+                nms = max(12, int(tw * 0.5))
+                cands = self._peaks(res, self.PEAK_THR, nms, self.PEAK_MAX)
+                pick = self._pick_peak(cands, gray.shape[1], prefer_x, tw)
+                if pick is not None:
+                    score, (lx, ly) = pick
+                    feet_x = int(lx + tw / 2.0 + dx)
+                    feet_y = int(ly + dy)
+                    if score >= self.EARLY_EXIT_SCORE:
+                        return AnchorResult((feet_x, feet_y), float(score),
+                                            True, "nametag_fast", 0.0, 1,
+                                            len(cands))
+                    # 分数中等（0.65~0.80）：以选中的峰为中心做局部投票精修，
+                    # 只搜 ±PREV_RADIUS，既省时间又不会跑回别的玩家身上。
+                    R = self.PREV_RADIUS
+                    gx1 = max(0, feet_x - R)
+                    gy1 = max(0, feet_y - R - 60)
+                    gx2 = min(gray.shape[1], feet_x + R)
+                    gy2 = min(gray.shape[0], feet_y + R)
+                    if gx2 - gx1 >= 60 and gy2 - gy1 >= 60:
+                        sub = gray[gy1:gy2, gx1:gx2]
+                        vr = self._vote(gray, None, crop=(gx1, gy1, sub))
+                        if vr.matched:
+                            vr.peaks = len(cands)
+                            return vr
+                    return AnchorResult((feet_x, feet_y), float(score), True,
+                                        "nametag_peak", 0.0, 1, len(cands))
+        return self._vote(gray, None, crop=None)
+
+    # ---------- 多峰值 ----------
+    @staticmethod
+    def _peaks(res: np.ndarray, thr: float, nms_px: int,
+               max_peaks: int = 10, keep_band: float = 0.12) -> List[Tuple[float, Tuple[int, int]]]:
+        """从 matchTemplate 响应图取若干局部峰（贪心 + 矩形抑制，等价于简单 NMS）。
+
+        返回 [(score, (x, y)), ...]，按分数降序。
+        `keep_band`：找到第一个峰后，只继续收集"比它低不超过该值"的峰 ——
+        比最高分低 0.12 以上的峰不可能进候选池（PEAK_TOL=0.06），继续扫只是白算
+        （全局搜索一次 minMaxLoc 在 1366×768 上约 1~2ms，10 次就是 20ms）。
+        """
+        out: List[Tuple[float, Tuple[int, int]]] = []
+        if res is None or res.size == 0:
+            return out
+        work = res.copy()          # 不动调用方的响应图（可能被复用）
+        r = max(1, int(nms_px))
+        for _ in range(max(1, int(max_peaks))):
+            _mn, mx, _ml, loc = cv2.minMaxLoc(work)
+            if float(mx) < float(thr):
+                break
+            if out and float(mx) < out[0][0] - float(keep_band):
+                break
+            out.append((float(mx), (int(loc[0]), int(loc[1]))))
+            x1, y1 = max(0, loc[0] - r), max(0, loc[1] - r)
+            x2 = min(work.shape[1], loc[0] + r + 1)
+            y2 = min(work.shape[0], loc[1] + r + 1)
+            work[y1:y2, x1:x2] = -1.0
+        return out
+
+    def _pick_peak(self, cands: List[Tuple[float, Tuple[int, int]]],
+                   frame_w: int, prefer_x: Optional[float],
+                   tpl_w: int) -> Optional[Tuple[float, Tuple[int, int]]]:
+        """在"分数够高"的一档候选里，选离画面中心（或 prefer_x）最近的那个。
+
+        没有任何候选时返回 None（调用方回退到全图投票）。
+        同一档内先比距离、距离相同再比分数 —— 距离是主判据，因为相机跟随角色，
+        角色本身几乎永远在画面水平中央，别的玩家只是"恰好也在画面里"。
+        """
+        if not cands:
+            return None
+        best = max(c[0] for c in cands)
+        pool = [c for c in cands if c[0] >= best - self.PEAK_TOL]
+        cx_pref = (float(frame_w) / 2.0) if prefer_x is None else float(prefer_x)
+        pool.sort(key=lambda c: (abs(c[1][0] + tpl_w / 2.0 - cx_pref), -c[0]))
+        return pool[0]
 
     def _vote(self, gray: np.ndarray, prev, crop=None) -> AnchorResult:
         """完整多部件投票（无早退）。crop=(gx1, gy1, sub) 时只在窗口内搜。"""
@@ -235,3 +319,111 @@ class PlayerLocator:
             return None
         return AnchorResult((int(x1 + loc2[0] + tw / 2), int(y1 + loc2[1] + th + 60)),
                             float(score2), True, "hat", float(score2), 1)
+
+
+class AnchorTracker:
+    """锚点连续性看门狗：连续 miss 重建 + 防跳变切换（C-166）。
+
+    两个实机问题（详见 D-125）：
+      1. **误锁其他玩家**：`find()` 一旦锁到别人，调用方下一帧拿这个位置当 `prev`，
+         小窗口搜索会把它"粘住"，越走越偏。所以连续 `miss_reset` 次定位失败必须把
+         anchor 清成 None，强制回到全局搜索（全局搜索本身已用多峰值 + 中心偏好）。
+      2. **低分跳变**：被击退/切图/瞬移时锚点会突然跳几百像素；低分跳变大概率是
+         锁到别人或背景纹理，不能立刻采信 —— 要求分数 ≥ `jump_min_score`，或连续
+         2 帧位置一致（`confirm_radius` 内）才切换。连续 `max_reject` 次被拒后强制
+         接受，避免永久粘在旧位置（例如真的被传送走了）。
+
+    纯逻辑、无 sleep、无 cv 调用，可直接单测。
+    """
+
+    def __init__(self, miss_reset: int = 6, jump_px: float = 260.0,
+                 jump_min_score: float = 0.78, confirm_frames: int = 2,
+                 confirm_radius: float = 60.0, max_reject: int = 6):
+        self.miss_reset = max(1, int(miss_reset))
+        self.jump_px = float(jump_px)
+        self.jump_min_score = float(jump_min_score)
+        self.confirm_frames = max(1, int(confirm_frames))
+        self.confirm_radius = float(confirm_radius)
+        self.max_reject = max(1, int(max_reject))
+        self.reset()
+
+    def reset(self) -> None:
+        self.anchor: Optional[Tuple[float, float]] = None
+        self.score: float = 0.0
+        self.miss: int = 0
+        self.reject: int = 0
+        self._pending: Optional[Tuple[float, float, Optional[float]]] = None
+        self.events = {"accept": 0, "hold": 0, "reset_miss": 0,
+                       "confirm": 0, "jump_forced": 0}
+
+    def update(self, ar, now: Optional[float] = None):
+        """喂一帧 `AnchorResult`，返回 (生效锚点, 分数, 事件名)。
+
+        事件名：""（无事）/ "accept" / "accept_jump" / "confirm" / "confirm" /
+        "hold_jump(...)" / "reset_miss" / "jump_forced"，调用方据此打日志。
+        """
+        if (ar is None or not getattr(ar, "matched", False)
+                or getattr(ar, "anchor", None) is None):
+            self.miss += 1
+            self._pending = None
+            if self.anchor is not None and self.miss >= self.miss_reset:
+                self.anchor = None
+                self.score = 0.0
+                self.miss = 0
+                self.reject = 0
+                self.events["reset_miss"] += 1
+                return self.anchor, self.score, "reset_miss"
+            return self.anchor, self.score, ""
+
+        cand = (float(ar.anchor[0]), float(ar.anchor[1]))
+        sc = float(ar.score)
+        self.miss = 0
+
+        if self.anchor is None:
+            self.anchor, self.score = cand, sc
+            self.reject = 0
+            self._pending = None
+            self.events["accept"] += 1
+            return self.anchor, self.score, "accept"
+
+        dist = math.hypot(cand[0] - self.anchor[0], cand[1] - self.anchor[1])
+        if dist <= self.jump_px:
+            self.anchor, self.score = cand, sc
+            self.reject = 0
+            self._pending = None
+            self.events["accept"] += 1
+            return self.anchor, self.score, "accept"
+
+        # ---- 大跳变：高分直接采信 ----
+        if sc >= self.jump_min_score or self.confirm_frames <= 1:
+            self.anchor, self.score = cand, sc
+            self.reject = 0
+            self._pending = None
+            self.events["accept"] += 1
+            return self.anchor, self.score, "accept_jump"
+
+        # ---- 低分大跳变：要求"连续 2 帧位置一致" ----
+        confirmed = False
+        if self._pending is not None:
+            px, py, pts = self._pending
+            near = math.hypot(cand[0] - px, cand[1] - py) <= self.confirm_radius
+            fresh = (now is None or pts is None or (now - pts) <= 1.0)
+            confirmed = bool(near and fresh)
+        if confirmed:
+            self.anchor, self.score = cand, sc
+            self.reject = 0
+            self._pending = None
+            self.events["confirm"] += 1
+            return self.anchor, self.score, "confirm"
+
+        self._pending = (cand[0], cand[1], now)
+        self.reject += 1
+        if self.reject >= self.max_reject:
+            self.anchor, self.score = cand, sc
+            self.reject = 0
+            self._pending = None
+            self.events["jump_forced"] += 1
+            return self.anchor, self.score, "jump_forced"
+
+        self.events["hold"] += 1
+        return self.anchor, self.score, f"hold_jump({dist:.0f}px,score={sc:.2f})"

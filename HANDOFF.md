@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-11-30 ｜ 交接状态：正常（§2.1 与 §3 已对齐到 C-165 / D-124，其余章节仍为 11-29 内容，缺口见 STATUS C-144~C-165）
+> 最近更新：2026-11-30 ｜ 交接状态：正常（§2.1 与 §3 已对齐到 C-166 / D-125，其余章节仍为 11-29 内容，缺口见 STATUS C-144~C-166）
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
@@ -78,14 +78,27 @@
   清小地图缓存并打印 `[locate] 检测到世界坐标冻结，重置小地图缓存`；真机 80s 触发 2 次（修前 130s 内 10 次，
   含误触发）。**实测"只清偏移"解不了冻**（角色走了 336px，`world_x` 仍 813）：本图小地图纹理重复，
   全局匹配会落回同一歧义位置；滚动视口匹配分数只有 0.46~0.55，被 0.55 门控挡下 → 本轮**没有真正接管**。
-  下一步要么放宽门控做 A/B，要么换更强的匹配（多尺度 + 边缘特征）。
+- **C-166 / D-125 已按上面两条"下一步"改完（离线已验证，真机未复测）**：
+  ①滚动匹配加了**灰度+梯度融合、多峰值候选、`hint_world_x`(±450px) 先验、平台站立面复排**，
+  并新增 `margin`（区分度）/`hint_used` 两个字段；`VisionWorker` 冻结窗口内把上次**可信**滚动结果当 hint
+  （<1.5s），门控改为「≥0.55 或 ≥0.48 且 margin≥0.10」且「与上帧一致或 margin≥0.15」，
+  接管日志带 `margin/hint/stable`。合成图验证：唯一纹理 margin=1.0（真值误差 <25px）、
+  周期纹理 margin≈0.002（歧义被如实暴露）、带 hint 能锁定真值 ±40px、离谱 hint 自动回退。
+  ②角色锚点：全局搜索改**多峰值(≥0.65)+NMS+中心偏好**（同屏两个相同铭牌时锁中间那个，27 项断言全过）；
+  新增 `AnchorTracker`：连续 6 次 miss 清空锚点强制重定位，>260px 跳变要 `score ≥0.78` 或连续 2 帧一致，
+  6 次被拒后强制接受。**下一步（真机）**：`--home-pid 6 --preview --debug-video` 跑 2~3 分钟，
+  看 `[anchor]` 是否还出现 `hold_jump`/`reset_miss` 频发，以及冻结后是否出现
+  `[locate] 滚动视口匹配接管 ... margin=... hint=Y stable=Y`。
 - 诊断工具（只读探针）：`tools/whereami.py`（我在哪层 / 到目标怎么走）、
   `tools/move_probe.py`（按一次方向键，逐帧对照黄点与世界 X）、
   `tools/walk_trace.py`（按住方向键 N 秒，每 0.25s 打印 world(x,y)/平台/画面差分；**必须 ensure_focus**，
   否则驱动级按键会打到终端，看起来像"角色走不动"）。
 - 回归命令（全部无需游戏窗口）：`tools/test_patrol_recover_sim.py`、`tools/test_bounds_fence_sim.py`、
   `tools/test_path_fsm_sim.py`、`tools/test_down_jump_sim.py`、`tools/test_path_fsm_downjump.py`、
-  `tools/test_locate_watchdog.py`。换向间隙断言已修（改确定性驱动 + 逐项打印），现稳定在 31~39ms。
+  `tools/test_locate_watchdog.py`、`tools/test_anchor_locate.py`（27 项，锚点多峰值/防跳变）、
+  `tools/test_scrolled_match.py`（15 项，滚动匹配区分度/hint）。
+  换向间隙断言已修（改确定性驱动 + 逐项打印），现稳定在 31~39ms。
+  注：`test_patrol_recover_sim` / `test_bounds_fence_sim` 需要 `psutil`，必须用 `.venv/Scripts/python.exe` 跑。
 - 基线数字：60s 平台巡逻 = 1941 帧 / 32.3fps / 动作 145 / 0 掉层（C-161）；
   #6 定点 150s = 4433 帧 / 29.6fps / 定位失败 0 / 动作 285 / 落地后 73s 零掉层（C-164）；
   patrol 80s = 2226 帧 / 定位失败 0 / 动作 490（C-165，冻结触发 2 次）。
@@ -104,6 +117,12 @@
 期望：日志先出现 `[recover] 平台 #X ≠ #6 → PathFSM 回位`，上到 #6 后有 `已回到原平台 #6`，
 之后整段 `末态 ATTACK / 平台=6`，**没有** `走位停滞` 刷屏、**没有**再次 `平台 #1 ≠ #6`。
 出现 `走位停滞` 连续 3 次以上 → 用 `tools\move_probe.py --dir left|right` 先分清是"人没动"还是"坐标没变"。
+
+**本轮（C-166 / D-125）要额外盯两行日志**（都要 `--debug-video` 留证）：
+- `[anchor] ...`：正常只该偶发 `accept_jump`；若 `hold_jump` 或 `reset_miss` 频发，说明锚点在
+  "锁错人 ↔ 丢失"之间来回，需要 dump 帧（铭牌 peaks 数 >1 的帧）再判是铭牌太像还是搜索窗太小。
+- `[locate] 滚动视口匹配接管 ... score= margin= hint= stable=`：**第一次真接管**就靠这条线确认；
+  `hint=Y` 表示是位移先验把歧义峰甩开的，`stable=Y` 表示靠连续一致确认，`margin≥0.15` 表示单帧就够稳。
 
 ### 历史步骤（已完成，保留作背景，不要再按它执行）
 > 下面第一~第四步是 11-28 的计划，检测层与权重早已落地（见 STATUS C-43/C-146、`models/`）。
