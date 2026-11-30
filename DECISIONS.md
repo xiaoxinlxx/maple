@@ -1955,20 +1955,20 @@
   且 511 个文件串行逐个 POST blob，中途出现长时间停滞（单文件卡 9 分钟以上）。
 - **决定**：
   1. **仓库固定**：`xiaoxinlxx/maple` 分支 `main`，不推往其他仓库（`DEFAULT_REPO` 与 `AGENTS.md §2.7` 同步写明）。
-  2. **只传必要文件**：上传前按白名单语义过滤 —— 跳过 `prototype/`、`drivers/`、`_unpacked/`、
-     `datasets/`、`models/`、`_probe/`、`.venv/`、`.secrets/`，以及 `png/jpg/bmp/mp4/avi/exe/dll/sys/onnx/pt/pth/zip/rar/7z`。
-     本次实传 **423/511**（跳过 88 个：原型地图渲染图、Interception 驱动二进制、精灵帧 png）。
-     `--all-files` 可临时关闭过滤。
+  2. **只传必要文件**：上传前按白名单语义过滤 —— 跳过目录 `drivers/`、`_unpacked/`、`datasets/`、
+     `models/`、`_probe/`、`.venv/`、`.secrets/`，以及 `png/jpg/bmp/mp4/avi/exe/dll/sys/onnx/pt/pth/zip/rar/7z`。
+     最终实传 **453/511**（跳过 58 个：Interception 驱动二进制、精灵帧/模板 png、prototype 地图渲染图）。
+     `prototype/` 的代码、配置与测试**仍然上传**（只排除其中 png）；`--all-files` 可临时关闭过滤。
   3. **空仓库兼容**：远端树查询失败且报 `Not Found` 时视为空仓库，自动转 `--full` 全量。
   4. **并发上传**：`--jobs`（默认 6）线程池并发 POST blob；`api()` 的 payload 临时文件改为**每线程复用**，
      避免多线程互相覆盖，也不再每请求删文件（高频删除会触发安全删除拦截）。
 - **影响面**：
-  - 仓库体积从 13.4MB 降到约 **1.9MB**；克隆后不含原型渲染图与驱动 exe，真机跑起来需本地补 `drivers/`。
+  - 仓库体积从 13.4MB 降到约 **2.4MB**；克隆后不含驱动二进制与 png 素材，真机跑起来需本地补 `drivers/` 与模板图。
   - 增量同步行为不变（仍只传相对本地 HEAD 的改动文件），过滤规则对增量同样生效。
   - 未改动 `.gitignore`，本地跟踪集合保持原样；过滤只发生在上传阶段。
-- **实测**：`--full --jobs 6` → 423 个文件全部上传成功，
-  commit `491b6db`（https://github.com/xiaoxinlxx/maple/commit/491b6db67745063c18b73eb305f61962953df9c6）；
-  远端 `git/trees/main?recursive=1` 复核：423 blob、`truncated=false`、无 png/exe/dll/onnx/zip。
+- **实测**：`--full --jobs 6` 首次 423 个文件上传成功（commit `491b6db`）；
+  随后放开 `prototype/` 只排除其 png，再跑 `--full` 补 30 个文件 → **共 453 个**（commit `9205e61`）。
+  远端 `git/trees/main?recursive=1` 复核：453 blob、`truncated=false`、无 png/exe/dll/onnx/zip。
 - **状态**：生效
 
 ---

@@ -168,7 +168,7 @@
 | C-157 | **DOWN_JUMP 修复**：`_release_all` 补 `down`/jump_key（修粘键趴地）；专用时序 down 0.115s→jump 0.105s→间隔 0.015s 松 down；下落确认 0.30s（Δy>30px）+ 失败全松 0.08s 自动补跳（最多 2 次）+ 日志。离屏仿真 **通过**（首次失败→补跳→成功，tick 0.036ms）；**真机 10 次：100%（10/10）一次穿台**，平均 4.3s/轮（含爬回起点），未触发补跳；`--debug-video` 实测输出 205 帧 750×422 mp4 | D-117 | 2026-11-30 |
 | C-158 | **两种打怪模式显式化 + 巡逻基线**：新增 `grind.mode = patrol|map`（`map` 才启用 `auto_switch` 跨层），CLI `--grind-mode`。踩坑：`--mode` 会被 argparse 当成 `--model` 缩写并**吞掉权重路径** → 整局不打怪；已改名修复。平台巡逻 60s（#1）：ATTACK 38 / APPROACH 36 / POSITION 6 / DWELL 2 / **RECOVER 0 / FENCE 0**、换向间隙 34~51ms、32.6fps、loop 22.9ms，全程未掉层 | D-118 | 2026-11-30 |
 | C-159 | **日志入库 + 预览默认开**：`.gitignore` 放行 `logs/*.log`、`logs/*.jsonl`（mp4/png 仍排除），首次入库 259 个日志文件；预览窗加 `WS_EX_NOACTIVATE` 不抢焦点；45s 实测可视化 442 帧/丢帧 0，同时 ATTACK 23、动作 101、30.8fps，预览与 Interception 发键互不干扰；规则写入 AGENTS §2 第 9/10 条 | D-119 | 2026-11-30 |
-| C-160 | **GitHub 同步打通（固定仓库 maple）**：修 `sync_github.py` 三处 —— ①远端空树（HEAD 指向 `4b825dc642`）时 `trees?recursive=1` 返回 404 导致脚本直接崩，改为视为空仓库并自动转全量；②串行上传 511 文件会长时间停滞，改 `--jobs`（默认 6）线程池并发 + payload 每线程复用；③按"只传必要文件"过滤原型渲染图/驱动 exe/精灵帧 png。**实测 423/511 全部上传成功**，commit `491b6db`，远端复核 423 blob、`truncated=false`、无二进制 | D-120 | 2026-11-30 |
+| C-160 | **GitHub 同步打通（固定仓库 maple）**：修 `sync_github.py` 三处 —— ①远端空树（HEAD 指向 `4b825dc642`）时 `trees?recursive=1` 返回 404 导致脚本直接崩，改为视为空仓库并自动转全量；②串行上传 511 文件会长时间停滞，改 `--jobs`（默认 6）线程池并发 + payload 每线程复用；③按"只传必要文件"过滤驱动二进制/png/权重。**最终 453/511 文件上传成功**（3 次提交：`491b6db`→`eb1317f`→`9205e61`），远端复核 453 blob、`truncated=false`、无 png/exe/dll | D-120 | 2026-11-30 |
 
 ---
 
