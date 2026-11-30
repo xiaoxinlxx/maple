@@ -26,7 +26,7 @@ import cv2
 from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
 from src.vision.tracker import MinimapTracker
-from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog
+from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog, LocateResult
 from src.vision.player_dot import find_player_dot
 from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import PlayerLocator, AnchorTracker
@@ -35,6 +35,7 @@ from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
 from src.engine.path_fsm import PathFSM
+from src.engine.combat_lock import ChaseLock
 from src.vision.platform_probe import probe_platform, choose_patrol_direction
 from src.engine.platform_tracker import (identify_platform, world_x_from_norm,
                                          find_ladder_back)
@@ -68,6 +69,13 @@ class VisionWorker(threading.Thread):
                  tracker: MinimapTracker, yolo_every_n: int = 3, capture_fps: float = 60.0,
                  log=print, frame_source=None, death_check_every: int = 10, graph=None):
         super().__init__(daemon=True, name="vision")
+        # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
+        # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
+        # 入口处显式单线程：我们靠"多帧流水"而不是单帧并行来提吞吐。
+        try:
+            cv2.setNumThreads(1)
+        except Exception:
+            pass
         self.window = window
         self.locator = locator
         self.detector = detector
@@ -104,6 +112,13 @@ class VisionWorker(threading.Thread):
         # C-177：快/慢路径一致性计数（连续 N 帧快路径已与滚动匹配一致 → 提前退出慢路径）
         self._scrolled_agree_n = 0
         self._fastslow_snapshot = None
+        # C-179：控制线程 → 视觉线程的单向"意图"通道（只写 int/float，原子）
+        #   cmd_dir   +1 右 / -1 左 / 0 停
+        #   climb_rope_x  当前目标绳的世界 X（非爬绳时 None）
+        self.cmd_dir = 0
+        self.climb_rope_x = None
+        self.climbing = False
+        self._kf_only = 0            # 纯外推帧计数（黄点整帧丢失）
         if graph is not None and getattr(graph, "nodes", None):
             xs = [(n.x_min, n.x_max) for n in graph.nodes.values()]
             self.map_x_range = (float(min(a for a, _ in xs)), float(max(b for _, b in xs)))
@@ -384,6 +399,39 @@ class VisionWorker(threading.Thread):
                             else:
                                 self._world_key = _wkey
                                 self._same_world_n = 0
+                        # C-179：1D 输入感知 Kalman —— 只平滑 world_x：
+                        #   · 有测量：融合（>300px 跳变按传送直接吸附）；
+                        #   · 黄点整帧丢失（loc=None）：按 cmd_dir 外推，别让上层
+                        #     以为"人没动"而误触发卡住自救/回位；
+                        #   · 爬绳：横向误差 ≤26px 直接钉在绳位上。
+                        # 注意：外推结果的 matched 恒为 False，`locate_ok` 仍为 False，
+                        # 所以 `_world_fence()` / `_edge_guard()` 不会被外推坐标驱动。
+                        if getattr(self.locator, "_kf", None) is not None:
+                            try:
+                                _know = time.perf_counter()
+                                _kdir = int(getattr(self, "cmd_dir", 0) or 0)
+                                if loc is None:
+                                    _ex = self.locator.extrapolate_x(_know, _kdir)
+                                    if _ex is not None:
+                                        loc = LocateResult(
+                                            matched=False, world_x=float(_ex),
+                                            world_y=float(self._snapshot.world_y),
+                                            platform_id=self._snapshot.platform_id,
+                                            score=0.0, offset=(0.0, 0.0), inner_box=box,
+                                            residual_px=None,
+                                            degraded_reason="kf_extrap_only",
+                                            kf_state="extrap")
+                                        self._kf_only += 1
+                                        self.locate_fail += 1
+                                self.locator.filter_world_x(
+                                    loc, now=_know,
+                                    dir_cmd=_kdir,
+                                    climbing=bool(getattr(self, "climbing", False)),
+                                    rope_x=getattr(self, "climb_rope_x", None))
+                            except Exception as _kfe:
+                                if not getattr(self, "_kf_err_logged", False):
+                                    self._kf_err_logged = True
+                                    self.log(f"[locate] Kalman 滤波异常（已忽略）：{_kfe}")
                         dot_norm = _dn
                 self._vision_stage("tracker", (time.perf_counter() - _t1) * 1000)
                 self._loc_cache = (box, loc, dot_norm)
@@ -565,8 +613,24 @@ class ControlWorker(threading.Thread):
         self._last_target_at = time.perf_counter()
         # 参考 03：最优目标锁定 + 防抖保持（Hold Latch）
         self._target_lock = None
-        self._target_hold = float(cfg.get("target_hold_sec", 0.45) or 0.45)
-        self._target_switch_margin = float(cfg.get("target_switch_margin_px", 40) or 40)
+        self._target_hold = float(cfg.get("target_hold_sec", 0.8) or 0.8)
+        self._target_switch_margin = float(cfg.get("target_switch_margin_px", 90) or 90)
+        # ---- C-178：抗震荡战斗锁（真机 47 次换向 / 2min 的根因）----
+        # 目标选择只有"位置粘性"没有"时间粘性"：左右各一只怪时最近怪每帧换边，
+        # dx 变号 → _hold_dir 折返；出招后立刻被反向移动打断。
+        # ChaseLock 给"追击方向"加上 TTL 锁定 / 预算 / 放弃冷却 / 施法锁。
+        _cb = (cfg.get("combat") or {})
+        self.chase_lock_ttl = float(_cb.get("chase_lock_ttl_sec", 1.0) or 1.0)
+        self.chase_budget = float(_cb.get("chase_budget_sec", 2.5) or 2.5)
+        self.chase_abort_cd = float(_cb.get("chase_abort_cooldown_sec", 0.8) or 0.8)
+        self.cast_lock_ms = float(_cb.get("cast_lock_ms", 220) or 220)
+        self.chase_switch_margin = float(_cb.get("switch_margin_px", 90) or 90)
+        self._chase = ChaseLock(ttl=self.chase_lock_ttl, budget=self.chase_budget,
+                                abort_cd=self.chase_abort_cd, cast_ms=self.cast_lock_ms,
+                                log=log)
+        self._turn_blocked = 0            # 被施法锁/追击锁挡下的换向次数
+        self._turn_block_log_at = 0.0
+        self._chase_cd_skips = 0
         pcfg = (cfg.get("patrol") or {})
         self.use_random_patrol = bool(pcfg.get("use_random", True))
         self._patrol_index = 0
@@ -795,6 +859,7 @@ class ControlWorker(threading.Thread):
             self._key_up(self._held_dir)
         self._held_dir = None
         self._turn_pending_dir = None
+        self._publish_cmd_dir()
         # C-173：待释放的**方向类**按键一并松开（急停/切状态时不能挂着）。
         # 注意不能把攻击键也在这里松 —— `_attack()` 每 tick 都会调本方法，会把
         # 还没到驻留时间的攻击键立刻放开，出招判定就没了。攻击键交给
@@ -813,7 +878,12 @@ class ControlWorker(threading.Thread):
             self._pending_release = keep
 
     def _hold_dir(self, direction: str):
-        """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。"""
+        """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。
+
+        C-178：换向额外受 `ChaseLock.can_turn()` 约束 —— 出招后的施法锁定窗内
+        不允许反向移动（否则刚按出的攻击会被下一 tick 的方向翻转打断，
+        技能前摇直接丢失，游戏里表现为"手在抖但打不出伤害"）。
+        """
         now = time.perf_counter()
         # 有挂起的换向：到点再按
         if self._turn_pending_dir is not None:
@@ -821,11 +891,20 @@ class ControlWorker(threading.Thread):
                 self._key_down(self._turn_pending_dir)
                 self._held_dir = self._turn_pending_dir
                 self._turn_pending_dir = None
+                self._publish_cmd_dir()
             else:
                 return
         if self._held_dir == direction:
             return
         if self._held_dir and self._held_dir != direction:
+            _ck = getattr(self, "_chase", None)
+            if _ck is not None and not _ck.can_turn(now, self._held_dir, direction):
+                self._turn_blocked += 1
+                if now - self._turn_block_log_at >= 2.0:
+                    self._turn_block_log_at = now
+                    self.log(f"[chase] 施法锁定中 → 拒绝反向 {self._held_dir}→{direction}"
+                             f"（累计 {self._turn_blocked} 次，{self._chase.stats_text()}）")
+                return
             self._key_up(self._held_dir)
             self._held_dir = None
             gap = float(self.human.turn_gap())
@@ -836,6 +915,18 @@ class ControlWorker(threading.Thread):
             return
         self._key_down(direction)
         self._held_dir = direction
+        self._publish_cmd_dir()
+
+    def _publish_cmd_dir(self):
+        """把当前方向意图告诉视觉线程（C-179 Kalman 的外推先验）。只写 int，原子。"""
+        v = getattr(self, "vision", None)
+        if v is None:
+            return
+        d = self._held_dir
+        try:
+            v.cmd_dir = 1 if d == "right" else (-1 if d == "left" else 0)
+        except Exception:
+            pass
 
     def _flush_pending_dir(self, now: float):
         """把到点的换向按键补上（在 _tick 开头调用）。"""
@@ -845,6 +936,7 @@ class ControlWorker(threading.Thread):
             self._key_down(self._turn_pending_dir)
             self._held_dir = self._turn_pending_dir
             self._turn_pending_dir = None
+            self._publish_cmd_dir()
 
     def _set_state(self, state: str, why: str = ""):
         if state != self.state:
@@ -914,8 +1006,13 @@ class ControlWorker(threading.Thread):
             if sens is not None:
                 extra = (f"  sensor={getattr(sens, 'cost_ms', 0.0):.1f}ms"
                          f"/{getattr(sens, 'samples', 0)}次")
+            _ch = getattr(self, "_chase", None)
+            _cs = ""
+            if _ch is not None:
+                _cs = (f"  换向被挡={self._turn_blocked}"
+                       f"  {_ch.stats_text()}")
             self.log(f"[control] tick 均值={sum(buf) / n:.2f}ms P95={p95:.2f}ms "
-                     f"最大={s[-1]:.2f}ms >30ms={over}/{n}{extra}")
+                     f"最大={s[-1]:.2f}ms >30ms={over}/{n}{extra}{_cs}")
         except Exception:
             pass
 
@@ -1342,6 +1439,9 @@ class ControlWorker(threading.Thread):
         now = time.perf_counter()
         if snap.player_anchor is None:
             return
+        _ck = getattr(self, "_chase", None)
+        if _ck is not None:
+            _ck.idle_clear(now, after=getattr(self, "chase_lock_ttl", 1.0))
         px = int(snap.player_anchor[0])
         span = self._span_of(snap)
         if span is None:
@@ -1543,7 +1643,20 @@ class ControlWorker(threading.Thread):
         # C-173：感知走后台 sensor，控制环不再同步抓帧
         self.climb_sess.sensor = getattr(rc, "sensor", None)
         self.climb_sess.start(rope_world_x)
+        # C-179：把"目标绳位"告诉视觉线程 → Kalman 在爬绳时把 world_x 钉在绳上
+        self._set_vision_climb(rope_world_x)
         return True
+
+    def _set_vision_climb(self, rope_world_x=None):
+        """把爬绳状态单向传给视觉线程（只写 float/bool，无锁）。"""
+        v = getattr(self, "vision", None)
+        if v is None:
+            return
+        try:
+            v.climbing = rope_world_x is not None
+            v.climb_rope_x = None if rope_world_x is None else float(rope_world_x)
+        except Exception:
+            pass
 
     def _snapshot_world(self):
         """从最新视觉快照取世界坐标（不额外截图）。"""
@@ -1588,6 +1701,7 @@ class ControlWorker(threading.Thread):
             if self.climb_sess.done:
                 self.log(f"[climb] 会话结束 ok={self.climb_sess.ok} {self.climb_sess.result}")
                 self.climb_sess = None
+                self._set_vision_climb(None)     # C-179：退出爬绳，停止 rope 吸附
             return
         if snap.dead:
             self._handle_death()
@@ -1666,6 +1780,7 @@ class ControlWorker(threading.Thread):
                     if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
             if len(hits) >= max(1, self.attack_params.min_targets):
                 anchor_x = float(snap.player_anchor[0])
+                hits = self._prefer_locked_side(hits, anchor_x)
                 t = self._pick_target(hits, anchor_x)
                 self._attack(t, t.center[0] - anchor_x)
                 return
@@ -1686,13 +1801,15 @@ class ControlWorker(threading.Thread):
             level = self._same_level_targets(snap)
             if level:
                 anchor_x = float(snap.player_anchor[0])
+                # C-178：同侧优先（对侧要近 90px 以上才换边），从源头掐掉"每帧换最近怪"
+                level = self._prefer_locked_side(level, anchor_x)
                 level.sort(key=lambda m: abs(m.center[0] - anchor_x))
                 t = level[0]
                 dx = t.center[0] - anchor_x
                 if abs(dx) <= self.attack_params.front * float(self.cfg.get("approach_ratio", 3.2)):
                     # 追怪前先看虚拟围栏：怪在围栏外且已经贴边 → 不追，先回安全区
                     if not self._approach_blocked_by_fence(t, snap):
-                        self._approach(dx, snap)
+                        self._approach(dx, snap, t)
                         return
             self._patrol_step(snap)
             return
@@ -1707,7 +1824,7 @@ class ControlWorker(threading.Thread):
                 self._attack(t, dx)
                 return
             if abs(dx) <= reach * float(self.cfg.get("approach_ratio", 3.2)):
-                self._approach(dx, snap)
+                self._approach(dx, snap, t)
                 return
         self._patrol(snap)
 
@@ -1772,32 +1889,97 @@ class ControlWorker(threading.Thread):
         self._release_moves()
         self._set_state("ATTACK", f"{target.name} dx={dx:.0f}")
         want = "right" if dx >= 0 else "left"
+        # C-178：进攻击盒 = 追击完成（清锁、重新计预算）
+        _ck = getattr(self, "_chase", None)
+        if _ck is not None:
+            _ck.reach(now)
+        # 施法锁定窗内禁止反向：刚出招就转身会把技能前摇掐掉。
         if want != self.facing:
-            self._tap(want)
-            self.facing = want
-            # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要，
-            # 改成时间戳门控（30ms 内先不出招，让转身先落地）。
-            self._turn_guard_until = now + 0.03
+            if _ck is None or _ck.can_turn(now, self.facing, want):
+                self._tap(want)
+                self.facing = want
+                # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要，
+                # 改成时间戳门控（30ms 内先不出招，让转身先落地）。
+                self._turn_guard_until = now + 0.03
+            else:
+                self._turn_blocked += 1
         interval = self.human.attack_interval(float(self.cfg.get("attack_interval_sec", 0.65)))
         if now - self._last_attack >= interval and now >= getattr(self, "_turn_guard_until", 0.0):
             # C-173：攻击是高频动作，必须非阻塞（原来 press_key 会卡 50~120ms）
             self._tap_async(str(self.cfg.get("attack_key", "ctrl")))
             self._last_attack = now
+            # C-178：开施法锁定窗（纯时间戳），窗内 `_hold_dir` 不会反向
+            if _ck is not None:
+                _ck.note_attack(now)
 
-    def _approach(self, dx: float, snap: Snapshot):
+    def _approach(self, dx: float, snap: Snapshot, target: Optional[Detection] = None):
+        """追击（APPROACH）——带时间锁、预算与放弃冷却（C-178）。
+
+        真机抽搐的根因就在这里：屏幕左右各有一只怪时，最近怪每帧换边，
+        `dx` 变号 → `_hold_dir()` 折返（2 分钟 47 次换向）。
+        现在改成：方向先过 `ChaseLock`，TTL 内不因对侧新怪折返；
+        单目标追 `chase_budget_sec` 还没进攻击盒就放弃 + 该方向冷却。
+        """
+        now = time.perf_counter()
+        side = "right" if dx > 0 else "left"
+        _ck = getattr(self, "_chase", None)
+        if target is not None and _ck is not None:
+            ev = _ck.note(now, side, target.center)
+            if ev == "hold":
+                # 锁定期内：沿用锁定侧，哪怕另一侧那只"看起来更近"
+                side = _ck.side or side
+                if self._held_dir == side:
+                    self._set_state("APPROACH", f"锁 {side}（拒绝折返）")
+                    self._check_stuck(snap)
+                    return
+            if _ck.blocked(now, side):
+                # 刚放弃过这个方向 → 冷却期不再追（否则会立刻回头重追）
+                self._chase_cd_skips += 1
+                self._release_moves()
+                self._set_state("CHASE_CD", f"{side} 冷却中")
+                return
+            if _ck.expired(now):
+                s = _ck.abort(now)
+                self._release_moves()
+                self.log(f"[chase] 追击 {s} 超预算 {self.chase_budget:.1f}s 未进入攻击盒"
+                         f" → 放弃，该方向冷却 {self.chase_abort_cd*1000:.0f}ms"
+                         f"（累计 {_ck.stats['abort']} 次）")
+                self._set_state("PATROL", "chase_budget_exceeded")
+                return
         self._set_state("APPROACH", f"dx={dx:.0f}")
-        direction = "right" if dx > 0 else "left"
+        direction = side
         if self._edge_guard(snap, direction):
             self._release_moves()
             self._set_state("PATROL", "接近目标但到平台边缘")
             self._patrol(snap)
             return
-        other = "left" if direction == "right" else "right"
         self._hold_dir(direction)
         self._check_stuck(snap)
 
+    def _prefer_locked_side(self, hits: List[Detection], anchor_x: float) -> List[Detection]:
+        """C-178：同侧优先 —— 对侧目标要"明显更近"（超过 `switch_margin_px`）才换边。
+
+        这是抽搐的**第一道闸**：在目标筛选阶段就把"每帧换最近怪"抑制掉，
+        比在 `_hold_dir()` 里硬挡更自然（角色仍朝锁定侧走，只是选的怪是锁定侧的）。
+        """
+        side = getattr(self._chase, "side", None) if getattr(self, "_chase", None) else None
+        if side is None or len(hits) < 2:
+            return hits
+        same = [m for m in hits if ((m.center[0] >= anchor_x) == (side == "right"))]
+        if not same:
+            return hits
+        best_any = min(hits, key=lambda m: abs(m.center[0] - anchor_x))
+        best_same = min(same, key=lambda m: abs(m.center[0] - anchor_x))
+        if abs(best_any.center[0] - anchor_x) + getattr(self, "chase_switch_margin", 90.0) < abs(
+                best_same.center[0] - anchor_x):
+            return hits
+        return same
+
     def _patrol(self, snap: Snapshot):
         # 平台巡逻：优先用画面识别出的脚下平台区间决定方向
+        _ck = getattr(self, "_chase", None)
+        if _ck is not None:
+            _ck.idle_clear(time.perf_counter(), after=self.chase_lock_ttl)
         span = getattr(snap, "platform_span", None)
         if span and snap.player_anchor is not None:
             left, right, _y = span

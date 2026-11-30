@@ -134,8 +134,15 @@
       "runjump_lead_px": 26
     },
     "emergency_hotkey_vk": 118,
-    "target_hold_sec": 0.45,
-    "target_switch_margin_px": 40,
+    "target_hold_sec": 0.8,
+    "target_switch_margin_px": 90,
+    "combat": {
+      "chase_lock_ttl_sec": 1.0,
+      "chase_budget_sec": 2.5,
+      "chase_abort_cooldown_sec": 0.8,
+      "cast_lock_ms": 220,
+      "switch_margin_px": 90
+    },
     "mode": "patrol",
     "rope_sensor_hz": 10.0,
     "auto_switch": {

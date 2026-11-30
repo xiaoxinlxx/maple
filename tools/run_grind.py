@@ -24,6 +24,15 @@ sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
 
 import cv2
 
+# C-180：OpenCV 默认按 CPU 核数开线程（matchTemplate / resize 内部并行），
+# 会与 ONNX Runtime 的 YOLO CPU 推理抢核 —— 真机实测视觉线程 P95 从 40ms 涨到 60ms+。
+# 本项目靠"多帧流水"提吞吐，单帧不需要并行，入口统一压到 1 线程。
+try:
+    cv2.setNumThreads(1)
+    _CV_THREADS = cv2.getNumThreads()
+except Exception:
+    _CV_THREADS = -1
+
 from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
 from src.vision.tracker import MinimapTracker
@@ -120,6 +129,7 @@ def main():
 
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+    log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
     grind = dict(cfg.get("grind") or {})
     if getattr(args, "grind_mode", ""):
         grind["mode"] = args.grind_mode

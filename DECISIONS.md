@@ -2375,6 +2375,53 @@
 
 ---
 
+## D-129　战斗必须"有时间维度"：追击锁定 / 预算 / 放弃冷却 / 施法锁；小地图 X 走输入感知 Kalman
+
+- **日期**：2026-11-30
+- **背景**：`logs/grind_20261130_192740.log` 里 2 分钟 **47 次 `[human] 换向`**
+  （19:29:11 一秒内 right/left/right/left 四次）。同时 `[locate]` 在冻结/滚动接管瞬间
+  世界 X 会跳 40~200px；黄点丢失时 `world_x` 直接沿用上一帧，控制层看到"人没动"。
+- **决定一：追击方向必须有时间锁。** 原来 `_pick_target()` 只有 0.45s 位置粘性，
+  左右各一只怪时"最近怪"每帧换边 → `dx` 变号 → 折返。新增
+  `src/engine/combat_lock.py::ChaseLock`（纯时间戳，无 sleep/无 IO/无锁）：
+  - `chase_lock_ttl_sec=1.0`：锁定当前侧，期间对侧出现更近的怪也不折返；
+  - `chase_budget_sec=2.5`：单目标追击超时 → 放弃（按位置 90px 邻域判定是否换目标）；
+  - `chase_abort_cooldown_sec=0.8`：放弃后该侧冷却，避免立刻回头重追；
+  - `cast_lock_ms=220`：按出攻击后禁止反向移动（前摇不能被下一 tick 的方向翻转掐掉）。
+  另外在目标筛选阶段加 `_prefer_locked_side()`：同侧候选优先，**对侧要近 90px 以上**
+  才允许换边 —— 这比"已经按住方向了再硬挡"更自然（角色仍朝锁定侧走，只是打的怪在锁定侧）。
+- **决定二：小地图 world_x 走 1D 输入感知 Kalman。** 新增 `src/vision/x_kalman.py`
+  （标量常速 KF，[x,v] 两状态，无 numpy 依赖，单次 <5µs）。三条语义：
+  1. 有测量 → 正常融合；**>300px 跳变按传送/滚动接管直接吸附**（不当噪声）；
+  2. 无测量（黄点整帧丢失）→ 按 `dir_cmd`（控制线程写入 VisionWorker 的 ±1/0）做
+     速度先验外推，位移硬上限 `speed × max_extrap_sec`，标记 `kf_extrap`；
+  3. 爬绳且 `|测量值 − rope.x| ≤ 26px` → `world_x` 吸附到绳位。
+     **判据用测量值而不是滤波值**：滤波有惯性，先平滑再判断会让吸附晚好几帧。
+  **只改 world_x**，`world_y` / `platform_id` 一律保持定位器原结论 —— 平台判定完全
+  依赖 y（D-126），Kalman 不许插手。外推结果 `matched` 恒为 False，所以
+  `_world_fence()` / `_edge_guard()` 不会被外推坐标驱动（这是安全边界，不能"顺手"改掉）。
+- **决定三：缩放取整统一 Half-Up；OpenCV 单线程。** `round()` 是 banker's rounding，
+  `.5` 边界向下取整（`round(130.5)=130`，Half-Up 应为 131），1.1×~1.5× 缩放下模板
+  尺寸差 1px 会削平 NCC 峰值 → 统一 `half_up(x)=int(math.floor(x+0.5))`。
+  `cv2.setNumThreads(1)` 在入口与 `VisionWorker.__init__` 各调一次（幂等）：OpenCV 默认
+  按核数并行 `matchTemplate/resize`，与 ONNX YOLO CPU 推理抢核，真机视觉 P95 涨 20ms+。
+  本项目靠多帧流水提吞吐，单帧不需要并行。
+- **验证**：新增 `tools/test_combat_kalman.py` **53 项**全绿 —— 端到端"左右同时有怪"
+  锁定后 **2 次换向 / 3s**，不锁定 **40 次**（降 95%）；预算 2.5s 准时放弃 + 0.8s 冷却；
+  施法窗内 `_hold_dir("left")` 被拒；KF 噪声 RMSE **55.8→27.5**；丢失 0.1s 顺向推进
+  5.6px、长时间丢失 65.6px（<上限）；爬绳 712→720；`half_up(130.5)=131`。既有
+  `test_perf_paths`(37)、`test_platform_resolve`(18)、`test_anchor_locate`(27)、
+  `test_scrolled_match`(17)、`test_locate_watchdog`(12)、`test_path_fsm_downjump`(4 场景)、
+  `test_patrol_recover_sim`、`test_bounds_fence_sim`(18)、`test_path_fsm_sim`、
+  `test_down_jump_sim` 全绿。本轮新代码 **0 处 `time.sleep`**。
+- **仍未解**：① `cast_lock_ms=220` 是按雷霆法师前摇估的，**要真机看会不会漏打**
+  （太短=前摇丢失，太长=怪物近身时反应慢）；② TTL/预算 是按本图怪密度定的，
+  怪特别密的地图可能"锁错向"1s，需要多图标定；③ Kalman 的 `walk_speed_px_s=110`
+  是估计值，实际与 `movement_speed_percent` 有关，未按角色移速标定；
+  ④ 爬绳吸附只在离线构造上验证过，真机爬绳时 rope.x 的精度取决于 `RopeClimber`。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

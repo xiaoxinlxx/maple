@@ -137,6 +137,15 @@
   "按宽度定标 + 纵向滑动"；合成图实测 `score=1.00`、`world_x 712 vs 712`。真实渲染未验。
 - **全图切层（D-128 / C-175）**：`auto_switch` 之前**只解析没实现**，现已落地
   （静默 idle → 轮转选层 → `start_path`）。`config.json` 默认 `enabled=false`，要测 map 模式先打开。
+- **战斗防抖（D-129 / C-178）**：真机 2 分钟 47 次 `[human] 换向`（一秒内 right/left/right/left
+  四次）。根因是目标选择没有时间维度 —— 左右各一只怪时"最近怪"每帧换边 → `dx` 变号 → 折返；
+  出招后又立刻被反向移动打断。新增 `ChaseLock`（TTL 1.0s 锁侧 / 预算 2.5s 放弃 / 0.8s 冷却 /
+  220ms 施法锁）+ 目标筛选阶段"同侧优先"（对侧要近 90px 才换边）。离线端到端：锁定后
+  **2 次换向/3s**，不锁定 **40 次**。**真机换向频次待验**。
+- **小地图 Kalman + Half-Up（D-129 / C-179 / C-180）**：`world_x` 走 1D 输入感知 Kalman
+  （丢失时按 `cmd_dir` 外推、>300px 跳变直接吸附、爬绳吸附到绳位 26px）；缩放取整统一
+  Half-Up（修 1.1×~1.5× 差 1px 的模板偏置）；入口 `cv2.setNumThreads(1)` 避免与 YOLO 抢核。
+  离线 RMSE 55.8→27.5。**`cast_lock_ms=220` / `walk_speed_px_s=110` 都是估计值，待真机标定**。
 - 基线数字：60s 平台巡逻 = 1941 帧 / 32.3fps / 动作 145 / 0 掉层（C-161）；
   #6 定点 150s = 4433 帧 / 29.6fps / 定位失败 0 / 动作 285 / 落地后 73s 零掉层（C-164）；
   patrol 80s = 2226 帧 / 定位失败 0 / 动作 490（C-165，冻结触发 2 次）。
@@ -180,7 +189,50 @@
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
 
-### 本轮验收（C-173~C-177 / D-128）：性能尖峰 + 慢路径 + 全图切层
+### 本轮验收（C-178~C-180 / D-129）：战斗防抖 + Kalman + Half-Up
+
+先确认游戏窗口**没有最小化**（`IsIconic=1` 时抓不到画面，所有验证都是空的）：
+
+```powershell
+.venv\Scripts\python.exe tools\whereami.py --target 6
+```
+
+**A. 战斗防抖（目标：`[human] 换向` ≤3 次/10s，基线 47 次/2min）**
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 6 --grind-mode patrol --seconds 180 --debug-video
+```
+- 期望 `[control] tick ... 换向被挡=N  lock=? switch=? abort=? cd=? cast=? reach=?`
+  - `lock`（hold）应当明显 >0 —— 说明"对侧新怪想折返"被锁住了
+  - `cast`（施法锁挡下的换向）在持续打怪时应当 >0
+- 期望 `[human] 换向` 总数相比基线（47 次/2min）**下降 60% 以上**
+- 期望偶尔出现 `[chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃…`（怪在打不到的位置时）
+- **失败特征**：`换向被挡` 一直为 0 且换向仍频繁 → 说明 `_approach()` 没进锁分支
+  （检查 `config.json` 的 `grind.combat` 是否被覆盖成 0）；`abort` 频繁（>3 次/分钟）→
+  预算 2.5s 太短或攻击盒太小，先看 `[state] ATTACK/APPROACH` 的 dx 分布再调
+
+**B. Kalman / 爬绳吸附**
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 6 --seconds 120 --debug-video
+```
+- 启动日志应有 `[init] OpenCV 线程数 = 1`（C-180）
+- 黄点偶发丢失时 `world_x` 应当"顺着人物朝向缓慢推进"而不是完全冻结；
+  日志里 `[locate] 滚动匹配试探` 之后若出现 `degraded=kf_extrap` 即外推生效
+- 爬绳时 `world_x` 应当稳定在绳位（吸附半径 26px），不再随滤镜抖动 ±40px
+- **失败特征**：`world_x` 在黄点丢失期间**倒退** → `cmd_dir` 没写进去
+  （检查 `_publish_cmd_dir()` 是否被 `_hold_dir` 调用；`vision.cmd_dir` 应为 ±1/0）
+
+**C. 回归（离线，改完代码先跑这个）**
+```powershell
+.venv\Scripts\python.exe tools\test_combat_kalman.py        # 53 项（新增）
+.venv\Scripts\python.exe tools\test_perf_paths.py           # 37
+.venv\Scripts\python.exe tools\test_platform_resolve.py     # 18
+.venv\Scripts\python.exe tools\test_path_fsm_downjump.py    # 4 场景
+.venv\Scripts\python.exe tools\test_anchor_locate.py        # 27
+.venv\Scripts\python.exe tools\test_scrolled_match.py       # 17
+.venv\Scripts\python.exe tools\test_locate_watchdog.py      # 12
+```
+
+### 上轮验收（C-173~C-177 / D-128）：性能尖峰 + 慢路径 + 全图切层
 
 先确认游戏窗口**没有最小化**（`IsIconic=1` 时抓不到画面，所有验证都是空的）：
 

@@ -18,11 +18,14 @@ from __future__ import annotations
 
 import math
 import base64
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
+
+from src.vision.x_kalman import XKalman
 
 DEFAULT_PAD_PX = 12
 DEFAULT_MIN_SCORE = 0.55
@@ -46,6 +49,21 @@ FOOT_OFFSET_PX = 45.0       # 黄点(身体中心) 与脚下站立面的固定�
 SCALE_CANDIDATES = (1.0, 1.05, 1.08, 1.12, 1.16, 1.20, 0.95, 0.90, 1.25)
 
 
+def half_up(v: float) -> int:
+    """标准 Half-Up 取整（C-179）。
+
+    为什么不用内置 `round()`：Python 用 banker's rounding，
+    `round(2.5) = 2`、`round(1.5 * 116) = 174`（1.5×116 = 174.0 不涉及），
+    但在 1.12× 这类倍率上 `round(116 * 1.125) = round(130.5) = 130`，
+    而四舍五入应为 131 —— 差 1px 会让模板在亚像素边界上整体偏移，
+    NCC 峰值被削平（实测 1.5x 附近分数掉 0.03~0.05）。
+
+    `int(math.floor(v + 0.5))` 对正负号都按"远离零"的直觉取整，
+    且与 `cv2.resize` 的尺寸语义一致。
+    """
+    return int(math.floor(float(v) + 0.5))
+
+
 @dataclass
 class LocateResult:
     matched: bool
@@ -61,6 +79,7 @@ class LocateResult:
                                # 越小越歧义；没有其它候选时等于自身分数
     hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
     scale: float = 1.0         # 滚动匹配命中的缩放倍率（与 offset 一起可回灌给 locate()）
+    kf_state: str = ""         # C-179：Kalman 处理结果 meas / extrap / snap / stale
 
 
 @dataclass
@@ -232,6 +251,9 @@ class MinimapLocator:
         graph: Any,
         pad_px: int = DEFAULT_PAD_PX,
         min_score: float = DEFAULT_MIN_SCORE,
+        kf_enabled: bool = True,
+        walk_speed_px_s: float = 110.0,
+        rope_snap_px: float = 26.0,
     ) -> None:
         self.graph = graph
         self.pad_px = int(pad_px)
@@ -244,6 +266,13 @@ class MinimapLocator:
         self._last_offset: Optional[Tuple[float, float]] = None
         self._meta = (getattr(graph, "minimap_meta", None) or {})
         self._prepare_canvas()
+        # ---- C-179：1D 输入感知 Kalman（world_x）----
+        # 只做"横向平滑 + 短时外推 + 爬绳吸附"，不参与平台判定（y 不动）。
+        self.kf_enabled = bool(kf_enabled)
+        self.rope_snap_px = max(1.0, float(rope_snap_px))
+        self._kf = XKalman(walk_speed_px_s=walk_speed_px_s) if self.kf_enabled else None
+        self.kf_snaps = 0
+        self.kf_extrap = 0
 
     # ---------- canvas 准备 ----------
     def _prepare_canvas(self) -> None:
@@ -390,7 +419,7 @@ class MinimapLocator:
         # → cands 为空 → 静默返回 None（冻结后永远接管不了）。
         # 改成 max(...)：竖版自动转成"按宽度定标 + 纵向滑动"。世界坐标换算与
         # 缩放比无关（sc 只是统一比例），所以公式不用动。
-        # 末尾 ×1.005 是舍入余量：否则 k=1.0 时 round(116.0)=116 刚好卡在边界，
+        # 末尾 ×1.005 是舍入余量：否则 k=1.0 时 half_up(116.0)=116 刚好卡在边界，
         # 某个方向上差 1px 就会把主倍率也 skip 掉。
         base = max(bh / float(ch), bw / float(cw)) * 1.005
         self._scrolled_axis = "y" if (bw / float(cw)) > (bh / float(ch)) else "x"
@@ -401,7 +430,7 @@ class MinimapLocator:
         obs_edge = _edge_map(obs_gray) if edge is not None else None
         for k in (1.0, 0.95, 1.05, 0.9, 1.1, 0.85, 1.15):
             sc = base * k
-            tw, th = int(round(cw * sc)), int(round(ch * sc))
+            tw, th = half_up(cw * sc), half_up(ch * sc)
             if tw < bw or th < bh:
                 continue
             interp = cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR
@@ -532,6 +561,63 @@ class MinimapLocator:
                                               prefer_pid=getattr(self, "_last_pid", None))
         self._last_pid = pid if pid is not None else getattr(self, "_last_pid", None)
         return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason)
+
+    # ---------- Kalman 平滑 / 爬绳吸附（C-179） ----------
+    def filter_world_x(self, loc: Optional[LocateResult], now: Optional[float] = None,
+                       dir_cmd: int = 0, climbing: bool = False,
+                       rope_x: Optional[float] = None) -> Optional[LocateResult]:
+        """对定位结果做 1D 输入感知 Kalman 平滑 / 短时外推 / 爬绳吸附（原地修改）。
+
+        - `matched=True`：正常融合；>300px 的跳变按"传送/滚动接管"直接吸附；
+        - `matched=False`：**不再原样返回上一帧**（上层会以为人没动），
+          按 `dir_cmd` 速度先验外推 `max_extrap_sec` 内的位移，并在
+          `degraded_reason` 里标 `kf_extrap` 供上层降级判定；
+        - `climbing=True` 且给了 `rope_x`：横向误差 ≤ `rope_snap_px` 时把
+          world_x 吸附到绳位（爬绳时横向不该有几百像素的抖动）。
+
+        只改 `world_x`，`world_y` / `platform_id` 保持定位器原始结论 ——
+        平台判定完全依赖 y，Kalman 不该插手（D-126）。
+        """
+        if loc is None or self._kf is None:
+            return loc
+        now = time.perf_counter() if now is None else float(now)
+        meas = float(loc.world_x) if getattr(loc, "matched", False) else None
+        x = self._kf.step(now, meas, int(dir_cmd or 0))
+        if x is None:
+            return loc
+        loc.world_x = float(x)
+        loc.kf_state = self._kf.last_state
+        if meas is None and self._kf.last_state == "extrap":
+            self.kf_extrap += 1
+            r = loc.degraded_reason or ""
+            if "kf_extrap" not in r:
+                loc.degraded_reason = (r + ";kf_extrap") if r else "kf_extrap"
+        # ---- 爬绳吸附：横向误差小就钉在绳位上 ----
+        # 判据用**本帧测量值**（而不是滤波后的值）：滤波有惯性，先平滑再判断会
+        # 让吸附晚好几帧；爬绳时"脚下就是那根绳"是强先验，按观测判定更可靠。
+        if climbing and rope_x is not None:
+            try:
+                rx = float(rope_x)
+            except (TypeError, ValueError):
+                rx = None
+            if rx is not None:
+                base_x = float(meas if meas is not None else loc.world_x)
+                if abs(base_x - rx) <= self.rope_snap_px:
+                    loc.world_x = self._kf.snap_to(rx)
+                    loc.kf_state = "snap"
+                    self.kf_snaps += 1
+        return loc
+
+    def extrapolate_x(self, now: float, dir_cmd: int = 0) -> Optional[float]:
+        """只做外推（黄点整帧丢失、没有 LocateResult 时用），返回世界 X 或 None。"""
+        if self._kf is None:
+            return None
+        return self._kf.extrapolate(float(now), int(dir_cmd or 0))
+
+    def kf_reset(self) -> None:
+        """切图/回城/世界坐标重置时清滤波状态（避免用旧速度外推）。"""
+        if self._kf is not None:
+            self._kf.reset()
 
     # ---------- 匹配 ----------
     def _scaled_padded(self, scale: float) -> Optional[np.ndarray]:
