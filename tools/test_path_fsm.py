@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--target", type=int, default=23)
     ap.add_argument("--seconds", type=float, default=120.0)
     ap.add_argument("--hz", type=float, default=40.0)
+    ap.add_argument("--preview", action="store_true", help="实时调试小窗（旁观）")
+    ap.add_argument("--debug-video", default="", help="带标注录像 mp4 路径")
     args = ap.parse_args()
 
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
@@ -77,6 +79,16 @@ def main():
     blocked = set()
     for lid in (cfg.get("blocked_ladder_ids") or []):
         blocked.add(int(lid))
+    viewer = None
+    if args.preview or args.debug_video:
+        from src.vision.debug_overlay import DebugViewer
+        vpath = args.debug_video or None
+        if vpath and not vpath.endswith(".mp4"):
+            vpath = vpath + ".mp4" if os.path.isabs(vpath) else os.path.join(
+                ROOT, "logs", time.strftime("pathfsm_debug_%Y%m%d_%H%M%S.mp4"))
+        viewer = DebugViewer(preview=bool(args.preview), video_path=vpath, scale=0.55, log=print)
+        viewer.start()
+
     fsm = PathFSM(graph, rc, world, log=print, run_log=rl,
                   map_probe=lambda: detect_map_id(cap.capture_frame()),
                   blocked_edges=blocked)
@@ -96,12 +108,26 @@ def main():
             ticks.append((time.perf_counter() - t0) * 1000)
             if fsm.done:
                 break
+            if viewer is not None:
+                try:
+                    _f = cap.capture_frame()
+                    _snap = rc.__dict__.get("_last_snap")
+                    _extra = {"target_pid": args.target}
+                    if fsm.edge is not None:
+                        _extra["patrol_target"] = getattr(fsm.edge, "trigger_x", None)
+                    viewer.submit(_f, _snap, fsm.state, fsm,
+                                  list(getattr(drv, "active_keys", {}) or {}),
+                                  1.0 / max(1e-3, period), _extra)
+                except Exception:
+                    pass
             rest = period - (time.perf_counter() - t0)
             if rest > 0:
                 time.sleep(rest)
         if not fsm.done:
             fsm.abort("测试到时长上限")
     finally:
+        if viewer is not None:
+            viewer.stop()
         drv.release_all_keys(); cap.release(); drv.close(); rl.close()
 
     if ticks:

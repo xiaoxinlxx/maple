@@ -50,6 +50,14 @@ class PathFSM:
     WALK_TIMEOUT = 12.0           # 单段走位超时
     # 跳跃
     JUMP_SETTLE = 0.16            # 起跳前停稳
+    # ---- DOWN_JUMP 专用（参考 motion_controller.down_jump: down≈109ms / jump≈124ms）----
+    DJ_DOWN_PRE = 0.115           # down 预压（确保进入趴下姿态）
+    DJ_JUMP_HOLD = 0.105          # 跳键按住
+    DJ_RELEASE_GAP = 0.015        # 松 jump 后多久松 down
+    DJ_CONFIRM_WIN = 0.30         # 下落确认窗口
+    DJ_FALL_DY = 30.0             # 世界 Y 增大超过此值视为已穿台
+    DJ_MAX_RETRY = 2              # 漏跳补试次数
+    DJ_RETRY_GAP = 0.08           # 补试前的全松缓冲
     JUMP_HOLD = 0.085             # 跳键按住
     JUMP_AIR = 0.18               # 空中保持方向
     JUMP_VERIFY = 0.55            # 落地观察
@@ -93,6 +101,11 @@ class PathFSM:
         self._jump_stage = 0
         self._jump_at = 0.0
         self._jump_aim: Optional[str] = None
+        self._dj_stage = 0
+        self._dj_at = 0.0
+        self._dj_y0: Optional[float] = None
+        self._dj_confirm_until = 0.0
+        self._dj_retry = 0
         self._map_id0 = None
         self._world_cache = None
         self._world_at = 0.0
@@ -206,12 +219,16 @@ class PathFSM:
         self.log(f"[pathfsm] 中止 {why}")
 
     def _release_all(self):
-        for k in ("left", "right", "up", "space"):
+        # 必须包含 down 与 jump_key：否则 DOWN_JUMP 失败/中止时 down 会粘住（角色一直趴在地上）
+        keys = ["left", "right", "up", "down",
+                getattr(self.rc, "jump_key", "space"), "space", "alt"]
+        for k in dict.fromkeys(keys):
             try:
                 self.rc.drv.key_up(k)
             except Exception:
                 pass
         self._walk_dir = None
+        self._jump_aim = None
 
     # ---------------- 主 tick ----------------
     def tick(self, now: Optional[float] = None):
@@ -321,6 +338,8 @@ class PathFSM:
             if act.startswith("JUMP_CLIMB"):
                 self._start_climb(now)
             else:
+                self._dj_stage = 0
+                self._dj_retry = 0
                 self._goto("JUMP", now)
                 self._jump_stage = 0
             return
@@ -392,7 +411,11 @@ class PathFSM:
 
     # ---------------- JUMP ----------------
     def _tick_jump(self, now: float):
+        """非阻塞跳跃时序。`DOWN_JUMP` 单独一套（参考 motion_controller.down_jump）。"""
         act = str(getattr(self.edge, "action", ""))
+        if act == "DOWN_JUMP":
+            self._tick_down_jump(now)
+            return
         aim = None
         if act == "JUMP_LEFT":
             aim = "left"
@@ -409,8 +432,6 @@ class PathFSM:
             if aim:
                 self.rc.drv.key_down(aim)
                 self._jump_aim = aim
-            if act == "DOWN_JUMP":
-                self.rc.drv.key_down("down")
             self._jump_at = now + 0.06
             self._jump_stage = 2
             return
@@ -434,13 +455,79 @@ class PathFSM:
             if self._jump_aim:
                 self.rc.drv.key_up(self._jump_aim)
                 self._jump_aim = None
-            if act == "DOWN_JUMP":
-                self.rc.drv.key_up("down")
             self._jump_at = now + self.JUMP_VERIFY
             self._jump_stage = 5
             return
         if now >= self._jump_at:
             self._goto("VERIFY", now)
+
+    # ---- DOWN_JUMP：down 预压 → jump → 松 jump → 少量后松 down → 下落确认 ----
+    def _tick_down_jump(self, now: float):
+        stage = self._dj_stage
+        if stage == 0:                                   # 停稳
+            self._release_all()
+            wp = self._world()
+            self._dj_y0 = None if wp is None else float(wp[1])
+            self._dj_at = now + self.JUMP_SETTLE
+            self._dj_stage = 1
+            self.log(f"[pathfsm] DOWN_JUMP 起手（y0={self._dj_y0}）")
+            return
+        if stage == 1:                                   # 按 down 预压
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_down("down")
+            self._dj_at = now + self.DJ_DOWN_PRE
+            self._dj_stage = 2
+            return
+        if stage == 2:                                   # 按跳
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_down(self.rc.jump_key)
+            self._dj_at = now + self.DJ_JUMP_HOLD
+            self._dj_stage = 3
+            return
+        if stage == 3:                                   # 松跳（down 再留一点）
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_up(self.rc.jump_key)
+            self._dj_at = now + self.DJ_RELEASE_GAP
+            self._dj_stage = 4
+            return
+        if stage == 4:                                   # 松 down → 进入确认窗口
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_up("down")
+            self._dj_confirm_until = now + self.DJ_CONFIRM_WIN
+            self._dj_stage = 5
+            return
+        if stage == 5:                                   # 下落确认
+            wp = self._world()
+            y = None if wp is None else float(wp[1])
+            if (y is not None and self._dj_y0 is not None
+                    and (y - self._dj_y0) > self.DJ_FALL_DY):
+                self.log(f"[pathfsm] DOWN_JUMP 已穿台 y {self._dj_y0:.0f}→{y:.0f}"
+                         f"（+{y - self._dj_y0:.0f}px）→ VERIFY")
+                self._goto("VERIFY", now)
+                return
+            if now >= self._dj_confirm_until:
+                if getattr(self, "_dj_retry", 0) < self.DJ_MAX_RETRY:
+                    self._dj_retry = getattr(self, "_dj_retry", 0) + 1
+                    self._release_all()
+                    self.log(f"[pathfsm] DOWN_JUMP 未下落（y0={self._dj_y0} y={y}）"
+                             f"→ 补跳第 {self._dj_retry} 次（全松 {int(self.DJ_RETRY_GAP*1000)}ms 后重发）")
+                    self._dj_at = now + self.DJ_RETRY_GAP
+                    self._dj_stage = 6
+                    return
+                self.log(f"[pathfsm] DOWN_JUMP 连续 {self.DJ_MAX_RETRY} 次未下落 → 判失败")
+                self._release_all()
+                self._goto("VERIFY", now)
+                return
+            return
+        if stage == 6:                                   # 补跳缓冲结束 → 重跑整套时序
+            if now < self._dj_at:
+                return
+            self._dj_stage = 0
+            self._tick_down_jump(now)
 
     # ---------------- VERIFY ----------------
     def _tick_verify(self, now: float):

@@ -1852,6 +1852,38 @@
   回位流程刚开始（已开始爬梯）就被中断，因此"最终是否回到 #6"尚未验证。
 - **状态**：掉层回位链路真机通过（端到端回到原平台待复核）
 
+## D-117 可视化调试（--preview/--debug-video）+ DOWN_JUMP 非阻塞修复
+
+- **日期**：2026-11-30
+- **A. 可视化调试**（新增 `src/vision/debug_overlay.py`）
+  - `draw_debug()` 在 **frame.copy()** 上绘制（实测原帧未被修改），内容包括：
+    左上 HUD（state / fps / platform / target / world / hp·mp / PATH 状态与当前边 / 按住的键）、
+    玩家脚底十字、平台边界竖线、虚拟围栏线、巡逻目标线、YOLO 框与置信度、攻击盒、目标连线；
+  - `DebugViewer` 把"绘制 + 缩放 + imshow + VideoWriter"全部放进**独立线程（18 FPS）**；
+    主循环只调 `submit()`（队列满即丢帧，绝不阻塞）；窗口标题带 `[旁观]` 提示；
+  - `run_grind.py` / `test_path_fsm.py` 新增 `--preview`、`--debug-video`（默认关闭 = 零开销）；
+  - 实测：`draw_debug` 单帧 **2.76ms**（1366×768，缩放 0.55 后 751×422）。
+- **B. DOWN_JUMP 修复**（`src/engine/path_fsm.py`）
+  1. **`_release_all()` 补全**：释放 `left/right/up/**down**/jump_key/space/alt`
+     —— 之前只硬编码 4 个键，`DOWN_JUMP` 失败时 **down 粘住 → 角色一直趴地**；
+  2. **专用非阻塞时序**（参考 `motion_controller.down_jump`）：停稳 0.16s → down 预压 **0.115s** →
+     跳键 **0.105s** → 松跳 → **0.015s 后松 down**（不再沿用普通跳的 0.18s）；
+  3. **下落确认 + 自动补跳**：按下前记 `y0`；松 down 后 **0.30s 窗口**内若 `Δy > 30px` 判穿台；
+     否则全松 **0.08s** 后自动重发整套时序，最多 **2 次**，仍失败才判该边失败；
+  4. 日志：`DOWN_JUMP 起手（y0=…）` / `已穿台 y a→b` / `未下落→补跳第 N 次`。
+- **离屏仿真验证**（`tools/test_down_jump_sim.py`，无需游戏）：
+  ```
+  结果: ok=True 边完成=1 尝试次数=2 落地=True      ← 首次故意失败，自动补跳后成功
+  tick: 次数=25 均值=0.036ms P95=0.088ms 最大=0.093ms
+  _release_all 释放 down=True jump_key=True
+  判定: 通过
+  ```
+- **真机 10 次验收**：工具已就绪 `tools/test_down_jump.py`（自动挑当前平台可用的 DOWN_JUMP 边，
+  每轮"回起点 → 下跳 → 校验落点"），**但游戏窗口当前处于最小化（`iconic=1`，rect 160×28），
+  且进程提权导致无法用 ShowWindow/SetWindowPos 还原**（`find_game_window()` 返回 None）。
+  需所有者手动还原窗口后再跑。
+- **状态**：A 完成并验证；B 逻辑完成 + 仿真通过，真机 10 次待窗口还原
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

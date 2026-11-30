@@ -164,6 +164,8 @@
 | C-153 | **拟人化巡逻 + 掉层非阻塞回位**：修 `blocked_blocked→blocked_ladder_ids`；`home_pid` 改为连续稳定 0.5s 才锁；`_recover_step` 重写为 0.35s 防抖 + `start_path(home_pid)` + 2s 冷却/3 次失败回退视口兜底，**删除全部 `time.sleep`**；顺带修 `snap.world_x` 真值判断在 x≈0 时误判的 bug。`_patrol_step` 重写：归一化目标点、换向间隙（turn_gap 时间戳）、起步反应延迟、偏态随机（trunc_gauss/lognormal）、DWELL 转身观望、长距离偶发短跳 | D-115 | 2026-11-30 |
 | C-154 | **验证**：离屏仿真 `test_patrol_recover_sim.py` **通过**（home=1、换向 33ms、RECOVER 356ms、start_path→1、tick 0.062ms/P95 0.117ms）；真机 45s：31.7fps、换向 6 次（34~61ms）、home 锁定正常、无崩溃。掉层端到端验收脚本 `test_recover_live.py` 已就绪，但**平台 #1 是最底层推不下去**，需在 #6/#12 上跑 | D-115 | 2026-11-30 |
 | C-155 | **掉层回位真机验收通过**：在 #6 人为下跳到 #3 → 日志 `巡逻平台锁定 = #6（pid_now=6 vision=1）` → `平台 #3 ≠ #6 → PathFSM 回位` → `规划 #3→#6：JUMP_CLIMB_LADDER_UP` → 爬梯启动。连带修 5 个 bug：`_world_fn` 初值 None 致平台永远回退视觉、`_snapshot_world()` 方法缺失、`_climber` 需惰性构造、`platform_of` 重叠平台歧义（改取跨度最大）、视觉小地图快路径错偏移加一致性护栏。待确认：本次 run_grind 在 16s 自行结束（无异常），端到端回到 #6 未验证 | D-116 | 2026-11-30 |
+| C-156 | **可视化调试**：新增 `src/vision/debug_overlay.py`（`draw_debug` 只画副本，实测原帧未变；`DebugViewer` 独立线程 18FPS，主循环仅 `submit()` 非阻塞丢帧）；`run_grind.py`/`test_path_fsm.py` 加 `--preview`、`--debug-video`（默认零开销）；绘制耗时 2.76ms/帧 | D-117 | 2026-11-30 |
+| C-157 | **DOWN_JUMP 修复**：`_release_all` 补 `down`/jump_key（修粘键趴地）；专用时序 down 0.115s→jump 0.105s→间隔 0.015s 松 down；下落确认 0.30s（Δy>30px）+ 失败全松 0.08s 自动补跳（最多 2 次）+ 日志。离屏仿真 **通过**（首次失败→补跳→成功，tick 0.036ms）；真机 10 次工具 `test_down_jump.py` 就绪，**游戏窗口最小化且无法程序还原**，待手动还原后执行 | D-117 | 2026-11-30 |
 
 ---
 

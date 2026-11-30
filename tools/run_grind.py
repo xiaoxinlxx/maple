@@ -87,6 +87,9 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
                     help="foreground=SendInput（推荐，需要窗口可聚焦）；background=PostMessage")
+    ap.add_argument("--preview", action="store_true", help="弹出实时调试小窗（旁观，不抢焦点）")
+    ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
+    ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
     ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
                     help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
@@ -217,6 +220,20 @@ def main():
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
                           log=log, graph=graph)
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    _viewer = None
+    if args.preview or args.debug_video:
+        from src.vision.debug_overlay import DebugViewer
+        from src.core.run_logger import RunLogger  # noqa: F401  (仅确保依赖可用)
+        import time as _t
+        vpath = args.debug_video
+        if vpath and not os.path.isabs(vpath) and not vpath.endswith(".mp4"):
+            vpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logs",
+                                 _t.strftime("debug_%Y%m%d_%H%M%S.mp4"))
+        elif vpath and not vpath.endswith(".mp4"):
+            vpath = vpath + ".mp4"
+        _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
+                              scale=float(args.debug_scale), log=log)
+        _viewer.start()
 
     vision.start()
     control.start()
@@ -224,7 +241,24 @@ def main():
     samples = []
     try:
         while time.time() - t0 < args.seconds and control.is_alive():
-            time.sleep(0.5)
+            time.sleep(0.05)
+            if _viewer is not None:
+                try:
+                    _snap = vision.snapshot()
+                    _cap = getattr(vision, "cap", None)
+                    _frame = _cap.capture_frame() if _cap is not None else None
+                    _held = list(getattr(driver, "active_keys", {}) or {})
+                    _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
+                    _extra = {}
+                    try:
+                        _extra["attack_box"] = getattr(control, "last_box", None)
+                        _extra["target_pid"] = getattr(control, "home_pid", None)
+                    except Exception:
+                        pass
+                    _viewer.submit(_frame, _snap, getattr(control, "state", ""),
+                                   getattr(control, "path_fsm", None), _held, _fps, _extra)
+                except Exception:
+                    pass
             s = vision.snapshot()
             if s.dot_norm != (0.0, 0.0):
                 samples.append((round(time.time() - t0, 1), round(s.dot_norm[0], 4),
@@ -232,6 +266,8 @@ def main():
     except KeyboardInterrupt:
         log("[停止] Ctrl+C")
     finally:
+        if _viewer is not None:
+            _viewer.stop()
         control.stop()
         vision.stop()
         control.join(timeout=2)
