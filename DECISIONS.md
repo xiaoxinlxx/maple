@@ -1922,6 +1922,27 @@
   → 巡逻模式在单平台内**稳定运行、无掉层、无 RECOVER**，攻击/接近占比 74%（38+36 次状态切换）。
 - **状态**：生效
 
+## D-119 运行日志入库 + 测试默认开预览窗（不抢焦点）
+
+- **日期**：2026-11-30
+- **日志入库**：`.gitignore` 从"忽略整个 `logs/`"改为：
+  ```
+  logs/*
+  !logs/.gitkeep
+  !logs/*.log
+  !logs/*.jsonl
+  logs/*.mp4     # 录像体积大，不入库
+  logs/*.png
+  ```
+  首次入库 **259 个文件**（122 个 `.log` + 136 个 `.jsonl`，合计约 0.75MB；录像 7.4MB 仍排除）。
+- **预览窗不抢焦点**：`DebugViewer` 首次 `imshow` 后调用 `_make_nonfocus()`，
+  给窗口加 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` 并用 `SWP_NOACTIVATE` 重定位，
+  避免 OpenCV 窗口抢焦点导致 `Interception` 前台发键失效。
+- **实测（45s，`--preview --grind-mode patrol`）**：可视化线程 **442 帧 / 丢帧 0**，
+  同时 ATTACK 23、APPROACH 21、动作 101、30.8fps —— **预览与按键互不干扰**。
+- **规则固化**：`AGENTS.md` 新增第 9/10 条（真机测试默认 `--preview`；日志随代码同步上游）。
+- **状态**：生效
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

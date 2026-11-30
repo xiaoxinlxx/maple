@@ -40,6 +40,10 @@
    本机 `git push` 被网络阻断，同步走 REST Git Data API；脚本默认**增量**（只传改动文件），
    token 存在 `.secrets/github_token`（已 gitignore）。未同步的收尾不算完成。
 8. 收尾给出一行"下一步建议"，只给一条，不要罗列菜单。
+9. **真机测试一律带预览窗**：跑 `run_grind.py` / `test_path_fsm.py` / `test_down_jump.py` 时默认加
+   `--preview`（旁观小窗，已设 `WS_EX_NOACTIVATE` 不抢焦点），便于所有者实时观察。
+10. **运行日志进版本库**：`logs/*.log` 与 `logs/*.jsonl` 纳入仓库（`logs/*.mp4`、`logs/*.png` 仍排除），
+    每次同步随代码一起上传。
 
 ### 2.1 重要工作的判定（满足任一即需同步四件套）
 

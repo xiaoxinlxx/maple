@@ -167,6 +167,7 @@
 | C-156 | **可视化调试**：新增 `src/vision/debug_overlay.py`（`draw_debug` 只画副本，实测原帧未变；`DebugViewer` 独立线程 18FPS，主循环仅 `submit()` 非阻塞丢帧）；`run_grind.py`/`test_path_fsm.py` 加 `--preview`、`--debug-video`（默认零开销）；绘制耗时 2.76ms/帧 | D-117 | 2026-11-30 |
 | C-157 | **DOWN_JUMP 修复**：`_release_all` 补 `down`/jump_key（修粘键趴地）；专用时序 down 0.115s→jump 0.105s→间隔 0.015s 松 down；下落确认 0.30s（Δy>30px）+ 失败全松 0.08s 自动补跳（最多 2 次）+ 日志。离屏仿真 **通过**（首次失败→补跳→成功，tick 0.036ms）；**真机 10 次：100%（10/10）一次穿台**，平均 4.3s/轮（含爬回起点），未触发补跳；`--debug-video` 实测输出 205 帧 750×422 mp4 | D-117 | 2026-11-30 |
 | C-158 | **两种打怪模式显式化 + 巡逻基线**：新增 `grind.mode = patrol|map`（`map` 才启用 `auto_switch` 跨层），CLI `--grind-mode`。踩坑：`--mode` 会被 argparse 当成 `--model` 缩写并**吞掉权重路径** → 整局不打怪；已改名修复。平台巡逻 60s（#1）：ATTACK 38 / APPROACH 36 / POSITION 6 / DWELL 2 / **RECOVER 0 / FENCE 0**、换向间隙 34~51ms、32.6fps、loop 22.9ms，全程未掉层 | D-118 | 2026-11-30 |
+| C-159 | **日志入库 + 预览默认开**：`.gitignore` 放行 `logs/*.log`、`logs/*.jsonl`（mp4/png 仍排除），首次入库 259 个日志文件；预览窗加 `WS_EX_NOACTIVATE` 不抢焦点；45s 实测可视化 442 帧/丢帧 0，同时 ATTACK 23、动作 101、30.8fps，预览与 Interception 发键互不干扰；规则写入 AGENTS §2 第 9/10 条 | D-119 | 2026-11-30 |
 
 ---
 
