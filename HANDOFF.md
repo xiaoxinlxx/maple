@@ -157,6 +157,16 @@
   若又看到 `连续 2 次未下落`，先用 `tools/audit_down_jump.py --only <from>` 确认边几何，
   再 `tools/whereami.py` 看真实 y。
 
+**跑完后如果游戏还在"自己动"（某个键被一直按、鼠标一直点）**：先跑
+```powershell
+.venv\Scripts\python.exe tools\release_stuck_keys.py --check     # 只读：看哪个键是 down
+.venv\Scripts\python.exe tools\release_stuck_keys.py             # 止血：全部键 + 鼠标发 KEYUP
+```
+- `--check` 显示"无卡键"但游戏还在动 → **不是粘键**，先 `Get-Process | ? {$_.ProcessName -match 'python|pythonw'}`
+  确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
+- `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
+- 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
 ### 历史步骤（已完成，保留作背景，不要再按它执行）
 > 下面第一~第四步是 11-28 的计划，检测层与权重早已落地（见 STATUS C-43/C-146、`models/`）。
 > 保留原文只为对照，**不要**当成当前任务。

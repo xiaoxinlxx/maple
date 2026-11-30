@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import atexit
 import ctypes
 import os
 import threading
@@ -127,6 +128,14 @@ class InterceptionDriver:
         self._lock = threading.RLock()
         self._scan_cache: Dict[str, int] = {}
 
+        # C-172：进程无论正常退出、异常抛出还是 sys.exit，都保证补发 KEYUP 并销毁
+        # Interception 上下文。否则最后一个 KEY_DOWN 会留在系统输入状态里，被
+        # Windows 自动重复（~31 次/秒），表现为"某个键被不停按"。
+        try:
+            atexit.register(self.close)
+        except Exception:
+            pass
+
     # ---- 键名 → 扫描码 ----
     @staticmethod
     def _scancode_of(key: str):
@@ -206,7 +215,17 @@ class InterceptionDriver:
 
     # 参考 `05_战斗状态机` §7：release_all 是全局急停边界，
     # **即使 active_keys 记录不完整，也要对已知方向/动作键补发 KEYUP**，防止粘键。
+    # C-172：旧的固定清单漏掉了字母/数字/功能键（例如喝药的 1/2、任何被改成
+    # 攻击键的字母），一旦退出时那个键正好处于 KEY_DOWN 就会永久粘住。只发
+    # KEYUP 没有任何副作用，因此改为对 SCAN_CODES 全表兜底。
     SAFETY_KEYS = ("left", "right", "up", "down", "space", "alt", "ctrl", "w", "shift")
+
+    def _safety_keys(self):
+        try:
+            from src.core.input_driver import SCAN_CODES
+            return tuple(sorted(set(SCAN_CODES)) | set(self.SAFETY_KEYS))
+        except Exception:
+            return self.SAFETY_KEYS
 
     def release_all_keys(self):
         for key in list(self.active_keys):
@@ -215,7 +234,7 @@ class InterceptionDriver:
             except Exception:
                 pass
         self.active_keys.clear()
-        for key in self.SAFETY_KEYS:
+        for key in self._safety_keys():
             try:
                 self._send(key, up=True)
             except Exception:
@@ -305,12 +324,22 @@ class InterceptionDriver:
             return False
 
     def close(self):
-        try:
-            self.release_all_keys()
-        finally:
-            if self.context:
-                self.lib.interception_destroy_context(self.context)
-                self.context = None
+        """幂等收尾：先补发全部 KEYUP（需要活着的 context），再销毁上下文。"""
+        lock = getattr(self, "_lock", None)
+        if lock is None or getattr(self, "context", None) is None:
+            return
+        with lock:
+            if getattr(self, "context", None) is None:
+                return
+            try:
+                self.release_all_keys()
+            except Exception:
+                pass
+            ctx, self.context = self.context, None
+            try:
+                self.lib.interception_destroy_context(ctx)
+            except Exception:
+                pass
 
 
 def available() -> bool:

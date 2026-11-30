@@ -299,14 +299,28 @@ def main():
     except KeyboardInterrupt:
         log("[停止] Ctrl+C")
     finally:
-        if _viewer is not None:
-            _viewer.stop()
-        control.stop()
-        vision.stop()
-        control.join(timeout=2)
-        vision.join(timeout=2)
+        # C-172：每一段都单独兜住异常 —— 以前 _viewer.stop() 抛错会直接截断
+        # finally，导致 driver.release_all_keys() 不执行 → 粘键。
+        for _step in (
+            (lambda: _viewer.stop()) if _viewer is not None else None,
+            control.stop,
+            vision.stop,
+            lambda: control.join(timeout=2),
+            lambda: vision.join(timeout=2),
+            driver.release_all_keys,
+        ):
+            if _step is None:
+                continue
+            try:
+                _step()
+            except Exception:
+                pass
+        # C-172：Interception 上下文必须显式销毁，否则退出瞬间仍在 KEY_DOWN 的键
+        # 会被系统自动重复（游戏里表现为"某个键一直按着"）。
         try:
-            driver.release_all_keys()
+            _closer = getattr(driver, "close", None)
+            if callable(_closer):
+                _closer()
         except Exception:
             pass
 
