@@ -98,6 +98,9 @@ def main():
     ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
     ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
     ap.add_argument("--no-yolo", action="store_true", help="只跑定位+巡逻，不做怪物检测")
+    ap.add_argument("--home-pid", type=int, default=0,
+                    help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
+                         "与出生平台不同时，先用 PathFSM 走过去再巡逻")
     args = ap.parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")
@@ -225,6 +228,16 @@ def main():
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
                           log=log, graph=graph)
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    if args.home_pid:
+        if args.home_pid not in graph.nodes:
+            log(f"[失败] --home-pid {args.home_pid} 不在地图 {map_id} 的平台表里"
+                f"（可选：{sorted(graph.nodes)[:40]}）")
+            return 2
+        control.home_pid = int(args.home_pid)
+        _n = graph.nodes[control.home_pid]
+        log(f"[巡逻] 平台固定为 #{control.home_pid}"
+            f"（y={_n.y:.0f} x=[{_n.x_min:.0f},{_n.x_max:.0f}] len={_n.length:.0f}）；"
+            f"走不到就先 PathFSM 过去")
     _viewer = None
     if args.preview or args.debug_video:
         from src.vision.debug_overlay import DebugViewer

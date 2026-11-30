@@ -173,6 +173,24 @@ class VisionWorker(threading.Thread):
                             self._world_reset = getattr(self, "_world_reset", 0) + 1
                         if loc is not None and getattr(loc, "matched", False):
                             self._prev_world = (float(loc.world_x), float(loc.world_y))
+                            # 反向护栏（C-163）：小地图是滚动视口，角色横向移动时黄点在
+                            # 框内几乎不动，快路径容易把"旧偏移"一路当成有效匹配，于是
+                            # 世界坐标长期卡在同一个值（实测卡在 x=-192 达 150s，PathFSM
+                            # 一直判"走位停滞"）。连续 8 次定位结果完全一样就清偏移缓存，
+                            # 逼下一次走全局匹配（角色真站着不动时只多花一次慢匹配）。
+                            _wkey = (round(float(loc.world_x)), round(float(loc.world_y)))
+                            if _wkey == getattr(self, "_world_key", None):
+                                self._same_world_n = getattr(self, "_same_world_n", 0) + 1
+                                if self._same_world_n >= 8:
+                                    self._same_world_n = 0
+                                    self.locator._last_offset = None
+                                    self._world_revalidate = getattr(self, "_world_revalidate", 0) + 1
+                                    if self._world_revalidate <= 3:
+                                        self.log("[vision] 世界坐标连续 8 次完全相同 → "
+                                                 "清偏移缓存，强制全局重匹配")
+                            else:
+                                self._world_key = _wkey
+                                self._same_world_n = 0
                         dot_norm = _dn
                 self._vision_stage("tracker", (time.perf_counter() - _t1) * 1000)
                 self._loc_cache = (box, loc, dot_norm)
@@ -377,6 +395,8 @@ class ControlWorker(threading.Thread):
         # 拿不到任何可信值就**原地停稳**，禁止回退到整屏 [60, w-60]（会走下平台，D-121）
         self._last_good_bounds = None
         self._last_good_bounds_at = 0.0
+        self._wfence_dir = None
+        self._wfence_at = None
         self._bounds_fallback_sec = float(cfg.get("bounds_fallback_sec", 2.0) or 2.0)
         self._no_bounds_logged_at = 0.0
         self._recover_tries = 0
@@ -639,8 +659,29 @@ class ControlWorker(threading.Thread):
 
     def _ensure_climber(self):
         """惰性构造 climber：视觉线程的 cap 在 run() 里才创建，__init__ 时可能还不存在。"""
-        if getattr(self, "_climber", None) is not None:
-            return self._climber
+        rc = getattr(self, "_climber", None)
+        cap = getattr(self.vision, "cap", None)
+        # __init__ 时视觉线程还没起好，climber 可能拿到 cap=None；这里必须补绑，
+        # 否则爬绳 FSM 走到 HOLD 相位会 AttributeError 把控制线程打死（C-163）。
+        if rc is not None:
+            if getattr(rc, "cap", None) is not None:
+                return rc
+            if cap is None:
+                try:
+                    from src.vision.capture import ScreenCapture
+                    win = getattr(self.vision, "window", None)
+                    if win is not None:
+                        cap = ScreenCapture(win, use_async_thread=False,
+                                            prefer_wgc=True, max_fps=30)
+                        self._own_cap = cap
+                        self.log("[path] climber 使用自建采集器")
+                except Exception as exc:
+                    self.log(f"[path] 自建采集器失败：{exc}")
+            if cap is not None:
+                rc.cap = cap
+                self.log("[path] climber 补绑采集器（__init__ 时 cap 为空）")
+                return rc
+            return rc          # 仍无采集器：让 rope_climber 内部降级，不再崩溃
         cap = getattr(self.vision, "cap", None)
         if cap is None:
             # 视觉线程还没起好 → 自己建一个采集器（同一个游戏窗口）
@@ -814,6 +855,44 @@ class ControlWorker(threading.Thread):
         self._release_moves()
         self._hold_dir("right" if tx > px else "left")
         self._set_state("FENCE", f"回撤中 {px} -> {tx}")
+        return True
+
+    def _world_fence(self, snap: Snapshot) -> bool:
+        """世界坐标硬围栏：直接拿地图文件的平台边界 [x_min, x_max] 跟 world_x 比。
+
+        屏幕坐标围栏在两种情况下会失灵 —— 相机在地图边缘被钳制、铭牌锚点识别跑偏，
+        此时 `platform_bounds` 的整段投影会横向偏移，角色被放行走出平台（C-163 实测：
+        在 #6 追怪到 world x=1441 > 1389，围栏没拦住，掉到 #1）。世界坐标不受这两者影响，
+        且 D-052 已定「平台边界以地图文件为准」，所以这里作为最后一道硬闸。
+
+        返回 True 表示本 tick 已被接管。
+        """
+        if self.graph is None or not getattr(snap, "locate_ok", False):
+            return False
+        nodes = getattr(self.graph, "nodes", None)
+        if nodes is None:
+            return False
+        pid = self._platform_now(snap)
+        if pid is None:
+            return False
+        node = nodes.get(int(pid))
+        if node is None or float(node.length) < 120.0:
+            return False                      # 短台阶/小平台不设闸（跳上跳下会误判）
+        margin = max(20, int(self.fence_margin)) + int(self._fence_jitter)
+        lo, hi = float(node.x_min) + margin, float(node.x_max) - margin
+        wx = float(snap.world_x)
+        if lo <= wx <= hi:
+            self._wfence_dir = None
+            return False
+        center = (float(node.x_min) + float(node.x_max)) / 2.0
+        direction = "right" if center > wx else "left"
+        if self._wfence_dir != direction:
+            self._wfence_dir = direction
+            self.log(f"[wfence] world x={wx:.0f} 越过平台 #{pid} 硬边界 "
+                     f"[{node.x_min:.0f},{node.x_max:.0f}] → 朝中心 {center:.0f} 走")
+        self._release_moves()
+        self._hold_dir(direction)
+        self._set_state("FENCE", f"世界围栏 #{pid} {wx:.0f}→{center:.0f}")
         return True
 
     def _patrol_step(self, snap: Snapshot):
@@ -1050,6 +1129,10 @@ class ControlWorker(threading.Thread):
                     if self._bounds_sane(int(_hb[0]), int(_hb[1]), snap):
                         self._home_bounds = (int(_hb[0]), int(_hb[1]))
                         self._home_bounds_at = time.perf_counter()
+
+        # —— 世界坐标硬围栏：以地图文件边界为准，屏幕投影失灵时也不会走下平台 ——
+        if self._world_fence(snap):
+            return
 
         # —— 虚拟围栏优先：进了边缘安全区就停止打怪、先走回安全区 ——
         if snap.player_anchor is not None and self._fence_guard(snap):

@@ -70,6 +70,8 @@ class RopeClimber:
 
     # ---------- 观测 ----------
     def _frame_anchor_rope(self):
+        if self.cap is None:                 # 采集器未绑定时降级，不抛异常打断控制线程
+            return None, None, None
         f = self.cap.capture_frame()
         if f is None:
             return None, None, None
@@ -274,6 +276,8 @@ class RopeClimber:
     def _rope_above_head(self, expect_x=None, tol: int = 34):
         """检测头顶是否还有绳索列（用当前帧）。爬到绳顶时绳子会从头顶消失。"""
         from src.vision.rope_vision import find_rope_columns
+        if self.cap is None:                 # 采集器未绑定 → 返回未知，交由 FSM 走超时分支
+            return None
         f = self.cap.capture_frame()
         if f is None:
             return None
