@@ -1,4 +1,9 @@
-"""path_executor.py - 按 `PlatformGraph.find_path()` 规划的边逐条执行（全图上行/跨层）
+"""path_executor.py - 【已弃用】阻塞式路径执行器，保留作对照参考
+
+> 新代码请用 `src/engine/path_fsm.py`（`PathFSM`）：它把走位/跳跃/爬升全部改成
+> 时间戳驱动的小状态，由 `ControlWorker` 40Hz 统一 tick，不再阻塞主循环。
+> 本文件仅保留历史行为，方便回归对比。
+
 
 边的动作类型（来自 `platform_graph.PlatformEdge.action`）：
   JUMP_CLIMB_ROPE_UP / JUMP_CLIMB_LADDER_UP  → 走到 ladder x，用 ClimbSession 抓爬

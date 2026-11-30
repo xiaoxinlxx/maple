@@ -116,6 +116,31 @@ class MinimapLocator:
         shim.subpixel_pos = (float(dot_xy[0]), float(dot_xy[1]))
         return self.locate(frame_bgr, shim)
 
+    def world_from_dot_clamped(self, inner_box, dot_xy, confidence: float = 0.35):
+        """**边缘兜底**：角色贴地图边缘时黄点会被夹在画布边界（或被裁掉一部分），
+        此时常规匹配/滚动匹配都可能失败。这里直接把点夹进画布范围，用 canvas 比例换算，
+        返回"低置信但可用"的世界坐标，避免整条链路因为 world=None 停摆。
+        """
+        if not inner_box or dot_xy is None:
+            return None
+        bx, by, bw, bh = inner_box
+        meta = getattr(self, "_meta", {}) or {}
+        w_wz = float(meta.get("width", 0) or 0)
+        h_wz = float(meta.get("height", 0) or 0)
+        cx0 = float(meta.get("centerX", 0) or 0)
+        cy0 = float(meta.get("centerY", 0) or 0)
+        cw, ch = getattr(self, "_canvas_size", (0.0, 0.0))
+        if w_wz <= 0 or h_wz <= 0 or cw <= 0 or ch <= 0:
+            return None
+        x = max(0.0, min(float(bw) - 1.0, float(dot_xy[0])))
+        y = max(0.0, min(float(bh) - 1.0, float(dot_xy[1])))
+        wx = x * (w_wz / float(bw)) - cx0 - float(getattr(self, "x_offset", 0.0) or 0.0)
+        wy = y * (h_wz / float(bh)) - cy0
+        return LocateResult(matched=bool(confidence >= 0.3), world_x=wx, world_y=wy,
+                            platform_id=None, score=float(confidence),
+                            offset=(0.0, 0.0), inner_box=inner_box, residual_px=None,
+                            degraded_reason="edge_clamped")
+
     def locate_scrolled(self, frame_bgr, inner_box, dot_xy=None, min_score=None):
         """**滚动视口匹配**：游戏内小地图只显示地图局部（实测 116×130），
         与整图 canvas（144×114）长宽比不同，统一缩放匹配必然低分。

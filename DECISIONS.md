@@ -1615,12 +1615,106 @@
 - **方案**：`_probe/upload_via_api.py` 走 **Git Data API**：逐个 `POST /git/blobs`（240 个）→ `POST /git/trees` →
   `POST /git/commits`（空仓库无父）→ `PATCH /git/refs/heads/main`。脚本用 `curl.exe` 发请求
   （本机 Python 的 CA 链不可用，`urllib` 报 `CERTIFICATE_VERIFY_FAILED`）。
-- **结果**：commit `5e85b27`，240 个文件，抽查 `ARCHITECTURE.md / STATUS.md / DECISIONS.md / src/engine/climb_fsm.py / config.json` 全部存在。
+- **结果**：commit `9d39bf4`，240 个文件，抽查 `ARCHITECTURE.md / STATUS.md / DECISIONS.md / src/engine/climb_fsm.py / config.json` 全部存在。
 - **注意**：
-  - 本地 git 仓库虽已提交并设置 `origin=maple`，但**本地 HEAD（`1202daa`）与远端 commit（`5e85b27`）不同源**；
+  - 本地 git 仓库虽已提交并设置 `origin=maple`，但**本地 HEAD（`1202daa`）与远端 commit（`9d39bf4`）不同源**；
     恢复 git 网络后需执行 `git fetch origin && git reset --hard origin/main`。
   - 上传用的 token 已在会话中出现，**建议用完立即在 GitHub 设置里撤销**。
 - **状态**：完成
+
+## D-109 P0 完成：非阻塞跨层路径 FSM + 坐标链兜底 + 无效边拉黑
+
+- **日期**：2026-11-30
+- **P0-1 消灭阻塞 sleep**：新增 `src/engine/path_fsm.py`（`PathFSM`）
+  - 状态：`IDLE → PLAN → WALK → CLIMB → JUMP → VERIFY`，**任何 tick 都不 sleep**；
+  - 走位：差量按键 + `hold_until` 时间戳收尾，单段最长 300ms；
+  - 爬升：直接委托非阻塞 `ClimbSession`（逐 tick 推进）；
+  - 跳跃：`停稳 → 方向 → 跳(85ms) → 空中保持 → 松开 → 落地观察` 全部用目标时间戳；
+  - 已挂进 `ControlWorker._tick`（与打怪同一个 40Hz 节拍，路径优先于爬绳/打怪）。
+  - `path_executor.py` 标记 **已弃用**（保留对照）。
+- **P0-2 坐标链兜底**：
+  1. `MinimapLocator.world_from_dot_clamped()`：角色贴边/点被裁时把点**夹进画布**、按 canvas 比例换算，
+     返回**低置信但可用**的世界坐标（`degraded_reason="edge_clamped"`）；
+  2. `WorldReader` 链路：常规匹配 → `locate_scrolled` → **夹取兜底** → 死推算（TTL 2.5s / 单步 ≤400px），
+     每级都带"突变 >600px 判误匹配"的连续性过滤。
+- **P0-3 无效边过滤 + 就近重规划**：
+  - `config.blocked_ladder_ids = [3]`（实测 `gap=−18` 站立按 ↑ 仍 `rise=0`）；
+  - `PathFSM.edge_penalty()`：拉黑边 **+5000**、物理不可行 **+1000**、**每失败一次 +120**；
+  - 单边连续失败 `path_max_fail_per_edge`（默认 4）次 → **自动拉黑**；
+  - 失败后一律 `→ PLAN`，**从当前平台重新规划**（不会退回最初起点）。
+- **离屏仿真验收**（`tools/test_path_fsm_sim.py`，无需游戏窗口）：
+  ```
+  正常场景: tick 126 次，均值 0.026ms，P95 0.045ms，最大 0.203ms → ok=True，边完成 1
+  失败场景: 跳跃永不生效 → 该边失败 2 次后被拉黑，重规划 2 次，不进入死循环
+  总判定: 通过
+  ```
+- **真机测试受阻**：当前游戏客户端未运行（`WindowManager.find_game_window()` 返回 None），
+  `tools/test_path_fsm.py` 已就绪，等客户端启动即可跑 10 分钟长测。
+- **状态**：P0 三项完成（离屏验证通过，待真机长测）
+
+## D-110 【里程碑】非阻塞路径 FSM 真机跑通全程：从底层一路爬到顶层并被传送
+
+- **日期**：2026-11-30
+- **实跑命令**：`tools/test_path_fsm.py --target 23 --seconds 150`（地图 104040000 射手训练场！）
+- **结果**：
+  ```
+  [pathfsm] 结束 ok=True  步数=15  重规划=8
+  tick 统计（3397 次，目标 40Hz）：均值 19.96ms  P95 120.24ms  最大 652.14ms
+  终止原因：[pathfsm] 地图已切换（传送入口）→ 完成
+  ```
+  → **从平台 #1 一路走到最上层绳索 #8、爬上去进入传送口**，全程由 `PathFSM` 单状态机驱动，
+  中途 8 次失败全部自动重规划（含 `JUMP_RIGHT/JUMP_LEFT/JUMP_UP` 落点不符、爬绳失败）。
+- **过程中修掉的两个性能杀手（都是实测暴露的）**：
+  1. `map_probe` 每 tick 调 `detect_map_id()`（内部 OCR，约 **1.5s/次**）→ tick 均值 1523ms、P95 1799ms；
+     **改为后台线程 3s 轮询 + 主循环只读缓存**；
+  2. 一次 tick 内多次调 `world_fn()`（每次截图+小地图匹配）→ 加 **50ms TTL 世界坐标缓存**；
+     两项合计：tick 均值 **1523ms → 19.96ms**（约 76×）。
+- **仍存在的开销**：P95 120ms / 最大 652ms 的尖峰来自世界坐标采样（截图 + 小地图匹配）与首帧 OCR。
+  下一步可把 `world_fn` 也搬到后台线程（与打怪视觉线程共用快照），让 FSM tick 恒定在 1ms 级。
+- **失败计数示例**（自动加罚并改道，没有死循环）：
+  `(6,12,绳4)×2、(9,12,梯5)×2、(8,10,跳)×1、(11,12,跳)×1、(22,23,绳8)×1`
+- **状态**：P0 真机验收通过
+
+## D-111 P1 起步：10 分钟基线 + 自动切层 + 视觉性能优化（4.3 → 8.7 fps）
+
+- **日期**：2026-11-30
+- **P1-2 十分钟基线**（`run_grind.py --seconds 600`，104040000 平台 #1）：
+  ```
+  视觉帧=2580（4.3 fps）  动作=1131  定位失败=0
+  [stuck]=44 次（约 4.4 次/分钟）  [focus] 恢复焦点=23 次  RECOVER=1
+  WAIT 快照过期=254 行（约 31%）  ATTACK=292  APPROACH=146  PATROL=1
+  结束位置=(1087,176) 平台 #1
+  ```
+  → **没有崩溃、没有掉层**，但 **31% 的时间在 WAIT（站着发呆）**，这就是"多余发呆"的主因。
+- **P1-1 自动切层**（`auto_switch`）：
+  - `ControlWorker` 每 tick 检查：连续 `idle_sec`（默认 15s）无目标 → 按 `auto_switch.platforms` 轮转，
+    `start_path(目标平台)` 交给非阻塞 `PathFSM`；
+  - 配置：`auto_switch = {enabled: true, idle_sec: 15, platforms: [1,6,12,18]}`；
+  - 本次长测**未触发**（本图怪一直有，符合预期）。
+- **顺带修掉的历史崩溃**：`ControlWorker` 缺 `use_random_patrol / _patrol_index / _climber / _world_fn` 等属性，
+  导致 `run_grind` 一进巡逻就 `AttributeError` 退出（10 分钟长测第一次跑就炸）。已补齐默认值。
+- **视觉性能剖析（关键发现）**：
+  | 阶段 | 耗时 |
+  | :--- | ---: |
+  | **PlayerLocator 全画面模板匹配** | **110~234 ms** ← 绝对瓶颈 |
+  | capture | 3.3 ms |
+  | minimap tracker / locate / dot / bars | 2.2 / 3.1 / 0.4 / 0.2 ms |
+  → 视觉循环 4.3 fps 的根因就是它。
+- **优化（已落地）**：
+  1. `PlayerLocator.find()` 带 `prev` 时**只在 ±240px 局部窗口做模板匹配**（110 → 80ms），结果换算回全图坐标；
+  2. 锚点定位从每 2 帧 → **每 4 帧**，平台探测每 6 → **每 12 帧**；
+  3. 小地图定位限频 5Hz（其余帧复用缓存）。
+- **效果**：
+  | 指标 | 优化前 | 优化后 |
+  | :--- | ---: | ---: |
+  | 视觉帧率 | 4.3 fps | **8.7 fps**（525 帧/60s） |
+  | WAIT 占比 | 31% | **18%**（37/206 行） |
+  说明：`snapshot_stale_sec` 0.5 → **0.75s**（8fps 下 0.5s 门控过紧）。
+- **下一步**：
+  1. 视觉继续提速：`PlayerLocator` 先 0.5× 降采样粗定位再原图精修（预期 80 → 25ms）；
+  2. EXP/min 基线：当前日志不含经验值，需要加 HUD 经验百分比 OCR（每 30s 采样）；
+  3. P2：定时 Buff、掉落拾取、断线重连。
+- **状态**：P1 起步完成（长测无崩溃、发呆率下降）
 
 ---
 

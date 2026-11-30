@@ -141,5 +141,20 @@
   "prefer_rope_route": true,
   "ladder_jump_first": false,
   "air_steer_max": 0.0,
-  "top_hold_sec": 1.2
+  "top_hold_sec": 1.2,
+  "blocked_ladder_ids": [
+    3
+  ],
+  "path_max_fail_per_edge": 4,
+  "auto_switch": {
+    "enabled": true,
+    "idle_sec": 15.0,
+    "platforms": [
+      1,
+      6,
+      12,
+      18
+    ]
+  },
+  "snapshot_stale_sec": 0.75
 }

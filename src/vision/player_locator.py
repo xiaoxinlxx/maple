@@ -96,11 +96,28 @@ class PlayerLocator:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
         votes: List[Tuple[float, float, float]] = []   # (feet_x, feet_y, score)
 
+        # **性能关键**：有上一帧位置时只在本地区域做匹配（全画面 1366×768 模板匹配约 110ms/帧）
+        crop = None
+        if prev is not None:
+            R = 240
+            gx1 = max(0, int(prev[0]) - R)
+            gy1 = max(0, int(prev[1]) - R - 80)
+            gx2 = min(gray.shape[1], int(prev[0]) + R)
+            gy2 = min(gray.shape[0], int(prev[1]) + R)
+            if gx2 - gx1 >= 60 and gy2 - gy1 >= 60:
+                crop = (gx1, gy1, gray[gy1:gy2, gx1:gx2])
         for name, tpl, dx, dy in self.parts:
             th, tw = tpl.shape[:2]
             if th < 8 or tw < 8 or gray.shape[0] < th or gray.shape[1] < tw:
                 continue
-            res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+            src = crop[2] if crop is not None and crop[2].shape[0] >= th and crop[2].shape[1] >= tw else gray
+            res = cv2.matchTemplate(src, tpl, cv2.TM_CCOEFF_NORMED)
+            if crop is not None and src is crop[2]:
+                # 局部搜索：把结果贴回"全局坐标"语义
+                pad_top = crop[1]
+                pad_left = crop[0]
+            else:
+                pad_top = pad_left = 0
             if prev is not None:
                 cx = int(prev[0] - dx - tw / 2)
                 cy = int(prev[1] - dy)
@@ -111,9 +128,10 @@ class PlayerLocator:
                 if sub.size == 0:
                     continue
                 _, score, _, loc = cv2.minMaxLoc(sub)
-                loc = (loc[0] + x1, loc[1] + y1)
+                loc = (loc[0] + x1 + pad_left, loc[1] + y1 + pad_top)
             else:
                 _, score, _, loc = cv2.minMaxLoc(res)
+                loc = (loc[0] + pad_left, loc[1] + pad_top)
             if score < self.min_score:
                 continue
             feet_x = loc[0] + tw / 2.0 + dx

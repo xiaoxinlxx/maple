@@ -34,6 +34,7 @@ from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
+from src.engine.path_fsm import PathFSM
 from src.vision.platform_probe import probe_platform, choose_patrol_direction
 from src.engine.platform_tracker import (identify_platform, world_x_from_norm,
                                          find_ladder_back)
@@ -113,9 +114,17 @@ class VisionWorker(threading.Thread):
                 continue
             n += 1
             self.frames = n
-            res = self.tracker.detect(frame)
-            box = getattr(res, "inner_box", None)
-            loc = None
+            # 小地图定位限频（canvas 匹配很贵）：最多 5Hz，其余帧复用
+            _now = time.perf_counter()
+            _do_locate = (_now - getattr(self, "_loc_cache_ts", 0.0)) >= 0.20
+            if not _do_locate and getattr(self, "_loc_cache", None) is not None:
+                box, loc, dot_norm = self._loc_cache
+                res = None
+            else:
+                self._loc_cache_ts = _now
+                res = self.tracker.detect(frame)
+                box = getattr(res, "inner_box", None)
+                loc = None
             dot_norm = (self._snapshot.dot_norm[0], self._snapshot.dot_norm[1])
             if box:
                 bx, by, bw, bh = box
@@ -127,18 +136,20 @@ class VisionWorker(threading.Thread):
                     prev_dot = dot
                     dot_norm = (dot[0] / max(1, bw), dot[1] / max(1, bh))
                     loc = self.locator.locate_from_dot(frame, box, dot)
+            if _do_locate:
+                self._loc_cache = (box, loc, dot_norm, )
             h, w = frame.shape[:2]
             if self.detector is not None and n % self.yolo_every_n == 0:
                 last_dets = self.detector.detect(frame)
             hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
             anchor = self._snapshot.player_anchor
             ascore = self._snapshot.anchor_score
-            if self._anchor_locator is not None and n % 2 == 0:
+            if self._anchor_locator is not None and n % 4 == 1:
                 ar = self._anchor_locator.find(frame, prev=anchor)
                 if ar.matched:
                     anchor, ascore = ar.anchor, ar.score
             span = self._snapshot.platform_span
-            if anchor is not None and n % 6 == 0:
+            if anchor is not None and n % 12 == 0:
                 ps = probe_platform(frame, anchor)
                 span = (ps.left, ps.right, ps.surface_y) if ps else None
             cur_pid = self._snapshot.map_platform_id
@@ -234,6 +245,33 @@ class ControlWorker(threading.Thread):
         self.last_box = None
         self.human = Humanizer()          # 拟人化节奏
         self.climb_sess = None            # 非阻塞爬绳会话（P0）
+        self.path_fsm = None              # 非阻塞跨层路径状态机（P0）
+        # ---- 跨层 / 巡逻依赖（P0/P1）----
+        self._map_probe = None
+        self._world_fn = None
+        self.auto_switch_enabled = bool((cfg.get("auto_switch") or {}).get("enabled", False))
+        self.auto_switch_idle = float((cfg.get("auto_switch") or {}).get("idle_sec", 12.0) or 12.0)
+        self.auto_switch_platforms = [int(x) for x in ((cfg.get("auto_switch") or {}).get("platforms") or [])]
+        self._sw_index = 0
+        self._last_target_at = time.perf_counter()
+        pcfg = (cfg.get("patrol") or {})
+        self.use_random_patrol = bool(pcfg.get("use_random", True))
+        self._patrol_index = 0
+        self._patrol_target = None
+        self._patrol_variant = 0
+        self._variant_left = 0
+        self._fence_jitter = 0
+        self._edge_margin_rand = 70.0
+        self._dwell_until = 0.0
+        try:
+            from src.engine.rope_climber import RopeClimber
+            self._climber = RopeClimber(driver, getattr(vision, "cap", None),
+                                        jump_key=str(cfg.get("jump_key", "space")))
+            self._climber.graph = graph
+            self._climber.feet_offset_world = float(cfg.get("minimap_feet_offset_world", 38.0) or 38.0)
+        except Exception as _exc:
+            self._climber = None
+            log(f"[path] climber 初始化失败：{_exc}")
         # 药线随机化：每次运行在区间内取一个值（不必每 tick 摇）
         self._hp_thr_rand = None
         self._mp_thr_rand = None
@@ -604,8 +642,27 @@ class ControlWorker(threading.Thread):
         self.climb_sess.start(rope_world_x)
         return True
 
+    def start_path(self, target_pid: int):
+        """由上层触发：启动非阻塞跨层路径（不会阻塞控制循环）。"""
+        rc = getattr(self, "_climber", None)
+        if rc is None:
+            self.log("[pathfsm] 未配置 climber，忽略")
+            return False
+        self.path_fsm = PathFSM(getattr(rc, "graph", None), rc, self._world_fn,
+                                log=self.log, run_log=getattr(self, "run_log", None),
+                                map_probe=getattr(self, "_map_probe", None),
+                                blocked_edges=set(self.cfg.get("blocked_blocked", []) or []))
+        self.path_fsm.start(int(target_pid))
+        return True
+
     def _tick(self, snap: Snapshot):
         now = time.perf_counter()
+        if self.path_fsm is not None:
+            self.path_fsm.tick(now)
+            if self.path_fsm.done:
+                self.log(f"[pathfsm] 结束 ok={self.path_fsm.ok}")
+                self.path_fsm = None
+            return
         if self.climb_sess is not None:
             ph = self.climb_sess.tick(now)
             if self.climb_sess.done:
