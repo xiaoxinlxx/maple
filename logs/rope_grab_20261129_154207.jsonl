@@ -1,0 +1,10 @@
+{"t": 4.501, "event": "rope_grab_try", "i": 1, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 4.17}
+{"t": 26.152, "event": "rope_grab_try", "i": 2, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 13.64}
+{"t": 44.063, "event": "rope_grab_try", "i": 3, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 10.59}
+{"t": 61.798, "event": "rope_grab_try", "i": 4, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 10.39}
+{"t": 83.127, "event": "rope_grab_try", "i": 5, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 12.23}
+{"t": 103.22, "event": "rope_grab_try", "i": 6, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 13.39}
+{"t": 120.259, "event": "rope_grab_try", "i": 7, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 11.49}
+{"t": 143.071, "event": "rope_grab_try", "i": 8, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "abort:总超时", "sec": 16.04}
+{"t": 149.336, "event": "rope_grab_try", "i": 9, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 6.05}
+{"t": 169.363, "event": "rope_grab_try", "i": 10, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 12.68}

@@ -1,0 +1,44 @@
+[14:12:51] [按键] 攻击=w 跳跃=space
+[14:12:51] [窗口] hwnd=394798 客户区=1366x768
+[14:12:53] 小地图标题: ['金银岛', '射手训练场！']
+[14:12:53] [地图] 104040000
+[14:12:53] [拓扑] 平台=23 梯绳=8
+[14:12:53] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[14:12:53] [输入] driver=interception mode=interception dry_run=False
+[14:12:53] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[14:12:53] [state] WAIT 快照过期 170575.48s(>0.75)
+[14:12:54] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[14:12:54] [state] POSITION 走向 452（当前 920）
+[14:12:54] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:12:54] [state] ATTACK 红蜗牛 dx=-188
+[14:12:54] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(1261,176) locate_ok=True）
+[14:12:55] [state] APPROACH dx=-349
+[14:12:55] [state] ATTACK 猪猪 dx=-189
+[14:12:55] [state] APPROACH dx=-340
+[14:12:55] [state] ATTACK 猪猪 dx=-178
+[14:12:55] [state] APPROACH dx=-742
+[14:12:56] [state] ATTACK 蓝蜗牛 dx=-100
+[14:12:56] [state] APPROACH dx=-668
+[14:12:56] [state] ATTACK 红蜗牛 dx=-214
+[14:12:57] [state] APPROACH dx=-682
+[14:12:57] [state] ATTACK 蓝蜗牛 dx=-264
+[14:12:57] [state] APPROACH dx=-674
+[14:12:58] [state] ATTACK 蓝蜗牛 dx=-56
+[14:12:58] [state] APPROACH dx=-632
+[14:12:59] [state] ATTACK 蓝蜗牛 dx=-54
+[14:12:59] [state] POSITION 走向 452（当前 804）
+[14:12:59] [state] APPROACH dx=-423
+[14:13:00] [state] ATTACK 红蜗牛 dx=20
+[14:13:01] [轨迹] 黄点 nx 采样 157 次  min=0.7326 max=0.7833 跨度=0.0507
+[14:13:01]    t= 0.1s nx=0.7790 目标=0 状态=WAIT
+[14:13:01]    t= 1.1s nx=0.7768 目标=7 状态=ATTACK
+[14:13:01]    t= 2.0s nx=0.7758 目标=4 状态=APPROACH
+[14:13:01]    t= 3.0s nx=0.7674 目标=4 状态=APPROACH
+[14:13:01]    t= 4.0s nx=0.7608 目标=2 状态=APPROACH
+[14:13:01]    t= 4.9s nx=0.7465 目标=2 状态=APPROACH
+[14:13:01]    t= 5.9s nx=0.7396 目标=0 状态=POSITION
+[14:13:01]    t= 6.9s nx=0.7326 目标=6 状态=ATTACK
+[14:13:01]    t= 7.8s nx=0.7326 目标=4 状态=ATTACK
+[14:13:01] [结束] 视觉帧=264 定位失败=0 动作=21 最后状态=ATTACK
+[14:13:01] [结束] 位置=(1168,176) 平台=1 目标=6 推理=40.7ms
+[14:13:01] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_141251.log

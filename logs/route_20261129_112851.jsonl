@@ -1,0 +1,87 @@
+{"t": 0.037, "event": "route_plan", "pid": 1, "world": [894.0, 176.4], "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0}
+{"t": 2.622, "event": "runjump_gate", "x": 602, "vx": 0.0, "pred": 585.7, "err": -0.7, "cap": 0.11, "gate": 10.7, "speed_ok": false}
+{"t": 2.754, "event": "runjump_gate", "x": 600, "vx": 0.0, "pred": 584.8, "err": 8.2, "cap": 0.101, "gate": 12.9, "speed_ok": false}
+{"t": 2.891, "event": "runjump_gate", "x": 594, "vx": -29.7, "pred": 578.2, "err": 25.8, "cap": 0.106, "gate": 11.1, "speed_ok": false}
+{"t": 3.029, "event": "runjump_gate", "x": 589, "vx": -40.0, "pred": 554.0, "err": 62.0, "cap": 0.26, "gate": 12.1, "speed_ok": false}
+{"t": 3.166, "event": "runjump_gate", "x": 584, "vx": -36.4, "pred": 549.0, "err": 80.0, "cap": 0.26, "gate": 11.9, "speed_ok": false}
+{"t": 3.302, "event": "runjump_gate", "x": 582, "vx": -25.6, "pred": 547.0, "err": 96.0, "cap": 0.26, "gate": 13.1, "speed_ok": false}
+{"t": 3.433, "event": "runjump_gate", "x": 580, "vx": -15.0, "pred": 545.0, "err": 113.0, "cap": 0.26, "gate": 11.1, "speed_ok": false}
+{"t": 3.567, "event": "runjump_gate", "x": 578, "vx": -15.1, "pred": 543.0, "err": 130.0, "cap": 0.26, "gate": 13.7, "speed_ok": false}
+{"t": 3.703, "event": "runjump_gate", "x": 576, "vx": -14.8, "pred": 541.0, "err": 147.0, "cap": 0.26, "gate": 11.3, "speed_ok": false}
+{"t": 3.841, "event": "runjump_gate", "x": 576, "vx": -7.3, "pred": 541.0, "err": 164.0, "cap": 0.26, "gate": 11.6, "speed_ok": false}
+{"t": 3.975, "event": "runjump_gate", "x": 575, "vx": -3.7, "pred": 540.0, "err": 181.0, "cap": 0.26, "gate": 11.3, "speed_ok": false}
+{"t": 4.11, "event": "runjump_gate", "x": 575, "vx": -3.7, "pred": 540.0, "err": 198.0, "cap": 0.26, "gate": 10.4, "speed_ok": false}
+{"t": 4.244, "event": "runjump_gate", "x": 574, "vx": -3.7, "pred": 539.0, "err": 215.0, "cap": 0.26, "gate": 12.5, "speed_ok": false}
+{"t": 4.377, "event": "runjump_gate", "x": 575, "vx": 0.0, "pred": 540.0, "err": 231.0, "cap": 0.26, "gate": 13.6, "speed_ok": false}
+{"t": 4.51, "event": "runjump_gate", "x": 574, "vx": 0.0, "pred": 539.0, "err": 248.0, "cap": 0.26, "gate": 13.5, "speed_ok": false}
+{"t": 4.644, "event": "runjump_gate", "x": 574, "vx": -3.7, "pred": 539.0, "err": 265.0, "cap": 0.26, "gate": 12.8, "speed_ok": false}
+{"t": 4.783, "event": "runjump_gate", "x": 573, "vx": -3.7, "pred": 538.0, "err": 282.0, "cap": 0.26, "gate": 12.9, "speed_ok": false}
+{"t": 4.916, "event": "runjump_gate", "x": 573, "vx": -3.7, "pred": 538.0, "err": 300.0, "cap": 0.26, "gate": 13.4, "speed_ok": false}
+{"t": 5.052, "event": "runjump_gate", "x": 574, "vx": 3.7, "pred": 539.0, "err": 316.0, "cap": 0.26, "gate": 11.3, "speed_ok": false}
+{"t": 5.182, "event": "runjump_gate", "x": 596, "vx": 86.0, "pred": 573.6, "err": 294.4, "cap": 0.159, "gate": 13.1, "speed_ok": false}
+{"t": 5.314, "event": "runjump_gate", "x": 618, "vx": 168.0, "pred": 590.5, "err": 284.5, "cap": 0.2, "gate": 12.5, "speed_ok": false}
+{"t": 5.453, "event": "runjump_gate", "x": 621, "vx": 92.3, "pred": 586.0, "err": 294.0, "cap": 0.26, "gate": 11.7, "speed_ok": false}
+{"t": 5.592, "event": "runjump_gate", "x": 611, "vx": -25.2, "pred": 576.0, "err": 311.0, "cap": 0.26, "gate": 11.7, "speed_ok": false}
+{"t": 5.728, "event": "runjump_gate", "x": 602, "vx": -69.2, "pred": 567.0, "err": 329.0, "cap": 0.26, "gate": 10.8, "speed_ok": false}
+{"t": 5.865, "event": "runjump_gate", "x": 595, "vx": -58.5, "pred": 560.0, "err": 346.0, "cap": 0.26, "gate": 10.8, "speed_ok": false}
+{"t": 6.003, "event": "runjump_gate", "x": 589, "vx": -47.3, "pred": 554.0, "err": 364.0, "cap": 0.26, "gate": 12.6, "speed_ok": false}
+{"t": 6.139, "event": "runjump_gate", "x": 586, "vx": -32.9, "pred": 551.0, "err": 380.0, "cap": 0.26, "gate": 10.5, "speed_ok": false}
+{"t": 6.278, "event": "runjump_gate", "x": 583, "vx": -21.8, "pred": 548.0, "err": 397.0, "cap": 0.26, "gate": 11.4, "speed_ok": false}
+{"t": 6.411, "event": "runjump_gate", "x": 580, "vx": -22.0, "pred": 563.7, "err": -329.7, "cap": 0.111, "gate": 11.4, "speed_ok": false}
+{"t": 6.546, "event": "runjump_gate", "x": 578, "vx": -18.7, "pred": 561.7, "err": -312.7, "cap": 0.111, "gate": 12.5, "speed_ok": false}
+{"t": 6.685, "event": "runjump_gate", "x": 578, "vx": -7.3, "pred": 561.7, "err": -296.7, "cap": 0.111, "gate": 13.2, "speed_ok": false}
+{"t": 6.82, "event": "runjump_gate", "x": 576, "vx": -7.3, "pred": 559.7, "err": -278.7, "cap": 0.111, "gate": 12.1, "speed_ok": false}
+{"t": 6.964, "event": "runjump_gate", "x": 575, "vx": -10.8, "pred": 558.7, "err": -261.7, "cap": 0.111, "gate": 10.8, "speed_ok": false}
+{"t": 7.094, "event": "runjump_gate", "x": 575, "vx": -3.7, "pred": 558.7, "err": -243.7, "cap": 0.111, "gate": 11.5, "speed_ok": false}
+{"t": 7.22, "event": "runjump_gate", "x": 574, "vx": -3.9, "pred": 557.7, "err": -226.7, "cap": 0.111, "gate": 10.6, "speed_ok": false}
+{"t": 7.355, "event": "runjump_gate", "x": 575, "vx": 0.0, "pred": 558.7, "err": -211.7, "cap": 0.111, "gate": 12.2, "speed_ok": false}
+{"t": 7.489, "event": "runjump_gate", "x": 574, "vx": 0.0, "pred": 557.7, "err": -194.7, "cap": 0.111, "gate": 13.2, "speed_ok": false}
+{"t": 7.627, "event": "runjump_gate", "x": 574, "vx": -3.7, "pred": 557.7, "err": -177.7, "cap": 0.111, "gate": 12.3, "speed_ok": false}
+{"t": 7.757, "event": "runjump_gate", "x": 573, "vx": -3.7, "pred": 556.7, "err": -159.7, "cap": 0.111, "gate": 11.7, "speed_ok": false}
+{"t": 7.893, "event": "runjump_gate", "x": 574, "vx": 0.0, "pred": 557.7, "err": -144.7, "cap": 0.111, "gate": 11.2, "speed_ok": false}
+{"t": 8.031, "event": "runjump_gate", "x": 570, "vx": -10.9, "pred": 553.7, "err": -126.7, "cap": 0.111, "gate": 11.9, "speed_ok": false}
+{"t": 8.167, "event": "runjump_gate", "x": 553, "vx": -76.6, "pred": 536.7, "err": -109.7, "cap": 0.111, "gate": 10.9, "speed_ok": true}
+{"t": 8.305, "event": "runjump_gate", "x": 536, "vx": -124.1, "pred": 519.7, "err": -92.7, "cap": 0.111, "gate": 10.6, "speed_ok": true}
+{"t": 8.438, "event": "runjump_gate", "x": 518, "vx": -129.1, "pred": 501.7, "err": -74.7, "cap": 0.111, "gate": 13.6, "speed_ok": true}
+{"t": 8.578, "event": "runjump_gate", "x": 502, "vx": -124.6, "pred": 485.7, "err": -58.7, "cap": 0.111, "gate": 11.9, "speed_ok": true}
+{"t": 8.712, "event": "runjump_gate", "x": 484, "vx": -124.2, "pred": 467.7, "err": -40.7, "cap": 0.111, "gate": 10.9, "speed_ok": true}
+{"t": 8.854, "event": "runjump_gate", "x": 467, "vx": -126.9, "pred": 450.7, "err": -23.7, "cap": 0.111, "gate": 10.5, "speed_ok": true}
+{"t": 8.98, "event": "runjump_gate", "x": 449, "vx": -130.3, "pred": 426.1, "err": -34.1, "cap": 0.163, "gate": 12.4, "speed_ok": true}
+{"t": 9.114, "event": "runjump_gate", "x": 434, "vx": -127.0, "pred": 417.7, "err": -25.7, "cap": 0.11, "gate": 12.9, "speed_ok": true}
+{"t": 9.252, "event": "runjump_gate", "x": 417, "vx": -118.0, "pred": 398.8, "err": -6.8, "cap": 0.126, "gate": 13.0, "speed_ok": true}
+{"t": 11.374, "event": "grab_mode", "mode": "airborne", "gap": 93}
+{"t": 12.295, "event": "grab_result", "mode": "airborne", "ok": true, "y0": 463, "y1": 405, "samples": [463, 409, 391, 405]}
+{"t": 12.296, "event": "route_grab", "pid": 1, "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0, "world": [684.82, 176.35], "ok": true}
+{"t": 13.502, "event": "climb_top", "best_y": 407, "after": [400, 407]}
+{"t": 13.512, "event": "route_arrive", "world": [-87.52, 112.07], "platform": 3}
+{"t": 13.583, "event": "route_plan", "pid": 3, "world": [-87.5, 112.1], "rope_id": 2, "kind": "梯子", "rope_world_x": -70.0}
+{"t": 13.93, "event": "runjump_gate", "x": 400, "vx": 0.0, "pred": 382.2, "err": 8.8, "cap": 0.123, "gate": 11.6, "speed_ok": false}
+{"t": 14.059, "event": "runjump_gate", "x": 394, "vx": 0.0, "pred": 368.0, "err": 23.0, "cap": 0.188, "gate": 10.9, "speed_ok": false}
+{"t": 14.193, "event": "runjump_gate", "x": 378, "vx": -83.5, "pred": 350.5, "err": 40.5, "cap": 0.2, "gate": 12.7, "speed_ok": false}
+{"t": 14.33, "event": "runjump_gate", "x": 361, "vx": -122.2, "pred": 326.0, "err": 66.0, "cap": 0.26, "gate": 10.9, "speed_ok": false}
+{"t": 14.466, "event": "runjump_gate", "x": 343, "vx": -128.4, "pred": 328.2, "err": 63.8, "cap": 0.099, "gate": 13.2, "speed_ok": true}
+{"t": 14.601, "event": "runjump_gate", "x": 349, "vx": -44.3, "pred": 326.1, "err": 65.9, "cap": 0.163, "gate": 11.7, "speed_ok": true}
+{"t": 14.739, "event": "runjump_gate", "x": 332, "vx": -40.2, "pred": 309.1, "err": 82.9, "cap": 0.163, "gate": 12.3, "speed_ok": true}
+{"t": 14.882, "event": "runjump_gate", "x": 314, "vx": -124.6, "pred": 291.1, "err": 100.9, "cap": 0.163, "gate": 11.1, "speed_ok": true}
+{"t": 15.017, "event": "runjump_gate", "x": 296, "vx": -129.7, "pred": 273.1, "err": 118.9, "cap": 0.163, "gate": 11.0, "speed_ok": true}
+{"t": 15.16, "event": "runjump_gate", "x": 279, "vx": -125.9, "pred": 256.1, "err": 135.9, "cap": 0.163, "gate": 11.3, "speed_ok": true}
+{"t": 15.299, "event": "runjump_gate", "x": 262, "vx": -120.7, "pred": 239.1, "err": 152.9, "cap": 0.163, "gate": 10.5, "speed_ok": true}
+{"t": 15.435, "event": "runjump_gate", "x": 244, "vx": -127.0, "pred": 221.1, "err": 170.9, "cap": 0.163, "gate": 12.3, "speed_ok": true}
+{"t": 15.574, "event": "runjump_gate", "x": 227, "vx": -127.2, "pred": 204.1, "err": 187.9, "cap": 0.163, "gate": 12.1, "speed_ok": true}
+{"t": 15.711, "event": "runjump_gate", "x": 209, "vx": -126.9, "pred": 186.1, "err": 205.9, "cap": 0.163, "gate": 12.6, "speed_ok": true}
+{"t": 15.851, "event": "runjump_gate", "x": 193, "vx": -122.7, "pred": 170.1, "err": 221.9, "cap": 0.163, "gate": 11.3, "speed_ok": true}
+{"t": 16.407, "event": "runjump_gate", "x": 122, "vx": 0.0, "pred": 99.1, "err": 292.9, "cap": 0.163, "gate": 13.2, "speed_ok": true}
+{"t": 16.547, "event": "runjump_gate", "x": 104, "vx": 0.0, "pred": 81.1, "err": 310.9, "cap": 0.163, "gate": 11.0, "speed_ok": true}
+{"t": 16.686, "event": "runjump_gate", "x": 87, "vx": -125.5, "pred": 64.1, "err": 327.9, "cap": 0.163, "gate": 13.2, "speed_ok": true}
+{"t": 16.825, "event": "runjump_gate", "x": 70, "vx": -122.5, "pred": 47.1, "err": 344.9, "cap": 0.163, "gate": 10.6, "speed_ok": true}
+{"t": 16.966, "event": "runjump_gate", "x": 59, "vx": -100.0, "pred": 39.5, "err": 352.5, "cap": 0.136, "gate": 11.6, "speed_ok": true}
+{"t": 17.102, "event": "runjump_gate", "x": 77, "vx": 25.2, "pred": 61.8, "err": 330.2, "cap": 0.101, "gate": 10.6, "speed_ok": true}
+{"t": 17.233, "event": "runjump_gate", "x": 89, "vx": 112.2, "pred": 66.1, "err": 325.9, "cap": 0.163, "gate": 12.1, "speed_ok": true}
+{"t": 17.367, "event": "runjump_gate", "x": 74, "vx": -11.3, "pred": 51.1, "err": 340.9, "cap": 0.163, "gate": 11.9, "speed_ok": true}
+{"t": 17.503, "event": "runjump_gate", "x": 57, "vx": -118.6, "pred": 34.1, "err": 357.9, "cap": 0.163, "gate": 11.5, "speed_ok": true}
+{"t": 32.985, "event": "runjump_gate", "x": 59, "vx": 0.0, "pred": 44.2, "err": 347.8, "cap": 0.099, "gate": 11.3, "speed_ok": true}
+{"t": 33.124, "event": "runjump_gate", "x": 87, "vx": 0.0, "pred": 64.1, "err": 327.9, "cap": 0.163, "gate": 10.5, "speed_ok": true}
+{"t": 33.255, "event": "runjump_gate", "x": 73, "vx": 51.8, "pred": 50.1, "err": 341.9, "cap": 0.163, "gate": 11.4, "speed_ok": true}
+{"t": 33.386, "event": "runjump_gate", "x": 58, "vx": -111.0, "pred": 35.1, "err": 356.9, "cap": 0.163, "gate": 10.3, "speed_ok": true}
+{"t": 33.522, "event": "runjump_gate", "x": 35, "vx": -142.6, "pred": 20.3, "err": 371.7, "cap": 0.098, "gate": 11.7, "speed_ok": true}
+{"t": 34.064, "event": "route_grab", "pid": 3, "rope_id": 2, "kind": "梯子", "rope_world_x": -70.0, "world": [-87.52, 112.07], "ok": false}

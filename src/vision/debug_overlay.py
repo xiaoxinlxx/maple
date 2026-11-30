@@ -121,8 +121,31 @@ def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
     return img
 
 
+def _make_nonfocus(title: str) -> bool:
+    """把预览窗口设为"不抢焦点"（WS_EX_NOACTIVATE），避免 Interception 前台发键失效。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        hwnd = u.FindWindowW(None, title)
+        if not hwnd:
+            return False
+        GWL_EXSTYLE = -20
+        WS_EX_NOACTIVATE = 0x08000000
+        WS_EX_TOOLWINDOW = 0x00000080
+        cur = u.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        u.SetWindowLongW(hwnd, GWL_EXSTYLE, cur | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+        SWP_NOMOVE = 0x0002; SWP_NOSIZE = 0x0001; SWP_NOACTIVATE = 0x0010
+        u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        return True
+    except Exception:
+        return False
+
+
 class DebugViewer:
     """独立线程：绘制 + 缩放 + imshow + VideoWriter，全部不阻塞主循环。"""
+
+    WINDOW_TITLE = "debug [旁观] - q/esc 关闭"
 
     def __init__(self, preview: bool = False, video_path: Optional[str] = None,
                  scale: float = 0.55, fps: float = 18.0, log=print):
@@ -207,8 +230,15 @@ class DebugViewer:
                     self.video_path = None
             if self.preview:
                 try:
-                    cv2.imshow("debug [旁观] - q/esc 关闭", img)
+                    if not getattr(self, "_win_ready", False):
+                        cv2.namedWindow(self.WINDOW_TITLE, cv2.WINDOW_NORMAL)
+                        self._win_ready = True
+                    cv2.imshow(self.WINDOW_TITLE, img)
                     cv2.waitKey(1)
+                    if not getattr(self, "_nonfocus_done", False):
+                        if _make_nonfocus(self.WINDOW_TITLE):
+                            self._nonfocus_done = True
+                            self.log("[debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）")
                 except Exception as exc:
                     self.log(f"[debug] imshow 失败：{exc}")
                     self.preview = False

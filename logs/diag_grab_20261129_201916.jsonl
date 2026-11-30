@@ -1,0 +1,8 @@
+{"t": 2.768, "event": "diag_grab", "i": 1, "ok": false, "world_resid": 6.3, "screen_diff": -6, "rise": 80.0, "attach_sec": null, "dx_after": 77.9, "climbed": false, "holds": 2, "sec": 2.43}
+{"t": 5.714, "event": "diag_grab", "i": 2, "ok": false, "world_resid": 6.3, "screen_diff": 1, "rise": 80.0, "attach_sec": null, "dx_after": 152.2, "climbed": false, "holds": 2, "sec": 2.74}
+{"t": 9.4, "event": "diag_grab", "i": 3, "ok": false, "world_resid": 6.3, "screen_diff": -11, "rise": 80.0, "attach_sec": null, "dx_after": 137.3, "climbed": false, "holds": 4, "sec": 3.48}
+{"t": 13.802, "event": "diag_grab", "i": 4, "ok": false, "world_resid": 6.3, "screen_diff": -6, "rise": 80.0, "attach_sec": null, "dx_after": 77.9, "climbed": false, "holds": 5, "sec": 4.19}
+{"t": 17.744, "event": "diag_grab", "i": 5, "ok": false, "world_resid": 6.3, "screen_diff": -8, "rise": 16.0, "attach_sec": null, "dx_after": 42.0, "climbed": false, "holds": 4, "sec": 3.73}
+{"t": 20.718, "event": "diag_grab", "i": 6, "ok": false, "world_resid": 6.3, "screen_diff": -1, "rise": 0.0, "attach_sec": null, "dx_after": -22.4, "climbed": false, "holds": 3, "sec": 2.77}
+{"t": 23.201, "event": "diag_grab", "i": 7, "ok": false, "world_resid": 6.3, "screen_diff": -7, "rise": 80.0, "attach_sec": null, "dx_after": 77.9, "climbed": false, "holds": 1, "sec": 2.27}
+{"t": 26.884, "event": "diag_grab", "i": 8, "ok": false, "world_resid": 6.3, "screen_diff": -1, "rise": 0.0, "attach_sec": null, "dx_after": -22.4, "climbed": false, "holds": 4, "sec": 3.47}

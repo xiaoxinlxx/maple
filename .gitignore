@@ -11,9 +11,14 @@ _unpacked/
 *.png.bak
 logs/*.png
 
-# ===== 运行日志（保留目录，忽略内容）=====
-logs/
+# ===== 运行日志：文本日志（.log/.jsonl）纳入版本库，便于回溯 =====
+logs/*
 !logs/.gitkeep
+!logs/*.log
+!logs/*.jsonl
+# 录像与截图体积大，不入库（需要时单独上传）
+logs/*.mp4
+logs/*.png
 
 # ===== 数据集与模型权重（体积大，按需自行下载/训练）=====
 datasets/

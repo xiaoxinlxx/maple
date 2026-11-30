@@ -1,0 +1,20 @@
+{"t": 22.783, "event": "rope_grab_try", "i": 1, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "abort:总超时", "sec": 22.45, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 27.56, "event": "rope_grab_try", "i": 2, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 4.56, "jump_screen_diff": -3, "jump_world_resid": 6.274305555555657}
+{"t": 39.323, "event": "rope_grab_try", "i": 3, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.59, "jump_screen_diff": -2, "jump_world_resid": 6.274305555555657}
+{"t": 53.394, "event": "rope_grab_try", "i": 4, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 8.65, "jump_screen_diff": 9, "jump_world_resid": 6.274305555555657}
+{"t": 67.2, "event": "rope_grab_try", "i": 5, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.56, "jump_screen_diff": -6, "jump_world_resid": 6.274305555555657}
+{"t": 82.573, "event": "rope_grab_try", "i": 6, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 11.87, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 88.867, "event": "rope_grab_try", "i": 7, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 6.08, "jump_screen_diff": 7, "jump_world_resid": 6.274305555555657}
+{"t": 99.551, "event": "rope_grab_try", "i": 8, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.49, "jump_screen_diff": -3, "jump_world_resid": 6.274305555555657}
+{"t": 111.639, "event": "rope_grab_try", "i": 9, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.93, "jump_screen_diff": 9, "jump_world_resid": 2.060185185185219}
+{"t": 122.188, "event": "rope_grab_try", "i": 10, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 6.5, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 134.165, "event": "rope_grab_try", "i": 11, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 11.76, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 140.879, "event": "rope_grab_try", "i": 12, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 6.5, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 148.556, "event": "rope_grab_try", "i": 13, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 7.46, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 162.233, "event": "rope_grab_try", "i": 14, "ok": false, "pid_before": 1, "pid_after": 1, "reason": "platform 1→1", "sec": 13.46, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 167.663, "event": "rope_grab_try", "i": 15, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 5.21, "jump_screen_diff": -1, "jump_world_resid": 6.274305555555657}
+{"t": 181.279, "event": "rope_grab_try", "i": 16, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.5, "jump_screen_diff": -8, "jump_world_resid": 6.274305555555657}
+{"t": 191.637, "event": "rope_grab_try", "i": 17, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 6.87, "jump_screen_diff": 3, "jump_world_resid": 6.274305555555657}
+{"t": 205.598, "event": "rope_grab_try", "i": 18, "ok": true, "pid_before": 5, "pid_after": 6, "reason": "", "sec": 9.16, "jump_screen_diff": -31, "jump_world_resid": -9.815972222222172}
+{"t": 215.58, "event": "rope_grab_try", "i": 19, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 6.88, "jump_screen_diff": 14, "jump_world_resid": 6.274305555555657}
+{"t": 229.113, "event": "rope_grab_try", "i": 20, "ok": true, "pid_before": 1, "pid_after": 6, "reason": "", "sec": 7.73, "jump_screen_diff": 5, "jump_world_resid": 6.274305555555657}

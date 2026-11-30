@@ -1,0 +1,10 @@
+{"t": 0.044, "event": "route_plan", "pid": 1, "world": [652.6, 176.4], "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0}
+{"t": 0.559, "event": "grab_climb_start", "y0": 463, "gap": 43, "use_jump": true}
+{"t": 4.995, "event": "grab_climb_result", "ok": true, "y0": 463, "best": 338, "rise": 125, "after": [667, 396]}
+{"t": 4.996, "event": "route_grab", "pid": 1, "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0, "world": [652.64, 176.35], "ok": true}
+{"t": 5.003, "event": "route_arrive", "world": [665.8, -129.71], "platform": 6}
+{"t": 5.073, "event": "route_plan", "pid": 6, "world": [665.8, -129.7], "rope_id": 4, "kind": "绳索", "rope_world_x": 336.0}
+{"t": 8.928, "event": "grab_climb_start", "y0": 407, "gap": 67, "use_jump": true}
+{"t": 11.057, "event": "grab_climb_result", "ok": true, "y0": 407, "best": 355, "rise": 52, "after": [653, 434]}
+{"t": 11.057, "event": "route_grab", "pid": 6, "rope_id": 4, "kind": "绳索", "rope_world_x": 336.0, "world": [346.92, -128.98], "ok": true}
+{"t": 11.065, "event": "route_arrive", "world": [314.74, -128.98], "platform": 6}
