@@ -299,7 +299,10 @@ class ControlWorker(threading.Thread):
         # ---- 跨层 / 巡逻依赖（P0/P1）----
         self._map_probe = None
         self._world_fn = self._snapshot_world
-        self.auto_switch_enabled = bool((cfg.get("auto_switch") or {}).get("enabled", False))
+        # 模式：patrol（单平台巡逻，默认） / map（全图寻怪）
+        self.grind_mode = str(cfg.get("mode") or "patrol").lower()
+        _sw = (cfg.get("auto_switch") or {})
+        self.auto_switch_enabled = bool(_sw.get("enabled", False)) and self.grind_mode == "map"
         self.auto_switch_idle = float((cfg.get("auto_switch") or {}).get("idle_sec", 12.0) or 12.0)
         self.auto_switch_platforms = [int(x) for x in ((cfg.get("auto_switch") or {}).get("platforms") or [])]
         self._sw_index = 0

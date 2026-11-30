@@ -1898,6 +1898,30 @@
   标注含 HUD、平台边界、攻击盒、怪物框与目标连线。
 - **状态**：A 完成并验证；B 完成（真机 10/10）
 
+## D-118 明确的两种打怪模式（patrol / map）+ 平台巡逻 60s 基线
+
+- **日期**：2026-11-30
+- **模式定义（新增 `grind.mode`）**：
+  | 模式 | 行为 |
+  | :--- | :--- |
+  | **`patrol`（默认）** | **单平台巡逻**：安全区内随机驻留点 + 拟人化移动/停留 + 同层索敌攻击；**不跨层** |
+  | `map` | **全图寻怪**：在 patrol 之上叠加 `auto_switch` —— 连续 `idle_sec` 无目标时用 `PathFSM` 切到其它平台 |
+  - `ControlWorker`：`auto_switch_enabled = auto_switch.enabled and grind_mode == "map"`；
+  - CLI：`--grind-mode patrol|map`（**不能写成 `--mode`**，见下）。
+- **踩到的 argparse 前缀匹配坑**：`--mode` 是 `--model` 的合法缩写，argparse 会把 `--mode patrol`
+  解析成 `--model patrol` → `model_path=…\patrol` → **权重加载失败，整局只巡逻不打怪**。
+  改为 `--grind-mode` 后正常（日志恢复 `[检测] best.onnx classes={...}`）。
+- **平台巡逻 60s 基线（平台 #1，`--grind-mode patrol`）**：
+  ```
+  状态分布：ATTACK 38  APPROACH 36  POSITION 6  DWELL 2  RECOVER 0  FENCE 0  WAIT 1
+  平台锁定：巡逻平台锁定 = #1（pid_now=1 vision=1 world=(101,177)）
+  拟人化：换向间隙 34~51ms（6 次）
+  视觉：1956 帧 / 60s = 32.6 fps，loop 22.9ms / P95 66.5ms
+  结束位置 (1087,176) 平台 #1 —— 全程未掉层
+  ```
+  → 巡逻模式在单平台内**稳定运行、无掉层、无 RECOVER**，攻击/接近占比 74%（38+36 次状态切换）。
+- **状态**：生效
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

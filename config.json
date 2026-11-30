@@ -135,7 +135,8 @@
     },
     "emergency_hotkey_vk": 118,
     "target_hold_sec": 0.45,
-    "target_switch_margin_px": 40
+    "target_switch_margin_px": 40,
+    "mode": "patrol"
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
@@ -148,7 +149,7 @@
   ],
   "path_max_fail_per_edge": 4,
   "auto_switch": {
-    "enabled": true,
+    "enabled": false,
     "idle_sec": 15.0,
     "platforms": [
       1,
@@ -157,5 +158,14 @@
       18
     ]
   },
-  "snapshot_stale_sec": 0.75
+  "snapshot_stale_sec": 0.75,
+  "patrol": {
+    "use_random": true,
+    "positions": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "arrive_tolerance": 16
+  }
 }

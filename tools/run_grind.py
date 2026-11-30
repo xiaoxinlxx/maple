@@ -83,6 +83,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", type=int, default=0)
     ap.add_argument("--model", default="")
+    ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
+                    help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
@@ -101,6 +103,9 @@ def main():
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
     grind = dict(cfg.get("grind") or {})
+    if getattr(args, "grind_mode", ""):
+        grind["mode"] = args.grind_mode
+        cfg["mode"] = args.grind_mode
     if args.attack_key:
         grind["attack_key"] = args.attack_key.strip().lower()
     if args.jump_key:
