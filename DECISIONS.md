@@ -1716,6 +1716,24 @@
   3. P2：定时 Buff、掉落拾取、断线重连。
 - **状态**：P1 起步完成（长测无崩溃、发呆率下降）
 
+## D-112 GitHub 同步机制落地：增量 API 同步 + 一键脚本（以后每次更新都同步）
+
+- **日期**：2026-11-30
+- **背景**：所有者要求"项目连接 GitHub，每次更新都同步"。但本机 `git push` 到 github.com 被网络阻断
+  （300s 超时），REST API 正常。
+- **方案**：`tools/sync_github.py` + `同步到GitHub.cmd`
+  - **增量**：以本地 `git status` 为准，只上传**本次改动文件**；
+    其余路径**沿用远端 blob**（避免把远端别人的改动用旧副本覆盖）；
+  - 文件内容与 SHA 取自 **git 索引**（`git add -A` → `git ls-files -s` → `git cat-file blob`），
+    与 git 存储完全一致（直接读工作区文件会因换行/编码差异误判"全部已修改"）；
+  - 提交流程：`blob → tree（远端树 + 覆盖）→ commit(parent=远端 HEAD) → PATCH ref`。
+- **token 传递**：首选 `.secrets/github_token`（已 gitignore）；缺失时**弹记事本**让用户粘贴
+  （Windows 控制台常无法 Ctrl+V），已实测记事本能正常启动、解析会跳过注释行与首尾空格。
+- **首次真实同步**：`8edd929`，**17 个文件**（新增 6：`path_fsm.py`、`sync_github.py`、
+  两个 FSM 测试、`.cmd`、`.gitattributes`；修改 11）。远端 239 个文件保持原样。
+- **规则固化**：已写入 `AGENTS.md` §2 第 8 条——**未同步 GitHub 的收尾不算完成**。
+- **状态**：生效
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
