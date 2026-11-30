@@ -1,0 +1,11 @@
+{"t": 7.027, "event": "route_plan", "pid": 1, "world": [652.6, 176.4], "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0}
+{"t": 7.341, "event": "runjump_gate", "x": 598, "vx": 0.0, "pred": 633.0, "err": -18.0, "cap": 0.26, "gate": 11.8, "speed_ok": false}
+{"t": 7.471, "event": "runjump_gate", "x": 579, "vx": 0.0, "pred": 614.0, "err": 13.0, "cap": 0.26, "gate": 13.5, "speed_ok": false}
+{"t": 7.604, "event": "runjump_gate", "x": 565, "vx": -125.9, "pred": 600.0, "err": 45.0, "cap": 0.26, "gate": 11.2, "speed_ok": false}
+{"t": 7.733, "event": "runjump_gate", "x": 584, "vx": 19.1, "pred": 619.0, "err": 42.0, "cap": 0.26, "gate": 12.2, "speed_ok": false}
+{"t": 7.858, "event": "runjump_gate", "x": 610, "vx": 177.2, "pred": 645.0, "err": 25.0, "cap": 0.26, "gate": 13.6, "speed_ok": false}
+{"t": 7.983, "event": "runjump_gate", "x": 630, "vx": 184.1, "pred": 665.0, "err": 10.0, "cap": 0.26, "gate": 13.4, "speed_ok": false}
+{"t": 8.11, "event": "runjump_gate", "x": 648, "vx": 150.6, "pred": 675.5, "err": 1.5, "cap": 0.2, "gate": 12.6, "speed_ok": true}
+{"t": 10.322, "event": "grab_mode", "mode": "airborne", "gap": 54}
+{"t": 11.27, "event": "grab_result", "mode": "airborne", "ok": false, "y0": 455, "y1": 454, "samples": [455, 397, 394, 454]}
+{"t": 11.271, "event": "route_grab", "pid": 1, "rope_id": 1, "kind": "绳索", "rope_world_x": 675.0, "world": [652.64, 176.35], "ok": false}

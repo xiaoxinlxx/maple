@@ -1,0 +1,171 @@
+{
+  "client_root": "C:\\Users\\56993\\Desktop\\LXX\\BeiDou-Client",
+  "client_size": [
+    1366,
+    768
+  ],
+  "input_mode": "background",
+  "movement_speed_percent": 100,
+  "compute_device": "auto",
+  "monster_backend": "yolo",
+  "monster_models": {
+    "105040304": "models/105040304/best.onnx",
+    "104040000": "models/104040000/best.onnx"
+  },
+  "monster_model_path": "models/105040304/best.onnx",
+  "monster_infer_interval_frames": 3,
+  "monster_infer_imgsz": 640,
+  "monster_confidence": 0.35,
+  "minimap_default_pad_px": 12,
+  "minimap_match_min_score": 0.55,
+  "foot_offset_px": 45,
+  "tracker_buffer_ms": 100,
+  "attack_observation_hard_timeout_ms": 500,
+  "recognition_exclusion_regions": [
+    {
+      "x": 0,
+      "y": 16,
+      "w": 186,
+      "h": 182,
+      "monster": true,
+      "player": false,
+      "label": "minimap_panel"
+    },
+    {
+      "x": 1030,
+      "y": 0,
+      "w": 336,
+      "h": 92,
+      "monster": true,
+      "player": true,
+      "label": "ad_banner_and_quest"
+    },
+    {
+      "x": 0,
+      "y": 700,
+      "w": 1366,
+      "h": 68,
+      "monster": true,
+      "player": true,
+      "label": "bottom_bar"
+    },
+    {
+      "x": 1204,
+      "y": 606,
+      "w": 152,
+      "h": 90,
+      "monster": true,
+      "player": false,
+      "label": "skill_grid"
+    }
+  ],
+  "yellow_dot_candidate_sizes": [
+    "4x4",
+    "4x5",
+    "5x4",
+    "5x5",
+    "6x5",
+    "5x6",
+    "6x6",
+    "6x7",
+    "7x6",
+    "7x7"
+  ],
+  "player_feature_entry_threshold": 0.7,
+  "enable_two_stage_feature": true,
+  "costume_verification": true,
+  "grind": {
+    "attack": {
+      "front": 250,
+      "back": 40,
+      "up": 140,
+      "down": 140,
+      "two_way": false,
+      "min_targets": 1,
+      "mode": "aabb"
+    },
+    "control_hz": 40,
+    "attack_key": "w",
+    "jump_key": "space",
+    "attack_interval_sec": 0.65,
+    "reach_x": 200,
+    "reach_y_up": 150,
+    "reach_y_down": 150,
+    "attack_enter_ratio": 0.85,
+    "approach_ratio": 3.2,
+    "same_platform_band_px": 190,
+    "safe_margin": 25,
+    "stuck_check_sec": 1.2,
+    "stuck_min_dx": 12,
+    "stuck_min_norm": 0.004,
+    "potions": {
+      "hp_key": "1",
+      "mp_key": "2",
+      "hp_threshold": 60,
+      "mp_threshold": 35,
+      "cooldown_sec": 0.6
+    },
+    "patrol_edge_margin": 70,
+    "fence_margin_px": 40,
+    "patrol_positions": [
+      0.5
+    ],
+    "dwell_sec": [
+      3,
+      8
+    ],
+    "arrive_tolerance_px": 30,
+    "center_band_ratio": 0.5,
+    "random_patrol": true,
+    "level_band_px": 70,
+    "jump": {
+      "height_px": 77,
+      "air_sec": 0.62,
+      "span_same_level_px": 70,
+      "span_diagonal_px": 50,
+      "drop_margin_px": 18,
+      "vy0": 555,
+      "gravity": 2000,
+      "owner_span_same_level_px": 120,
+      "owner_air_sec_note": "未给",
+      "measured_span_same_level_px": 70,
+      "measured_air_sec": 0.62,
+      "world_scale_ratio_note": "所有者 120~150px 与实测 70px 相差 ~1.9x，疑为游戏 px 与小地图世界单位的比例差；规划统一使用时实测值（与 foothold 同坐标系）",
+      "runjump_lead_px": 26
+    },
+    "emergency_hotkey_vk": 118,
+    "target_hold_sec": 0.45,
+    "target_switch_margin_px": 40,
+    "mode": "patrol"
+  },
+  "minimap_x_offset": 0.0,
+  "minimap_feet_offset_world": 38.0,
+  "prefer_rope_route": true,
+  "ladder_jump_first": false,
+  "air_steer_max": 0.0,
+  "top_hold_sec": 1.2,
+  "blocked_ladder_ids": [
+    3
+  ],
+  "path_max_fail_per_edge": 4,
+  "auto_switch": {
+    "enabled": false,
+    "idle_sec": 15.0,
+    "platforms": [
+      1,
+      6,
+      12,
+      18
+    ]
+  },
+  "snapshot_stale_sec": 0.75,
+  "patrol": {
+    "use_random": true,
+    "positions": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "arrive_tolerance": 16
+  }
+}

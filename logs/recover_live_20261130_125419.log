@@ -1,0 +1,91 @@
+[12:54:19] [按键] 攻击=w 跳跃=space
+[12:54:19] [窗口] hwnd=394798 客户区=1366x768
+[12:54:21] 小地图标题: ['金银岛', '射手训练场！']
+[12:54:21] [地图] 104040000
+[12:54:21] [拓扑] 平台=23 梯绳=8
+[12:54:21] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[12:54:21] [输入] driver=interception mode=interception dry_run=False
+[12:54:21] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[12:54:21] [state] WAIT 快照过期 165863.48s(>0.75)
+[12:54:22] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[12:54:22] [state] POSITION 走向 159（当前 571）
+[12:54:22] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[12:54:22] [state] ATTACK 蓝蜗牛 dx=-214
+[12:54:22] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=1 world=(-104,-129) locate_ok=True）
+[12:54:23] [state] APPROACH dx=31
+[12:54:23] [state] ATTACK 蓝蜗牛 dx=-214
+[12:54:24] [state] APPROACH dx=478
+[12:54:24] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[12:54:24] [stuck] 尝试下移（脱绳/落到下层）
+[12:54:24] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[12:54:25] [human] 换向 right（间隙 37ms）
+[12:54:25] [state] ATTACK 蓝蜗牛 dx=169
+[12:54:26] [state] APPROACH dx=274
+[12:54:26] [state] ATTACK 猪猪 dx=60
+[12:54:27] [state] APPROACH dx=396
+[12:54:27] [state] ATTACK 红蜗牛 dx=14
+[12:54:27] [state] APPROACH dx=399
+[12:54:27] [state] ATTACK 红蜗牛 dx=9
+[12:54:27] [state] APPROACH dx=404
+[12:54:28] [state] ATTACK 蓝蜗牛 dx=14
+[12:54:29] [state] APPROACH dx=32
+[12:54:29] [state] ATTACK 红蜗牛 dx=18
+[12:54:29] [state] APPROACH dx=284
+[12:54:29] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[12:54:30] [stuck] 尝试下移（脱绳/落到下层）
+[12:54:30] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[12:54:30] [state] ATTACK 红蜗牛 dx=10
+[12:54:30] [state] APPROACH dx=82
+[12:54:31] [human] 换向 left（间隙 50ms）
+[12:54:32] [human] 换向 right（间隙 64ms）
+[12:54:32] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[12:54:32] [stuck] 尝试下移（脱绳/落到下层）
+[12:54:32] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[12:54:32] [recover] 平台 #3 ≠ #6 → PathFSM 回位（第 1 次）
+[12:54:32] [state] RECOVER PathFSM 回 #6
+[12:54:32] [pathfsm] 启动 → 目标平台 #6
+[12:54:32] [pathfsm] 规划 #3→#6：1 步 JUMP_CLIMB_LADDER_UP
+[12:54:33] [vision] 均值/P95 capture=5.5/9.0ms  tracker=3.8/4.8ms  bars=0.3/0.4ms  anchor=31.6/38.0ms  loop=31.5/84.2ms  yolo=44.1/49.6ms  platform=10.1/11.6ms  probe=10.3/11.0ms  fast=48 slow=1
+[12:54:34] [pathfsm] 走位停滞（x=-88 目标=-70）→ 方向+跳脱困
+[12:54:35] [climb] 开始 → 目标绳 world x=-70
+[12:54:35] [climb] WALK t=0s 残差=-5 wx=-71 目标=-76
+[12:54:35] [climb] 横移到位 残差=-5 → ALIGN
+[12:54:35] [climb] 精对齐完成 世界残差=+1 屏幕差=None → JUMP
+[12:54:35] [climb] 起跳完成（y0_world=177.95789473684204）→ HOLD
+Exception in thread control:
+Traceback (most recent call last):
+  File "C:\Users\56993\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\grind_bot.py", line 534, in run
+    self._tick(snap)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\grind_bot.py", line 900, in _tick
+    self.path_fsm.tick(now)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\path_fsm.py", line 221, in tick
+    self._tick_inner(now)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\path_fsm.py", line 245, in _tick_inner
+    self._tick_climb(now)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\path_fsm.py", line 381, in _tick_climb
+    self.climb.tick(now)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\climb_fsm.py", line 179, in tick
+    self._tick_hold(now)
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\climb_fsm.py", line 474, in _tick_hold
+    vis = self.rc._rope_above_head(anchor[0] if anchor else None)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\56993\Desktop\LXX\焚绝_0921\src\engine\rope_climber.py", line 277, in _rope_above_head
+    f = self.cap.capture_frame()
+        ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'capture_frame'
+[12:54:35] [轨迹] 黄点 nx 采样 28 次  min=0.1771 max=0.2181 跨度=0.0410
+[12:54:35]    t= 0.5s nx=0.1910 目标=5 状态=WAIT
+[12:54:35]    t= 2.0s nx=0.1840 目标=7 状态=ATTACK
+[12:54:35]    t= 3.5s nx=0.1910 目标=7 状态=ATTACK
+[12:54:35]    t= 5.0s nx=0.1771 目标=7 状态=ATTACK
+[12:54:35]    t= 6.5s nx=0.1840 目标=4 状态=APPROACH
+[12:54:35]    t= 8.0s nx=0.1771 目标=2 状态=APPROACH
+[12:54:35]    t= 9.5s nx=0.1910 目标=8 状态=APPROACH
+[12:54:35]    t=11.0s nx=0.1910 目标=6 状态=RECOVER
+[12:54:35]    t=12.5s nx=0.2049 目标=7 状态=RECOVER
+[12:54:35]    t=14.0s nx=0.1910 目标=6 状态=RECOVER
+[12:54:35] [结束] 视觉帧=382 定位失败=0 动作=28 最后状态=RECOVER
+[12:54:35] [结束] 位置=(-88,112) 平台=3 目标=6 推理=42.1ms
+[12:54:36] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_125419.log

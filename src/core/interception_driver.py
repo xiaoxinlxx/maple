@@ -1,0 +1,330 @@
+"""interception_driver.py - 驱动级键盘注入（Interception）
+
+目的：绕开 Windows UIPI（低权限进程无法向管理员窗口发送模拟输入）以及部分
+      客户端只认 DirectInput/原始输入的问题。Interception 在内核驱动层注入
+      键盘扫描码，对游戏而言等同于真实键盘。
+
+依赖：
+  1. 驱动已安装：`drivers\\install-interception.exe /install`（管理员，装完建议重启）
+  2. `interception.dll`（x64）：优先项目 `drivers\\interception.dll`，其次 System32
+
+接口与 `src/core/input_driver.InputDriver` 保持一致：
+  key_down(key) / key_up(key) / press_key(key, duration_ms) / release_all_keys()
+
+若驱动或 DLL 不可用，构造时抛 RuntimeError，调用方应回退到 Win32 实现。
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import threading
+import time
+from ctypes import wintypes
+from typing import Dict, List, Optional
+
+# ---- interception.h 常量 ----
+KEY_DOWN = 0x00
+KEY_UP = 0x01
+KEY_E0 = 0x02
+KEY_E1 = 0x04
+FILTER_KEY_ALL = 0xFFFF
+MAX_KEYBOARD_DEVICES = 20
+
+
+class InterceptionKeyStroke(ctypes.Structure):
+    _fields_ = [
+        ("code", wintypes.USHORT),
+        ("state", wintypes.USHORT),
+        ("information", wintypes.ULONG),
+    ]
+
+
+class InterceptionMouseStroke(ctypes.Structure):
+    _fields_ = [
+        ("state", wintypes.USHORT),
+        ("flags", wintypes.USHORT),
+        ("rolling", ctypes.c_short),
+        ("x", wintypes.LONG),
+        ("y", wintypes.LONG),
+        ("information", wintypes.ULONG),
+    ]
+
+
+MOUSE_MOVE_RELATIVE = 0x000
+MOUSE_MOVE_ABSOLUTE = 0x001
+MOUSE_VIRTUAL_DESKTOP = 0x002
+MOUSE_LEFT_DOWN = 0x001
+MOUSE_LEFT_UP = 0x002
+MAX_MOUSE_DEVICES = 10
+
+
+def _candidate_dlls() -> List[str]:
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return [
+        os.path.join(here, "drivers", "interception.dll"),
+        os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "interception.dll"),
+    ]
+
+
+def driver_dll_path() -> Optional[str]:
+    for p in _candidate_dlls():
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+class InterceptionDriver:
+    """与 InputDriver 同接口的驱动级键盘实现。"""
+
+    def __init__(self, target_hwnd: Optional[int] = None, input_mode: str = "interception",
+                 window_mgr=None):
+        dll = driver_dll_path()
+        if not dll:
+            raise RuntimeError("找不到 interception.dll（drivers\\interception.dll 或 System32）")
+        try:
+            self.lib = ctypes.WinDLL(dll)
+        except OSError as exc:
+            raise RuntimeError(f"加载 interception.dll 失败：{exc}") from exc
+
+        self.lib.interception_create_context.restype = ctypes.c_void_p
+        self.lib.interception_create_context.argtypes = []
+        self.lib.interception_destroy_context.restype = None
+        self.lib.interception_destroy_context.argtypes = [ctypes.c_void_p]
+        self.lib.interception_is_keyboard.restype = ctypes.c_int
+        self.lib.interception_is_keyboard.argtypes = [ctypes.c_int]
+        self.lib.interception_send.restype = ctypes.c_int
+        self.lib.interception_send.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint]
+
+        self.context = self.lib.interception_create_context()
+        if not self.context:
+            raise RuntimeError("interception_create_context 失败：驱动未安装或没有权限")
+
+        self.keyboards: List[int] = [i for i in range(1, MAX_KEYBOARD_DEVICES + 1)
+                                     if self.lib.interception_is_keyboard(i)]
+        if not self.keyboards:
+            self.lib.interception_destroy_context(self.context)
+            self.context = None
+            raise RuntimeError("没有找到键盘设备（驱动可能未正确安装）")
+        # 不再用真实按键（旧实现用 Shift 探测，而 Shift 在客户端里是"坐椅子"，
+        # 每次初始化都会让角色坐下）。改为**首次真实发送时惰性确定可用设备**。
+        self._live: Optional[List[int]] = None
+
+
+
+        # 鼠标设备编号 = 10 + i + 1（见 interception.h 的 INTERCEPTION_MOUSE 宏）
+        self.lib.interception_is_mouse.restype = ctypes.c_int
+        self.lib.interception_is_mouse.argtypes = [ctypes.c_int]
+        self.mice: List[int] = [10 + i + 1 for i in range(1, MAX_MOUSE_DEVICES + 1)
+                                if self.lib.interception_is_mouse(10 + i + 1)]
+
+        self.target_hwnd = target_hwnd
+        self.window_mgr = window_mgr
+        self.input_mode = "interception"
+        self._last_focus = 0.0
+        self.active_keys: Dict[str, int] = {}
+        self.current_facing = "right"
+        self.key_event_callback = None
+        self._lock = threading.RLock()
+        self._scan_cache: Dict[str, int] = {}
+
+    # ---- 键名 → 扫描码 ----
+    @staticmethod
+    def _scancode_of(key: str):
+        """返回 (扫描码, 是否扩展键)。
+
+        方向键/Home/小键盘等是扩展键，必须带 E0 前缀（state |= KEY_E0）；
+        漏掉 E0 时系统会把它当另一个键（例如"右方向键"变成小键盘 6），
+        游戏里表现为按键完全无效。
+        """
+        from src.core.input_driver import SCAN_CODES
+        clean = str(key).strip().lower()
+        if clean in SCAN_CODES:
+            code, extended = SCAN_CODES[clean][0], bool(SCAN_CODES[clean][1])
+            return int(code), extended
+        raise KeyError(f"未知键名: {key}")
+
+    def _scan(self, key: str):
+        if key not in self._scan_cache:
+            self._scan_cache[key] = self._scancode_of(key)
+        return self._scan_cache[key]
+
+    # ---- 注入 ----
+    def _resolve_live_devices(self, arr) -> List[int]:
+        """首次发送时找出真正能吃下注入的设备槽（不发任何额外按键）。"""
+        live = []
+        for dev in self.keyboards:
+            if self.lib.interception_send(self.context, dev, ctypes.cast(arr, ctypes.c_void_p), 1) > 0:
+                live.append(dev)
+        self._live = live or list(self.keyboards)
+        self.log(f"[input] 可用注入设备={self._live}（惰性探测，无额外按键）") if hasattr(self, "log") else None
+        return self._live
+
+    def _send(self, key: str, up: bool):
+        code, extended = self._scan(key)
+        state = KEY_UP if up else KEY_DOWN
+        if extended:
+            state |= KEY_E0
+        stroke = InterceptionKeyStroke(code=code, state=state, information=0)
+        arr = (InterceptionKeyStroke * 1)(stroke)
+        with self._lock:
+            devices = self._live if self._live is not None else self._resolve_live_devices(arr)
+            if self._live is not None:
+                for dev in list(devices):
+                    if self.lib.interception_send(self.context, dev, ctypes.cast(arr, ctypes.c_void_p), 1) == 0:
+                        self._live.remove(dev)
+
+    def key_down(self, key: str, vk_code: Optional[int] = None):
+        if key in self.active_keys:      # 参考实现：已按下就不重复发，避免重复 KEYDOWN
+            return
+        self._send(key, up=False)
+        self.active_keys[key] = self._scan(key)
+        if key == "left":
+            self.current_facing = "left"
+        elif key == "right":
+            self.current_facing = "right"
+        cb = self.key_event_callback
+        if cb:
+            try:
+                cb(key, True, time.perf_counter())
+            except Exception:
+                pass
+
+    def key_up(self, key: str, vk_code: Optional[int] = None):
+        self._send(key, up=True)
+        self.active_keys.pop(key, None)
+        cb = self.key_event_callback
+        if cb:
+            try:
+                cb(key, False, time.perf_counter())
+            except Exception:
+                pass
+
+    def press_key(self, key: str, duration_ms: Optional[int] = 60, vk_code: Optional[int] = None):
+        self.key_down(key)
+        time.sleep(max(1, int(duration_ms or 60)) / 1000.0)
+        self.key_up(key)
+
+    # 参考 `05_战斗状态机` §7：release_all 是全局急停边界，
+    # **即使 active_keys 记录不完整，也要对已知方向/动作键补发 KEYUP**，防止粘键。
+    SAFETY_KEYS = ("left", "right", "up", "down", "space", "alt", "ctrl", "w", "shift")
+
+    def release_all_keys(self):
+        for key in list(self.active_keys):
+            try:
+                self._send(key, up=True)
+            except Exception:
+                pass
+        self.active_keys.clear()
+        for key in self.SAFETY_KEYS:
+            try:
+                self._send(key, up=True)
+            except Exception:
+                pass
+
+    # ---- 鼠标（驱动级，用于点确定/拾取/对话）----
+    def _mouse_send(self, strokes):
+        arr = (InterceptionMouseStroke * len(strokes))(*strokes)
+        ok = 0
+        for dev in self.mice:
+            r = self.lib.interception_send(self.context, dev, ctypes.cast(arr, ctypes.c_void_p), len(strokes))
+            ok = max(ok, int(r))
+        return ok
+
+    def move_to_screen(self, sx: int, sy: int) -> bool:
+        """绝对移屏（0~65535 归一化，覆盖虚拟桌面）。"""
+        u = ctypes.windll.user32
+        vx = u.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
+        vy = u.GetSystemMetrics(77)
+        vw = u.GetSystemMetrics(78)
+        vh = u.GetSystemMetrics(79)
+        if vw <= 0 or vh <= 0:
+            return False
+        ax = int((sx - vx) * 65535 / max(1, vw - 1))
+        ay = int((sy - vy) * 65535 / max(1, vh - 1))
+        st = InterceptionMouseStroke(state=0, flags=(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP),
+                                    rolling=0, x=ax, y=ay, information=0)
+        return self._mouse_send([st]) > 0
+
+    def click_client(self, x: int, y: int, window_rect=None) -> bool:
+        """在游戏客户区坐标 (x, y) 点击左键。window_rect 形如 {'left','top',...}。"""
+        if not window_rect and self.window_mgr is not None:
+            window_rect = self.window_mgr.get_client_rect()
+        if not window_rect:
+            return False
+        sx = int(window_rect["left"] + x)
+        sy = int(window_rect["top"] + y)
+        self.ensure_focus(force=True)
+        time.sleep(0.06)
+        if not self.move_to_screen(sx, sy):
+            return False
+        time.sleep(0.05)
+        down = InterceptionMouseStroke(state=MOUSE_LEFT_DOWN, flags=MOUSE_MOVE_ABSOLUTE,
+                                       rolling=0, x=0, y=0, information=0)
+        up = InterceptionMouseStroke(state=MOUSE_LEFT_UP, flags=MOUSE_MOVE_ABSOLUTE,
+                                     rolling=0, x=0, y=0, information=0)
+        self._mouse_send([down])
+        time.sleep(0.05)
+        self._mouse_send([up])
+        return True
+
+    # ---- 兼容接口 ----
+    def set_mode(self, mode: str):
+        self.input_mode = "interception"
+
+    def check_input_readiness(self):
+        return True, f"Interception 就绪（键盘设备 {self.keyboards}）"
+
+    def ensure_focus(self, force: bool = False) -> bool:
+        """驱动注入是全局的：游戏必须在前台才收得到按键。
+
+        复用 WindowManager.focus()（AttachThreadInput 方式，不模拟 Alt）。
+        """
+        now = time.perf_counter()
+        # 关键：先看真实前台窗口，而不是"上次focus过"的时间戳缓存。
+        # 终端/其它窗口随时可能把焦点抢走，缓存会让注入的按键全部打进别的窗口。
+        try:
+            if self.target_hwnd and ctypes.windll.user32.GetForegroundWindow() == self.target_hwnd:
+                self._last_focus = now
+                return True
+        except Exception:
+            pass
+        if not force and now - self._last_focus < 0.2:
+            return True
+        self._last_focus = now
+        try:
+            if self.window_mgr is not None:
+                return bool(self.window_mgr.focus())
+            if not self.target_hwnd:
+                return False
+            u = ctypes.windll.user32
+            if u.GetForegroundWindow() == self.target_hwnd:
+                return True
+            u.SetForegroundWindow(self.target_hwnd)
+            return u.GetForegroundWindow() == self.target_hwnd
+        except Exception:
+            return False
+
+    def close(self):
+        try:
+            self.release_all_keys()
+        finally:
+            if self.context:
+                self.lib.interception_destroy_context(self.context)
+                self.context = None
+
+
+def available() -> bool:
+    """不构造实例，只探测 DLL 与驱动是否存在。"""
+    if not driver_dll_path():
+        return False
+    try:
+        lib = ctypes.WinDLL(driver_dll_path())
+        lib.interception_create_context.restype = ctypes.c_void_p
+        ctx = lib.interception_create_context()
+        if not ctx:
+            return False
+        lib.interception_destroy_context.argtypes = [ctypes.c_void_p]
+        lib.interception_destroy_context(ctx)
+        return True
+    except Exception:
+        return False

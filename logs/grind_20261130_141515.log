@@ -1,0 +1,159 @@
+[14:15:15] [按键] 攻击=w 跳跃=space
+[14:15:15] [窗口] hwnd=394798 客户区=1366x768
+[14:15:17] 小地图标题: ['金银岛', '射手训练场！']
+[14:15:17] [地图] 104040000
+[14:15:17] [拓扑] 平台=23 梯绳=8
+[14:15:17] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[14:15:17] [输入] driver=interception mode=interception dry_run=False
+[14:15:17] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[14:15:17] [state] WAIT 快照过期 170719.53s(>0.75)
+[14:15:18] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[14:15:18] [state] POSITION 走向 771（当前 597）
+[14:15:18] [state] ATTACK 红蜗牛 dx=210
+[14:15:18] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(101,177) locate_ok=True）
+[14:15:18] [state] APPROACH dx=412
+[14:15:20] [state] ATTACK 蓝蜗牛 dx=248
+[14:15:22] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:23] [state] APPROACH dx=-2
+[14:15:24] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:24] [state] ATTACK 红蜗牛 dx=116
+[14:15:24] [state] APPROACH dx=14
+[14:15:24] [state] ATTACK 蓝蜗牛 dx=257
+[14:15:25] [state] APPROACH dx=592
+[14:15:25] [state] ATTACK 红蜗牛 dx=244
+[14:15:25] [state] APPROACH dx=552
+[14:15:25] [human] 换向 left（间隙 43ms）
+[14:15:26] [state] ATTACK 红蜗牛 dx=151
+[14:15:26] [state] APPROACH dx=-24
+[14:15:26] [human] 换向 right（间隙 40ms）
+[14:15:26] [vision] 均值/P95 capture=3.9/5.0ms  tracker=3.8/4.0ms  bars=0.3/0.5ms  anchor=6.0/32.7ms  loop=22.2/64.5ms  yolo=41.3/44.2ms  platform=9.3/10.5ms  probe=9.4/10.3ms  fast=40 slow=1
+[14:15:27] [human] 换向 left（间隙 51ms）
+[14:15:27] [human] 换向 right（间隙 34ms）
+[14:15:27] [human] 换向 left（间隙 24ms）
+[14:15:27] [human] 换向 right（间隙 52ms）
+[14:15:28] [state] ATTACK 蓝蜗牛 dx=181
+[14:15:28] [state] APPROACH dx=-30
+[14:15:28] [state] ATTACK 蘑菇仔 dx=-82
+[14:15:28] [state] APPROACH dx=-28
+[14:15:29] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:29] [state] ATTACK 红蜗牛 dx=238
+[14:15:29] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:15:29] [state] APPROACH dx=-14
+[14:15:30] [stuck] 1.2s 内黄点只移动 0.0014，处理 #1
+[14:15:30] [stuck] 尝试下移（脱绳/落到下层）
+[14:15:30] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[14:15:31] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:31] [state] ATTACK 红蜗牛 dx=213
+[14:15:31] [state] APPROACH dx=-228
+[14:15:33] [human] 换向 right（间隙 55ms）
+[14:15:34] [state] POSITION 走向 771（当前 704）
+[14:15:34] [state] APPROACH dx=320
+[14:15:34] [state] POSITION 走向 771（当前 734）
+[14:15:35] [state] APPROACH dx=264
+[14:15:35] [state] ATTACK 蓝蜗牛 dx=166
+[14:15:36] [vision] 均值/P95 yolo=42.2/45.8ms  bars=0.3/0.4ms  probe=9.7/10.8ms  platform=9.4/10.6ms  loop=23.2/66.2ms  capture=3.8/4.9ms  anchor=8.2/33.6ms  tracker=3.4/4.5ms  fast=81 slow=1
+[14:15:37] [rear] 身后有 2 只 → 转身攻击 红蜗牛
+[14:15:41] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:41] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:43] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[14:15:43] [state] APPROACH dx=-352
+[14:15:43] [human] 换向 right（间隙 26ms）
+[14:15:44] [rear] 身后有 1 只 → 转身攻击 猪猪
+[14:15:44] [state] ATTACK 猪猪 dx=182
+[14:15:44] [state] APPROACH dx=286
+[14:15:44] [state] ATTACK 蓝蜗牛 dx=266
+[14:15:44] [state] APPROACH dx=-442
+[14:15:44] [state] ATTACK 红蜗牛 dx=172
+[14:15:44] [state] APPROACH dx=-428
+[14:15:45] [state] ATTACK 猪猪 dx=266
+[14:15:45] [state] APPROACH dx=-411
+[14:15:45] [vision] 均值/P95 yolo=42.9/47.5ms  bars=0.3/0.5ms  probe=9.2/10.0ms  platform=9.5/10.6ms  loop=23.2/64.9ms  capture=3.9/5.2ms  anchor=7.6/33.8ms  tracker=3.2/3.8ms  fast=122 slow=1
+[14:15:45] [human] 换向 right（间隙 57ms）
+[14:15:45] [human] 换向 left（间隙 45ms）
+[14:15:46] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:46] [state] ATTACK 红蜗牛 dx=-264
+[14:15:46] [state] APPROACH dx=718
+[14:15:47] [state] ATTACK 红蜗牛 dx=-210
+[14:15:47] [state] APPROACH dx=698
+[14:15:49] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:15:49] [state] ATTACK 蓝蜗牛 dx=258
+[14:15:50] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:15:51] [state] APPROACH dx=-331
+[14:15:51] [rear] 身后有 1 只 → 转身攻击 猪猪
+[14:15:51] [state] ATTACK 猪猪 dx=158
+[14:15:51] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:15:52] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:53] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:53] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:54] [vision] 均值/P95 tracker=3.3/4.4ms  yolo=42.3/46.2ms  bars=0.3/0.5ms  probe=9.5/10.6ms  platform=9.5/10.7ms  loop=25.1/67.3ms  capture=3.9/5.0ms  anchor=15.5/37.3ms  fast=166 slow=1
+[14:15:55] [rear] 身后有 1 只 → 转身攻击 猪猪
+[14:15:55] [state] APPROACH dx=360
+[14:15:55] [state] ATTACK 红蜗牛 dx=-44
+[14:15:55] [state] APPROACH dx=354
+[14:15:55] [state] POSITION 走向 771（当前 706）
+[14:15:56] [state] ATTACK 蓝蜗牛 dx=-24
+[14:15:58] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:15:58] [state] APPROACH dx=358
+[14:15:58] [state] ATTACK 猪猪 dx=245
+[14:15:59] [state] APPROACH dx=306
+[14:15:59] [state] ATTACK 蓝蜗牛 dx=266
+[14:16:00] [state] POSITION 走向 771（当前 735）
+[14:16:00] [state] APPROACH dx=30
+[14:16:00] [state] ATTACK 猪猪 dx=276
+[14:16:00] [state] POSITION 走向 771（当前 725）
+[14:16:01] [state] ATTACK 红蜗牛 dx=249
+[14:16:01] [state] DWELL 到达 x=753，停留 4.4s
+[14:16:01] [state] ATTACK 蓝蜗牛 dx=190
+[14:16:01] [state] APPROACH dx=600
+[14:16:01] [state] ATTACK 红蜗牛 dx=240
+[14:16:01] [state] DWELL 停留至 3.9s
+[14:16:02] [state] ATTACK 蘑菇仔 dx=50
+[14:16:02] [state] APPROACH dx=609
+[14:16:02] [state] ATTACK 红蜗牛 dx=48
+[14:16:02] [state] APPROACH dx=602
+[14:16:02] [state] ATTACK 红蜗牛 dx=162
+[14:16:03] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:16:03] [state] APPROACH dx=-309
+[14:16:03] [state] ATTACK 蓝蜗牛 dx=-154
+[14:16:04] [vision] 均值/P95 yolo=43.3/46.8ms  bars=0.3/0.6ms  probe=9.4/10.5ms  platform=9.2/10.2ms  loop=23.5/65.9ms  capture=3.9/4.8ms  tracker=3.3/3.8ms  anchor=8.3/34.8ms  fast=208 slow=1
+[14:16:05] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:16:05] [state] APPROACH dx=-327
+[14:16:05] [rear] 身后有 1 只 → 转身攻击 猪猪
+[14:16:05] [state] ATTACK 猪猪 dx=157
+[14:16:05] [state] APPROACH dx=-304
+[14:16:05] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:16:05] [state] ATTACK 蓝蜗牛 dx=-248
+[14:16:06] [state] APPROACH dx=-286
+[14:16:06] [state] ATTACK 红蜗牛 dx=-263
+[14:16:06] [rear] 身后有 1 只 → 转身攻击 猪猪
+[14:16:07] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:16:07] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:16:07] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[14:16:07] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:16:08] [state] APPROACH dx=-648
+[14:16:08] [human] 换向 right（间隙 21ms）
+[14:16:08] [state] ATTACK 蓝蜗牛 dx=86
+[14:16:08] [state] APPROACH dx=394
+[14:16:09] [state] ATTACK 蓝蜗牛 dx=112
+[14:16:09] [state] APPROACH dx=-602
+[14:16:09] [state] ATTACK 红蜗牛 dx=118
+[14:16:10] [state] APPROACH dx=-610
+[14:16:10] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[14:16:10] [stuck] 尝试下移（脱绳/落到下层）
+[14:16:10] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[14:16:10] [state] ATTACK 红蜗牛 dx=16
+[14:16:10] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[14:16:13] [vision] 均值/P95 yolo=42.5/46.7ms  bars=0.3/0.7ms  probe=9.7/10.9ms  platform=9.5/10.9ms  loop=22.9/66.5ms  capture=3.8/4.8ms  tracker=3.4/4.5ms  anchor=6.7/33.8ms  fast=250 slow=1
+[14:16:18] [轨迹] 黄点 nx 采样 1187 次  min=0.2725 max=0.7396 跨度=0.4671
+[14:16:18]    t= 0.1s nx=0.2730 目标=0 状态=WAIT
+[14:16:18]    t= 7.6s nx=0.3558 目标=4 状态=APPROACH
+[14:16:18]    t=15.0s nx=0.3854 目标=2 状态=APPROACH
+[14:16:18]    t=22.5s nx=0.4681 目标=3 状态=ATTACK
+[14:16:18]    t=30.0s nx=0.4681 目标=1 状态=APPROACH
+[14:16:18]    t=37.5s nx=0.6301 目标=2 状态=ATTACK
+[14:16:18]    t=45.0s nx=0.7061 目标=3 状态=APPROACH
+[14:16:18]    t=52.4s nx=0.7326 目标=4 状态=APPROACH
+[14:16:18]    t=59.9s nx=0.6979 目标=7 状态=ATTACK
+[14:16:18] [结束] 视觉帧=1956 定位失败=0 动作=168 最后状态=ATTACK
+[14:16:18] [结束] 位置=(1087,176) 平台=1 目标=5 推理=40.7ms
+[14:16:18] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_141515.log

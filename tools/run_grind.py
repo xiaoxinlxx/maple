@@ -1,0 +1,347 @@
+"""run_grind.py - 自动打怪启动器
+
+用法：
+  # 干跑（只做决策与日志，不发按键）：最安全，先看它想干什么
+  .venv\\Scripts\\python.exe tools\\run_grind.py --dry-run --seconds 20
+
+  # 正式跑（真实发键），F12 急停
+  .venv\\Scripts\\python.exe tools\\run_grind.py --seconds 600 --input-mode background
+
+参数要点：
+  --map <id>       不填则用 OCR 自动识别当前地图
+  --model <onnx>   默认读 config.json 的 monster_models[map]
+  --input-mode     background(PostMessage，不抢焦点) / foreground(SendInput)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
+
+import cv2
+
+from src.core.window import WindowManager
+from src.core.input_driver import InputDriver
+from src.vision.tracker import MinimapTracker
+from src.vision.minimap_locator import MinimapLocator
+from src.vision.yolo_detector import YoloDetector
+from src.vision.wz_map_reader import WzMapReader
+from src.engine.platform_graph import PlatformGraphBuilder
+from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
+
+CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+
+LOG_DIR = os.path.join(ROOT, "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+LOG_PATH = os.path.join(LOG_DIR, time.strftime("grind_%Y%m%d_%H%M%S.log"))
+_log_fp = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+
+
+def log(msg: str):
+    line = time.strftime("[%H:%M:%S] ") + msg
+    print(line, flush=True)
+    try:
+        _log_fp.write(line + "\n")
+    except Exception:
+        pass
+
+
+def detect_map_id(frame) -> int:
+    from rapidocr_onnxruntime import RapidOCR
+    ocr = RapidOCR()
+    roi = frame[14:72, 0:210]
+    big = cv2.resize(roi, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    res, _ = ocr(big)
+    texts = [t[1].strip() for t in (res or []) if t and t[1]]
+    log(f"小地图标题: {texts}")
+    # 归一化：OCR 常把 "1" 认成 "！/!/l/I"，把全角标点带进来
+    def _norm(x: str) -> str:
+        table = {"！": "1", "!": "1", "ｌ": "1", "l": "1", "I": "1", "|": "1",
+                 "Ⅰ": "1", "Ⅱ": "2", "Ⅲ": "3", "Ⅳ": "4", "Ⅴ": "5",
+                 "０": "0", "Ｏ": "O"}
+        out = "".join(table.get(ch, ch) for ch in x)
+        return out.replace(" ", "").strip()
+    texts = [_norm(t) for t in texts]
+    cache = os.path.join(ROOT, "assets", "map_name_index.json")
+    index = json.load(open(cache, encoding="utf-8-sig")) if os.path.isfile(cache) else {}
+    index_norm = {_norm(k): v for k, v in index.items()}   # 索引也归一化后再比
+    for t in texts:
+        if t in index_norm:
+            return int(index_norm[t])
+    for t in texts:
+        for name, mid in index_norm.items():
+            if len(t) >= 3 and (t in name or name in t):
+                return int(mid)
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--map", type=int, default=0)
+    ap.add_argument("--model", default="")
+    ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
+                    help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
+    ap.add_argument("--seconds", type=float, default=30.0)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
+                    help="foreground=SendInput（推荐，需要窗口可聚焦）；background=PostMessage")
+    ap.add_argument("--preview", action="store_true", help="弹出实时调试小窗（旁观，不抢焦点）")
+    ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
+    ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
+    ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
+                    help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
+    ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
+    ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
+    ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
+    ap.add_argument("--no-yolo", action="store_true", help="只跑定位+巡逻，不做怪物检测")
+    args = ap.parse_args()
+
+    cfg_path = os.path.join(ROOT, "config.json")
+    cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+    grind = dict(cfg.get("grind") or {})
+    if getattr(args, "grind_mode", ""):
+        grind["mode"] = args.grind_mode
+        cfg["mode"] = args.grind_mode
+    if args.attack_key:
+        grind["attack_key"] = args.attack_key.strip().lower()
+    if args.jump_key:
+        grind["jump_key"] = args.jump_key.strip().lower()
+
+    # 键名校验：直接用 InputDriver 的扫描码表，避免"配了但发不出去"
+    try:
+        from src.core.input_driver import SCAN_CODES as _SCAN, VK_MAP as _VK
+    except Exception:
+        try:
+            import src.core.input_driver as _id
+            _SCAN = getattr(_id, "SCAN_CODES", {})
+            _VK = getattr(_id, "VK_MAP", {})
+        except Exception:
+            _SCAN, _VK = {}, {}
+    supported = sorted(set(_SCAN) | set(_VK))
+    if args.list_keys:
+        print("支持的单键名（共 %d）：" % len(supported))
+        print("  " + " ".join(supported))
+        return 0
+    for role in ("attack_key", "jump_key"):
+        key = str(grind.get(role, "")).lower()
+        if supported and key not in supported:
+            print(f"[失败] {role}='{key}' 不在支持的键名里。可用 --list-keys 查看。")
+            return 2
+    log(f"[按键] 攻击={grind.get('attack_key')} 跳跃={grind.get('jump_key')}")
+
+    wm = WindowManager()
+    hwnd = wm.find_game_window()
+    if not hwnd:
+        log("[失败] 没找到游戏窗口")
+        return 2
+    rect = wm.get_client_rect()
+    log(f"[窗口] hwnd={hwnd} 客户区={rect['width']}x{rect['height']}")
+    grind.setdefault("screen_center_x", rect["width"] / 2.0)
+
+    cap = __import__("src.vision.capture", fromlist=["ScreenCapture"]).ScreenCapture(
+        wm, use_async_thread=False, prefer_wgc=True, max_fps=30)
+    frame = cap.capture_frame()
+    cap.release()
+    if frame is None:
+        log("[失败] 抓不到画面")
+        return 2
+
+    map_id = args.map or detect_map_id(frame)
+    if not map_id:
+        log("[失败] 无法识别地图，请用 --map 指定")
+        return 2
+    log(f"[地图] {map_id}")
+
+    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+                         parser_root=os.path.join(ROOT, "wz_python_tool"))
+    graph = PlatformGraphBuilder.build_from_map_dict(
+        reader.load_map(map_id), merge_short_platforms=True,
+        enable_teleport=False, teleport_distance_px=150)
+    log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
+
+    locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
+                             min_score=float(cfg.get("minimap_match_min_score", 0.55)))
+    locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    tracker = MinimapTracker()
+
+    model_path = args.model or (cfg.get("monster_models") or {}).get(str(map_id)) or ""
+    if model_path and not os.path.isabs(model_path):
+        model_path = os.path.join(ROOT, model_path)
+    detector = None
+    if not args.no_yolo and model_path and os.path.isfile(model_path):
+        detector = YoloDetector(
+            model_path,
+            imgsz=int(cfg.get("monster_infer_imgsz", 640)),
+            conf=float(cfg.get("monster_confidence", 0.35)),
+            device=str(cfg.get("compute_device", "cpu")),
+            exclusion_regions=cfg.get("recognition_exclusion_regions"),
+        )
+        log(f"[检测] {os.path.basename(model_path)} classes={detector.names} provider={detector.provider}")
+    else:
+        log("[检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻")
+        detector = None
+
+    driver = None
+    driver_kind = "win32"
+    if args.input_driver in ("auto", "interception"):
+        try:
+            from src.core.interception_driver import InterceptionDriver, available as _icpt_ok
+            if args.input_driver == "interception" or _icpt_ok():
+                driver = InterceptionDriver(hwnd, window_mgr=wm)
+                driver_kind = "interception"
+            elif args.input_driver == "interception":
+                log("[失败] 指定了 interception，但驱动/DLL 不可用")
+                return 3
+        except Exception as exc:
+            if args.input_driver == "interception":
+                log(f"[失败] Interception 初始化失败：{exc}")
+                return 3
+            log(f"[输入] Interception 不可用（{exc}），回退 Win32")
+    if driver is None:
+        driver = InputDriver(hwnd, input_mode=args.input_mode)
+
+    log(f"[输入] driver={driver_kind} mode={getattr(driver, 'input_mode', args.input_mode)} "
+        f"dry_run={args.dry_run}")
+    if driver_kind == "interception" and not args.dry_run:
+        log("[输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键")
+
+    # 客户端若以管理员运行，非提升进程的模拟按键会被 UIPI 全部拦掉
+    if not args.dry_run and driver_kind != "interception":
+        try:
+            ok, why = driver.check_input_readiness()
+        except Exception as exc:
+            ok, why = True, f"（检查异常，跳过：{exc}）"
+        if not ok:
+            log(f"[失败] {why}")
+            log("[提示] 装 Interception 驱动（drivers\\install-interception.exe /install）"
+                "或改用管理员运行")
+            return 3
+
+    vision = VisionWorker(wm, locator, detector, tracker,
+                          yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
+                          log=log, graph=graph)
+    control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    _viewer = None
+    if args.preview or args.debug_video:
+        from src.vision.debug_overlay import DebugViewer
+        from src.core.run_logger import RunLogger  # noqa: F401  (仅确保依赖可用)
+        import time as _t
+        vpath = args.debug_video
+        if vpath and not os.path.isabs(vpath) and not vpath.endswith(".mp4"):
+            vpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logs",
+                                 _t.strftime("debug_%Y%m%d_%H%M%S.mp4"))
+        elif vpath and not vpath.endswith(".mp4"):
+            vpath = vpath + ".mp4"
+        _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
+                              scale=float(args.debug_scale), log=log)
+        _viewer.start()
+
+    vision.start()
+    control.start()
+    t0 = time.time()
+    samples = []
+    try:
+        while time.time() - t0 < args.seconds and control.is_alive():
+            time.sleep(0.05)
+            if _viewer is not None:
+                try:
+                    _snap = vision.snapshot()
+                    _cap = getattr(vision, "cap", None)
+                    _frame = _cap.capture_frame() if _cap is not None else None
+                    _held = list(getattr(driver, "active_keys", {}) or {})
+                    _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
+                    _extra = {}
+                    try:
+                        _extra["attack_box"] = getattr(control, "last_box", None)
+                        _extra["target_pid"] = getattr(control, "home_pid", None)
+                    except Exception:
+                        pass
+                    _viewer.submit(_frame, _snap, getattr(control, "state", ""),
+                                   getattr(control, "path_fsm", None), _held, _fps, _extra)
+                except Exception:
+                    pass
+            s = vision.snapshot()
+            if s.dot_norm != (0.0, 0.0):
+                samples.append((round(time.time() - t0, 1), round(s.dot_norm[0], 4),
+                                len(s.monsters), control.state))
+    except KeyboardInterrupt:
+        log("[停止] Ctrl+C")
+    finally:
+        if _viewer is not None:
+            _viewer.stop()
+        control.stop()
+        vision.stop()
+        control.join(timeout=2)
+        vision.join(timeout=2)
+        try:
+            driver.release_all_keys()
+        except Exception:
+            pass
+
+    if samples:
+        xs = [s[1] for s in samples]
+        log(f"[轨迹] 黄点 nx 采样 {len(samples)} 次  min={min(xs):.4f} max={max(xs):.4f} "
+            f"跨度={max(xs) - min(xs):.4f}")
+        for s in samples[::max(1, len(samples) // 8)]:
+            log(f"   t={s[0]:>4}s nx={s[1]:.4f} 目标={s[2]} 状态={s[3]}")
+
+    snap = vision.snapshot()
+    log(f"[结束] 视觉帧={getattr(vision, 'frames', 0)} 定位失败={getattr(vision, 'locate_fail', 0)} "
+        f"动作={control.actions} 最后状态={control.state}")
+    log(f"[结束] 位置=({snap.world_x:.0f},{snap.world_y:.0f}) 平台={snap.platform_id} "
+        f"目标={len(snap.monsters)} 推理={snap.infer_ms:.1f}ms")
+    try:
+        json.dump({"frames": getattr(vision, "frames", 0),
+                   "locate_fail": getattr(vision, "locate_fail", 0),
+                   "actions": control.actions, "state": control.state,
+                   "dot_norm": snap.dot_norm, "targets": len(snap.monsters),
+                   "infer_ms": snap.infer_ms, "log": LOG_PATH},
+                  open(os.path.join(LOG_DIR, "last_run.json"), "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+    log(f"[结束] 日志: {LOG_PATH}")
+    if args.dry_run:
+        log("[提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：")
+        log(f"        .venv\\Scripts\\python.exe tools\\run_grind.py --seconds 120")
+    return 0
+
+
+class _NullVision(VisionWorker):
+    """无检测器时的视觉线程（只看定位）。"""
+
+    def __init__(self, window, locator, tracker, log):
+        super().__init__(window, locator, detector=None, tracker=tracker, yolo_every_n=999, log=log)
+
+    def run(self):
+        from src.vision.capture import ScreenCapture as _SC
+        self.cap = _SC(self.window, use_async_thread=False, prefer_wgc=True, max_fps=60)
+        n = 0
+        while not self._stopped.is_set():
+            t0 = time.perf_counter()
+            frame = self.cap.capture_frame()
+            if frame is None:
+                time.sleep(0.05)
+                continue
+            n += 1
+            self.frames = n
+            res = self.tracker.detect(frame)
+            loc = self.locator.locate(frame, res) if getattr(res, "is_detected", False) else None
+            with self._lock:
+                self._snapshot = Snapshot(ts=time.perf_counter(),
+                                          world_x=float(loc.world_x) if loc else 0.0,
+                                          world_y=float(loc.world_y) if loc else 0.0,
+                                          platform_id=loc.platform_id if loc else None,
+                                          frame_hw=frame.shape[:2])
+            sleep = self.interval - (time.perf_counter() - t0)
+            if sleep > 0:
+                time.sleep(sleep)
+        self.cap.release()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

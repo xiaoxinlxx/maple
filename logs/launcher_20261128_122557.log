@@ -1,0 +1,51 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261128122558
+Username: YNN\56993
+RunAs User: YNN\56993
+Configuration Name: 
+Machine: YNN (Microsoft Windows NT 10.0.26200.0)
+Host Application: powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\56993\Desktop\LXX\焚绝_0921\tools\start_grind.ps1
+Process ID: 15868
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+[启动] python --dry-run --seconds 20
+[12:25:58] [按按键键] 攻攻击击=w 跳跳跃跃=alt
+[12:25:58] [窗窗口口] hwnd=1378960 客客户户区区=1366x768
+[12:26:00] 小小地地图图标标题题: ['迷迷宫宫', '森森林林迷迷宫宫IV']
+[12:26:00] [地地图图] 105040304
+[12:26:00] [拓拓扑扑] 平平台台=13 梯梯绳绳=5
+[12:26:00] [检检测测] best.onnx classes={'0': '风风独独眼眼兽兽', '1': '黑黑石石头头人人'} provider=CPUExecutionProvider
+[12:26:00] [输输入入] mode=background dry_run=True
+[12:26:00] [state] WAIT 快快照照过过期期/无无黄黄点点
+[12:26:00] [state] PATROL dir=right
+[12:26:00] [state] ATTACK 风风独独眼眼兽兽 dx=61
+[12:26:04] [state] APPROACH dx=189
+[12:26:04] [stuck] 1.2s 内内黄黄点点只只移移动动 0.0000，，处处理理 #1
+[12:26:04] [stuck] 反反向向 -> left
+[12:26:05] [stuck] 1.2s 内内黄黄点点只只移移动动 0.0000，，处处理理 #2
+[12:26:05] [state] ATTACK 风风独独眼眼兽兽 dx=157
+[12:26:20] [轨轨迹迹] 黄黄点点 nx 采采样样 40 次次  min=0.3817 max=0.3817 跨跨度度=0.0000
+[12:26:20]    t= 0.5s nx=0.3817 目目标标=12 状状态态=ATTACK
+[12:26:20]    t= 3.0s nx=0.3817 目目标标=11 状状态态=ATTACK
+[12:26:20]    t= 5.5s nx=0.3817 目目标标=14 状状态态=ATTACK
+[12:26:20]    t= 8.0s nx=0.3817 目目标标=14 状状态态=ATTACK
+[12:26:20]    t=10.5s nx=0.3817 目目标标=13 状状态态=ATTACK
+[12:26:20]    t=13.0s nx=0.3817 目目标标=13 状状态态=ATTACK
+[12:26:20]    t=15.5s nx=0.3817 目目标标=11 状状态态=ATTACK
+[12:26:20]    t=18.0s nx=0.3817 目目标标=13 状状态态=ATTACK
+[12:26:20] [结结束束] 视视觉觉帧帧=461 定定位位失失败败=0 动动作作=101 最最后后状状态态=ATTACK
+[12:26:20] [结结束束] 位位置置=(0,0) 平平台台=None 目目标标=15 推推理理=32.7ms
+[12:26:20] [结结束束] 日日志志: C:\Users\56993\Desktop\LXX\焚焚绝绝_0921\logs\grind_20261128_122558.log
+PS>TerminatingError(): "System error."
+**********************
+Windows PowerShell transcript end
+End time: 20261128122620
+**********************
