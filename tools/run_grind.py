@@ -38,14 +38,29 @@ CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
 LOG_DIR = os.path.join(ROOT, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_PATH = os.path.join(LOG_DIR, time.strftime("grind_%Y%m%d_%H%M%S.log"))
-_log_fp = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+_log_fp = None            # 懒打开：参数错误 / 导入后立即退出时不再留下 0 字节日志（C-167）
+
+
+def _log_file():
+    """首次写日志时才真正建文件，并先写一行启动横幅。
+
+    旧实现是在模块导入时就 `open()`，于是 `argparse` 报错（例如把 `--grind-mode`
+    写成 `--grind-mode p`）或进程在进入 `main()` 前就退出时，`logs/` 里会留下一串
+    0 字节 `grind_*.log`——历史上有 5 个这样的空文件被误以为是"同步失败"。
+    """
+    global _log_fp
+    if _log_fp is None:
+        _log_fp = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+        _log_fp.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + "===== 启动 "
+                      + " ".join(sys.argv) + " =====\n")
+    return _log_fp
 
 
 def log(msg: str):
     line = time.strftime("[%H:%M:%S] ") + msg
     print(line, flush=True)
     try:
-        _log_fp.write(line + "\n")
+        _log_file().write(line + "\n")
     except Exception:
         pass
 
