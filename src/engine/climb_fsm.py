@@ -140,14 +140,28 @@ class ClimbSession:
 
     # ---------------- 感知缓存（每 tick 只读缓存，不重复算） ----------------
     _sense_ttl = 0.08          # 80ms 更新一次感知，50Hz tick 只读缓存
+    _sense_max_age = 0.50      # sensor 数据超过这个年龄视为失效，回退同步路径
 
-    sensor = None          # 可选：后台感知线程，提供 .latest = (ts, anchor, rope, world)
+    sensor = None          # 可选：后台感知线程（RopeSensor），.latest = (ts, anchor, rope, world, cols)
 
     def _sense(self, now: float):
-        """返回 (anchor, rope, world)，带 TTL 缓存；昂贵计算最多每 80ms 一次。"""
-        if self.sensor is not None and self.sensor.latest is not None:
-            ts, anchor, rope, world = self.sensor.latest
-            return anchor, rope, world
+        """返回 (anchor, rope, world)，带 TTL 缓存；昂贵计算最多每 80ms 一次。
+
+        C-173：优先消费后台感知线程的结果 —— 控制环里**不能再抓帧**。
+        之前这里每次 TTL 到期都会同步 `rc._frame_anchor_rope()`（抓帧 + 铭牌定位 +
+        绳索列扫描），实测单次 344.51ms（`grind_20261130_192740.log`），直接把
+        40Hz 控制循环打成 3Hz。
+        """
+        sens = self.sensor
+        if sens is not None and getattr(sens, "latest", None) is not None:
+            try:
+                ts, anchor, rope, _world, *_rest = sens.latest
+                if now - float(ts) <= self._sense_max_age:
+                    # world 用当前 tick 现取的快照（读内存，微秒级），比 sensor 里
+                    # 存的那份更及时，也不会有额外 I/O。
+                    return anchor, rope, self._world()
+            except Exception:
+                pass
         if self._cache is not None and now - self._cache[0] < self._sense_ttl:
             return self._cache[1], self._cache[2], self._cache[3]
         anchor = rope = None
@@ -494,10 +508,16 @@ class ClimbSession:
             self.rc.drv.key_up("up")
             self.rc.drv.key_up(self.rc.jump_key)
             back = "left" if self.st.rope_world_x > (wp[0] if wp else 0) else "right"
-            self.rc.drv.key_down(back); time.sleep(0.12); self.rc.drv.key_up(back)
-            time.sleep(0.25)
+            # C-173：原来是 key_down(back); sleep(0.12); key_up(back); sleep(0.25)
+            # —— 单次 tick 阻塞 370ms。改成走 RECEDE 相位（按住 0.12s → 松 → 0.25s）。
+            self._recede_key = back
+            self._recede_released = False
+            try:
+                self.rc.drv.key_down(back)
+            except Exception:
+                pass
             self._align_fail = 0
-            self._goto("ALIGN", now)
+            self._goto("RECEDE", now)
             return
 
         if el > self.cfg.warmup and rise >= self.cfg.min_rise and (now - self.st.last_progress) >= self.cfg.stall_sec:
@@ -512,9 +532,25 @@ class ClimbSession:
                 self._goto("TOP_HOLD", now)
 
     def _tick_recede(self, now: float):
-        """后退一点点再重新对齐（保证起跳时绳子在视野里）。"""
-        if now - self.st.t_phase >= getattr(self, "_back_hold", 0.22):
+        """后退一点点再重新对齐（保证起跳时绳子在视野里）。
+
+        C-173：相位化，禁止在 tick 里 sleep。时间轴：
+          0 ~ 0.12s  按住后退键
+          0.12s      松开后退键
+          0.37s      收尾 → WALK（重新对齐）
+        """
+        el = now - self.st.t_phase
+        if el >= 0.12 and not getattr(self, "_recede_released", False):
+            self._recede_released = True
+            key = getattr(self, "_recede_key", None)
+            if key:
+                try:
+                    self.rc.drv.key_up(key)
+                except Exception:
+                    pass
+        if el >= 0.37:
             self._release_all()
+            self._recede_released = False
             self._align_fail = 0
             self._goto("WALK", now)
 

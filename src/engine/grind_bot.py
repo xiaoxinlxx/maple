@@ -99,6 +99,11 @@ class VisionWorker(threading.Thread):
         self._loc_watchdog = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0)
         self._prefer_scrolled_until = 0.0     # 冻结后的一段时间内优先用"滚动视口匹配"
         self._scrolled_hits = 0
+        self._last_frame = None               # C-173：给 RopeSensor 复用的最新帧
+        self._last_frame_ts = 0.0
+        # C-177：快/慢路径一致性计数（连续 N 帧快路径已与滚动匹配一致 → 提前退出慢路径）
+        self._scrolled_agree_n = 0
+        self._fastslow_snapshot = None
         if graph is not None and getattr(graph, "nodes", None):
             xs = [(n.x_min, n.x_max) for n in graph.nodes.values()]
             self.map_x_range = (float(min(a for a, _ in xs)), float(max(b for _, b in xs)))
@@ -106,6 +111,14 @@ class VisionWorker(threading.Thread):
     def snapshot(self) -> Snapshot:
         with self._lock:
             return self._snapshot
+
+    def latest_frame(self):
+        """最新一帧（只读引用，供 RopeSensor 复用；不要在别的线程修改它）。"""
+        return getattr(self, "_last_frame", None)
+
+    def latest_frame_age(self) -> float:
+        ts = getattr(self, "_last_frame_ts", 0.0)
+        return float("inf") if not ts else (time.perf_counter() - ts)
 
     def stop(self):
         self._stopped.set()
@@ -127,8 +140,16 @@ class VisionWorker(threading.Thread):
                     s2 = sorted(v)
                     parts.append(f"{k}={sum(v)/len(v):.1f}/{s2[int(len(s2)*0.95)-1]:.1f}ms")
                 loc = getattr(self, "locator", None)
-                extra = ("  fast=%d slow=%d" % (getattr(loc, "fast_hits", 0), getattr(loc, "slow_hits", 0))) \
-                        if loc is not None else ""
+                extra = ""
+                if loc is not None:
+                    _f = getattr(loc, "fast_hits", 0)
+                    _s = getattr(loc, "slow_hits", 0)
+                    _tot = max(1, _f + _s)
+                    extra = ("  fast=%d slow=%d 慢路径占比=%.0f%%"
+                             % (_f, _s, 100.0 * _s / _tot))
+                    _ee = getattr(self, "_scrolled_early_exit", 0)
+                    if _ee:
+                        extra += " 提前退窗=%d" % _ee
                 self.log("[vision] 均值/P95 " + "  ".join(parts) + extra)
                 buf.clear()
 
@@ -147,6 +168,10 @@ class VisionWorker(threading.Thread):
             if frame is None:
                 time.sleep(0.05)
                 continue
+            # C-173：给控制层（RopeSensor）复用本帧，避免它在 40Hz 里另起一次抓屏
+            # 抢采集锁（实测能让一次 tick 阻塞 300ms+）。
+            self._last_frame = frame
+            self._last_frame_ts = time.perf_counter()
             n += 1
             self.frames = n
             # 小地图定位限频（canvas 匹配很贵）：最多 5Hz，其余帧复用
@@ -303,6 +328,7 @@ class VisionWorker(threading.Thread):
                                         pass
                                     if _dw < 0 or _dw > 20.0:
                                         self._scrolled_hits += 1
+                                        self._scrolled_agree_n = 0
                                         if self._scrolled_hits % 5 == 1:
                                             self.log(f"[locate] 滚动视口匹配接管 "
                                                      f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
@@ -311,6 +337,21 @@ class VisionWorker(threading.Thread):
                                                      f"hint={'Y' if _hint_used else 'N'} "
                                                      f"stable={'Y' if _stable else 'N'} "
                                                      f"Δ={_dw:.0f}px")
+                                    else:
+                                        # C-177：快路径已与滚动匹配一致（≤20px）→ 说明冻结
+                                        # 实际已经解除，没必要继续每帧跑慢匹配（384×N 的模板
+                                        # 匹配，占视觉线程 20~40ms）。连续 3 次一致就提前关窗，
+                                        # 比等 3s 自然到期少烧 2~3s 的慢路径配额。
+                                        self._scrolled_agree_n += 1
+                                        if self._scrolled_agree_n >= 3:
+                                            self._scrolled_agree_n = 0
+                                            self._scrolled_early_exit = getattr(
+                                                self, "_scrolled_early_exit", 0) + 1
+                                            self._prefer_scrolled_until = 0.0
+                                            self.log(
+                                                f"[locate] 快/慢路径连续 3 次一致"
+                                                f"（Δ={_dw:.0f}px≤20）→ 提前退出滚动匹配窗口"
+                                                f"（第 {self._scrolled_early_exit} 次）")
                         # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
                         # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
                         _pw = getattr(self, "_prev_world", None)
@@ -496,6 +537,9 @@ class ControlWorker(threading.Thread):
         self._mode_switched = False
         self._focus_click_done = False
         self._held_dir = None
+        self._pending_release = []      # C-173：非阻塞点按的"待松开"队列 [(at, key)]
+        self._pending_actions = []      # C-173：延迟动作队列 [(at, fn)]（卡住自救用）
+        self._turn_guard_until = 0.0
         self.actions = 0
         acfg = (cfg.get("attack") or {})
         self.attack_params = AttackParams(
@@ -622,6 +666,12 @@ class ControlWorker(threading.Thread):
     # ---- 工具 ----
     def stop(self):
         self._stopped.set()
+        sens = getattr(self, "_rope_sensor", None)
+        if sens is not None:
+            try:
+                sens.stop()
+            except Exception:
+                pass
 
     def _key_down(self, key: str):
         self.actions += 1
@@ -670,7 +720,11 @@ class ControlWorker(threading.Thread):
         self.driver.key_up(key)
 
     def _tap(self, key: str, ms=None):
-        """点一下按键；ms=None 时用拟人驻留时长（50~120ms 截断正态）。"""
+        """点一下按键；ms=None 时用拟人驻留时长（50~120ms 截断正态）。
+
+        注意：这是**同步**实现（内部 press_key 会 sleep 驻留时长）。只用于低频动作
+        （转身 / 跳跃 / 喝药）；高频攻击请用 `_tap_async()`（C-173）。
+        """
         self.actions += 1
         if self.dry_run:
             return
@@ -678,6 +732,60 @@ class ControlWorker(threading.Thread):
         if ms is None:
             ms = int(self.human.dwell() * 1000)
         self.driver.press_key(key, duration_ms=ms)
+
+    def _tap_async(self, key: str, ms: int = 70):
+        """非阻塞点按：先按下，把"松开的时刻"排进待办，由下一个 tick 松开（C-173）。
+
+        原来的 `press_key` 会在控制环里 sleep 50~120ms。攻击间隔才 0.65s，等于每
+        两秒就有一次超过 100ms 的 tick。改成时间戳驱动后，驻留由 40Hz 循环自然
+        兑现（误差 ≤1 个 tick ≈ 25ms），对出招判定没有影响。
+        """
+        self.actions += 1
+        if self.dry_run:
+            return
+        self._focus_if_needed()
+        now = time.perf_counter()
+        try:
+            self.driver.key_down(key)
+        except Exception:
+            return
+        self._pending_release.append((now + max(0.02, float(ms) / 1000.0), key))
+
+    def _flush_pending_release(self, now: float):
+        """按时间戳松开 `_tap_async` 排队的按键（幂等、O(k)，k 通常 ≤2）。"""
+        pend = getattr(self, "_pending_release", None)
+        if not pend:
+            return
+        keep = []
+        for at, key in pend:
+            if now >= at:
+                try:
+                    self.driver.key_up(key)
+                except Exception:
+                    pass
+            else:
+                keep.append((at, key))
+        self._pending_release = keep
+
+    def _at(self, when: float, fn):
+        """把一个动作排到 `when` 时刻执行（下一个 tick 兑现），不阻塞控制环。"""
+        self._pending_actions.append((float(when), fn))
+
+    def _flush_pending_actions(self, now: float):
+        """执行到点的延迟动作（卡住自救的"按住 0.35s 再松"等）。"""
+        acts = getattr(self, "_pending_actions", None)
+        if not acts:
+            return
+        keep = []
+        for at, fn in acts:
+            if now >= at:
+                try:
+                    fn()
+                except Exception:
+                    pass
+            else:
+                keep.append((at, fn))
+        self._pending_actions = keep
 
     def _release_moves(self):
         for k in ("left", "right"):
@@ -687,6 +795,22 @@ class ControlWorker(threading.Thread):
             self._key_up(self._held_dir)
         self._held_dir = None
         self._turn_pending_dir = None
+        # C-173：待释放的**方向类**按键一并松开（急停/切状态时不能挂着）。
+        # 注意不能把攻击键也在这里松 —— `_attack()` 每 tick 都会调本方法，会把
+        # 还没到驻留时间的攻击键立刻放开，出招判定就没了。攻击键交给
+        # `_flush_pending_release()` 按时间戳释放，或最终由 release_all_keys 兜底。
+        pend = getattr(self, "_pending_release", None)
+        if pend:
+            keep = []
+            for at, k in pend:
+                if k in ("left", "right"):
+                    try:
+                        self._key_up(k)
+                    except Exception:
+                        pass
+                else:
+                    keep.append((at, k))
+            self._pending_release = keep
 
     def _hold_dir(self, direction: str):
         """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。"""
@@ -746,6 +870,7 @@ class ControlWorker(threading.Thread):
     # ---- 主循环 ----
     def run(self):
         tick = 1.0 / max(20.0, float(self.cfg.get("control_hz", 40)))
+        _buf = []
         while not self._stopped.is_set():
             t0 = time.perf_counter()
             _loop_t0 = t0
@@ -760,13 +885,37 @@ class ControlWorker(threading.Thread):
                 break
             snap = self.vision.snapshot()
             self._tick(snap)
+            # C-173：控制环 tick 耗时观测（每 300 tick 一行均值/P95/最大）。
+            # 目标 <30ms；以前 CLIMB 相位会同步抓帧，实测出现 344.51ms 尖峰。
+            _buf.append((time.perf_counter() - t0) * 1000.0)
+            if len(_buf) >= 300:
+                self._log_tick_stats(_buf)
+                _buf = []
             sleep = tick - (time.perf_counter() - t0)
             if sleep > 0:
                 time.sleep(sleep)
+        if _buf:
+            self._log_tick_stats(_buf)
         self._release_moves()
         try:
             if not self.dry_run:
                 self.driver.release_all_keys()
+        except Exception:
+            pass
+
+    def _log_tick_stats(self, buf):
+        try:
+            s = sorted(buf)
+            n = len(s)
+            p95 = s[min(n - 1, int(n * 0.95))]
+            over = sum(1 for v in buf if v > 30.0)
+            sens = getattr(self, "_rope_sensor", None)
+            extra = ""
+            if sens is not None:
+                extra = (f"  sensor={getattr(sens, 'cost_ms', 0.0):.1f}ms"
+                         f"/{getattr(sens, 'samples', 0)}次")
+            self.log(f"[control] tick 均值={sum(buf) / n:.2f}ms P95={p95:.2f}ms "
+                     f"最大={s[-1]:.2f}ms >30ms={over}/{n}{extra}")
         except Exception:
             pass
 
@@ -920,11 +1069,41 @@ class ControlWorker(threading.Thread):
             rc = RopeClimber(self.driver, cap, jump_key=str(self.cfg.get("jump_key", "space")))
             rc.graph = self.graph
             rc.feet_offset_world = float(self.cfg.get("minimap_feet_offset_world", 38.0) or 38.0)
+            # C-173：控制环禁止同步抓帧 —— 帧一律复用视觉线程的最新帧；
+            # 铭牌/绳索检测交给 RopeSensor 后台线程（10Hz）。
+            rc.frame_fn = self.vision.latest_frame
+            self._ensure_rope_sensor(rc)
             self._climber = rc
-            self.log("[path] climber 惰性初始化完成")
+            self.log("[path] climber 惰性初始化完成（感知走后台 sensor，控制环不抓帧）")
             return rc
         except Exception as exc:
             self.log(f"[path] climber 初始化失败：{exc}")
+            return None
+
+    def _ensure_rope_sensor(self, rc):
+        """惰性创建后台绳索感知线程，并把结果同时挂到 rc 与后续 ClimbSession。"""
+        sens = getattr(self, "_rope_sensor", None)
+        if sens is not None and sens.is_alive():
+            rc.sensor = sens
+            return sens
+        frame_fn = self.vision.latest_frame
+        # 视觉线程还没产出首帧时 latest_frame() 返回 None → sensor 空转几个周期即可，
+        # 不需要在这里阻塞等待（控制环更不能等）。
+        try:
+            age_fn = getattr(self.vision, "latest_frame_age", None)
+            hz = float(self.cfg.get("rope_sensor_hz", 10.0) or 10.0)
+            from src.engine.rope_sensor import RopeSensor
+            sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log)
+            # 首帧未就绪时 sensor 会连续 miss；等视觉线程起来后自动转正常，无需重试逻辑。
+            _ = age_fn
+            sens.start()
+            self._rope_sensor = sens
+            rc.sensor = sens
+            self.log(f"[path] 绳索感知线程启动（{hz:.0f}Hz，复用视觉帧）")
+            return sens
+        except Exception as exc:
+            self.log(f"[path] 绳索感知线程启动失败，回退同步感知：{exc}")
+            rc.sensor = None
             return None
 
     def _platform_now(self, snap: Snapshot):
@@ -1247,6 +1426,69 @@ class ControlWorker(threading.Thread):
         self._set_state("POSITION", f"走向 {target}（当前 {px}）")
 
 
+    # ---------------- 全图模式：自动切层（C-175） ----------------
+    def _switch_platforms(self):
+        """可切换平台列表：显式配置优先，否则取图里够长的平台（按 id 升序）。"""
+        plats = [int(x) for x in (self.auto_switch_platforms or [])]
+        if plats:
+            return plats
+        nodes = getattr(self.graph, "nodes", None) or {}
+        try:
+            return sorted(int(n.id) for n in nodes.values()
+                          if float(getattr(n, "length", 0) or 0) >= 120.0)
+        except Exception:
+            return []
+
+    def _next_switch_platform(self, cur):
+        """轮转选下一个平台；只有一个平台时返回 None（不再原地打转）。"""
+        pool = [p for p in self._switch_platforms() if p != cur]
+        if not pool:
+            return None
+        idx = int(getattr(self, "_sw_index", 0)) % len(pool)
+        self._sw_index = idx + 1
+        return pool[idx]
+
+    def _maybe_auto_switch(self, snap: Snapshot, now: float):
+        """map 模式下久无目标 → 启动 PathFSM 去下一个平台（非阻塞）。
+
+        返回 True 表示本 tick 已经切走了，调用方必须直接 return，不要再走打怪逻辑。
+        """
+        if not getattr(self, "auto_switch_enabled", False):
+            return False
+        if self.path_fsm is not None or self.climb_sess is not None:
+            return False                       # 已在切层途中
+        if getattr(snap, "dead", False):
+            return False
+        try:
+            has_target = bool(self._same_level_targets(snap))
+        except Exception:
+            has_target = bool(getattr(snap, "monsters", None))
+        if has_target:
+            self._last_target_at = now
+            return False
+        # 注意：不能用 `x or now` —— 初始值 0.0 是 falsy，会算成 idle=0 永不触发
+        last = getattr(self, "_last_target_at", None)
+        if last is None:
+            last = now
+        idle = now - float(last)
+        if idle < float(self.auto_switch_idle):
+            return False
+        cur = self._platform_now(snap)
+        nxt = self._next_switch_platform(cur)
+        if nxt is None or nxt == cur:
+            if not getattr(self, "_switch_warned", False):
+                self._switch_warned = True
+                self.log(f"[switch] 无可切换平台（当前 #{cur}，候选 "
+                         f"{self._switch_platforms()}）→ 保持巡逻")
+            return False
+        self._last_target_at = now
+        self._release_moves()
+        self.log(f"[switch] {idle:.1f}s 无目标（平台 #{cur}）→ 走 PathFSM 去 #{nxt}")
+        if self.start_path(int(nxt)):
+            self._set_state("SWITCH", f"#{cur} → #{nxt}")
+            return True
+        return False
+
     def _maybe_drink(self, snap: Snapshot):
         """血/蓝低于阈值就按药水键（带冷却）。"""
         now = time.perf_counter()
@@ -1298,6 +1540,8 @@ class ControlWorker(threading.Thread):
             self.log("[climb] 未配置 climber，忽略")
             return False
         self.climb_sess = ClimbSession(rc, ClimbCfg(), log=self.log)
+        # C-173：感知走后台 sensor，控制环不再同步抓帧
+        self.climb_sess.sensor = getattr(rc, "sensor", None)
         self.climb_sess.start(rope_world_x)
         return True
 
@@ -1327,12 +1571,17 @@ class ControlWorker(threading.Thread):
 
     def _tick(self, snap: Snapshot):
         now = time.perf_counter()
+        # C-173：先兑现上一 tick 排队的"非阻塞点按"松开与延迟动作，再走正常逻辑
+        self._flush_pending_release(now)
+        self._flush_pending_actions(now)
         self._flush_pending_dir(now)
         if self.path_fsm is not None:
             self.path_fsm.tick(now)
             if self.path_fsm.done:
                 self.log(f"[pathfsm] 结束 ok={self.path_fsm.ok}")
                 self.path_fsm = None
+                # 切层刚结束：重置静默计时，避免立刻又判定"无目标"再触发一次
+                self._last_target_at = now
             return
         if self.climb_sess is not None:
             ph = self.climb_sess.tick(now)
@@ -1358,6 +1607,11 @@ class ControlWorker(threading.Thread):
             self._release_moves()
             why = ("快照过期 %.2fs(>%.2f)" % (age, stale_sec)) if stale else "黄点丢失"
             self._set_state("WAIT", why)
+            return
+
+        # C-175：全图模式（grind.mode=map）的自动切层 —— 长时间没目标就换平台。
+        # 必须放在快照校验之后：坐标不可信时切层只会把角色带沟里。
+        if self._maybe_auto_switch(snap, now):
             return
 
         # —— 巡逻平台锁定（连续稳定 0.5s 才锁；要求视觉世界坐标可用，避免锁定到垃圾值）——
@@ -1521,10 +1775,13 @@ class ControlWorker(threading.Thread):
         if want != self.facing:
             self._tap(want)
             self.facing = want
-            time.sleep(0.03)
+            # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要，
+            # 改成时间戳门控（30ms 内先不出招，让转身先落地）。
+            self._turn_guard_until = now + 0.03
         interval = self.human.attack_interval(float(self.cfg.get("attack_interval_sec", 0.65)))
-        if now - self._last_attack >= interval:
-            self._tap(str(self.cfg.get("attack_key", "ctrl")))
+        if now - self._last_attack >= interval and now >= getattr(self, "_turn_guard_until", 0.0):
+            # C-173：攻击是高频动作，必须非阻塞（原来 press_key 会卡 50~120ms）
+            self._tap_async(str(self.cfg.get("attack_key", "ctrl")))
             self._last_attack = now
 
     def _approach(self, dx: float, snap: Snapshot):
@@ -1601,26 +1858,26 @@ class ControlWorker(threading.Thread):
             # 实测（2026-11-28）：站在台阶/绳梯边缘时，纯左右无效，
             # 但"按住方向 + 跳"可以横移出去（nx 0.2204 -> 0.3172）。按序尝试：
             jump_key = str(self.cfg.get("jump_key", "alt"))
+            # C-173：这里原来是 key_down + sleep(0.35) + key_up 的同步写法，单次
+            # tick 350ms、三次叠加 800ms（实测 192740 那轮 150s 内触发 14 次）。
+            # 改成"排延迟动作"，时序不变但不再阻塞控制环。
             if self._stuck_hits == 1:
                 self._release_moves()
                 self._key_down("down")
-                time.sleep(0.35)
-                self._key_up("down")
+                self._at(now + 0.35, lambda: self._key_up("down"))
                 self.log("[stuck] 尝试下移（脱绳/落到下层）")
             elif self._stuck_hits == 2:
                 self._release_moves()
                 self._hold_dir(self.patrol_dir)
-                time.sleep(0.12)
-                self._tap(jump_key, 90)
-                time.sleep(0.35)
+                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, 90))
+                self._at(now + 0.47, self._release_moves)
                 self.log(f"[stuck] 按住 {self.patrol_dir} 起跳（跨出台阶/边缘）")
             else:
                 self.patrol_dir = "left" if self.patrol_dir == "right" else "right"
                 self._release_moves()
                 self._hold_dir(self.patrol_dir)
-                time.sleep(0.12)
-                self._tap(jump_key, 90)
-                time.sleep(0.35)
+                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, 90))
+                self._at(now + 0.47, self._release_moves)
                 self.log(f"[stuck] 反向 {self.patrol_dir} 起跳")
                 self._stuck_hits = 0
             self._click_game_view("检测到无位移")

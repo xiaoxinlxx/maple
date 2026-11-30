@@ -136,7 +136,13 @@
     "emergency_hotkey_vk": 118,
     "target_hold_sec": 0.45,
     "target_switch_margin_px": 40,
-    "mode": "patrol"
+    "mode": "patrol",
+    "rope_sensor_hz": 10.0,
+    "auto_switch": {
+      "enabled": false,
+      "idle_sec": 12.0,
+      "platforms": []
+    }
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

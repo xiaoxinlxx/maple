@@ -406,6 +406,8 @@ class PathFSM:
         except Exception:
             gap = None
         self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log)
+        # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
+        self.climb.sensor = getattr(self.rc, "sensor", None)
         self.climb.start(rope_x, gap_px=gap)
         self._goto("CLIMB", now)
 

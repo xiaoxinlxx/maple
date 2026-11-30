@@ -383,7 +383,17 @@ class MinimapLocator:
         dot_x = float(dot[0])
 
         # ---- 逐倍率匹配，收集多峰值候选 ----
-        base = bh / float(ch)
+        # C-174：定标轴取"更紧的那一边"。
+        # 原来固定按高度定标（base = bh/ch），只在"canvas 比观测框宽"的横版小地图
+        # 成立（本图 144×114 vs 观测 116×130）。105040304 的 canvas 是 83×177 的
+        # 竖版，按高度缩放后宽只有 61px < 116px，**所有倍率都被 `if tw < bw` 跳过**
+        # → cands 为空 → 静默返回 None（冻结后永远接管不了）。
+        # 改成 max(...)：竖版自动转成"按宽度定标 + 纵向滑动"。世界坐标换算与
+        # 缩放比无关（sc 只是统一比例），所以公式不用动。
+        # 末尾 ×1.005 是舍入余量：否则 k=1.0 时 round(116.0)=116 刚好卡在边界，
+        # 某个方向上差 1px 就会把主倍率也 skip 掉。
+        base = max(bh / float(ch), bw / float(cw)) * 1.005
+        self._scrolled_axis = "y" if (bw / float(cw)) > (bh / float(ch)) else "x"
         cands: List[Tuple[float, float, int, int, float]] = []   # score, scale, sx, sy, s_gray
         nms = max(10, int(bw * 0.10))     # 周期纹理的拷贝间距可能只有 ~40px，NMS 必须小；
                                           # 同峰肩峰由 margin 的 SAME_PLACE_PX 过滤掉
@@ -409,6 +419,8 @@ class MinimapLocator:
                                               and 0 <= lx < res_g.shape[1]) else float(s)
                 cands.append((float(s), float(sc), int(lx), int(ly), sg))
         if not cands:
+            # 所有倍率都放不下（canvas 比观测框小/比例极端）→ 明确降级，不再静默 None
+            self._scrolled_empty = getattr(self, "_scrolled_empty", 0) + 1
             return None
         cands.sort(key=lambda c: -c[0])
         best = cands[0][0]

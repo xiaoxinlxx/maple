@@ -61,6 +61,12 @@ class RopeClimber:
         self.world_fn = world_fn
         self.rope_world_x = None      # 当前目标绳的世界 X（外部注入）
         self.graph = None            # 由外部注入，用于判断是否贴近地图边界
+        # C-173：控制环**禁止**同步抓帧。绑定 frame_fn 后一律复用它给的"最新帧"
+        # （由 VisionWorker 产出），只有测试/离线场景 frame_fn 为空时才自己抓。
+        self.frame_fn = None         # 可选：() -> BGR frame 或 None
+        # C-173：可选的后台感知结果（RopeSensor），提供
+        #   latest = (ts, anchor, rope, world, cols_head)
+        self.sensor = None
         # 跳跃物理（所有者实测：高度 75~85px，平地跑跳水平 120~150px）
         self.jump_cfg = {"height_px": 75, "air_sec": 0.555,
                          "span_same_level_px": 120, "span_diagonal_px": 80,
@@ -69,11 +75,29 @@ class RopeClimber:
         self._use_prev = True
 
     # ---------- 观测 ----------
-    def _frame_anchor_rope(self):
-        if self.cap is None:                 # 采集器未绑定时降级，不抛异常打断控制线程
-            return None, None, None
-        f = self.cap.capture_frame()
-        if f is None:
+    def grab_frame(self):
+        """取当前帧：优先复用视觉线程的最新帧，绝不在这里抓屏（C-173）。
+
+        控制环 tick 里调用 `cap.capture_frame()` 会与 VisionWorker 抢同一把采集锁，
+        实测一次能阻塞 300ms+（日志 tick 最大=344.51ms），40Hz 控制循环直接被拖死。
+        """
+        fn = self.frame_fn
+        if fn is not None:
+            try:
+                f = fn()
+                if f is not None:
+                    return f
+            except Exception:
+                pass
+        if self.cap is None:
+            return None
+        return self.cap.capture_frame()
+
+    def _frame_anchor_rope(self, frame=None):
+        if frame is None:
+            frame = self.grab_frame()
+        f = frame
+        if f is None:                        # 采集器未绑定/没帧时降级，不抛异常打断控制线程
             return None, None, None
         try:
             a = self.loc.find(f, prev=self._prev_anchor if self._use_prev else None)
@@ -273,13 +297,30 @@ class RopeClimber:
         finally:
             self.drv.key_up("up")
 
-    def _rope_above_head(self, expect_x=None, tol: int = 34):
-        """检测头顶是否还有绳索列（用当前帧）。爬到绳顶时绳子会从头顶消失。"""
+    def _rope_above_head(self, expect_x=None, tol: int = 34, frame=None):
+        """检测头顶是否还有绳索列（用当前帧）。爬到绳顶时绳子会从头顶消失。
+
+        C-173：优先消费后台感知线程算好的 `cols_head`（纯比较，微秒级）；
+        没有 sensor 时才回退到"拿帧 → 定位 → 列扫描"的同步路径。
+        """
         from src.vision.rope_vision import find_rope_columns
-        if self.cap is None:                 # 采集器未绑定 → 返回未知，交由 FSM 走超时分支
-            return None
-        f = self.cap.capture_frame()
-        if f is None:
+        cols = None
+        sens = self.sensor
+        if sens is not None and getattr(sens, "latest", None) is not None:
+            try:
+                _ts, _a, _r, _w, cols = sens.latest
+            except Exception:
+                cols = None
+            if cols is not None:
+                if not cols:
+                    return False
+                if expect_x is None:
+                    return True
+                return any(abs(c.x - expect_x) <= tol for c in cols)
+        if frame is None:
+            frame = self.grab_frame()
+        f = frame
+        if f is None:                        # 采集器未绑定/无帧 → 返回未知，交由 FSM 走超时分支
             return None
         a = self.loc.find(f)
         anchor = a.anchor if a.matched else None

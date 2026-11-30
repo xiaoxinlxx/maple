@@ -124,6 +124,19 @@
   `tools/audit_down_jump.py`（DOWN_JUMP 边几何审计，可直接回答"这条边是不是伪边"）。
   换向间隙断言已修（改确定性驱动 + 逐项打印），现稳定在 31~39ms。
   注：`test_patrol_recover_sim` / `test_bounds_fence_sim` 需要 `psutil`，必须用 `.venv/Scripts/python.exe` 跑。
+- **控制环性能（D-128 / C-173，本轮）**：`tick 最大=344.51ms` 已定位到**四处同步阻塞**，
+  全部移出 tick：①`ClimbFSM._sense()` 的 80ms TTL 同步抓帧 → 新增 `RopeSensor` 后台线程
+  （10Hz，**复用 `vision.latest_frame()`**，不另起采集器）；②`_rope_above_head()` 每 tick 抓帧
+  → 读 sensor 的 `cols_head`；③攻击 `press_key` 卡 50~120ms + `sleep(0.03)` → `_tap_async()` +
+  时间戳门控；④`_check_stuck()` 的 `sleep(0.35)/0.12/0.35`（150s 触发 14 次）→ `_pending_actions`
+  延迟队列；⑤爬绳抓空重试的 `sleep(0.12)+0.25` → 启用一直没用的 RECEDE 相位。
+  离线实测：挂 sensor 时 `cap.capture_frame` **0 次**、单 tick 最大 **0.03ms**（对照组 300.5ms）。
+  **真机 `[control] tick` 数字待验**。
+- **竖版小地图（D-128 / C-174）**：`locate_scrolled()` 定标轴由固定高度改为
+  `max(bh/ch, bw/cw)`，105040304 的 83×177 canvas 从"所有倍率被跳过、静默返 None"变成
+  "按宽度定标 + 纵向滑动"；合成图实测 `score=1.00`、`world_x 712 vs 712`。真实渲染未验。
+- **全图切层（D-128 / C-175）**：`auto_switch` 之前**只解析没实现**，现已落地
+  （静默 idle → 轮转选层 → `start_path`）。`config.json` 默认 `enabled=false`，要测 map 模式先打开。
 - 基线数字：60s 平台巡逻 = 1941 帧 / 32.3fps / 动作 145 / 0 掉层（C-161）；
   #6 定点 150s = 4433 帧 / 29.6fps / 定位失败 0 / 动作 285 / 落地后 73s 零掉层（C-164）；
   patrol 80s = 2226 帧 / 定位失败 0 / 动作 490（C-165，冻结触发 2 次）。
@@ -166,6 +179,59 @@
   确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
+### 本轮验收（C-173~C-177 / D-128）：性能尖峰 + 慢路径 + 全图切层
+
+先确认游戏窗口**没有最小化**（`IsIconic=1` 时抓不到画面，所有验证都是空的）：
+
+```powershell
+.venv\Scripts\python.exe tools\whereami.py --target 6
+```
+
+**A. 控制环 tick（目标：最大 <30ms）**
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 6 --grind-mode patrol --seconds 120 --preview
+```
+- 期望 `[control] tick 均值=?ms P95=?ms 最大=?ms >30ms=0/N`（每 300 tick 一行）
+- 期望 `[path] 绳索感知线程启动（10Hz，复用视觉帧）` 出现一次
+- **失败特征**：`最大=300ms+` 且日志里有 `[path] 绳索感知线程启动失败` → sensor 没起来，
+  退回同步抓帧；`最大` 只有 100ms 上下 → 只剩转身/跳跃/喝药的同步 tap（可接受）
+
+**B. 慢路径占比（目标：slow <25%，基线 43%）**
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 6 --grind-mode patrol --seconds 180 --debug-video
+```
+- 看 `[vision] 均值/P95 ... fast=? slow=? 慢路径占比=?% 提前退窗=?`
+- 期望出现 `[locate] 快/慢路径连续 3 次一致（Δ=..px≤20）→ 提前退出滚动匹配窗口`
+- 若 `提前退窗=0` 但 `慢路径占比` 仍高：说明快路径一直没和慢路径一致（冻结没真解除），
+  这时该查 `[locate] 滚动匹配试探` 的 score/margin，而不是继续调窗口时长
+
+**C. 全图切层（`grind.mode=map`）**
+先把 `config.json` 的 `grind.auto_switch.enabled` 改成 `true`（`platforms: []` 表示按图里
+长度 ≥120 的平台轮转），再跑：
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --grind-mode map --seconds 240 --preview
+```
+- 期望：打完一层后 `[switch] 12.0s 无目标（平台 #6）→ 走 PathFSM 去 #?`，随后 `[pathfsm] 启动`
+- 期望 `[switch] 无可切换平台` **只出现一次**（说明候选池配错/图里只有一层）
+- 进入切层后 `[control] tick 最大` 不应再出现 300ms+
+
+**D. 竖版小地图（105040304）**
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --map 105040304 --seconds 90 --preview
+```
+- 只验证"不崩、不静默失败"：日志里 `[vision]` 行有 `slow=` 计数在涨即说明竖版滑窗生效
+  （C-174 之前这里恒为 0，因为所有倍率都被宽度检查跳过）
+
+**回归（离线，改完代码先跑这个）**
+```powershell
+.venv\Scripts\python.exe tools\test_perf_paths.py           # 37 项
+.venv\Scripts\python.exe tools\test_platform_resolve.py     # 18
+.venv\Scripts\python.exe tools\test_path_fsm_downjump.py    # 4 场景
+.venv\Scripts\python.exe tools\test_anchor_locate.py        # 27
+.venv\Scripts\python.exe tools\test_scrolled_match.py       # 17
+.venv\Scripts\python.exe tools\test_locate_watchdog.py      # 12
+```
 
 ### 历史步骤（已完成，保留作背景，不要再按它执行）
 > 下面第一~第四步是 11-28 的计划，检测层与权重早已落地（见 STATUS C-43/C-146、`models/`）。
