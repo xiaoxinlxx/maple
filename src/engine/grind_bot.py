@@ -254,6 +254,10 @@ class ControlWorker(threading.Thread):
         self.auto_switch_platforms = [int(x) for x in ((cfg.get("auto_switch") or {}).get("platforms") or [])]
         self._sw_index = 0
         self._last_target_at = time.perf_counter()
+        # 参考 03：最优目标锁定 + 防抖保持（Hold Latch）
+        self._target_lock = None
+        self._target_hold = float(cfg.get("target_hold_sec", 0.45) or 0.45)
+        self._target_switch_margin = float(cfg.get("target_switch_margin_px", 40) or 40)
         pcfg = (cfg.get("patrol") or {})
         self.use_random_patrol = bool(pcfg.get("use_random", True))
         self._patrol_index = 0
@@ -705,10 +709,23 @@ class ControlWorker(threading.Thread):
                     if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
             if len(hits) >= max(1, self.attack_params.min_targets):
                 anchor_x = float(snap.player_anchor[0])
-                hits.sort(key=lambda m: abs(m.center[0] - anchor_x))
-                t = hits[0]
+                t = self._pick_target(hits, anchor_x)
                 self._attack(t, t.center[0] - anchor_x)
                 return
+            # 回身盒（参考 02 §6.2）：身后同级怪 → 只需转身就能打，不要走去巡逻
+            if not self.attack_params.two_way:
+                opp = "left" if self.facing == "right" else "right"
+                rear_box = build_box(snap.player_anchor, opp, self.attack_params,
+                                     snap.frame_hw[1] if snap.frame_hw else 1366)
+                rear_hits = targets_in_box(snap.monsters, rear_box, self.attack_params)
+                rear_hits = [m for m in rear_hits
+                             if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
+                if len(rear_hits) >= max(1, self.attack_params.min_targets):
+                    anchor_x = float(snap.player_anchor[0])
+                    t = self._pick_target(rear_hits, anchor_x)
+                    self.log(f"[rear] 身后有 {len(rear_hits)} 只 → 转身攻击 {t.name}")
+                    self._attack(t, t.center[0] - anchor_x)
+                    return
             level = self._same_level_targets(snap)
             if level:
                 anchor_x = float(snap.player_anchor[0])
@@ -734,6 +751,25 @@ class ControlWorker(threading.Thread):
                 self._approach(dx, snap)
                 return
         self._patrol(snap)
+
+    def _pick_target(self, hits: List[Detection], anchor_x: float) -> Detection:
+        """带粘性的目标选择（参考 03 §Hold Latch）：短时间内不来回横跳。"""
+        now = time.perf_counter()
+        cand = sorted(hits, key=lambda m: abs(m.center[0] - anchor_x))
+        best = cand[0]
+        lock = self._target_lock
+        if lock is not None and (now - lock[0]) <= self._target_hold:
+            locked_center = lock[1]
+            still = [m for m in cand
+                     if abs(m.center[0] - locked_center[0]) <= 60
+                     and abs(m.center[1] - locked_center[1]) <= 60]
+            if still:
+                locked = still[0]
+                if abs(best.center[0] - anchor_x) + self._target_switch_margin >= abs(locked.center[0] - anchor_x):
+                    self._target_lock = (now, locked.center)
+                    return locked
+        self._target_lock = (now, best.center)
+        return best
 
     # ---- 目标筛选 ----
     def _same_level_targets(self, snap: Snapshot) -> List[Detection]:

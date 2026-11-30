@@ -76,11 +76,11 @@
   "costume_verification": true,
   "grind": {
     "attack": {
-      "front": 200,
-      "back": 200,
-      "up": 150,
-      "down": 150,
-      "two_way": true,
+      "front": 250,
+      "back": 40,
+      "up": 140,
+      "down": 140,
+      "two_way": false,
       "min_targets": 1,
       "mode": "aabb"
     },
@@ -94,7 +94,6 @@
     "attack_enter_ratio": 0.85,
     "approach_ratio": 3.2,
     "same_platform_band_px": 190,
-    "snapshot_stale_sec": 0.5,
     "safe_margin": 25,
     "stuck_check_sec": 1.2,
     "stuck_min_dx": 12,
@@ -134,7 +133,9 @@
       "world_scale_ratio_note": "所有者 120~150px 与实测 70px 相差 ~1.9x，疑为游戏 px 与小地图世界单位的比例差；规划统一使用时实测值（与 foothold 同坐标系）",
       "runjump_lead_px": 26
     },
-    "emergency_hotkey_vk": 118
+    "emergency_hotkey_vk": 118,
+    "target_hold_sec": 0.45,
+    "target_switch_margin_px": 40
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

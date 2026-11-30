@@ -158,6 +158,7 @@
 | C-147 | **P1-1 自动切层**：`ControlWorker` 连续 `idle_sec`(15s) 无目标 → 按 `auto_switch.platforms` 轮转并 `start_path()`。顺带补齐历史缺失属性（`use_random_patrol/_patrol_index/_climber/_world_fn`）——此前 `run_grind` 一进巡逻就 AttributeError 崩溃 | D-111 | 2026-11-30 |
 | C-148 | **10 分钟基线**（600s）：视觉帧 2580（4.3fps）、动作 1131、定位失败 0、`[stuck]` 44 次、WAIT 占比 **31%**、结束在平台 #1，无崩溃无掉层 | D-111 | 2026-11-30 |
 | C-149 | **视觉提速 4.3 → 8.7 fps**：剖析定位瓶颈是 `PlayerLocator` 全画面模板匹配（110~234ms）→ 改为带 `prev` 时**±240px 局部窗口匹配**（80ms）、锚点每 4 帧、平台探测每 12 帧、小地图定位限频 5Hz；`snapshot_stale_sec` 0.5→0.75。WAIT 占比 **31% → 18%** | D-111 | 2026-11-30 |
+| C-150 | **攻击盒按参考重做**：射程改 **250**（魔法双击），`back=40 / up=140 / down=140`（参考 02 §6.1 默认值），`two_way=false`；新增**回身盒**（前盒空时用反向朝face再判，命中即转身攻击）与**目标粘性 Hold Latch**（0.45s 内不换目标，除非近出 40px）。几何单测通过；90s 实跑 `ATTACK=70`、**`[rear] 转身=18`**、视觉 8.4fps | D-113 | 2026-11-30 |
 
 ---
 
