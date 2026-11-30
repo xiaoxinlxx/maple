@@ -161,6 +161,8 @@
 | C-150 | **攻击盒按参考重做**：射程改 **250**（魔法双击），`back=40 / up=140 / down=140`（参考 02 §6.1 默认值），`two_way=false`；新增**回身盒**（前盒空时用反向朝face再判，命中即转身攻击）与**目标粘性 Hold Latch**（0.45s 内不换目标，除非近出 40px）。几何单测通过；90s 实跑 `ATTACK=70`、**`[rear] 转身=18`**、视觉 8.4fps | D-113 | 2026-11-30 |
 | C-151 | **视觉提速：真凶是死亡弹窗检测（OCR 720ms/次）**。按所有者三步走：① `PlayerLocator` 早退+缩窗（无 prev 234→43ms，有 prev 80→3.8ms）、`_find_hat` 支持 prev 窗口与 0.5×粗搜精修；② 删掉重复 `identify_platform`、WAIT 归因拆分为「真超时 / 黄点丢失」（实测 **真超时 88~91，黄点丢失 0**）；③ 分项耗时统计（每 300 帧）。据此定位 `death=719.7ms/P95 1049.7ms` → 只在血条<15%或读不到时检测、频率 10→30 帧 | D-114 | 2026-11-30 |
 | C-152 | **结果：FPS 8.4 → 31.1、真超时 WAIT 88 → 1**。同一流程 60s：视觉帧 1869（31.1fps）、loop 25.7ms/P95 75.6ms、动作 187、定位失败 0。顺带修掉视觉循环里 `locate_from_dot` 每帧重复执行 + 计时跨帧复用导致 locate 虚报 75ms 的结构问题 | D-114 | 2026-11-30 |
+| C-153 | **拟人化巡逻 + 掉层非阻塞回位**：修 `blocked_blocked→blocked_ladder_ids`；`home_pid` 改为连续稳定 0.5s 才锁；`_recover_step` 重写为 0.35s 防抖 + `start_path(home_pid)` + 2s 冷却/3 次失败回退视口兜底，**删除全部 `time.sleep`**；顺带修 `snap.world_x` 真值判断在 x≈0 时误判的 bug。`_patrol_step` 重写：归一化目标点、换向间隙（turn_gap 时间戳）、起步反应延迟、偏态随机（trunc_gauss/lognormal）、DWELL 转身观望、长距离偶发短跳 | D-115 | 2026-11-30 |
+| C-154 | **验证**：离屏仿真 `test_patrol_recover_sim.py` **通过**（home=1、换向 33ms、RECOVER 356ms、start_path→1、tick 0.062ms/P95 0.117ms）；真机 45s：31.7fps、换向 6 次（34~61ms）、home 锁定正常、无崩溃。掉层端到端验收脚本 `test_recover_live.py` 已就绪，但**平台 #1 是最底层推不下去**，需在 #6/#12 上跑 | D-115 | 2026-11-30 |
 
 ---
 

@@ -32,7 +32,7 @@ from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import PlayerLocator
 from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.vision.status_bars import read_bars, BarsConfig
-from src.core.humanize import Humanizer, trunc_gauss
+from src.core.humanize import Humanizer, trunc_gauss, lognormal
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
 from src.engine.path_fsm import PathFSM
 from src.vision.platform_probe import probe_platform, choose_patrol_direction
@@ -302,6 +302,28 @@ class ControlWorker(threading.Thread):
         self._fence_jitter = 0
         self._edge_margin_rand = 70.0
         self._dwell_until = 0.0
+        self._patrol_target_norm = None
+        self._last_patrol_norm = 0.5
+        self._fidget_at = 0.0
+        self._jump_at = 0.0
+        self._move_ready_at = 0.0
+        self._turn_pending_dir = None
+        self._turn_pending_at = 0.0
+        self._last_turn_gap = None
+        self._home_candidate = None
+        self._home_candidate_since = 0.0
+        self._recover_since = None
+        self._recover_cooldown_until = 0.0
+        self._recover_fail = 0
+        self._recover_active = False
+        self._recover_path_started = False
+        # 换向挂起（Humanizer.turn_gap）与回位状态机字段
+        self._turn_pending_at = 0.0
+        self._last_turn_gap = None
+        self._home_candidate = None
+        self._turn_pending_dir = None
+        self._home_candidate_since = 0.0
+        self._recover_cooldown_until = 0.0
         try:
             from src.engine.rope_climber import RopeClimber
             self._climber = RopeClimber(driver, getattr(vision, "cap", None),
@@ -330,6 +352,11 @@ class ControlWorker(threading.Thread):
         self._home_bounds = None
         self._recover_tries = 0
         self._dwell_until = 0.0
+        self._patrol_target_norm = None
+        self._last_patrol_norm = 0.5
+        self._fidget_at = 0.0
+        self._jump_at = 0.0
+        self._move_ready_at = 0.0
         self._patrol_target = None
         self._patrol_index = 0
         self._patrol_variant = 0
@@ -416,15 +443,41 @@ class ControlWorker(threading.Thread):
         if self._held_dir:
             self._key_up(self._held_dir)
         self._held_dir = None
+        self._turn_pending_dir = None
 
     def _hold_dir(self, direction: str):
-        """保持方向键按下；已按着就不重复发送（40Hz 刷 KEY_DOWN 会被客户端当成乱按）。"""
+        """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。"""
+        now = time.perf_counter()
+        # 有挂起的换向：到点再按
+        if self._turn_pending_dir is not None:
+            if now >= self._turn_pending_at:
+                self._key_down(self._turn_pending_dir)
+                self._held_dir = self._turn_pending_dir
+                self._turn_pending_dir = None
+            else:
+                return
         if self._held_dir == direction:
             return
         if self._held_dir and self._held_dir != direction:
             self._key_up(self._held_dir)
+            self._held_dir = None
+            gap = float(self.human.turn_gap())
+            self._last_turn_gap = gap
+            self._turn_pending_dir = direction
+            self._turn_pending_at = now + gap
+            self.log(f"[human] 换向 {direction}（间隙 {gap*1000:.0f}ms）")
+            return
         self._key_down(direction)
         self._held_dir = direction
+
+    def _flush_pending_dir(self, now: float):
+        """把到点的换向按键补上（在 _tick 开头调用）。"""
+        if self._turn_pending_dir is not None and now >= self._turn_pending_at:
+            if self._held_dir and self._held_dir != self._turn_pending_dir:
+                self._key_up(self._held_dir)
+            self._key_down(self._turn_pending_dir)
+            self._held_dir = self._turn_pending_dir
+            self._turn_pending_dir = None
 
     def _set_state(self, state: str, why: str = ""):
         if state != self.state:
@@ -517,48 +570,80 @@ class ControlWorker(threading.Thread):
         return random.randint(block_lo, block_hi)
 
     def _recover_step(self, snap: Snapshot) -> bool:
-        """掉到别的平台后，走回巡逻平台：优先找梯/绳爬上去。"""
+        """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
+
+        规则（全部时间戳驱动，禁止 time.sleep）：
+          1. 平台不一致需持续 0.35s 才认为是"真掉层"（防抖）；
+          2. 有 graph + world_x → `start_path(home_pid)`，由 40Hz 主循环推进；
+          3. 失败冷却 2s，连续失败 3 次后回退到视口兜底；
+          4. 无 graph/world 时保留非阻塞视口兜底（按方向走 + 到点后跳一下）。
+        """
+        now = time.perf_counter()
         cur = snap.map_platform_id
+        if cur is None:
+            return False
+        if cur == self.home_pid:
+            if self._recover_active:
+                self._recover_active = False
+                self._recover_since = None
+                self._recover_fail = 0
+                self.log(f"[recover] 已回到原平台 #{self.home_pid}，恢复巡逻")
+            return False
+
+        # --- 防抖：持续不一致 0.35s 才动手 ---
+        if self._recover_since is None:
+            self._recover_since = now
+        if now - self._recover_since < 0.35:
+            return False
+
+        # --- PathFSM 回位 ---
+        if (not self._recover_active
+                and self.graph is not None
+                and self._world_fn is not None
+                and self._world_fn() is not None
+                and now >= self._recover_cooldown_until
+                and self.path_fsm is None
+                and self._recover_fail < 3):
+            self._recover_active = True
+            self.log(f"[recover] 平台 #{cur} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）")
+            self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
+            if self.start_path(self.home_pid):
+                return True
+            self._recover_active = False
+
+        if self._recover_active:
+            # PathFSM 正在跑：本 tick 交给它（_tick 里已经优先处理 path_fsm）
+            if self.path_fsm is not None:
+                self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
+                return True
+            # 会话结束仍未回到 → 计失败并冷却
+            self._recover_active = False
+            self._recover_fail += 1
+            self._recover_since = now
+            self._recover_cooldown_until = now + 2.0
+            self.log(f"[recover] PathFSM 回位失败（第 {self._recover_fail} 次），冷却 2s")
+            return True
+
+        # --- 视口兜底（无 graph / 连续失败后）：朝原平台中心走，到点跳一下 ---
         anchor = snap.player_anchor
         if anchor is None:
             return False
-        now = time.perf_counter()
-        rope = find_ladder_back(self.graph, cur, self.home_pid)
-        if rope is not None and snap.world_x:
-            target_x = int(anchor[0] + (rope.x - snap.world_x))
-            if abs(target_x - anchor[0]) > 18:
-                self._release_moves()
-                self._hold_dir("right" if target_x > anchor[0] else "left")
-                self._set_state("RECOVER", f"走向{rope.kind_name} x={target_x}（回 #{self.home_pid}）")
-                return True
-            if now - self._last_recover_at > 1.6:
-                self._last_recover_at = now
-                self._release_moves()
-                self._key_down("up")
-                time.sleep(float(self.cfg.get("climb_sec", 1.4)))
-                self._key_up("up")
-                self.log(f"[recover] 在{rope.kind_name}#{rope.id} 上爬，目标平台 #{self.home_pid}")
-            self._set_state("RECOVER", f"爬{rope.kind_name}回 #{self.home_pid}")
-            return True
-
-        # 没有梯绳：朝原平台中心走并起跳（尽力而为）
         if self._home_bounds:
             home_center = (self._home_bounds[0] + self._home_bounds[1]) // 2
             if abs(home_center - anchor[0]) > 24:
-                self._release_moves()
                 self._hold_dir("right" if home_center > anchor[0] else "left")
-                self._set_state("RECOVER", f"走回原平台中心 {home_center}")
+                self._set_state("RECOVER", f"视口兜底：走向原平台中心 {home_center}")
                 return True
         if now - self._last_recover_at > 1.2:
             self._last_recover_at = now
             self._hold_dir(self.patrol_dir)
-            time.sleep(0.1)
-            self._tap(str(self.cfg.get("jump_key", "alt")), 90)
+            self._tap(str(self.cfg.get("jump_key", "space")), 90)
             self._recover_tries += 1
-            self.log(f"[recover] 无梯绳，尝试起跳回平台（第 {self._recover_tries} 次）")
+            self.log(f"[recover] 视口兜底：起跳尝试（第 {self._recover_tries} 次）")
             self._set_state("RECOVER", "起跳尝试")
             return True
         return True
+
 
     def _fence_guard(self, snap: Snapshot) -> bool:
         """角色进入虚拟围栏 → 停止攻击，先走回安全区。返回 True 表示已接管本 tick。"""
@@ -582,51 +667,91 @@ class ControlWorker(threading.Thread):
         return True
 
     def _patrol_step(self, snap: Snapshot):
-        """在安全区内选一个驻留点（按平台宽度百分比），走到位后停留 3~8 秒。"""
+        """拟人化单平台巡逻（全程时间戳驱动，不阻塞）。
+
+        - 目标点用**归一化比例**（0~1）生成，再按当前平台跨度映射成像素，避免镜头漂移导致折返点漂移；
+        - 换向走 `human.turn_gap()`（在 `_hold_dir` 里）、起步走 `human.reaction()`；
+        - 目标点 / 围栏偏移 / 到达容差 / 停留时长全部用偏态随机（trunc_gauss / lognormal）；
+        - DWELL 期间偶发"转身观望"或 fidget 停顿；长距离 POSITION 偶发一次短跳（远离边缘才跳）。
+        """
         now = time.perf_counter()
-        px = int(snap.player_anchor[0]) if snap.player_anchor else None
-        left, right = self._span_of(snap)
-        lo, hi = self._safe_band(snap)
-        if px is None:
+        if snap.player_anchor is None:
             return
+        px = int(snap.player_anchor[0])
+        left, right = self._span_of(snap)
+        span = max(1.0, float(right - left))
+        lo, hi = self._safe_band(snap)
+
+        # ---- 反应延迟未到：原地不动（非阻塞） ----
+        if now < self._move_ready_at:
+            self._release_moves()
+            self._set_state("IDLE", f"反应延迟 {self._move_ready_at - now:.2f}s")
+            return
+
+        # ---- 停留中 ----
         if now < self._dwell_until:
             self._release_moves()
             self._set_state("DWELL", f"停留至 {self._dwell_until - now:.1f}s")
+            # DWELL 内偶发自然小动作：轻点反方向转身观望
+            if now >= self._fidget_at and random.random() < 0.35:
+                side = "left" if self.facing == "right" else "right"
+                self._tap(side, random.randint(60, 130))
+                self.log(f"[human] 停留中转身观望（{side}）")
+                self._fidget_at = now + float(trunc_gauss(2.2, 0.8, 0.8, 4.5))
             return
-        if self._patrol_target is None:
+
+        # ---- 选目标点（归一化比例 → 像素） ----
+        if self._patrol_target_norm is None:
             self._patrol_index += 1
-            # 每轮换一个小变体：0=中心驻留 1=先走到一侧再回中 2=短停再走
             if self._variant_left <= 0:
                 self._patrol_variant = random.choices([0, 1, 2], weights=[6, 3, 2])[0]
                 self._variant_left = random.randint(1, 3)
-                self._fence_jitter = random.randint(-10, 10)      # 每轮围栏小幅变化
-                self._edge_margin_rand = random.uniform(55, 95)   # 折返点浮动
+                # 围栏抖动与到达容差：偏态随机（不再均匀 / 固定像素）
+                self._fence_jitter = int(trunc_gauss(0, 6, -14, 14))
+                self._edge_margin_rand = float(lognormal(math.log(70), 0.18, 45, 120))
+                self.arrive_tolerance = int(trunc_gauss(16, 5, 8, 30))
             self._variant_left -= 1
             if self._patrol_variant == 1:
-                left, right = self._span_of(snap)
-                lo, hi = self._safe_band(snap)
-                side = random.choice([lo + 10, hi - 10])
-                self._patrol_target = max(lo, min(hi, side))
-            elif self.use_random_patrol:
-                self._patrol_target = self._safe_target(snap)
+                self._patrol_target_norm = random.choice([0.08, 0.92])
+            elif self._patrol_variant == 2:
+                self._patrol_target_norm = float(trunc_gauss(0.5, 0.08, 0.3, 0.7))
             else:
-                ratio = self.patrol_positions[self._patrol_index % len(self.patrol_positions)]
-                target = int(left + (right - left) * ratio)
-                self._patrol_target = max(lo, min(hi, target))
-        if abs(px - self._patrol_target) <= self.arrive_tolerance:
+                prev_norm = getattr(self, "_last_patrol_norm", 0.5)
+                nm = float(trunc_gauss(1.0 - prev_norm, 0.18, 0.08, 0.92))
+                self._patrol_target_norm = nm
+            self._last_patrol_norm = self._patrol_target_norm
+            # 起步反应延迟
+            self._move_ready_at = now + float(self.human.reaction())
+
+        target = int(left + span * self._patrol_target_norm)
+        target = max(lo, min(hi, target))
+
+        # ---- 到位 ----
+        if abs(px - target) <= self.arrive_tolerance:
             self._release_moves()
-            self._patrol_target = None
-            rng = self.dwell_range
-            mid = rng[0] + (rng[1] - rng[0]) * 0.5
+            self._patrol_target_norm = None
+            base = float(trunc_gauss((self.dwell_range[0] + self.dwell_range[1]) / 2.0,
+                                     (self.dwell_range[1] - self.dwell_range[0]) / 5.0,
+                                     self.dwell_range[0], self.dwell_range[1]))
             if self._patrol_variant == 2:
-                mid *= random.uniform(1.2, 1.8)      # 变体2：停更久
-            else:
-                mid *= random.uniform(0.8, 1.25)
-            self._dwell_until = now + mid
-            self._set_state("DWELL", f"到达 x={px}，停留 {self.dwell_range[0]:.0f}~{self.dwell_range[1]:.0f}s")
+                base *= float(lognormal(math.log(1.35), 0.15, 1.05, 1.9))
+            self._dwell_until = now + base
+            self._fidget_at = now + float(trunc_gauss(base * 0.5, 0.6, 0.4, base))
+            self._set_state("DWELL", f"到达 x={px}，停留 {base:.1f}s")
             return
-        self._hold_dir("right" if self._patrol_target > px else "left")
-        self._set_state("POSITION", f"走向 {self._patrol_target}（当前 {px}）")
+
+        # ---- 移动中：偶发短跳（远离边缘） ----
+        dist = abs(px - target)
+        if (dist > 120 and now >= self._jump_at
+                and (px - lo) > 60 and (hi - px) > 60 and random.random() < 0.12):
+            self._hold_dir("right" if target > px else "left")
+            self._tap(str(self.cfg.get("jump_key", "space")), 85)
+            self._jump_at = now + float(trunc_gauss(4.0, 1.5, 1.5, 8.0))
+            self.log("[human] 长距离走动中短跳一次")
+
+        self._hold_dir("right" if target > px else "left")
+        self._set_state("POSITION", f"走向 {target}（当前 {px}）")
+
 
     def _maybe_drink(self, snap: Snapshot):
         """血/蓝低于阈值就按药水键（带冷却）。"""
@@ -691,12 +816,13 @@ class ControlWorker(threading.Thread):
         self.path_fsm = PathFSM(getattr(rc, "graph", None), rc, self._world_fn,
                                 log=self.log, run_log=getattr(self, "run_log", None),
                                 map_probe=getattr(self, "_map_probe", None),
-                                blocked_edges=set(self.cfg.get("blocked_blocked", []) or []))
+                                blocked_edges=set(self.cfg.get("blocked_ladder_ids", []) or []))
         self.path_fsm.start(int(target_pid))
         return True
 
     def _tick(self, snap: Snapshot):
         now = time.perf_counter()
+        self._flush_pending_dir(now)
         if self.path_fsm is not None:
             self.path_fsm.tick(now)
             if self.path_fsm.done:
@@ -729,12 +855,17 @@ class ControlWorker(threading.Thread):
             self._set_state("WAIT", why)
             return
 
-        # —— 掉落/换层恢复：当前平台 != 巡逻起始平台 时，先想办法回去 ——
-        if snap.map_platform_id is not None and snap.world_x:
+        # —— 巡逻平台锁定（连续稳定 0.5s 才锁）——
+        if snap.map_platform_id is not None and (snap.locate_ok or abs(snap.world_x) > 1e-6):
             if self.home_pid is None:
-                self.home_pid = snap.map_platform_id
-                self._home_bounds = getattr(snap, "platform_bounds", None)
-                self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}")
+                # 连续稳定 0.5s 才锁定，避免出生帧/跳跃瞬间误锁
+                if self._home_candidate != snap.map_platform_id:
+                    self._home_candidate = snap.map_platform_id
+                    self._home_candidate_since = time.perf_counter()
+                elif time.perf_counter() - self._home_candidate_since >= 0.5:
+                    self.home_pid = snap.map_platform_id
+                    self._home_bounds = getattr(snap, "platform_bounds", None)
+                    self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}")
             elif snap.map_platform_id != self.home_pid:
                 if self._recover_step(snap):
                     return
@@ -742,6 +873,11 @@ class ControlWorker(threading.Thread):
         # —— 虚拟围栏优先：进了边缘安全区就停止打怪、先走回安全区 ——
         if snap.player_anchor is not None and self._fence_guard(snap):
             return
+
+        # —— 掉层回位：优先级高于打怪/巡逻（非阻塞 PathFSM） ——
+        if snap.map_platform_id is not None and self.home_pid is not None:
+            if self._recover_step(snap):
+                return
 
         # —— 攻击范围判定：优先用「角色脚底锚点 + 动态攻击盒」 ——
         if snap.player_anchor is not None:

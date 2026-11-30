@@ -1792,6 +1792,39 @@
   且 `_t1b` 计时跨帧复用导致 `locate` 被虚报成 75ms；已改为"只在 _do_locate 帧做，其余帧整段复用缓存"。
 - **状态**：生效（15+ FPS 目标已超额达成）
 
+## D-115 拟人化巡逻 + 掉层非阻塞回位（PathFSM）落地
+
+- **日期**：2026-11-30
+- **1) home_pid 与 PathFSM 接入**
+  - **修 bug**：`start_path()` 里黑名单键名写错成 `blocked_blocked` → 改为 `blocked_ladder_ids`（`[3]` 现在真正生效）；
+  - `home_pid` 不再"第一帧就锁"，改为 `map_platform_id` **连续稳定 0.5s** 才锁定，日志 `[recover] 巡逻平台锁定 = #id`；
+  - **重写 `_recover_step()`**：平台不一致**持续 0.35s**（防抖）→ `start_path(home_pid)` 交给非阻塞 `PathFSM`；
+    失败**冷却 2s**、连续失败 3 次后回退**视口兜底**（朝原平台中心走 / 到点跳一下，全部非阻塞）；
+    **彻底删除**原来的 `time.sleep(climb_sec)` 与 `time.sleep(0.1)`；
+  - 顺带修一个真 bug：`if snap.map_platform_id is not None and snap.world_x:` —— `world_x` 是 float，
+    当 x≈0 时被当成"没有坐标"，导致 home 永不锁定；改为 `(snap.locate_ok or abs(world_x) > 1e-6)`。
+- **2) 拟人化巡逻（`_patrol_step` 重写，全程时间戳驱动）**
+  - 巡逻目标改为**归一化比例** `[0,1]`，每帧按当前平台跨度映射成像素 —— 消除镜头漂移导致的折返点漂移；
+  - **换向间隙**：`_hold_dir()` 换向时先松旧键、`human.turn_gap()`（20~70ms）后再按新键（`_turn_pending_*` 状态 + `_flush_pending_dir()`）；
+  - **起步反应延迟**：DWELL → POSITION 之间插入 `human.reaction()`（此期间不发方向键，状态 `IDLE 反应延迟`）；
+  - **偏态随机**：目标点 `trunc_gauss`、围栏抖动 `trunc_gauss(0,6,±14)`、边缘余量 `lognormal`、到达容差 `trunc_gauss(16,5,8,30)`、停留 `trunc_gauss + lognormal`；
+  - **DWELL 小动作**：按概率"轻点反方向转身观望"（60~130ms）；**POSITION 长距离**（>120px 且离两侧 >60px）低概率短跳一次。
+- **3) 验证**
+  - **离屏仿真** `tools/test_patrol_recover_sim.py`（无需游戏）：
+    ```
+    home_pid 锁定: 1
+    最近一次换向间隙: 33ms（期望 20~70）
+    RECOVER 触发延迟: 356ms（期望 ~350）
+    start_path 调用目标: 1
+    tick 199 次 均值=0.062ms P95=0.117ms 最大=0.192ms
+    判定: 通过
+    ```
+  - **真机 45s**：`视觉帧=1428（31.7fps）`、`[human] 换向` 6 次（间隙 34~61ms）、`[recover] 巡逻平台锁定 = #1`、
+    `POSITION` 2 次、无崩溃、无阻塞。
+  - **真机 55s 验收脚本** `tools/test_recover_live.py`：检测到 home 锁定正常；**但平台 #1 是最底层，
+    向下推不下去**（3 次下跳仍在 #1），因此"掉层回位"的端到端验收需要在 **#6/#12 等上层平台** 上跑。
+- **状态**：生效；掉层回位的端到端真机验收待在上层平台执行
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
