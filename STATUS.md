@@ -169,6 +169,7 @@
 | C-158 | **两种打怪模式显式化 + 巡逻基线**：新增 `grind.mode = patrol|map`（`map` 才启用 `auto_switch` 跨层），CLI `--grind-mode`。踩坑：`--mode` 会被 argparse 当成 `--model` 缩写并**吞掉权重路径** → 整局不打怪；已改名修复。平台巡逻 60s（#1）：ATTACK 38 / APPROACH 36 / POSITION 6 / DWELL 2 / **RECOVER 0 / FENCE 0**、换向间隙 34~51ms、32.6fps、loop 22.9ms，全程未掉层 | D-118 | 2026-11-30 |
 | C-159 | **日志入库 + 预览默认开**：`.gitignore` 放行 `logs/*.log`、`logs/*.jsonl`（mp4/png 仍排除），首次入库 259 个日志文件；预览窗加 `WS_EX_NOACTIVATE` 不抢焦点；45s 实测可视化 442 帧/丢帧 0，同时 ATTACK 23、动作 101、30.8fps，预览与 Interception 发键互不干扰；规则写入 AGENTS §2 第 9/10 条 | D-119 | 2026-11-30 |
 | C-160 | **GitHub 同步打通（固定仓库 maple）**：修 `sync_github.py` 三处 —— ①远端空树（HEAD 指向 `4b825dc642`）时 `trees?recursive=1` 返回 404 导致脚本直接崩，改为视为空仓库并自动转全量；②串行上传 511 文件会长时间停滞，改 `--jobs`（默认 6）线程池并发 + payload 每线程复用；③按"只传必要文件"过滤驱动二进制/png/权重。**最终 453/511 文件上传成功**（3 次提交：`491b6db`→`eb1317f`→`9205e61`），远端复核 453 blob、`truncated=false`、无 png/exe/dll | D-120 | 2026-11-30 |
+| C-161 | **平台巡逻真机跑 3 次（`--grind-mode patrol --preview`）**：①60s 失败——起始在 #6，追猪猪到最左 `dx=-655`，围栏日志 `x=1267 越过围栏[600,737] -> 撤向 673` 时人已掉层，`[recover] 平台 #1 ≠ #6` 触发 PathFSM 回位，但世界 x **恒为 -192 持续 44s**，`走位停滞` 每秒重试、3 次边失败（`JUMP_UP`/`JUMP_CLIMB_ROPE_UP`/`JUMP_RIGHT`），末态 RECOVER（1788 帧、动作 159）；②25s 复跑正常（825 帧、动作 74、nx 0.34~0.52、末态 APPROACH）；③60s 基线正常——**1941 帧/32.3fps、定位失败 0、动作 145、回身 13 次、0 掉层 0 卡死、末态 ATTACK（平台 #1）**，loop 23~24ms（P95 66~68ms）、yolo 41~43ms、可视化 572 帧丢帧 0。缺陷证据见 D-121 | D-121 | 2026-11-30 |
 
 ---
 
