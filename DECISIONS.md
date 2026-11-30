@@ -2241,6 +2241,62 @@
      也可能只是"追怪到边缘"的老问题（D-121）。**未定论**。
   5. C-165 遗留的 `#3→#1` / `#2→#1` DOWN_JUMP "连续 2 次未下落"仍未定论（拓扑错 or 不可下跳）。
 
+## D-126　平台判定统一（滞回 + 沿用）、SAME_PLACE_PX 实测标定、DOWN_JUMP 边不删
+
+- **日期**：2026-11-30
+- **背景**：C-166 真机 11 轮里出现 2 轮 `平台=None`、1 轮掉到 #7 触发 RECOVER；同时
+  `#3→#1` / `#2→#1` 的 DOWN_JUMP 连续报"未下落"，一度怀疑是伪边。
+- **决定（三条，都有实测/几何证据）**：
+
+  1. **平台判定收敛到 `src/engine/platform_resolve.py` 一处**。
+     原先两套实现参数还不一致：`MinimapLocator._resolve_platform()` 脚底 45px、残差上限 60px、
+     超限返回 None；`RopeClimber.platform_of()` 脚底 38px（config `minimap_feet_offset_world`）、
+     **没有上限**、残差接近时取跨度最大。本图 `#6 (y=-85)` 与 `#7 (y=-149)` 在 x∈[1138,1337]
+     重叠、层高差 **64px** 而阈值 **60px** —— 差 4px 就判 None 或翻层；climber 侧则会
+     在跳跃/下落途中（y 落在两层之间）直接翻到 #7，制造"假掉层"（真机 19:22:07
+     `平台 #7 ≠ #6` 就是这样）。
+     统一规则：**残差 ≤ accept(60) 取最优；`prefer_pid` 残差 ≤ accept+hysteresis(25) 时优先沿用；
+     都不达标但 `prefer_pid` 残差 ≤ hold(110，≈1.7 层) 时返回 `held=True` 的沿用结果**；
+     残差接近(≤12px)时仍按跨度大者决胜（保留旧语义）。两处调用方都带上一帧平台做滞回。
+     `feet_offset` 仍各自传（45 / config 38，差 7px 远小于 y 量化 16px），由滞回吸收。
+  2. **`SAME_PLACE_PX` 由 480 降到 240**，依据 `tools/analyze_minimap_period.py` 实测：
+     104040000 的 canvas 144×114（16.09 世界 px/canvas px）**没有 NCC≥0.8 的重复周期**；
+     实战口径（观测框 116×130 逐列模拟）最近竞争者恒在 **141 世界 px**（肩峰，分差≥0.10），
+     可滑动 677 世界 px 内没有第二个高分位置。阈值只需"高于肩峰、低于真实拷贝"，
+     240 比 480 更严且仍安全（万一出现 240~480px 的真实拷贝，margin 会如实暴露）。
+  3. **DOWN_JUMP `#3→#1`、`#2→#1` 不删**。`tools/audit_down_jump.py` 几何审计：两条边
+     drop=65px、overlap=199/100px、触发窗 179/80px、无中间平台、触发窗两端与中点正下方
+     都是 #1 → `可下跳`；全图 29 条 DOWN_JUMP 边 0 条可疑。真机日志也证明**它们真的落下去了**
+     （#3 起手 y0=112，1s 后实测 178，即 #1 的 215-38；#2 起手 112，随后 177.96）。
+     失败真因是**确认窗太短 + 补跳时机**：旧窗口固定 0.30s、阈值固定 30px，
+     65px 浅落差在 0.30s 只走了 16px（甚至先上升 16px），被判"未下落"，补跳起手时人已经落地，
+     于是"再下跳不动"→ 记成"连续 2 次未下落"。改为：确认窗按落差动态
+     `0.30 + min(0.30, dh/430)`，只要**还在垂直运动**（含先上升）就按 0.12s 续窗（上限 1.2s），
+     位移达标（≥max(18, 0.45·dh) 或 ≥dh−25）进 VERIFY；窗口到期但已有实质位移 → 交 VERIFY，
+     **绝不补跳**。
+
+- **影响面**：
+  - `src/engine/platform_resolve.py`（新）、`MinimapLocator._resolve_platform/_resolve_platform_hit`、
+    `RopeClimber.platform_of`、`ControlWorker._platform_now/_platform_cands/_span_of`、
+    `VisionWorker` 接管分支；`path_fsm._tick_down_jump` 的 stage 5。
+  - 日志新增：`[platform] pid 6→7 held=N world=(..) resid=.. cands=[#6(y=-85,r=3) #7(y=-149,r=61)]`、
+    `[locate] 接管平台 pid 6→6（held 沿用）…`、`[recover] … cands=[…]`、
+    `[bounds] 当帧无边界 → 用 #6 地图边界投影 [..,..]`。
+  - 兜底：平台判不出时用"上一帧平台的地图边界 + 锚点投影"重建屏幕边界，不再直接停稳
+    （保证未真掉层时围栏不失效）。
+- **验证**：新增 `tools/test_platform_resolve.py`(18 项：抖动/层间/翻层/held/None/同高取宽/两实现一致/性能 0.004ms)；
+  `tools/test_path_fsm_downjump.py` 扩到 4 个场景（含浅落差 65px 慢落、先跳起再落，均不补跳且边完成）；
+  新增 `tools/analyze_minimap_period.py`、`tools/audit_down_jump.py`；
+  既有 8 个回归（anchor_locate / scrolled_match / locate_watchdog / patrol_recover_sim /
+  bounds_fence_sim / path_fsm_sim / path_fsm_downjump / down_jump_sim）全绿。
+- **未解 / 待确认**：
+  1. 本轮**没有真机复测**（客户端窗口处于最小化 `IsIconic=1`，抓不到画面）。"`平台=None`/假掉层
+     是否真的消失"需要一次 `--home-pid 6 --debug-video` 实跑取证。
+  2. `hold=110px`、`hysteresis=25px` 是按"层距 64px"推的，其它地图层距更密（如 #6/#21 只差几像素）
+     时可能仍会粘住，**待多地图标定**。
+  3. 105040304 的小地图 canvas 是竖版 83×177，观测框 116×130 比它宽 → `locate_scrolled()` 基本
+     用不上（滑窗范围为负），该地图的冻结恢复**没有覆盖**，**待确认**是否需要单独的竖版匹配。
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

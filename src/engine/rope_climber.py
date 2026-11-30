@@ -293,13 +293,27 @@ class RopeClimber:
             return True
         return any(abs(c.x - expect_x) <= tol for c in cols)
 
-    def platform_of(self, world):
-        """按 foothold 判定所在平台 id（供非阻塞 FSM 的 VERIFY 相位用）。"""
+    def platform_of(self, world, prefer_pid=None):
+        """按 foothold 判定所在平台 id（供非阻塞 FSM 的 VERIFY 相位用）。
+
+        C-168：改走 `src/engine/platform_resolve.py`，与 `MinimapLocator._resolve_platform()`
+        同一套规则 —— 之前这里**没有最大残差上限**，跳跃/下落途中 y 落在两层之间时会
+        直接翻到相邻层（本图 #6/#7 层高差仅 64px），制造"假掉层"并触发无谓的 RECOVER。
+        现在：残差超限就返回 None，"上一平台还在一两层内"时返回 `prefer_pid`（沿用）。
+        """
         if self.graph is None or world is None:
             return None
         wx, wy = world
-        # 小地图红点标的是身体中心，站立面在其下方约 38px（实测 #18: dot y=-603 vs 面 -565）
-        wy = wy + float(getattr(self, "feet_offset_world", 38.0))
+        foot = float(getattr(self, "feet_offset_world", 38.0))
+        try:
+            from src.engine.platform_resolve import resolve_platform
+            hit = resolve_platform(self.graph, float(wx), float(wy), foot_offset=foot,
+                                   prefer_pid=prefer_pid)
+            return None if hit is None else int(hit.pid)
+        except Exception:
+            pass
+        # 兜底（platform_resolve 不可用）：保持旧语义，但要带上最大残差保护
+        wy = wy + foot
         cands = []
         for n in self.graph.nodes.values():
             if n.x_min - 8 <= wx <= n.x_max + 8:
@@ -311,10 +325,10 @@ class RopeClimber:
                 cands.append((abs(sy - wy), -span, n.id))
         if not cands:
             return None
-        # 重叠平台（如 #6 与 #21 在 y 上只差几像素）会让"最近表面"产生歧义 →
-        # 在 |Δy| 接近（≤12px）的候选里挑 **跨度最大** 的那块，更符合"站立面"语义。
         cands.sort()
         best = cands[0]
+        if best[0] > 60.0:
+            return None
         near = [c for c in cands if c[0] <= best[0] + 12.0]
         return min(near, key=lambda c: (c[1], c[0]))[2]
 

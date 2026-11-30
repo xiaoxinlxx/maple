@@ -246,12 +246,38 @@ class VisionWorker(threading.Thread):
                                     if loc is not None and getattr(loc, "matched", False):
                                         _rs.world_y = float(loc.world_y)
                                         try:
-                                            _pid2, _resid2 = self.locator._resolve_platform(
-                                                float(_rs.world_x), float(_rs.world_y))
-                                            _rs.platform_id = _pid2
-                                            _rs.residual_px = _resid2
-                                        except Exception:
-                                            pass
+                                            # C-168：带上"接管前"的平台做滞回，避免在
+                                            # #6/#7 这种层高差 64px、阈值 60px 的重叠区
+                                            # 一改 x 就翻层或判成 None（真机两轮 `平台=None`）。
+                                            _prev_pid = getattr(loc, "platform_id", None)
+                                            if _prev_pid is None:
+                                                _prev_pid = self._snapshot.map_platform_id
+                                            _hit = self.locator._resolve_platform_hit(
+                                                float(_rs.world_x), float(_rs.world_y),
+                                                prefer_pid=_prev_pid)
+                                            if _hit is not None:
+                                                _rs.platform_id = int(_hit.pid)
+                                                _rs.residual_px = float(_hit.resid)
+                                            else:
+                                                _rs.platform_id = None
+                                                _rs.residual_px = None
+                                            # 平台身份变了（或没判出来）才记一行，避免刷屏；
+                                            # 带上接管前后世界坐标 + 候选列表，现场可直接复盘。
+                                            _new_pid = getattr(_rs, "platform_id", None)
+                                            if _new_pid != _prev_pid or _new_pid is None:
+                                                _cand = (_hit.cand_text() if _hit is not None
+                                                         else "无候选（x 超出所有平台）")
+                                                self.log(
+                                                    f"[locate] 接管平台 pid {_prev_pid}→{_new_pid}"
+                                                    f"{'（held 沿用）' if (_hit is not None and _hit.held) else ''}"
+                                                    f" world=({float(loc.world_x):.0f},"
+                                                    f"{float(loc.world_y):.0f})→"
+                                                    f"({float(_rs.world_x):.0f},"
+                                                    f"{float(_rs.world_y):.0f}) "
+                                                    f"resid={(None if _hit is None else round(float(_hit.resid)))} "
+                                                    f"cands=[{_cand}]")
+                                        except Exception as _exc:
+                                            self.log(f"[locate] 接管平台判定异常：{_exc}")
                                     loc = _rs
                                     # 只有"真的改了位置"（Δ>20px）才续期 1s：让冻结没解除前
                                     # 滚动匹配继续提供真值；单纯"两张读数一致"不续期，
@@ -280,6 +306,7 @@ class VisionWorker(threading.Thread):
                                         if self._scrolled_hits % 5 == 1:
                                             self.log(f"[locate] 滚动视口匹配接管 "
                                                      f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
+                                                     f"pid={_rs.platform_id} "
                                                      f"score={_rs.score:.2f} margin={_m:.2f} "
                                                      f"hint={'Y' if _hint_used else 'N'} "
                                                      f"stable={'Y' if _stable else 'N'} "
@@ -518,6 +545,10 @@ class ControlWorker(threading.Thread):
         self._recover_since = None
         self._recover_cooldown_until = 0.0
         self._recover_fail = 0
+        # C-168：平台身份的"上一帧"记忆。重叠平台（本图 #6/#7 层高差 64px、接受阈值 60px）
+        # 上必须靠它做滞回，否则 y 抖 5px 就会在两层之间来回翻，误触 RECOVER。
+        self._pid_prev = None
+        self._pid_hold_logged = 0
         self._recover_active = False
         self._recover_path_started = False
         # 换向挂起（Humanizer.turn_gap）与回位状态机字段
@@ -786,6 +817,31 @@ class ControlWorker(threading.Thread):
                     self.log(f"[bounds] 当帧无有效平台边界 → 回退缓存 [{left},{right}]"
                              f"（{now - at:.2f}s 前）")
                 return left, right
+        # 最后一档：用"上一帧平台的地图边界"投影到屏幕（C-168）。
+        # 平台判定在跳跃/层界瞬间可能短暂拿不到 id（或滚动接管后 x 微调导致残差超限），
+        # 这时若直接放弃边界，围栏保护会整段丢失。相机会跟随角色，屏幕 x 与世界 x
+        # 基本是 1:1 平移（实测假设，仅用于兜底），所以
+        #   screen_x = anchor_x + (地图边界 world_x - 当前 world_x)
+        # 就能把地图边界搬回屏幕坐标系，比"原地停稳"更接近可用。
+        if (getattr(snap, "player_anchor", None) is not None
+                and getattr(snap, "locate_ok", False) and self.graph is not None):
+            nodes = getattr(self.graph, "nodes", None) or {}
+            pid = getattr(self, "_pid_prev", None)
+            if pid is None:
+                pid = getattr(snap, "map_platform_id", None)
+            node = nodes.get(int(pid)) if pid is not None else None
+            if node is not None and float(node.length) >= 120.0:
+                ax = float(snap.player_anchor[0])
+                wx_now = float(snap.world_x)
+                left = int(round(ax + (float(node.x_min) - wx_now)))
+                right = int(round(ax + (float(node.x_max) - wx_now)))
+                if self._bounds_sane(left, right, snap):
+                    self._remember_bounds(left, right)
+                    if now - self._no_bounds_logged_at > 2.0:
+                        self._no_bounds_logged_at = now
+                        self.log(f"[bounds] 当帧无边界 → 用 #{node.id} 地图边界投影 "
+                                 f"[{left},{right}]（world_x={wx_now:.0f} anchor_x={ax:.0f}）")
+                    return left, right
         if now - self._no_bounds_logged_at > 2.0:
             self._no_bounds_logged_at = now
             self.log("[bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）")
@@ -872,14 +928,35 @@ class ControlWorker(threading.Thread):
             return None
 
     def _platform_now(self, snap: Snapshot):
-        """当前平台：优先 world+graph（可靠），退回视觉快照的 map_platform_id。"""
+        """当前平台：优先 world+graph（可靠），退回视觉快照的 map_platform_id。
+
+        C-168：走统一的 `platform_resolve.resolve_platform()`（同一套滞回规则），
+        并带上上一帧平台作为 `prefer_pid`。以前这里用 `RopeClimber.platform_of()`，
+        它没有残差上限 —— 跳跃/下落途中 y 落在两层之间时会直接翻到相邻层，
+        制造"平台 #7 ≠ #6"的假掉层（真机 19:22:07 就是这样）。
+        """
         try:
             w = self._world_fn() if self._world_fn is not None else None
             rc = self._ensure_climber()
+            if w is not None and rc is not None and self.graph is not None:
+                from src.engine.platform_resolve import resolve_platform
+                hit = resolve_platform(
+                    self.graph, float(w[0]), float(w[1]),
+                    foot_offset=float(getattr(rc, "feet_offset_world", 38.0)),
+                    prefer_pid=self._pid_prev)
+                if hit is not None:
+                    if (self._pid_prev is not None and int(hit.pid) != int(self._pid_prev)):
+                        self.log(f"[platform] pid {self._pid_prev}→{hit.pid} "
+                                 f"held={'Y' if hit.held else 'N'} "
+                                 f"world=({float(w[0]):.0f},{float(w[1]):.0f}) "
+                                 f"resid={hit.resid:.0f} cands=[{hit.cand_text()}]")
+                    self._pid_prev = int(hit.pid)
+                    return int(hit.pid)
             if w is not None and rc is not None:
-                pid = rc.platform_of(w)
+                pid = rc.platform_of(w, prefer_pid=self._pid_prev)
                 if pid is not None:
-                    return pid
+                    self._pid_prev = int(pid)
+                    return int(pid)
         except Exception:
             pass
         _fb = getattr(snap, "map_platform_id", None)
@@ -887,6 +964,22 @@ class ControlWorker(threading.Thread):
             self._pid_fallback_logged = True
             self.log(f"[path] 世界坐标不可用 → 平台回退视觉值 #{_fb}")
         return _fb
+
+    def _platform_cands(self, wx: float, wy: float, limit: int = 4) -> str:
+        """当时 x 处所有候选平台（含残差），用于 RECOVER / 接管日志复盘（C-168）。"""
+        if self.graph is None:
+            return "无 graph"
+        try:
+            from src.engine.platform_resolve import resolve_platform
+            rc = self._ensure_climber()
+            foot = float(getattr(rc, "feet_offset_world", 38.0)) if rc is not None else 38.0
+            hit = resolve_platform(self.graph, float(wx), float(wy), foot_offset=foot,
+                                   prefer_pid=self._pid_prev)
+            if hit is None:
+                return "无候选（x 超出所有平台或残差全部超限）"
+            return hit.cand_text(limit)
+        except Exception as exc:
+            return f"候选计算异常:{exc}"
 
     def _recover_step(self, snap: Snapshot) -> bool:
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
@@ -955,7 +1048,8 @@ class ControlWorker(threading.Thread):
                 has_path = False
             self.log(f"[recover] 平台 #{cur} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）"
                      f" cur_pid={cur} home_pid={self.home_pid}"
-                     f" world=({float(world[0]):.0f},{float(world[1]):.0f}) path={has_path}")
+                     f" world=({float(world[0]):.0f},{float(world[1]):.0f}) path={has_path}"
+                     f" cands=[{self._platform_cands(float(world[0]), float(world[1]))}]")
             if not has_path:
                 self.log(f"[recover] graph.find_path(#{cur}, #{self.home_pid}) 无路径"
                          f" → 拓扑断边或平台孤立，PathFSM 仍会尝试")

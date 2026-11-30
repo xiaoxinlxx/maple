@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-11-30 ｜ 交接状态：正常（§2.1 与 §3 已对齐到 C-166 / D-125，其余章节仍为 11-29 内容，缺口见 STATUS C-144~C-166）
+> 最近更新：2026-11-30 ｜ 交接状态：正常（§2.1 与 §3 已对齐到 C-171 / D-126，其余章节仍为 11-29 内容，缺口见 STATUS C-144~C-171）
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
@@ -94,6 +94,23 @@
   把 `(offset,scale)` **回灌**小地图快路径（冻结 13→5~7 次）。
   **仍未解**：同屏多玩家误锁只有合成图证据；11 轮里 2 轮结束 `平台=None`、1 轮掉到 #7（RECOVER 已启动），
   原因未定论；`SAME_PLACE_PX=480` 需真机标定。下一步建议 `--debug-video` 存帧，离线查地图纹理周期。
+- **C-168~C-171 / D-126（离线已完成，真机未复测）**：上面三条"未解"都查到了根因：
+  1. **`平台=None` / 假掉层**：`MinimapLocator._resolve_platform()` 与 `RopeClimber.platform_of()`
+     是两套实现 —— 前者脚底 45px / 残差上限 60px / 超限 None，后者脚底 38px / **无上限** / 残差接近取最宽。
+     而本图 `#6 (y=-85)` 与 `#7 (y=-149)` 在 x∈[1138,1337] 重叠、层高差 **64px**，阈值 60px 只差 4px：
+     y 抖 5px 就判 None 或翻 #7。现统一到 `src/engine/platform_resolve.py`
+     （accept 60 / hysteresis 25 / hold 110，残差接近按跨度决胜），两处调用方都带上一帧 pid 做滞回；
+     平台判不出时用「上一帧平台地图边界 + 锚点投影」重建屏幕边界，不再直接停稳。
+     新增日志：`[platform] pid a→b held cands=[…]`、`[locate] 接管平台 pid … world=(前)→(后) cands=[…]`、
+     `[recover] … cands=[…]`、`[bounds] … 地图边界投影`。
+  2. **`SAME_PLACE_PX` 已标定**：`tools/analyze_minimap_period.py` 实测 104040000 **无 NCC≥0.8 的重复周期**，
+     最近竞争者恒在 **141 世界 px**（肩峰）→ 阈值 480→**240**（更严且安全）。105040304 的 canvas 是竖版
+     83×177，比观测框还窄，`locate_scrolled` 在那张图上用不上（待确认）。
+  3. **`#3→#1` / `#2→#1` 不是伪边**：`tools/audit_down_jump.py` 几何审计全图 29 条边 **0 条可疑**；
+     真机日志也证明下跳确实成功（#3 起手 112 → 1s 后 178；#2 起手 112 → 177.96）。
+     真因是确认窗太短（固定 0.30s / 30px，而 65px 浅落差 0.30s 只走 16px、甚至先上升 16px）→
+     补跳时人已落地 → 记成"连续 2 次未下落"。已改为动态窗口（`0.30+min(0.30,dh/430)`，
+     仍在垂直运动就 0.12s 续窗、上限 1.2s；有实质位移就交 VERIFY，不补跳）。**边保留，不剔除**。
 - 诊断工具（只读探针）：`tools/whereami.py`（我在哪层 / 到目标怎么走）、
   `tools/move_probe.py`（按一次方向键，逐帧对照黄点与世界 X）、
   `tools/walk_trace.py`（按住方向键 N 秒，每 0.25s 打印 world(x,y)/平台/画面差分；**必须 ensure_focus**，
@@ -101,7 +118,10 @@
 - 回归命令（全部无需游戏窗口）：`tools/test_patrol_recover_sim.py`、`tools/test_bounds_fence_sim.py`、
   `tools/test_path_fsm_sim.py`、`tools/test_down_jump_sim.py`、`tools/test_path_fsm_downjump.py`、
   `tools/test_locate_watchdog.py`、`tools/test_anchor_locate.py`（27 项，锚点多峰值/防跳变）、
-  `tools/test_scrolled_match.py`（15 项，滚动匹配区分度/hint）。
+  `tools/test_scrolled_match.py`（17 项，滚动匹配区分度/hint）、
+  `tools/test_platform_resolve.py`（18 项，平台滞回/沿用/层界/性能）。
+  离线分析工具：`tools/analyze_minimap_period.py`（小地图重复周期标定）、
+  `tools/audit_down_jump.py`（DOWN_JUMP 边几何审计，可直接回答"这条边是不是伪边"）。
   换向间隙断言已修（改确定性驱动 + 逐项打印），现稳定在 31~39ms。
   注：`test_patrol_recover_sim` / `test_bounds_fence_sim` 需要 `psutil`，必须用 `.venv/Scripts/python.exe` 跑。
 - 基线数字：60s 平台巡逻 = 1941 帧 / 32.3fps / 动作 145 / 0 掉层（C-161）；
@@ -128,6 +148,14 @@
   "锁错人 ↔ 丢失"之间来回，需要 dump 帧（铭牌 peaks 数 >1 的帧）再判是铭牌太像还是搜索窗太小。
 - `[locate] 滚动视口匹配接管 ... score= margin= hint= stable=`：**第一次真接管**就靠这条线确认；
   `hint=Y` 表示是位移先验把歧义峰甩开的，`stable=Y` 表示靠连续一致确认，`margin≥0.15` 表示单帧就够稳。
+- `[locate] 接管平台 pid a→b … cands=[…]`（C-168）：正常**不该**再出现 `a→None`；
+  若出现 `（held 沿用）` 说明 y 暂时偏出 60~110px（跳跃/落地瞬间），属预期；
+  若 `cands` 里 `#6` 与 `#7` 的 `r=` 都在 60 上下抖动，就是层距 64px 的边界效应，看 `held` 是否生效。
+- `[platform] pid a→b`：`_platform_now` 的翻层记录。**掉层只认这一条**，`b` 必须是真的下一层；
+  频繁 `6→7→6` 说明滞回没生效（把 `hold`/`hysteresis` 上报）。
+- `[pathfsm] DOWN_JUMP 确认窗到期但已下移 …px → 交 VERIFY`：浅落差正常路径（以前这里是"补跳"）；
+  若又看到 `连续 2 次未下落`，先用 `tools/audit_down_jump.py --only <from>` 确认边几何，
+  再 `tools/whereami.py` 看真实 y。
 
 ### 历史步骤（已完成，保留作背景，不要再按它执行）
 > 下面第一~第四步是 11-28 的计划，检测层与权重早已落地（见 STATUS C-43/C-146、`models/`）。

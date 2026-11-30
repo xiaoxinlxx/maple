@@ -28,8 +28,19 @@ DEFAULT_PAD_PX = 12
 DEFAULT_MIN_SCORE = 0.55
 MATCH_SCORE_STRONG = 0.80
 PLATFORM_ACCEPT_PX = 60.0   # 与站立面允许的最大残差（超过视为不在任何平台上）
-SAME_PLACE_PX = 480.0       # 两个滚动匹配候选世界 X 相距 ≤ 此值 → 视为同一位置的肩峰
+# 两个滚动匹配候选世界 X 相距 ≤ 此值 → 视为同一位置的"肩峰"，不计入歧义。
+# C-168 实测标定（`tools/analyze_minimap_period.py --map 104040000`）：
+#   - canvas 144×114（1 canvas px = 16.09 世界 px），自相关**没有** NCC≥0.8 的重复周期；
+#   - 实战口径（观测框 116×130 逐列模拟）最近竞争者恒在 **141 世界 px**（≈8.8 canvas px）
+#     处、且分差 ≥0.10 —— 那是同一位置的肩峰，不是另一个真实位置；
+#   - 可滑动范围 677 世界 px 内**没有**第二个高分位置。
+# 所以阈值只需"高于肩峰距离、低于真实拷贝距离"：141 → 240 有余量，同时比 480 更严，
+# 万一出现 240~480px 的真实拷贝也能被 margin 如实暴露（不虚高）。
+SAME_PLACE_PX = 240.0
 FOOT_OFFSET_PX = 45.0       # 黄点(身体中心) 与脚下站立面的固定高度差
+                            # 注意：config `minimap_feet_offset_world`=38 是爬绳侧的口径，
+                            # 两者相差 7px 远小于小地图 y 量化(16px)，判定时由
+                            # `platform_resolve` 的滞回吸收，不再各自为政（D-126）。
 # 客户端渲染小地图时可能对 Canvas 做缩放（实测森林迷宫Ⅳ约 1.12×）。
 # 匹配时按这些倍率逐个试，取最高分；首次命中后优先复用上次倍率。
 SCALE_CANDIDATES = (1.0, 1.05, 1.08, 1.12, 1.16, 1.20, 0.95, 0.90, 1.25)
@@ -46,10 +57,22 @@ class LocateResult:
     inner_box: Optional[Tuple[int, int, int, int]]
     residual_px: Optional[float]
     degraded_reason: str = ""
-    margin: float = 0.0        # 区分度：比其它位置（世界 X 相距 >480px）高多少分，
+    margin: float = 0.0        # 区分度：比其它位置（世界 X 相距 >SAME_PLACE_PX）高多少分，
                                # 越小越歧义；没有其它候选时等于自身分数
     hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
     scale: float = 1.0         # 滚动匹配命中的缩放倍率（与 offset 一起可回灌给 locate()）
+
+
+@dataclass
+class _LegacyHit:
+    """`platform_resolve` 不可用时的极简兜底结果（只需 pid/resid/cand_text）。"""
+    pid: int
+    resid: float
+    held: bool = False
+    cands: list = None
+
+    def cand_text(self, limit: int = 4) -> str:
+        return "n/a（platform_resolve 不可用）"
 
 
 def _edge_map(gray: np.ndarray) -> np.ndarray:
@@ -491,7 +514,11 @@ class MinimapLocator:
 
         s = float(getattr(self, "_last_scale_used", 1.0))
         wx, wy = self._canvas_to_world((offset[0] + lx) / s, (offset[1] + ly) / s)
-        pid, residual = self._resolve_platform(wx, wy)
+        # C-168：带上上一帧平台做滞回。重叠平台（#6/#7 层距 64px、阈值 60px）上，
+        # y 抖 5px 就会在"判 None ↔ 判 #7"之间来回，围栏跟着抖。
+        pid, residual = self._resolve_platform(wx, wy,
+                                              prefer_pid=getattr(self, "_last_pid", None))
+        self._last_pid = pid if pid is not None else getattr(self, "_last_pid", None)
         return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason)
 
     # ---------- 匹配 ----------
@@ -588,23 +615,33 @@ class MinimapLocator:
         return (cx * w_wz / cw - center_x - float(getattr(self, "x_offset", 0.0)),
                 cy * h_wz / ch - center_y)
 
-    def _resolve_platform(self, wx: float, wy: float) -> Tuple[Optional[int], Optional[float]]:
-        nodes = getattr(self.graph, "nodes", None) or {}
-        best: Optional[Tuple[float, int]] = None
-        for node in nodes.values():
-            if node.x_min - 5 <= wx <= node.x_max + 5:
-                try:
-                    surf = float(node.surface_y_at(wx))
-                except Exception:
-                    continue
-                resid = abs(surf - (wy + FOOT_OFFSET_PX))
-                if best is None or resid < best[0]:
-                    best = (resid, int(node.id))
-        if best is None:
+    def _resolve_platform_hit(self, wx: float, wy: float,
+                              prefer_pid: Optional[int] = None):
+        """返回 `PlatformHit`（含候选明细），供日志与消歧复盘用（C-168）。"""
+        try:
+            from src.engine.platform_resolve import resolve_platform
+        except Exception:                      # 极端情况下退回旧行为
+            pid, resid = self._resolve_platform(wx, wy)
+            return None if pid is None else _LegacyHit(pid, resid or 0.0)
+        return resolve_platform(self.graph, wx, wy, foot_offset=FOOT_OFFSET_PX,
+                                accept_px=PLATFORM_ACCEPT_PX, prefer_pid=prefer_pid)
+
+    def _resolve_platform(self, wx: float, wy: float,
+                          prefer_pid: Optional[int] = None) -> Tuple[Optional[int], Optional[float]]:
+        """世界坐标 → (平台 id, 残差)。
+
+        C-168：统一走 `src/engine/platform_resolve.py`，与 `RopeClimber.platform_of()`
+        同一套规则（滞回 + 沿用），不再两套参数各自判。传入 `prefer_pid` 可在
+        重叠平台（本图 #6/#7 层高差仅 64px、阈值 60px）上避免层界抖动。
+        """
+        hit = self._resolve_platform_hit(wx, wy, prefer_pid=prefer_pid)
+        if hit is None:
             return None, None
-        if best[0] > PLATFORM_ACCEPT_PX:
-            return None, best[0]
-        return best[1], best[0]
+        if hit.held:
+            # held = 残差已超 accept，只是"沿用上一平台"保住围栏身份；
+            # 继续把真实残差返回，调用方可以据此决定要不要告警。
+            return hit.pid, hit.resid
+        return hit.pid, hit.resid
 
     def candidates(self, wx: float) -> List[Tuple[int, float]]:
         """返回该 X 处所有候选平台的 (id, 表面高度)，供调试/消歧复盘。"""

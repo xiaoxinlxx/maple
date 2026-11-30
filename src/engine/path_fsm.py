@@ -54,8 +54,11 @@ class PathFSM:
     DJ_DOWN_PRE = 0.115           # down 预压（确保进入趴下姿态）
     DJ_JUMP_HOLD = 0.105          # 跳键按住
     DJ_RELEASE_GAP = 0.015        # 松 jump 后多久松 down
-    DJ_CONFIRM_WIN = 0.30         # 下落确认窗口
-    DJ_FALL_DY = 30.0             # 世界 Y 增大超过此值视为已穿台
+    DJ_CONFIRM_WIN = 0.30         # 下落确认窗口（基础值）
+    DJ_CONFIRM_MAX = 1.20         # 确认窗口上限：仍在下降时可以逐帧延长到这个上限
+    DJ_CONFIRM_EXT = 0.12         # 每次发现"还在下降"就延长这么久
+    DJ_FALL_DY = 30.0             # 世界 Y 增大超过此值视为已穿台（浅落差也适用）
+    DJ_PART_DROP = 0.45           # 位移达到本条边落差的这个比例也算"在下落"
     DJ_MAX_RETRY = 2              # 漏跳补试次数
     DJ_RETRY_GAP = 0.08           # 补试前的全松缓冲
     DJ_LONG_DROP_PX = 150.0       # 起止平台高差 ≥ 此值视为"长落差"，down 不再多留
@@ -112,6 +115,8 @@ class PathFSM:
         self._dj_confirm_until = 0.0
         self._dj_retry = 0
         self._dj_dh: Optional[float] = None      # 本条边的高差（to.y - from.y，正=向下）
+        self._dj_last_y: Optional[float] = None  # 上一帧世界 Y（判断"还在下降"）
+        self._dj_win_start = 0.0                 # 确认窗起点（延长上限按它算）
         self._dj_gap = self.DJ_RELEASE_GAP       # 本次下跳"松 jump → 松 down"的间隔
         self._dj_down_at = 0.0                   # down 按下的时刻（0=未按）
         self._verify_below_since: Optional[float] = None   # 落点低于目标的起始时刻
@@ -484,6 +489,8 @@ class PathFSM:
             self._dj_down_at = 0.0
             # 高差（正=向下）：落差越大，down 越要早松，否则下落途中会继续穿下一层
             self._dj_dh = self._edge_drop_px()
+            self._dj_last_y = None
+            self._dj_win_start = 0.0
             if self._dj_dh is not None and self._dj_dh >= self.DJ_LONG_DROP_PX:
                 self._dj_gap = 0.0
             else:
@@ -521,25 +528,59 @@ class PathFSM:
                 self.log(f"[pathfsm] DOWN_JUMP 已开始下穿（y {self._dj_y0:.0f}→{y_now:.0f}）"
                          f"→ 立刻松 down")
                 self._release_down()
-                self._dj_confirm_until = now + self.DJ_CONFIRM_WIN
+                self._dj_confirm_until = now + self._dj_window()
+                self._dj_win_start = now
+                self._dj_last_y = y_now
                 self._dj_stage = 5
                 return
             if now < self._dj_at:
                 return
             self._release_down()
-            self._dj_confirm_until = now + self.DJ_CONFIRM_WIN
+            self._dj_confirm_until = now + self._dj_window()
+            self._dj_win_start = now
+            self._dj_last_y = y_now
             self._dj_stage = 5
             return
         if stage == 5:                                   # 下落确认
             wp = self._world()
             y = None if wp is None else float(wp[1])
-            if (y is not None and self._dj_y0 is not None
-                    and (y - self._dj_y0) > self.DJ_FALL_DY):
-                self.log(f"[pathfsm] DOWN_JUMP 已穿台 y {self._dj_y0:.0f}→{y:.0f}"
-                         f"（+{y - self._dj_y0:.0f}px）→ VERIFY")
-                self._goto("VERIFY", now)
-                return
+            dh = self._dj_dh
+            moved = None
+            if y is not None and self._dj_y0 is not None:
+                moved = y - self._dj_y0
+                # 判"在落"的口径（C-169）：浅落差 65px 时 30px 固定阈值要等 0.5s 以上，
+                # 旧实现 0.30s 就报"未下落"并补跳 —— 补跳起手时人其实已经落到目标平台，
+                # 再下跳当然不动，于是一次**成功**的下跳被记成"连续 2 次未下落"
+                # （真机 18:59:42 边 (3,1)：y 112→128 判未落，1s 后实测 178 已落 #1）。
+                need = self.DJ_FALL_DY
+                if dh is not None:
+                    need = max(self.DJ_FALL_DY * 0.6, dh * self.DJ_PART_DROP)
+                landed = (dh is not None and moved >= dh - 25.0)
+                if moved > self.DJ_FALL_DY or moved >= need or landed:
+                    self.log(f"[pathfsm] DOWN_JUMP 已穿台 y {self._dj_y0:.0f}→{y:.0f}"
+                             f"（+{moved:.0f}px，落差 {('?' if dh is None else int(dh))}px）"
+                             f"→ VERIFY")
+                    self._goto("VERIFY", now)
+                    return
+                # 还在垂直运动（先上后下也算）→ 延长观察窗，别急着重发按键。
+                # 真机 17:48 的 #2→#1：y0=112，0.1s 后 y=96（跳起上升 16px），
+                # 旧实现在这里就判"未下落"并补跳，而下一帧实测 y=178（已经落在 #1）。
+                _ly = getattr(self, "_dj_last_y", None)
+                _moving = _ly is not None and abs(y - _ly) > 1.5
+                _above = moved < -self.DJ_FALL_EPS          # 比起跳点还高 = 人在空中
+                if ((_moving or _above)
+                        and now + self.DJ_CONFIRM_EXT
+                        <= (self._dj_win_start or 0.0) + self.DJ_CONFIRM_MAX):
+                    self._dj_confirm_until = max(self._dj_confirm_until,
+                                                 now + self.DJ_CONFIRM_EXT)
+                self._dj_last_y = y
             if now >= self._dj_confirm_until:
+                # 已经有实质位移 → 不是"没触发"，只是掉得慢，交给 VERIFY 判落点，
+                # 绝不能补跳（此时人已经在半空/落在目标上）
+                if moved is not None and moved > self.DJ_FALL_EPS:
+                    self.log(f"[pathfsm] DOWN_JUMP 确认窗到期但已下移 {moved:.0f}px → 交 VERIFY")
+                    self._goto("VERIFY", now)
+                    return
                 if getattr(self, "_dj_retry", 0) < self.DJ_MAX_RETRY:
                     self._dj_retry = getattr(self, "_dj_retry", 0) + 1
                     self._release_all()
@@ -572,6 +613,15 @@ class PathFSM:
     def _dj_world_y(self) -> Optional[float]:
         wp = self._world()
         return None if wp is None else float(wp[1])
+
+    def _dj_window(self) -> float:
+        """下落确认窗：落差越大给越久（65px → 0.30+0.15=0.45s；320px → 0.60s）。
+
+        以前固定 0.30s：浅落差 65px 时角色大约需要 0.5s 才落到目标平台，
+        0.30s 就报"未下落"→ 补跳时人已经落好 → 被判"连续 2 次未下落"（C-169）。
+        """
+        dh = self._dj_dh or 0.0
+        return self.DJ_CONFIRM_WIN + min(0.30, max(0.0, dh) / 430.0)
 
     def _edge_drop_px(self) -> Optional[float]:
         """本条边的高差（to.y - from.y，正=向下；负=向上）。取不到节点返回 None。"""
