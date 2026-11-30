@@ -157,8 +157,23 @@ class VisionWorker(threading.Thread):
                         dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
                     if dot is not None:
                         prev_dot = dot
-                        dot_norm = (dot[0] / max(1, bw), dot[1] / max(1, bh))
+                        _dn = (dot[0] / max(1, bw), dot[1] / max(1, bh))
                         loc = self.locator.locate_from_dot(frame, box, dot)
+                        # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
+                        # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
+                        _pw = getattr(self, "_prev_world", None)
+                        if (loc is not None and getattr(loc, "matched", False) and _pw is not None
+                                and abs(_dn[0] - dot_norm[0]) < 0.05
+                                and abs(_dn[1] - dot_norm[1]) < 0.05
+                                and (abs(loc.world_x - _pw[0]) > 500 or abs(loc.world_y - _pw[1]) > 500)):
+                            self.locator._last_offset = None
+                            loc2 = self.locator.locate_from_dot(frame, box, dot)
+                            if loc2 is not None and getattr(loc2, "matched", False):
+                                loc = loc2
+                            self._world_reset = getattr(self, "_world_reset", 0) + 1
+                        if loc is not None and getattr(loc, "matched", False):
+                            self._prev_world = (float(loc.world_x), float(loc.world_y))
+                        dot_norm = _dn
                 self._vision_stage("tracker", (time.perf_counter() - _t1) * 1000)
                 self._loc_cache = (box, loc, dot_norm)
             else:
@@ -283,7 +298,7 @@ class ControlWorker(threading.Thread):
         self.path_fsm = None              # 非阻塞跨层路径状态机（P0）
         # ---- 跨层 / 巡逻依赖（P0/P1）----
         self._map_probe = None
-        self._world_fn = None
+        self._world_fn = self._snapshot_world
         self.auto_switch_enabled = bool((cfg.get("auto_switch") or {}).get("enabled", False))
         self.auto_switch_idle = float((cfg.get("auto_switch") or {}).get("idle_sec", 12.0) or 12.0)
         self.auto_switch_platforms = [int(x) for x in ((cfg.get("auto_switch") or {}).get("platforms") or [])]
@@ -569,6 +584,53 @@ class ControlWorker(threading.Thread):
             return max(lo, min(hi, center))
         return random.randint(block_lo, block_hi)
 
+    def _ensure_climber(self):
+        """惰性构造 climber：视觉线程的 cap 在 run() 里才创建，__init__ 时可能还不存在。"""
+        if getattr(self, "_climber", None) is not None:
+            return self._climber
+        cap = getattr(self.vision, "cap", None)
+        if cap is None:
+            # 视觉线程还没起好 → 自己建一个采集器（同一个游戏窗口）
+            try:
+                from src.vision.capture import ScreenCapture
+                win = getattr(self.vision, "window", None)
+                if win is None:
+                    return None
+                cap = ScreenCapture(win, use_async_thread=False, prefer_wgc=True, max_fps=30)
+                self._own_cap = cap
+                self.log("[path] climber 使用自建采集器")
+            except Exception as exc:
+                self.log(f"[path] 自建采集器失败：{exc}")
+                return None
+        try:
+            from src.engine.rope_climber import RopeClimber
+            rc = RopeClimber(self.driver, cap, jump_key=str(self.cfg.get("jump_key", "space")))
+            rc.graph = self.graph
+            rc.feet_offset_world = float(self.cfg.get("minimap_feet_offset_world", 38.0) or 38.0)
+            self._climber = rc
+            self.log("[path] climber 惰性初始化完成")
+            return rc
+        except Exception as exc:
+            self.log(f"[path] climber 初始化失败：{exc}")
+            return None
+
+    def _platform_now(self, snap: Snapshot):
+        """当前平台：优先 world+graph（可靠），退回视觉快照的 map_platform_id。"""
+        try:
+            w = self._world_fn() if self._world_fn is not None else None
+            rc = self._ensure_climber()
+            if w is not None and rc is not None:
+                pid = rc.platform_of(w)
+                if pid is not None:
+                    return pid
+        except Exception:
+            pass
+        _fb = getattr(snap, "map_platform_id", None)
+        if not getattr(self, "_pid_fallback_logged", False):
+            self._pid_fallback_logged = True
+            self.log(f"[path] 世界坐标不可用 → 平台回退视觉值 #{_fb}")
+        return _fb
+
     def _recover_step(self, snap: Snapshot) -> bool:
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
 
@@ -579,7 +641,7 @@ class ControlWorker(threading.Thread):
           4. 无 graph/world 时保留非阻塞视口兜底（按方向走 + 到点后跳一下）。
         """
         now = time.perf_counter()
-        cur = snap.map_platform_id
+        cur = self._platform_now(snap)
         if cur is None:
             return False
         if cur == self.home_pid:
@@ -799,7 +861,7 @@ class ControlWorker(threading.Thread):
     def start_climb(self, rope_world_x: float):
         """由路由触发：启动非阻塞爬绳会话（不会阻塞控制循环）。"""
         from src.engine.climb_fsm import ClimbCfg
-        rc = getattr(self, "_climber", None)
+        rc = self._ensure_climber()
         if rc is None:
             self.log("[climb] 未配置 climber，忽略")
             return False
@@ -807,9 +869,20 @@ class ControlWorker(threading.Thread):
         self.climb_sess.start(rope_world_x)
         return True
 
+    def _snapshot_world(self):
+        """从最新视觉快照取世界坐标（不额外截图）。"""
+        try:
+            snap = self.vision.snapshot()
+        except Exception:
+            return None
+        if snap is None or not getattr(snap, "locate_ok", False):
+            return None
+        return (float(snap.world_x), float(snap.world_y))
+
+
     def start_path(self, target_pid: int):
         """由上层触发：启动非阻塞跨层路径（不会阻塞控制循环）。"""
-        rc = getattr(self, "_climber", None)
+        rc = self._ensure_climber()
         if rc is None:
             self.log("[pathfsm] 未配置 climber，忽略")
             return False
@@ -855,17 +928,21 @@ class ControlWorker(threading.Thread):
             self._set_state("WAIT", why)
             return
 
-        # —— 巡逻平台锁定（连续稳定 0.5s 才锁）——
-        if snap.map_platform_id is not None and (snap.locate_ok or abs(snap.world_x) > 1e-6):
+        # —— 巡逻平台锁定（连续稳定 0.5s 才锁；要求视觉世界坐标可用，避免锁定到垃圾值）——
+        _pid_now = self._platform_now(snap)
+        _world_ok = bool(getattr(snap, "locate_ok", False))
+        if _pid_now is not None and (_world_ok or self._world_fn is not None):
             if self.home_pid is None:
                 # 连续稳定 0.5s 才锁定，避免出生帧/跳跃瞬间误锁
-                if self._home_candidate != snap.map_platform_id:
-                    self._home_candidate = snap.map_platform_id
+                if self._home_candidate != _pid_now:
+                    self._home_candidate = _pid_now
                     self._home_candidate_since = time.perf_counter()
                 elif time.perf_counter() - self._home_candidate_since >= 0.5:
-                    self.home_pid = snap.map_platform_id
+                    self.home_pid = _pid_now
                     self._home_bounds = getattr(snap, "platform_bounds", None)
-                    self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}")
+                    self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}"
+                             f"（pid_now={_pid_now} vision={snap.map_platform_id} "
+                             f"world=({snap.world_x:.0f},{snap.world_y:.0f}) locate_ok={_world_ok}）")
             elif snap.map_platform_id != self.home_pid:
                 if self._recover_step(snap):
                     return
@@ -875,7 +952,7 @@ class ControlWorker(threading.Thread):
             return
 
         # —— 掉层回位：优先级高于打怪/巡逻（非阻塞 PathFSM） ——
-        if snap.map_platform_id is not None and self.home_pid is not None:
+        if self.home_pid is not None and self._platform_now(snap) is not None:
             if self._recover_step(snap):
                 return
 

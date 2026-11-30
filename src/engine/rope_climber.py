@@ -303,8 +303,16 @@ class RopeClimber:
                     sy = n.surface_y_at(wx)
                 except Exception:
                     sy = n.y
-                cands.append((abs(sy - wy), n.id))
-        return min(cands)[1] if cands else None
+                span = float(n.x_max - n.x_min)
+                cands.append((abs(sy - wy), -span, n.id))
+        if not cands:
+            return None
+        # 重叠平台（如 #6 与 #21 在 y 上只差几像素）会让"最近表面"产生歧义 →
+        # 在 |Δy| 接近（≤12px）的候选里挑 **跨度最大** 的那块，更符合"站立面"语义。
+        cands.sort()
+        best = cands[0]
+        near = [c for c in cands if c[0] <= best[0] + 12.0]
+        return min(near, key=lambda c: (c[1], c[0]))[2]
 
     def grab_and_climb(self, rope=None, mode: str = "auto",
                        max_sec: float = 14.0, stall_sec: float = 1.3,

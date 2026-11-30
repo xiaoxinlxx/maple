@@ -163,6 +163,7 @@
 | C-152 | **结果：FPS 8.4 → 31.1、真超时 WAIT 88 → 1**。同一流程 60s：视觉帧 1869（31.1fps）、loop 25.7ms/P95 75.6ms、动作 187、定位失败 0。顺带修掉视觉循环里 `locate_from_dot` 每帧重复执行 + 计时跨帧复用导致 locate 虚报 75ms 的结构问题 | D-114 | 2026-11-30 |
 | C-153 | **拟人化巡逻 + 掉层非阻塞回位**：修 `blocked_blocked→blocked_ladder_ids`；`home_pid` 改为连续稳定 0.5s 才锁；`_recover_step` 重写为 0.35s 防抖 + `start_path(home_pid)` + 2s 冷却/3 次失败回退视口兜底，**删除全部 `time.sleep`**；顺带修 `snap.world_x` 真值判断在 x≈0 时误判的 bug。`_patrol_step` 重写：归一化目标点、换向间隙（turn_gap 时间戳）、起步反应延迟、偏态随机（trunc_gauss/lognormal）、DWELL 转身观望、长距离偶发短跳 | D-115 | 2026-11-30 |
 | C-154 | **验证**：离屏仿真 `test_patrol_recover_sim.py` **通过**（home=1、换向 33ms、RECOVER 356ms、start_path→1、tick 0.062ms/P95 0.117ms）；真机 45s：31.7fps、换向 6 次（34~61ms）、home 锁定正常、无崩溃。掉层端到端验收脚本 `test_recover_live.py` 已就绪，但**平台 #1 是最底层推不下去**，需在 #6/#12 上跑 | D-115 | 2026-11-30 |
+| C-155 | **掉层回位真机验收通过**：在 #6 人为下跳到 #3 → 日志 `巡逻平台锁定 = #6（pid_now=6 vision=1）` → `平台 #3 ≠ #6 → PathFSM 回位` → `规划 #3→#6：JUMP_CLIMB_LADDER_UP` → 爬梯启动。连带修 5 个 bug：`_world_fn` 初值 None 致平台永远回退视觉、`_snapshot_world()` 方法缺失、`_climber` 需惰性构造、`platform_of` 重叠平台歧义（改取跨度最大）、视觉小地图快路径错偏移加一致性护栏。待确认：本次 run_grind 在 16s 自行结束（无异常），端到端回到 #6 未验证 | D-116 | 2026-11-30 |
 
 ---
 

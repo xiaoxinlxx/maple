@@ -69,9 +69,25 @@ def main():
         return None if w is None else rc.platform_of(w)
 
     try:
-        time.sleep(args.wait_lock)
+        # 等日志里出现"[recover] 巡逻平台锁定 = #X"，确认 home 已经锁到当前平台再动手
+        home = None
+        t_lock = time.time()
+        while time.time() - t_lock < 20:
+            try:
+                txt = open(log_path, encoding="utf-8", errors="replace").read()
+            except Exception:
+                txt = ""
+            hit = re.findall(r"巡逻平台锁定 = #(\d+)", txt)
+            if hit:
+                home = int(hit[-1])
+                break
+            time.sleep(0.4)
         p0 = pid()
-        print(f"[2/4] 锁定后平台 = #{p0}；开始把角色推下平台")
+        print(f"[2/4] 日志锁定 home=#{home}；当前平台 = #{p0}；开始把角色推下平台")
+        if home is not None and p0 is not None and home != p0:
+            print(f"    注意：home(#{home}) 与当前平台(#{p0}) 不一致，先等 2s 让状态稳定")
+            time.sleep(2.0)
+            p0 = pid()
         # 往一侧走并下跳，强行离开当前平台
         for _ in range(3):
             drv.key_down("down"); time.sleep(0.05)
