@@ -58,6 +58,11 @@ class PathFSM:
     DJ_FALL_DY = 30.0             # 世界 Y 增大超过此值视为已穿台
     DJ_MAX_RETRY = 2              # 漏跳补试次数
     DJ_RETRY_GAP = 0.08           # 补试前的全松缓冲
+    DJ_LONG_DROP_PX = 150.0       # 起止平台高差 ≥ 此值视为"长落差"，down 不再多留
+    DJ_FALL_EPS = 2.0             # 世界 Y 增大超过此值即视为"已开始下穿" → 立刻松 down
+    # ---- VERIFY：落点低于目标平台时快速判失败（不等满 1.2s）----
+    VERIFY_BELOW_DY = 40.0        # 当前平台比目标平台低这么多 = 明显穿过目标层
+    VERIFY_BELOW_SEC = 0.25       # 且持续这么久（防下落途中的瞬态误判）
     JUMP_HOLD = 0.085             # 跳键按住
     JUMP_AIR = 0.18               # 空中保持方向
     JUMP_VERIFY = 0.55            # 落地观察
@@ -106,6 +111,10 @@ class PathFSM:
         self._dj_y0: Optional[float] = None
         self._dj_confirm_until = 0.0
         self._dj_retry = 0
+        self._dj_dh: Optional[float] = None      # 本条边的高差（to.y - from.y，正=向下）
+        self._dj_gap = self.DJ_RELEASE_GAP       # 本次下跳"松 jump → 松 down"的间隔
+        self._dj_down_at = 0.0                   # down 按下的时刻（0=未按）
+        self._verify_below_since: Optional[float] = None   # 落点低于目标的起始时刻
         self._map_id0 = None
         self._world_cache = None
         self._world_at = 0.0
@@ -116,6 +125,8 @@ class PathFSM:
     def _goto(self, state: str, now: float):
         self.state = state
         self.t_state = now
+        if state == "VERIFY":
+            self._verify_below_since = None
 
     WORLD_TTL = 0.05          # 同一次 tick 内复用；50ms ≈ 20Hz 采样
 
@@ -470,12 +481,22 @@ class PathFSM:
             self._dj_y0 = None if wp is None else float(wp[1])
             self._dj_at = now + self.JUMP_SETTLE
             self._dj_stage = 1
-            self.log(f"[pathfsm] DOWN_JUMP 起手（y0={self._dj_y0}）")
+            self._dj_down_at = 0.0
+            # 高差（正=向下）：落差越大，down 越要早松，否则下落途中会继续穿下一层
+            self._dj_dh = self._edge_drop_px()
+            if self._dj_dh is not None and self._dj_dh >= self.DJ_LONG_DROP_PX:
+                self._dj_gap = 0.0
+            else:
+                self._dj_gap = self.DJ_RELEASE_GAP
+            self.log(f"[pathfsm] DOWN_JUMP 起手（y0={self._dj_y0} 落差="
+                     f"{'?' if self._dj_dh is None else int(self._dj_dh)}px "
+                     f"松down间隔={int(self._dj_gap*1000)}ms）")
             return
         if stage == 1:                                   # 按 down 预压
             if now < self._dj_at:
                 return
             self.rc.drv.key_down("down")
+            self._dj_down_at = now
             self._dj_at = now + self.DJ_DOWN_PRE
             self._dj_stage = 2
             return
@@ -490,13 +511,22 @@ class PathFSM:
             if now < self._dj_at:
                 return
             self.rc.drv.key_up(self.rc.jump_key)
-            self._dj_at = now + self.DJ_RELEASE_GAP
+            self._dj_at = now + self._dj_gap
             self._dj_stage = 4
             return
-        if stage == 4:                                   # 松 down → 进入确认窗口
+        if stage == 4:                                   # 松 down（一旦开始下穿就立刻松）
+            y_now = self._dj_world_y()
+            if (self._dj_down_at and y_now is not None and self._dj_y0 is not None
+                    and (y_now - self._dj_y0) > self.DJ_FALL_EPS):
+                self.log(f"[pathfsm] DOWN_JUMP 已开始下穿（y {self._dj_y0:.0f}→{y_now:.0f}）"
+                         f"→ 立刻松 down")
+                self._release_down()
+                self._dj_confirm_until = now + self.DJ_CONFIRM_WIN
+                self._dj_stage = 5
+                return
             if now < self._dj_at:
                 return
-            self.rc.drv.key_up("down")
+            self._release_down()
             self._dj_confirm_until = now + self.DJ_CONFIRM_WIN
             self._dj_stage = 5
             return
@@ -513,14 +543,16 @@ class PathFSM:
                 if getattr(self, "_dj_retry", 0) < self.DJ_MAX_RETRY:
                     self._dj_retry = getattr(self, "_dj_retry", 0) + 1
                     self._release_all()
+                    self._dj_down_at = 0.0
                     self.log(f"[pathfsm] DOWN_JUMP 未下落（y0={self._dj_y0} y={y}）"
                              f"→ 补跳第 {self._dj_retry} 次（全松 {int(self.DJ_RETRY_GAP*1000)}ms 后重发）")
                     self._dj_at = now + self.DJ_RETRY_GAP
                     self._dj_stage = 6
                     return
+                # 补试耗尽 → 直接判失败重规划（不再进 VERIFY 空等 1.2s，
+                # 也不能让 VERIFY 在"没掉下去"的情况下把这条边记成完成）
                 self.log(f"[pathfsm] DOWN_JUMP 连续 {self.DJ_MAX_RETRY} 次未下落 → 判失败")
-                self._release_all()
-                self._goto("VERIFY", now)
+                self._fail_edge(now, "DOWN_JUMP 连续未下落")
                 return
             return
         if stage == 6:                                   # 补跳缓冲结束 → 重跑整套时序
@@ -528,6 +560,29 @@ class PathFSM:
                 return
             self._dj_stage = 0
             self._tick_down_jump(now)
+
+    # ---- DOWN_JUMP 辅助 ----
+    def _release_down(self):
+        try:
+            self.rc.drv.key_up("down")
+        except Exception:
+            pass
+        self._dj_down_at = 0.0
+
+    def _dj_world_y(self) -> Optional[float]:
+        wp = self._world()
+        return None if wp is None else float(wp[1])
+
+    def _edge_drop_px(self) -> Optional[float]:
+        """本条边的高差（to.y - from.y，正=向下；负=向上）。取不到节点返回 None。"""
+        try:
+            src = self.graph.nodes.get(getattr(self.edge, "from_id", None))
+            dst = self.graph.nodes.get(getattr(self.edge, "to_id", None))
+            if src is None or dst is None:
+                return None
+            return float(dst.y) - float(src.y)
+        except Exception:
+            return None
 
     # ---------------- VERIFY ----------------
     def _tick_verify(self, now: float):
@@ -541,6 +596,24 @@ class PathFSM:
                      f"({getattr(self.edge,'action','')})")
             self._next_edge(now)
             return
+        # ---- 快速判失败：下跳明显穿过了目标层（落到更低的平台），不必等满 1.2s ----
+        # 只在 DOWN_JUMP 上启用：上跳/平跳的"人在空中或落回起跳台"都属于正常过程，
+        # 用 y 高低判断会误杀。（y 越大越低）
+        if (str(getattr(self.edge, "action", "")) == "DOWN_JUMP"
+                and pid is not None and pid != want):
+            cur_node = self.graph.nodes.get(int(pid)) if getattr(self, "graph", None) else None
+            want_node = self.graph.nodes.get(want) if getattr(self, "graph", None) else None
+            if (cur_node is not None and want_node is not None
+                    and float(cur_node.y) > float(want_node.y) + self.VERIFY_BELOW_DY):
+                if self._verify_below_since is None:
+                    self._verify_below_since = now
+                elif now - self._verify_below_since >= self.VERIFY_BELOW_SEC:
+                    self._fail_edge(
+                        now, f"穿过目标层（期望 #{want} y={int(want_node.y)}，"
+                             f"实际 #{pid} y={int(cur_node.y)}）")
+                    return
+            else:
+                self._verify_below_since = None
         # 还没落到目标：给一点落地时间，再判失败
         if now - self.t_state > 1.2:
             self._fail_edge(now, f"落点不符（期望 #{want}，实际 #{pid}）")

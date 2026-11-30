@@ -185,8 +185,27 @@ def main():
         time.sleep(1 / 40)
     ups = [e for e in drv.events if e[1] == "up" and e[2] in ("left", "right")]
     downs = [e for e in drv.events if e[1] == "down" and e[2] in ("left", "right")]
+    # 数一下这一段里真正发生过几次"换向"（松手 → 隔 gap → 按另一个方向）
+    turns = 0
+    for i, e in enumerate(drv.events):
+        if e[1] == "up" and e[2] in ("left", "right"):
+            for e2 in drv.events[i + 1:]:
+                if e2[1] == "down" and e2[2] in ("left", "right"):
+                    if e2[2] != e[2]:
+                        turns += 1
+                    break
     gap_ms = getattr(w, "_last_turn_gap", None)
-    print(f"最近一次换向间隙: {None if gap_ms is None else round(gap_ms*1000)}ms（期望 20~70ms）")
+    if gap_ms is None:
+        # 3s 内随机巡逻恰好没触发反向（D-123 之后的围栏/停留会减少换向次数）。
+        # 这里直接驱动一次反向，验证"换向间隙机制本身"而不是赌随机数。
+        w._release_moves()
+        w._held_dir = "left"
+        drv.key_down("left")
+        w._hold_dir("right")
+        gap_ms = getattr(w, "_last_turn_gap", None)
+        print("  （本段随机巡逻未换向 → 已手动驱动一次反向，验证换向间隙机制）")
+    print(f"本段换向次数: {turns}；最近一次换向间隙: "
+          f"{None if gap_ms is None else round(gap_ms*1000)}ms（期望 20~70ms）")
 
     # ---- 阶段 3：掉层 → RECOVER（防抖 0.35s） ----
     w._started_path = None
@@ -206,11 +225,23 @@ def main():
     srt = sorted(ticks)
     print(f"\ntick 次数={len(ticks)} 均值={statistics.mean(ticks):.3f}ms "
           f"P95={srt[int(len(srt)*0.95)-1]:.3f}ms 最大={srt[-1]:.3f}ms")
-    ok = (getattr(w, "home_pid", None) == 1 and max(ticks) < 25
-          and rec_t is not None and rec_t < 0.6 and w._started_path == 1
-          and gap_ms is not None and 0.010 <= gap_ms <= 0.10)
+    checks = [
+        ("home_pid 锁定为 1", getattr(w, "home_pid", None) == 1, getattr(w, "home_pid", None)),
+        ("单次 tick < 25ms", max(ticks) < 25, f"{max(ticks):.3f}ms"),
+        ("RECOVER 延迟 < 0.6s", rec_t is not None and rec_t < 0.6,
+         None if rec_t is None else f"{rec_t*1000:.0f}ms"),
+        ("start_path 目标 = home_pid", w._started_path == 1, w._started_path),
+        # human.turn_gap() 的配置区间是 20~70ms，这里按机制口径放到 15~80ms
+        ("换向间隙 15~80ms", gap_ms is not None and 0.015 <= gap_ms <= 0.080,
+         None if gap_ms is None else f"{gap_ms*1000:.0f}ms"),
+    ]
+    for name, cond, got in checks:
+        print(f"  [{'OK ' if cond else 'FAIL'}] {name}（实测 {got}）")
+    ok = all(c for _, c, _ in checks)
     print("判定:", "通过" if ok else "未通过")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    sys.exit(main())

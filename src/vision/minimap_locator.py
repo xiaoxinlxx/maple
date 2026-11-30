@@ -47,6 +47,99 @@ class LocateResult:
     degraded_reason: str = ""
 
 
+class LocateFreezeWatchdog:
+    """「移动-坐标一致性」看门狗：角色明显在动、世界 X 却纹丝不动 → 判定位冻结。
+
+    背景（C-163）：小地图是**滚动视口**，角色横向移动时黄点在框内几乎不动，
+    匹配快路径会把"旧偏移"长期当成有效匹配，于是 `world_x` 卡在同一个值（实测
+    卡在 -192 达 150s，控制层一直在判"走位停滞"）。单靠"连续 N 次相同"来判
+    会漏掉慢速移动（1.5s 内只变 1~2px 也算冻结），所以这里用**时间 + 移动证据**双条件。
+
+    为什么需要两路移动证据（实机实测，D-124）：
+      - 主视口锚点（铭牌）位移：镜头跟着人走时铭牌几乎不动，只有镜头被地图边界
+        钳制时铭牌才会大幅移动 → 单靠它会漏；
+      - 画面滚动量（1/8 灰度相邻帧平均绝对差）：镜头在滚动时 15~23，静止时 ~4；
+        但镜头被钳制时也会掉回 ~4 → 单靠它也会漏。
+      两路取"或"，覆盖"正常走动"与"贴边走动"两种情形。
+
+    判定规则（纯逻辑，无阻塞、无 sleep）：
+      - 世界 X 变化 > `eps_px`：正常，整体清零；
+      - 世界 X 不变：(锚点净位移 ≥ `move_px`) 或 (画面在滚动的帧数 ≥ `scene_hits`)
+        且持续 ≥ `hold_sec` → 返回 True（触发一次）。
+    触发后进入 `cooldown_sec` 冷却，避免每帧重匹配拖慢视觉线程。
+    """
+
+    def __init__(self, hold_sec: float = 1.5, move_px: float = 40.0,
+                 eps_px: float = 1.0, cooldown_sec: float = 3.0,
+                 scene_move_diff: float = 8.0, scene_hits: int = 3) -> None:
+        self.hold_sec = float(hold_sec)
+        self.move_px = float(move_px)
+        self.eps_px = float(eps_px)
+        self.cooldown_sec = float(cooldown_sec)
+        self.scene_move_diff = float(scene_move_diff)
+        self.scene_hits = int(scene_hits)
+        self.reset()
+
+    def reset(self) -> None:
+        self._world_x: Optional[float] = None
+        self._anchor_x: Optional[float] = None
+        self._anchor0: Optional[float] = None      # 冻结起点锚点（算净位移，不用抖动累加）
+        self._frozen_since: Optional[float] = None
+        self._moved_px = 0.0
+        self._scene_n = 0
+        self._cooldown_until = 0.0
+        self.triggers = 0
+        self.last_evidence = ""                    # 触发时的证据描述（写日志用）
+
+    def _clear_freeze(self, now: float, anchor_x: Optional[float]) -> None:
+        self._frozen_since = now
+        self._anchor0 = None if anchor_x is None else float(anchor_x)
+        self._moved_px = 0.0
+        self._scene_n = 0
+
+    def update(self, now: float, world_x: Optional[float],
+               anchor_x: Optional[float] = None,
+               scene_diff: Optional[float] = None) -> bool:
+        """喂一帧（时间戳 + 世界 X + 主视口锚点 X + 画面差分），返回是否检测到冻结。"""
+        if world_x is None:
+            # 世界读数缺失：不积累、不判定（下一帧重新起算）
+            self._frozen_since = None
+            self._anchor0 = None
+            self._moved_px = 0.0
+            self._scene_n = 0
+            return False
+
+        if self._world_x is None or abs(float(world_x) - self._world_x) > self.eps_px:
+            self._world_x = float(world_x)
+            self._anchor_x = None if anchor_x is None else float(anchor_x)
+            self._clear_freeze(now, anchor_x)
+            return False
+
+        # ---- 世界 X 没动：收集"人在动"的证据 ----
+        if self._frozen_since is None:
+            self._frozen_since = now
+        if self._anchor0 is None and anchor_x is not None:
+            self._anchor0 = float(anchor_x)
+        if anchor_x is not None:
+            self._anchor_x = float(anchor_x)
+            self._moved_px = abs(float(anchor_x) - self._anchor0) if self._anchor0 is not None else 0.0
+        if scene_diff is not None and scene_diff >= self.scene_move_diff:
+            self._scene_n += 1
+
+        if now < self._cooldown_until:
+            return False
+        anchor_moved = self._moved_px >= self.move_px
+        scene_moved = self._scene_n >= self.scene_hits
+        if (now - self._frozen_since) >= self.hold_sec and (anchor_moved or scene_moved):
+            self.triggers += 1
+            self.last_evidence = (f"锚点位移={self._moved_px:.0f}px 画面滚动帧={self._scene_n}"
+                                  f" 冻结={now - self._frozen_since:.1f}s")
+            self._cooldown_until = now + self.cooldown_sec
+            self._clear_freeze(now, anchor_x)
+            return True
+        return False
+
+
 class MinimapLocator:
     def __init__(
         self,
@@ -96,6 +189,10 @@ class MinimapLocator:
     @property
     def canvas_size(self) -> Tuple[float, float]:
         return self._canvas_size
+
+    def invalidate_offset_cache(self) -> None:
+        """清掉滚动偏移缓存 → 下一次匹配强制走全局多倍率搜索（慢路径）。"""
+        self._last_offset = None
 
     # ---------- 主入口 ----------
     def locate_from_dot(self, frame_bgr: np.ndarray,

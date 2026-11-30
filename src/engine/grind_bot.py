@@ -26,7 +26,7 @@ import cv2
 from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
 from src.vision.tracker import MinimapTracker
-from src.vision.minimap_locator import MinimapLocator
+from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog
 from src.vision.player_dot import find_player_dot
 from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import PlayerLocator
@@ -89,6 +89,10 @@ class VisionWorker(threading.Thread):
         self._bars_cfg = BarsConfig()
         self.graph = graph
         self.map_x_range = None
+        # 移动-坐标一致性看门狗（C-163）：锚点在动但 world_x 不动 ≥1.5s → 重置小地图缓存
+        self._loc_watchdog = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0)
+        self._prefer_scrolled_until = 0.0     # 冻结后的一段时间内优先用"滚动视口匹配"
+        self._scrolled_hits = 0
         if graph is not None and getattr(graph, "nodes", None):
             xs = [(n.x_min, n.x_max) for n in graph.nodes.values()]
             self.map_x_range = (float(min(a for a, _ in xs)), float(max(b for _, b in xs)))
@@ -146,6 +150,17 @@ class VisionWorker(threading.Thread):
             if _do_locate or getattr(self, "_loc_cache", None) is None:
                 self._loc_cache_ts = _now
                 _t1 = time.perf_counter()
+                # 画面滚动量（1/8 灰度相邻帧平均绝对差，实测：镜头滚动 15~23 / 静止 ~4）
+                # 用于"定位冻结看门狗"：镜头跟随时铭牌几乎不动，光看锚点会漏判。
+                try:
+                    _small = cv2.cvtColor(cv2.resize(frame, (170, 96)), cv2.COLOR_BGR2GRAY)
+                    _prev_small = getattr(self, "_scene_prev", None)
+                    self._scene_diff = (0.0 if _prev_small is None
+                                        else float(cv2.absdiff(_small, _prev_small).mean()))
+                    self._scene_prev = _small
+                    self._scene_fresh = True          # 本帧的差分是新算的（5Hz）
+                except Exception:
+                    self._scene_diff = 0.0
                 res = self.tracker.detect(frame)
                 box = getattr(res, "inner_box", None)
                 loc = None
@@ -159,6 +174,32 @@ class VisionWorker(threading.Thread):
                         prev_dot = dot
                         _dn = (dot[0] / max(1, bw), dot[1] / max(1, bh))
                         loc = self.locator.locate_from_dot(frame, box, dot)
+                        # 冻结善后：上一轮被判"世界坐标冻结"后的 3s 内，优先用**滚动视口匹配**
+                        # （全局沿 x 滑动 + 多倍率，不会锁在旧偏移上）。只有与当前读数差 >80px
+                        # 才接管，避免把正常读数换成低分结果。
+                        if time.perf_counter() < getattr(self, "_prefer_scrolled_until", 0.0):
+                            try:
+                                _rs = self.locator.locate_scrolled(frame, box, dot, min_score=0.45)
+                            except Exception:
+                                _rs = None
+                            if _rs is not None and getattr(_rs, "matched", False):
+                                # 安全门控：滚动匹配的分数普遍偏低（实测 0.46~0.55），
+                                # 单帧接管可能把好坐标换成坏坐标。要求
+                                #   ① 分数 ≥0.55；② 与上一次滚动匹配结果差 <80px（连续一致）。
+                                _prev = getattr(self, "_scrolled_prev", None)
+                                _now_ts = time.perf_counter()
+                                _stable = (_prev is not None and _now_ts - _prev[2] < 1.5
+                                           and abs(float(_rs.world_x) - _prev[0]) < 80.0)
+                                self._scrolled_prev = (float(_rs.world_x), float(_rs.world_y), _now_ts)
+                                if (float(_rs.score) >= 0.55 and _stable
+                                        and (loc is None or not getattr(loc, "matched", False)
+                                             or abs(float(_rs.world_x) - float(loc.world_x)) > 80.0)):
+                                    loc = _rs
+                                    self._scrolled_hits += 1
+                                    if self._scrolled_hits % 5 == 1:
+                                        self.log(f"[locate] 滚动视口匹配接管 "
+                                                 f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
+                                                 f"score={_rs.score:.2f}")
                         # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
                         # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
                         _pw = getattr(self, "_prev_world", None)
@@ -213,6 +254,30 @@ class VisionWorker(threading.Thread):
                 self._vision_stage("anchor", (time.perf_counter() - _t3) * 1000)
                 if ar.matched:
                     anchor, ascore = ar.anchor, ar.score
+            # ---- 移动-坐标一致性看门狗（C-163 / D-124）----
+            # 锚点在横向移动（累计 ≥40px）但世界 X 连续 1.5s 一点没变 → 说明快路径
+            # 把旧滚动偏移当成了有效匹配。这里清偏移 + 清定位缓存，逼下一次走全局匹配。
+            _loc_now = self._loc_cache[1] if getattr(self, "_loc_cache", None) else None
+            # 只在"画面差分刚刷新"的那一帧判定（≈5Hz）：否则同一个差分值会被 40Hz 主循环
+            # 重复计数，3 帧就能凑够 scene_hits，造成误触发（实机 17:54 已复现）。
+            _fresh_now = bool(getattr(self, "_scene_fresh", False))
+            self._scene_fresh = False
+            if (_fresh_now and anchor is not None
+                    and _loc_now is not None and getattr(_loc_now, "matched", False)):
+                if self._loc_watchdog.update(time.perf_counter(),
+                                             float(_loc_now.world_x), float(anchor[0]),
+                                             scene_diff=getattr(self, "_scene_diff", 0.0)):
+                    self.locator.invalidate_offset_cache()
+                    self._loc_cache = None
+                    self._loc_cache_ts = 0.0          # 下一帧立刻重新定位（慢路径）
+                    prev_dot = None                   # 黄点提示也一并重置，避免咬住同一个错点
+                    self._loc_force_global = getattr(self, "_loc_force_global", 0) + 1
+                    # 实机发现：只清偏移不够（全局匹配可能又落回同一个歧义位置），
+                    # 因此随后 3s 改用"滚动视口匹配"做交叉验证（D-124）。
+                    self._prefer_scrolled_until = time.perf_counter() + 3.0
+                    self.log(f"[locate] 检测到世界坐标冻结，重置小地图缓存"
+                             f"（{self._loc_watchdog.last_evidence}"
+                             f"，第 {self._loc_force_global} 次）")
             span = self._snapshot.platform_span
             if anchor is not None and n % 12 == 0:
                 _tp = time.perf_counter()
