@@ -1945,6 +1945,34 @@
 
 ---
 
+## D-120 GitHub 同步固定到 maple 仓库 + 只传必要文件 + 并发上传
+
+- **日期**：2026-11-30
+- **背景**：所有者指定同步目标为 `https://github.com/xiaoxinlxx/maple`（main，公开仓库），并要求
+  "每次修改都同步、只传必要文件（代码、日志、记忆文件等）"。接手时远端 HEAD 是
+  `chore: clear all repository files`，其 tree 为**空树** `4b825dc642`，`GET /git/trees/{sha}?recursive=1`
+  对该 SHA 返回 **404 Not Found**，`sync_github.py` 在取远端树处直接失败退出；
+  且 511 个文件串行逐个 POST blob，中途出现长时间停滞（单文件卡 9 分钟以上）。
+- **决定**：
+  1. **仓库固定**：`xiaoxinlxx/maple` 分支 `main`，不推往其他仓库（`DEFAULT_REPO` 与 `AGENTS.md §2.7` 同步写明）。
+  2. **只传必要文件**：上传前按白名单语义过滤 —— 跳过 `prototype/`、`drivers/`、`_unpacked/`、
+     `datasets/`、`models/`、`_probe/`、`.venv/`、`.secrets/`，以及 `png/jpg/bmp/mp4/avi/exe/dll/sys/onnx/pt/pth/zip/rar/7z`。
+     本次实传 **423/511**（跳过 88 个：原型地图渲染图、Interception 驱动二进制、精灵帧 png）。
+     `--all-files` 可临时关闭过滤。
+  3. **空仓库兼容**：远端树查询失败且报 `Not Found` 时视为空仓库，自动转 `--full` 全量。
+  4. **并发上传**：`--jobs`（默认 6）线程池并发 POST blob；`api()` 的 payload 临时文件改为**每线程复用**，
+     避免多线程互相覆盖，也不再每请求删文件（高频删除会触发安全删除拦截）。
+- **影响面**：
+  - 仓库体积从 13.4MB 降到约 **1.9MB**；克隆后不含原型渲染图与驱动 exe，真机跑起来需本地补 `drivers/`。
+  - 增量同步行为不变（仍只传相对本地 HEAD 的改动文件），过滤规则对增量同样生效。
+  - 未改动 `.gitignore`，本地跟踪集合保持原样；过滤只发生在上传阶段。
+- **实测**：`--full --jobs 6` → 423 个文件全部上传成功，
+  commit `491b6db`（https://github.com/xiaoxinlxx/maple/commit/491b6db67745063c18b73eb305f61962953df9c6）；
+  远端 `git/trees/main?recursive=1` 复核：423 blob、`truncated=false`、无 png/exe/dll/onnx/zip。
+- **状态**：生效
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |
