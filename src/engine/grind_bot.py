@@ -100,6 +100,28 @@ class VisionWorker(threading.Thread):
     def stop(self):
         self._stopped.set()
 
+    def _vision_stage(self, name: str, dt_ms: float):
+        """分项耗时统计（每 300 帧打印均值/P95），用于定位下一块瓶颈。"""
+        import collections
+        buf = getattr(self, "_stage_buf", None)
+        if buf is None:
+            buf = collections.defaultdict(list)
+            self._stage_buf = buf
+            self._stage_n = 0
+        buf[name].append(dt_ms)
+        if name == "capture":
+            self._stage_n += 1
+            if self._stage_n % 300 == 0:
+                parts = []
+                for k, v in buf.items():
+                    s2 = sorted(v)
+                    parts.append(f"{k}={sum(v)/len(v):.1f}/{s2[int(len(s2)*0.95)-1]:.1f}ms")
+                loc = getattr(self, "locator", None)
+                extra = ("  fast=%d slow=%d" % (getattr(loc, "fast_hits", 0), getattr(loc, "slow_hits", 0))) \
+                        if loc is not None else ""
+                self.log("[vision] 均值/P95 " + "  ".join(parts) + extra)
+                buf.clear()
+
     def run(self):
         if self.frame_source is None:
             self.cap = ScreenCapture(self.window, use_async_thread=False, prefer_wgc=True, max_fps=60)
@@ -108,7 +130,10 @@ class VisionWorker(threading.Thread):
         prev_dot: Optional[tuple] = None
         while not self._stopped.is_set():
             t0 = time.perf_counter()
+            _loop_t0 = t0
+            _t0 = time.perf_counter()
             frame = self.cap.capture_frame() if self.cap else self.frame_source()
+            self._vision_stage("capture", (time.perf_counter() - _t0) * 1000)
             if frame is None:
                 time.sleep(0.05)
                 continue
@@ -117,70 +142,80 @@ class VisionWorker(threading.Thread):
             # 小地图定位限频（canvas 匹配很贵）：最多 5Hz，其余帧复用
             _now = time.perf_counter()
             _do_locate = (_now - getattr(self, "_loc_cache_ts", 0.0)) >= 0.20
-            if not _do_locate and getattr(self, "_loc_cache", None) is not None:
-                box, loc, dot_norm = self._loc_cache
-                res = None
-            else:
+            dot_norm = (self._snapshot.dot_norm[0], self._snapshot.dot_norm[1])
+            if _do_locate or getattr(self, "_loc_cache", None) is None:
                 self._loc_cache_ts = _now
+                _t1 = time.perf_counter()
                 res = self.tracker.detect(frame)
                 box = getattr(res, "inner_box", None)
                 loc = None
-            dot_norm = (self._snapshot.dot_norm[0], self._snapshot.dot_norm[1])
-            if box:
-                bx, by, bw, bh = box
-                inner = frame[by:by + bh, bx:bx + bw]
-                dot = find_player_dot(inner, prev=prev_dot) if inner.size else None
-                if dot is None and getattr(res, "is_detected", False) and res.pixel_pos:
-                    dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
-                if dot is not None:
-                    prev_dot = dot
-                    dot_norm = (dot[0] / max(1, bw), dot[1] / max(1, bh))
-                    loc = self.locator.locate_from_dot(frame, box, dot)
-            if _do_locate:
-                self._loc_cache = (box, loc, dot_norm, )
+                if box:
+                    bx, by, bw, bh = box
+                    inner = frame[by:by + bh, bx:bx + bw]
+                    dot = find_player_dot(inner, prev=prev_dot) if inner.size else None
+                    if dot is None and getattr(res, "is_detected", False) and res.pixel_pos:
+                        dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
+                    if dot is not None:
+                        prev_dot = dot
+                        dot_norm = (dot[0] / max(1, bw), dot[1] / max(1, bh))
+                        loc = self.locator.locate_from_dot(frame, box, dot)
+                self._vision_stage("tracker", (time.perf_counter() - _t1) * 1000)
+                self._loc_cache = (box, loc, dot_norm)
+            else:
+                box, loc, dot_norm = self._loc_cache
+                res = None
             h, w = frame.shape[:2]
             if self.detector is not None and n % self.yolo_every_n == 0:
+                _t2 = time.perf_counter()
                 last_dets = self.detector.detect(frame)
+                self._vision_stage("yolo", (time.perf_counter() - _t2) * 1000)
+            _tb = time.perf_counter()
             hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
+            self._vision_stage("bars", (time.perf_counter() - _tb) * 1000)
             anchor = self._snapshot.player_anchor
             ascore = self._snapshot.anchor_score
             if self._anchor_locator is not None and n % 4 == 1:
+                _t3 = time.perf_counter()
                 ar = self._anchor_locator.find(frame, prev=anchor)
+                self._vision_stage("anchor", (time.perf_counter() - _t3) * 1000)
                 if ar.matched:
                     anchor, ascore = ar.anchor, ar.score
             span = self._snapshot.platform_span
             if anchor is not None and n % 12 == 0:
+                _tp = time.perf_counter()
                 ps = probe_platform(frame, anchor)
+                self._vision_stage("probe", (time.perf_counter() - _tp) * 1000)
                 span = (ps.left, ps.right, ps.surface_y) if ps else None
+            _t_mid = time.perf_counter()
             cur_pid = self._snapshot.map_platform_id
             bounds = self._snapshot.platform_bounds
-            if anchor is not None and n % 6 == 0 and self.graph is not None:
-                # 只有 canvas 真实匹配成功才信世界坐标；否则（105040304 这类
-                # 小地图 Y 轴被裁剪的地图）退回纯视觉，避免认错平台
-                wx_est = loc.world_x if (loc is not None and loc.matched) else None
-                info = identify_platform(self.graph, frame, anchor, wx_est, w)
-                if info is not None:
-                    cur_pid = info.platform_id
-                    bounds = (info.left_screen, info.right_screen, info.source)
             dead = self._snapshot.dead
-            if n % 10 == 0:
+            _hp_now = hp_ratio
+            _need_death = (_hp_now is None) or (_hp_now < 0.15)
+            if n % 30 == 0 and _need_death:
                 try:
                     if self._death is None:
                         from src.vision.death_dialog_detector import DeathDialogDetector
                         self._death = DeathDialogDetector()
+                    _td = time.perf_counter()
                     dead = bool(self._death.detect(frame))
+                    self._vision_stage("death", (time.perf_counter() - _td) * 1000)
                 except Exception:
-                    cur_pid = self._snapshot.map_platform_id
+                    _t_mid = time.perf_counter()
+            cur_pid = self._snapshot.map_platform_id
             bounds = self._snapshot.platform_bounds
             if anchor is not None and n % 6 == 0 and self.graph is not None:
                 wx_est = (loc.world_x if (loc is not None and loc.matched)
                           else (world_x_from_norm(dot_norm[0], *self.map_x_range)
                                 if self.map_x_range else None))
+                _t4 = time.perf_counter()
                 info = identify_platform(self.graph, frame, anchor, wx_est, w)
+                self._vision_stage("platform", (time.perf_counter() - _t4) * 1000)
                 if info is not None:
                     cur_pid = info.platform_id
                     bounds = (info.left_screen, info.right_screen, info.source)
             dead = self._snapshot.dead
+            self._vision_stage("loop", (time.perf_counter() - _loop_t0) * 1000)
             with self._lock:
                 self._snapshot = Snapshot(
                     ts=time.perf_counter(),
@@ -417,6 +452,7 @@ class ControlWorker(threading.Thread):
         tick = 1.0 / max(20.0, float(self.cfg.get("control_hz", 40)))
         while not self._stopped.is_set():
             t0 = time.perf_counter()
+            _loop_t0 = t0
             if self._emergency_pressed():
                 self._release_moves()
                 if time.perf_counter() - getattr(self, "_last_emerg", 0) > 1.5:
@@ -677,10 +713,20 @@ class ControlWorker(threading.Thread):
             self._handle_death()
             return
         self._maybe_drink(snap)
-        stale = (now - snap.ts) > float(self.cfg.get("snapshot_stale_sec", 0.5))
-        if stale or snap.dot_norm == (0.0, 0.0):
+        stale_sec = float(self.cfg.get("snapshot_stale_sec", 0.75))
+        age = now - snap.ts
+        stale = age > stale_sec
+        no_dot = snap.dot_norm == (0.0, 0.0)
+        if stale:
+            self._wait_stale = getattr(self, "_wait_stale", 0) + 1
+        if no_dot:
+            self._wait_nodot = getattr(self, "_wait_nodot", 0) + 1
+        if stale and no_dot:
+            self._wait_both = getattr(self, "_wait_both", 0) + 1
+        if stale or no_dot:
             self._release_moves()
-            self._set_state("WAIT", "快照过期/无黄点")
+            why = ("快照过期 %.2fs(>%.2f)" % (age, stale_sec)) if stale else "黄点丢失"
+            self._set_state("WAIT", why)
             return
 
         # —— 掉落/换层恢复：当前平台 != 巡逻起始平台 时，先想办法回去 ——

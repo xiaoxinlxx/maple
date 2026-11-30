@@ -90,37 +90,71 @@ class PlayerLocator:
         return bool(self.parts) or self.hat is not None
 
     # ---------- 匹配 ----------
+    # 早退阈值：整块铭牌匹配到这个分数就认为命中，不再跑其余 9 个碎片
+    EARLY_EXIT_SCORE = 0.80
+    # 有 prev 时的搜索半径（4 帧内人物移动不了多远，150px 足够）
+    PREV_RADIUS = 150
+
     def find(self, frame: np.ndarray, prev=None) -> AnchorResult:
         if frame is None or not self.available:
             return AnchorResult(None, 0.0, False)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-        votes: List[Tuple[float, float, float]] = []   # (feet_x, feet_y, score)
+        votes: List[Tuple[float, float, float]] = []
 
-        # **性能关键**：有上一帧位置时只在本地区域做匹配（全画面 1366×768 模板匹配约 110ms/帧）
-        crop = None
+        # ---- 有 prev：小窗口 + 整块铭牌早退（1 次匹配，通常 <10ms）----
         if prev is not None:
-            R = 240
+            R = self.PREV_RADIUS
             gx1 = max(0, int(prev[0]) - R)
-            gy1 = max(0, int(prev[1]) - R - 80)
+            gy1 = max(0, int(prev[1]) - R - 60)
             gx2 = min(gray.shape[1], int(prev[0]) + R)
             gy2 = min(gray.shape[0], int(prev[1]) + R)
             if gx2 - gx1 >= 60 and gy2 - gy1 >= 60:
-                crop = (gx1, gy1, gray[gy1:gy2, gx1:gx2])
+                sub = gray[gy1:gy2, gx1:gx2]
+                full = next((p for p in self.parts if p[0] == "full"), None)
+                if full is not None:
+                    _n, tpl, dx, dy = full
+                    th, tw = tpl.shape[:2]
+                    if sub.shape[0] >= th and sub.shape[1] >= tw:
+                        res = cv2.matchTemplate(sub, tpl, cv2.TM_CCOEFF_NORMED)
+                        _, score, _, loc = cv2.minMaxLoc(res)
+                        if score >= self.EARLY_EXIT_SCORE:
+                            feet_x = gx1 + loc[0] + tw / 2.0 + dx
+                            feet_y = gy1 + loc[1] + dy
+                            return AnchorResult((int(feet_x), int(feet_y)), float(score),
+                                                True, "nametag_fast", 0.0, 1)
+                # 分不够 → 走完整投票（仍然只在窗口内）
+                return self._vote(gray, prev, crop=(gx1, gy1, sub))
+
+        # ---- 无 prev：整图搜索（先整块铭牌，命中即早退）----
+        full = next((p for p in self.parts if p[0] == "full"), None)
+        if full is not None:
+            _n, tpl, dx, dy = full
+            th, tw = tpl.shape[:2]
+            if gray.shape[0] >= th and gray.shape[1] >= tw:
+                res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+                _, score, _, loc = cv2.minMaxLoc(res)
+                if score >= self.EARLY_EXIT_SCORE:
+                    feet_x = loc[0] + tw / 2.0 + dx
+                    feet_y = loc[1] + dy
+                    return AnchorResult((int(feet_x), int(feet_y)), float(score),
+                                        True, "nametag_fast", 0.0, 1)
+        return self._vote(gray, prev, crop=None)
+
+    def _vote(self, gray: np.ndarray, prev, crop=None) -> AnchorResult:
+        """完整多部件投票（无早退）。crop=(gx1, gy1, sub) 时只在窗口内搜。"""
+        votes: List[Tuple[float, float, float]] = []
+        pad_left = pad_top = 0
+        src = gray
+        if crop is not None:
+            pad_left, pad_top, src = crop
         for name, tpl, dx, dy in self.parts:
             th, tw = tpl.shape[:2]
-            if th < 8 or tw < 8 or gray.shape[0] < th or gray.shape[1] < tw:
+            if th < 8 or tw < 8 or src.shape[0] < th or src.shape[1] < tw:
                 continue
-            src = crop[2] if crop is not None and crop[2].shape[0] >= th and crop[2].shape[1] >= tw else gray
             res = cv2.matchTemplate(src, tpl, cv2.TM_CCOEFF_NORMED)
-            if crop is not None and src is crop[2]:
-                # 局部搜索：把结果贴回"全局坐标"语义
-                pad_top = crop[1]
-                pad_left = crop[0]
-            else:
-                pad_top = pad_left = 0
             if prev is not None:
-                cx = int(prev[0] - dx - tw / 2)
-                cy = int(prev[1] - dy)
+                cx = int(prev[0] - dx - tw / 2) - pad_left
+                cy = int(prev[1] - dy) - pad_top
                 r = self.prev_radius
                 x1, y1 = max(0, cx - r), max(0, cy - r)
                 x2, y2 = min(res.shape[1], cx + r + 1), min(res.shape[0], cy + r + 1)
@@ -134,9 +168,7 @@ class PlayerLocator:
                 loc = (loc[0] + pad_left, loc[1] + pad_top)
             if score < self.min_score:
                 continue
-            feet_x = loc[0] + tw / 2.0 + dx
-            feet_y = loc[1] + dy
-            votes.append((feet_x, feet_y, float(score)))
+            votes.append((loc[0] + tw / 2.0 + dx, loc[1] + dy, float(score)))
 
         if not votes:
             hat = self._find_hat(gray, prev)
@@ -144,30 +176,62 @@ class PlayerLocator:
                 return hat
             return AnchorResult(None, 0.0, False)
 
-        # 一致性投票：以最高分票为基准，把 ±40px 内的票聚成一簇
         votes.sort(key=lambda v: v[2], reverse=True)
         ref = votes[0]
         cluster = [v for v in votes if abs(v[0] - ref[0]) <= 40 and abs(v[1] - ref[1]) <= 25]
         if len(cluster) < self.min_votes and len(self.parts) > 1:
-            # 票数不足时仍接受最高分单票（局部被遮挡常见）
             cluster = [ref]
         xs = [v[0] for v in cluster]
         ys = [v[1] for v in cluster]
         score = max(v[2] for v in cluster)
-        anchor = (int(np.median(xs)), int(np.median(ys)))
-        return AnchorResult(anchor, float(score), True, "nametag", 0.0, len(cluster))
+        return AnchorResult((int(np.median(xs)), int(np.median(ys))), float(score),
+                            True, "nametag", 0.0, len(cluster))
 
     def _find_hat(self, gray: np.ndarray, prev=None) -> Optional[AnchorResult]:
+        """帽子兜底：**有 prev 时只搜窗口**；无 prev 时 0.5x 粗搜 + 原图精修。
+
+        之前这里永远全图匹配（1366×768），一次就是几百毫秒，是"快照过期"的主因之一。
+        """
         if self.hat is None:
             return None
         th, tw = self.hat.shape[:2]
         if gray.shape[0] < th or gray.shape[1] < tw:
             return None
-        res = cv2.matchTemplate(gray, self.hat, cv2.TM_CCOEFF_NORMED)
-        _, score, _, loc = cv2.minMaxLoc(res)
-        if score < 0.62:
+
+        if prev is not None:
+            R = 220
+            gx1 = max(0, int(prev[0]) - R)
+            gy1 = max(0, int(prev[1]) - R - 120)
+            gx2 = min(gray.shape[1], int(prev[0]) + R)
+            gy2 = min(gray.shape[0], int(prev[1]) + R)
+            if gx2 - gx1 >= tw and gy2 - gy1 >= th:
+                sub = gray[gy1:gy2, gx1:gx2]
+                res = cv2.matchTemplate(sub, self.hat, cv2.TM_CCOEFF_NORMED)
+                _, score, _, loc = cv2.minMaxLoc(res)
+                if score >= 0.62:
+                    return AnchorResult((int(gx1 + loc[0] + tw / 2), int(gy1 + loc[1] + th + 60)),
+                                        float(score), True, "hat", float(score), 1)
+                return None
+
+        # 无 prev：0.5x 粗搜 + 原图 ±10px 精修
+        small = cv2.resize(gray, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+        sth, stw = max(8, int(th * 0.5)), max(8, int(tw * 0.5))
+        if small.shape[0] < sth or small.shape[1] < stw:
             return None
-        # 帽子中心 x ≈ 角色中心 x；帽子底边到脚底约 60px（本角色实测）
-        feet_x = int(loc[0] + tw / 2)
-        feet_y = int(loc[1] + th + 60)
-        return AnchorResult((feet_x, feet_y), float(score), True, "hat", float(score), 1)
+        stpl = cv2.resize(self.hat, (stw, sth), interpolation=cv2.INTER_AREA)
+        res = cv2.matchTemplate(small, stpl, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(res)
+        if score < 0.55:
+            return None
+        cx, cy = loc[0] * 2, loc[1] * 2
+        x1, y1 = max(0, cx - 10), max(0, cy - 10)
+        x2, y2 = min(gray.shape[1], cx + tw + 10), min(gray.shape[0], cy + th + 10)
+        sub = gray[y1:y2, x1:x2]
+        if sub.shape[0] < th or sub.shape[1] < tw:
+            return None
+        res2 = cv2.matchTemplate(sub, self.hat, cv2.TM_CCOEFF_NORMED)
+        _, score2, _, loc2 = cv2.minMaxLoc(res2)
+        if score2 < 0.62:
+            return None
+        return AnchorResult((int(x1 + loc2[0] + tw / 2), int(y1 + loc2[1] + th + 60)),
+                            float(score2), True, "hat", float(score2), 1)

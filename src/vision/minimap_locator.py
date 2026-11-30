@@ -264,12 +264,39 @@ class MinimapLocator:
         self._scale_cache[key] = padded
         return padded
 
+    MATCH_WINDOW = 20          # 快路径搜索半径（px，画布尺度）
+    fast_min_score = 0.62      # 快路径命中阈值，低于它就退回全局搜索
+
     def _match_offset(self, frame, bx, by, bw, bh) -> Tuple[Optional[Tuple[float, float]], float, str]:
         if self._canvas_gray is None:
             return None, 0.0, "no_canvas"
         view = frame[by:by + bh, bx:bx + bw]
         if view.ndim == 3:
             view = cv2.cvtColor(view, cv2.COLOR_BGR2GRAY)
+        # ---- 快路径：沿用上一次的倍率与偏移，只在其 ±MATCH_WINDOW 内搜索 ----
+        prev_off = getattr(self, "_last_offset", None)
+        scale_guess = getattr(self, "_last_scale", None)
+        if prev_off is not None and scale_guess is not None:
+            padded = self._scaled_padded(scale_guess)
+            if padded is not None and view.shape[0] <= padded.shape[0] and view.shape[1] <= padded.shape[1]:
+                px = int(prev_off[0] + self.pad_px)
+                py = int(prev_off[1] + self.pad_px)
+                W = self.MATCH_WINDOW
+                x1 = max(0, px - W); y1 = max(0, py - W)
+                x2 = min(padded.shape[1], px + W + view.shape[1])
+                y2 = min(padded.shape[0], py + W + view.shape[0])
+                sub = padded[y1:y2, x1:x2]
+                if sub.shape[0] >= view.shape[0] and sub.shape[1] >= view.shape[1]:
+                    res = cv2.matchTemplate(sub, view, cv2.TM_CCOEFF_NORMED)
+                    _, score, _, loc = cv2.minMaxLoc(res)
+                    if score >= self.fast_min_score:
+                        off = (float(loc[0] + x1 - self.pad_px), float(loc[1] + y1 - self.pad_px))
+                        self._last_offset = off
+                        self._last_scale_used = scale_guess
+                        self.fast_hits = getattr(self, "fast_hits", 0) + 1
+                        return off, float(score), ""
+
+        # ---- 慢路径：全局多倍率搜索（角色瞬移/切图后首次）----
         order = list(SCALE_CANDIDATES)
         if self._last_scale in order:
             order.remove(self._last_scale)
@@ -288,6 +315,9 @@ class MinimapLocator:
             if score >= 0.90:      # 足够好就不再扫其它倍率
                 break
         offset, score, scale = best
+        self.slow_hits = getattr(self, "slow_hits", 0) + 1
+        if offset is not None:
+            self._last_offset = offset
         if offset is None:
             return None, 0.0, "view_bigger_than_all_scales"
         self._last_scale = scale
