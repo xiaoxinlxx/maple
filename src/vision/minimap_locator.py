@@ -49,6 +49,7 @@ class LocateResult:
     margin: float = 0.0        # 区分度：比其它位置（世界 X 相距 >480px）高多少分，
                                # 越小越歧义；没有其它候选时等于自身分数
     hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
+    scale: float = 1.0         # 滚动匹配命中的缩放倍率（与 offset 一起可回灌给 locate()）
 
 
 def _edge_map(gray: np.ndarray) -> np.ndarray:
@@ -104,6 +105,9 @@ class LocateFreezeWatchdog:
 
     判定规则（纯逻辑，无阻塞、无 sleep）：
       - 世界 X 变化 > `eps_px`：正常，整体清零；
+      - **世界 Y 变化 ≥ `move_y_px`：垂直移动（爬绳/起跳/下跳），本来就不该期待 X 变 → 不算冻结**
+        （C-166 补：实机 120s 里 12 次触发有 5 次发生在攀绳与 DOWN_JUMP 过程中，
+        角色正在上升、`world_x` 恒定完全正常，纯属误判）；
       - 世界 X 不变：(锚点净位移 ≥ `move_px`) 或 (画面在滚动的帧数 ≥ `scene_hits`)
         且持续 ≥ `hold_sec` → 返回 True（触发一次）。
     触发后进入 `cooldown_sec` 冷却，避免每帧重匹配拖慢视觉线程。
@@ -111,19 +115,22 @@ class LocateFreezeWatchdog:
 
     def __init__(self, hold_sec: float = 1.5, move_px: float = 40.0,
                  eps_px: float = 1.0, cooldown_sec: float = 3.0,
-                 scene_move_diff: float = 8.0, scene_hits: int = 3) -> None:
+                 scene_move_diff: float = 8.0, scene_hits: int = 3,
+                 move_y_px: float = 20.0) -> None:
         self.hold_sec = float(hold_sec)
         self.move_px = float(move_px)
         self.eps_px = float(eps_px)
         self.cooldown_sec = float(cooldown_sec)
         self.scene_move_diff = float(scene_move_diff)
         self.scene_hits = int(scene_hits)
+        self.move_y_px = float(move_y_px)
         self.reset()
 
     def reset(self) -> None:
         self._world_x: Optional[float] = None
         self._anchor_x: Optional[float] = None
         self._anchor0: Optional[float] = None      # 冻结起点锚点（算净位移，不用抖动累加）
+        self._y0: Optional[float] = None           # 冻结起点的世界 Y（垂直移动豁免用）
         self._frozen_since: Optional[float] = None
         self._moved_px = 0.0
         self._scene_n = 0
@@ -139,12 +146,14 @@ class LocateFreezeWatchdog:
 
     def update(self, now: float, world_x: Optional[float],
                anchor_x: Optional[float] = None,
-               scene_diff: Optional[float] = None) -> bool:
-        """喂一帧（时间戳 + 世界 X + 主视口锚点 X + 画面差分），返回是否检测到冻结。"""
+               scene_diff: Optional[float] = None,
+               world_y: Optional[float] = None) -> bool:
+        """喂一帧（时间戳 + 世界 X + 主视口锚点 X + 画面差分 + 世界 Y），返回是否检测到冻结。"""
         if world_x is None:
             # 世界读数缺失：不积累、不判定（下一帧重新起算）
             self._frozen_since = None
             self._anchor0 = None
+            self._y0 = None
             self._moved_px = 0.0
             self._scene_n = 0
             return False
@@ -152,8 +161,22 @@ class LocateFreezeWatchdog:
         if self._world_x is None or abs(float(world_x) - self._world_x) > self.eps_px:
             self._world_x = float(world_x)
             self._anchor_x = None if anchor_x is None else float(anchor_x)
+            self._y0 = None if world_y is None else float(world_y)
             self._clear_freeze(now, anchor_x)
             return False
+
+        # ---- 世界 X 没动：先排除"垂直移动"（爬绳 / 起跳 / 下跳）----
+        if world_y is None:
+            self._y0 = None
+        else:
+            wy = float(world_y)
+            if self._y0 is None:
+                self._y0 = wy
+            elif abs(wy - self._y0) >= self.move_y_px:
+                # 人在上下走，X 不变是正常的 → 重置基线，不判冻结
+                self._y0 = wy
+                self._clear_freeze(now, anchor_x)
+                return False
 
         # ---- 世界 X 没动：收集"人在动"的证据 ----
         if self._frozen_since is None:
@@ -421,11 +444,14 @@ class MinimapLocator:
         margin = max(0.0, float(margin))
 
         ok = score >= thr
+        # offset 给的是"缩放后 canvas 坐标系里的左上角"（与 `_match_offset()` 同一口径），
+        # 上层可以直接回灌成 `_last_offset` + `_last_scale`，让快路径从正确位置继续，
+        # 不必每次冻结都重新走全局搜索（否则会反复落回同一个歧义拷贝）。
         return LocateResult(matched=ok, world_x=wx, world_y=wy, platform_id=None,
-                            score=float(score), offset=(0.0, 0.0), inner_box=inner_box,
-                            residual_px=None,
+                            score=float(score), offset=(float(sx), float(sy)),
+                            inner_box=inner_box, residual_px=None,
                             degraded_reason="" if ok else f"scroll score {score:.2f}",
-                            margin=margin, hint_used=hint_used)
+                            margin=margin, hint_used=hint_used, scale=float(sc))
 
     def locate(self, frame_bgr: np.ndarray, tracker_result: Any) -> Optional[LocateResult]:
         if frame_bgr is None or tracker_result is None:

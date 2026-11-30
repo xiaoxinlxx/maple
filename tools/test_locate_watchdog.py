@@ -30,7 +30,7 @@ def check(name, cond, detail=""):
     print(f"  [{'OK ' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
 
 
-def drive(wd, t0, seconds, world_fn, anchor_fn, hz=20.0, scene_fn=None):
+def drive(wd, t0, seconds, world_fn, anchor_fn, hz=20.0, scene_fn=None, worldy_fn=None):
     """按 20Hz 喂帧，返回触发次数。"""
     n = 0
     t = t0
@@ -38,7 +38,8 @@ def drive(wd, t0, seconds, world_fn, anchor_fn, hz=20.0, scene_fn=None):
     step = 1.0 / hz
     while t < end:
         sd = None if scene_fn is None else scene_fn(t - t0)
-        if wd.update(t, world_fn(t - t0), anchor_fn(t - t0), scene_diff=sd):
+        wy = None if worldy_fn is None else worldy_fn(t - t0)
+        if wd.update(t, world_fn(t - t0), anchor_fn(t - t0), scene_diff=sd, world_y=wy):
             n += 1
         t += step
     return n
@@ -89,7 +90,26 @@ def main():
     n = drive(wd7, 460.0, 4.0, lambda s: 500.0, lambda s: 590.0, scene_fn=lambda s: 4.0)
     check("4s 内 0 次触发", n == 0, f"触发 {n} 次")
 
-    print("\n[8] invalidate_offset_cache() 清空滚动偏移")
+    print("\n[8] 垂直移动豁免：世界 X 不动但 Y 在升（爬绳/上升）→ 不触发")
+    wd8 = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0, move_y_px=20.0)
+    n = drive(wd8, 470.0, 5.0, lambda s: 500.0, lambda s: 600.0 + 8.0 * s,
+              scene_fn=lambda s: 20.0, worldy_fn=lambda s: 100.0 - 60.0 * s)
+    check("爬绳 5s 内 0 次触发", n == 0, f"触发 {n} 次")
+
+    print("\n[9] 垂直移动豁免：下跳瞬间 Y 突增（X 同时不变）→ 不触发")
+    wd9 = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0, move_y_px=20.0)
+    n = drive(wd9, 480.0, 4.0, lambda s: 500.0, lambda s: 700.0,
+              scene_fn=lambda s: 15.0,
+              worldy_fn=lambda s: 100.0 + (200.0 if int(s * 10) % 4 == 0 else 0.0))
+    check("反复垂直抖动 4s 内 0 次触发", n == 0, f"触发 {n} 次")
+
+    print("\n[10] Y 也冻结（真的横向冻结）→ 仍然要触发")
+    wd10 = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0, move_y_px=20.0)
+    n = drive(wd10, 490.0, 4.0, lambda s: -192.0, lambda s: 600.0 + 60.0 * s,
+              scene_fn=lambda s: 20.0, worldy_fn=lambda s: 176.0)
+    check("X/Y 都不动 + 锚点在动 → 触发 1 次", n == 1, f"触发 {n} 次")
+
+    print("\n[11] invalidate_offset_cache() 清空滚动偏移")
     class _G:
         minimap_meta = {}
     loc = MinimapLocator(_G())

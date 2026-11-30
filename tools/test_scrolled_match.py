@@ -144,6 +144,21 @@ def main():
     check("黄点右移 10px → 世界 X 右移 ≈140（缩放后每 obs px ≈14 世界 px）",
           abs(dx - 140.0) < 20, f"{dx:.1f}")
 
+    print("\n[6] offset/scale 回灌一致性 + 回灌后快路径能接着走")
+    rec = loc1._canvas_to_world((r.offset[0] + dot[0]) / r.scale,
+                                (r.offset[1] + dot[1]) / r.scale)
+    check("offset/scale 换算回世界坐标一致",
+          abs(rec[0] - r.world_x) < 1e-6 and abs(rec[1] - r.world_y) < 1e-6,
+          f"({rec[0]:.1f},{rec[1]:.1f}) vs ({r.world_x:.1f},{r.world_y:.1f})")
+    # 周期图上"带 hint 的正确结果"回灌后，快路径应能沿正确偏移继续，不再掉回歧义拷贝
+    loc2._last_offset = (float(r3.offset[0]), float(r3.offset[1]))
+    loc2._last_scale = float(r3.scale)
+    loc2._last_scale_used = float(r3.scale)
+    r6 = loc2.locate_from_dot(frame2, box2, dot2)
+    check("回灌后 locate_from_dot 仍锁在真值 ±40px", r6 is not None
+          and abs(r6.world_x - wx2) < 40,
+          f"{None if r6 is None else round(r6.world_x, 1)} vs {wx2:.0f}")
+
     ok = all(cond for _, cond in RESULTS)
     print(f"\n共 {len(RESULTS)} 项，通过 {sum(1 for _, c in RESULTS if c)} 项")
     print("总判定:", "通过" if ok else "未通过")

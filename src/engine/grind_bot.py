@@ -195,6 +195,22 @@ class VisionWorker(threading.Thread):
                                     frame, box, dot, min_score=0.45, hint_world_x=_hint)
                             except Exception:
                                 _rs = None
+                            # 试探日志（每 1s 一条，只在冻结后的 3s 窗口内）：把"没接管"的
+                            # 原因也记下来（matched/score/margin/与当前读数差多少），
+                            # 否则现场只能看到"0 次接管"，不知道是分低还是被门控挡了。
+                            if _now_ts - getattr(self, "_scrolled_dbg_ts", 0.0) >= 1.0:
+                                self._scrolled_dbg_ts = _now_ts
+                                if _rs is None:
+                                    _d = "None"
+                                else:
+                                    _dw = (abs(float(_rs.world_x) - float(loc.world_x))
+                                           if (loc is not None and getattr(loc, "matched", False))
+                                           else -1.0)
+                                    _d = (f"matched={int(bool(_rs.matched))} "
+                                          f"score={_rs.score:.2f} margin={_rs.margin:.2f} "
+                                          f"hint={int(bool(_rs.hint_used))} "
+                                          f"wx={_rs.world_x:.0f} Δ={_dw:.0f}px")
+                                self.log(f"[locate] 滚动匹配试探 {_d}")
                             if _rs is not None and getattr(_rs, "matched", False):
                                 _m = float(getattr(_rs, "margin", 0.0))
                                 _hint_used = bool(getattr(_rs, "hint_used", False))
@@ -213,17 +229,61 @@ class VisionWorker(threading.Thread):
                                     self._scrolled_prev = (float(_rs.world_x),
                                                            float(_rs.world_y), _now_ts)
                                 _confirmed = _stable or _m >= 0.15
-                                if (_score_ok and _confirmed
-                                        and (loc is None or not getattr(loc, "matched", False)
-                                             or abs(float(_rs.world_x) - float(loc.world_x)) > 80.0)):
+                                # 与"当前（已冻结的）读数"差多少：>0 表示确实换了位置
+                                _dw = (abs(float(_rs.world_x) - float(loc.world_x))
+                                       if (loc is not None and getattr(loc, "matched", False))
+                                       else -1.0)
+                                # 接管条件（C-166 真机修正）：**不再要求 Δ>80px**。
+                                # 实测冻结时滚动匹配与冻结读数只差 40~76px（冻结刚开始，
+                                # 旧偏移还没飘远），旧门槛直接把每一次都挡掉了 → 0 次接管。
+                                # 这里的读数本来就已判定"不可信"，只要滚动匹配分数/区分度
+                                # 过关就应当采用；Δ 只用于决定要不要记一次"接管"。
+                                if _score_ok and _confirmed:
+                                    # 只采纳**横向**修正：小地图纵向没有滑动自由度
+                                    # （观测框比 canvas 高，sy 恒 0），y 不受重复纹理影响；
+                                    # 而平台判定完全依赖 y。若连 y 一起换，会把平台判成 None
+                                    # （真机 19:18 已复现 `平台=None`）。
+                                    if loc is not None and getattr(loc, "matched", False):
+                                        _rs.world_y = float(loc.world_y)
+                                        try:
+                                            _pid2, _resid2 = self.locator._resolve_platform(
+                                                float(_rs.world_x), float(_rs.world_y))
+                                            _rs.platform_id = _pid2
+                                            _rs.residual_px = _resid2
+                                        except Exception:
+                                            pass
                                     loc = _rs
-                                    self._scrolled_hits += 1
-                                    if self._scrolled_hits % 5 == 1:
-                                        self.log(f"[locate] 滚动视口匹配接管 "
-                                                 f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
-                                                 f"score={_rs.score:.2f} margin={_m:.2f} "
-                                                 f"hint={'Y' if _hint_used else 'N'} "
-                                                 f"stable={'Y' if _stable else 'N'}")
+                                    # 只有"真的改了位置"（Δ>20px）才续期 1s：让冻结没解除前
+                                    # 滚动匹配继续提供真值；单纯"两张读数一致"不续期，
+                                    # 3s 窗口到点就退回常规定位（否则会永久挂在慢路径上，
+                                    # 实测 150s 内触发 91 次接管，其中大半没有实际修正）。
+                                    if _dw < 0 or _dw > 20.0:
+                                        self._prefer_scrolled_until = max(
+                                            getattr(self, "_prefer_scrolled_until", 0.0),
+                                            _now_ts + 1.0)
+                                    # 把滚动匹配的 (offset, scale) 回灌成小地图快路径的起点：
+                                    # 下一次 `locate_from_dot()` 直接在正确位置 ±20px 内搜索，
+                                    # 不会又掉回"全局匹配 → 同一个歧义拷贝"的死循环
+                                    # （实测：不回灌时 150s 内冻结 13 次，回灌后应显著下降）。
+                                    try:
+                                        _sc = float(getattr(_rs, "scale", 0.0) or 0.0)
+                                        _off = getattr(_rs, "offset", None)
+                                        if _sc > 0 and _off is not None:
+                                            self.locator._last_offset = (float(_off[0]),
+                                                                         float(_off[1]))
+                                            self.locator._last_scale = _sc
+                                            self.locator._last_scale_used = _sc
+                                    except Exception:
+                                        pass
+                                    if _dw < 0 or _dw > 20.0:
+                                        self._scrolled_hits += 1
+                                        if self._scrolled_hits % 5 == 1:
+                                            self.log(f"[locate] 滚动视口匹配接管 "
+                                                     f"world=({_rs.world_x:.0f},{_rs.world_y:.0f}) "
+                                                     f"score={_rs.score:.2f} margin={_m:.2f} "
+                                                     f"hint={'Y' if _hint_used else 'N'} "
+                                                     f"stable={'Y' if _stable else 'N'} "
+                                                     f"Δ={_dw:.0f}px")
                         # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
                         # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
                         _pw = getattr(self, "_prev_world", None)
@@ -303,7 +363,8 @@ class VisionWorker(threading.Thread):
                     and _loc_now is not None and getattr(_loc_now, "matched", False)):
                 if self._loc_watchdog.update(time.perf_counter(),
                                              float(_loc_now.world_x), float(anchor[0]),
-                                             scene_diff=getattr(self, "_scene_diff", 0.0)):
+                                             scene_diff=getattr(self, "_scene_diff", 0.0),
+                                             world_y=float(_loc_now.world_y)):
                     self.locator.invalidate_offset_cache()
                     self._loc_cache = None
                     self._loc_cache_ts = 0.0          # 下一帧立刻重新定位（慢路径）
