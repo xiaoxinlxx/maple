@@ -33,8 +33,15 @@ def world_x_from_norm(nx: float, x_min: float, x_max: float) -> float:
 
 
 def identify_platform(graph, frame, anchor: Tuple[int, int], world_x: Optional[float],
-                      frame_w: int, tol: int = 160) -> Optional[PlatformInfo]:
-    """返回脚下平台的屏幕区间；优先地图文件，必要时用视觉 + 地图认领。"""
+                      frame_w: int, tol: int = 160,
+                      prev_y: Optional[float] = None,
+                      prefer_pid: Optional[int] = None) -> Optional[PlatformInfo]:
+    """返回脚下平台的屏幕区间；优先地图文件，必要时用视觉 + 地图认领。
+
+    ``prev_y`` / ``prefer_pid``：视觉量不到脚下平台、只能用"包含该 X 的平台"兜底时，
+    不要选最宽的那条（底层平台往往最宽，会让围栏突然变成整层宽度 → 走下平台）。
+    优先沿用上一帧认定的 ``prefer_pid``，其次选与 ``prev_y`` 高度最近的候选。
+    """
     if graph is None or anchor is None:
         return None
     ax = int(anchor[0])
@@ -66,11 +73,22 @@ def identify_platform(graph, frame, anchor: Tuple[int, int], world_x: Optional[f
                 world_right=float(node.x_max),
             )
 
-    # ---- 2) 有世界 X 但视觉没量到：用包含该 X 的最宽平台 ----
+    # ---- 2) 有世界 X 但视觉没量到：在包含该 X 的候选里挑"最像脚下"的平台 ----
+    #      旧实现直接 max(length) → 底层最宽平台会把高层平台的围栏撑成整层宽度（D-121/D-122）
     if world_x is not None:
         cands = [n for n in graph.nodes.values() if n.x_min <= world_x <= n.x_max]
         if cands:
-            node = max(cands, key=lambda n: n.length)
+            node = None
+            if prefer_pid is not None:
+                cand_prev = next((n for n in cands if n.id == prefer_pid), None)
+                # 上一帧的平台只有在"高度也吻合"时才沿用：刚掉层时高度会突变，此时改用最近高度
+                if cand_prev is not None and (
+                        prev_y is None or abs(float(cand_prev.y) - float(prev_y)) <= 60):
+                    node = cand_prev
+            if node is None and prev_y is not None:
+                node = min(cands, key=lambda n: abs(float(n.y) - float(prev_y)))
+            if node is None:
+                node = max(cands, key=lambda n: n.length)
             return PlatformInfo(
                 platform_id=node.id,
                 left_screen=int(ax - (world_x - node.x_min)),

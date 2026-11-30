@@ -223,8 +223,12 @@ class VisionWorker(threading.Thread):
                 wx_est = (loc.world_x if (loc is not None and loc.matched)
                           else (world_x_from_norm(dot_norm[0], *self.map_x_range)
                                 if self.map_x_range else None))
+                wy_est = (float(loc.world_y) if (loc is not None and loc.matched)
+                          else (float(self._snapshot.world_y)
+                                if getattr(self._snapshot, "locate_ok", False) else None))
                 _t4 = time.perf_counter()
-                info = identify_platform(self.graph, frame, anchor, wx_est, w)
+                info = identify_platform(self.graph, frame, anchor, wx_est, w,
+                                         prev_y=wy_est, prefer_pid=cur_pid)
                 self._vision_stage("platform", (time.perf_counter() - _t4) * 1000)
                 if info is not None:
                     cur_pid = info.platform_id
@@ -368,6 +372,13 @@ class ControlWorker(threading.Thread):
         self.home_pid: Optional[int] = None
         self._last_recover_at = 0.0
         self._home_bounds = None
+        self._home_bounds_at = 0.0
+        # 平台边界缓存：只接受通过 sanity check 的区间；拿不到新值时用它兜底，
+        # 拿不到任何可信值就**原地停稳**，禁止回退到整屏 [60, w-60]（会走下平台，D-121）
+        self._last_good_bounds = None
+        self._last_good_bounds_at = 0.0
+        self._bounds_fallback_sec = float(cfg.get("bounds_fallback_sec", 2.0) or 2.0)
+        self._no_bounds_logged_at = 0.0
         self._recover_tries = 0
         self._dwell_until = 0.0
         self._patrol_target_norm = None
@@ -546,28 +557,63 @@ class ControlWorker(threading.Thread):
             pass
 
     # ---------------- 平台巡逻：虚拟围栏 + 定位停留 ----------------
+    def _bounds_sane(self, left: int, right: int, snap: Snapshot) -> bool:
+        """边界合理性校验：宽度 ≤1.25 屏宽，且包含角色（允许 60px 容差）。"""
+        w = snap.frame_hw[1] if snap.frame_hw else 1366
+        if not (0 < right - left <= int(w * 1.25)):
+            return False
+        px = int(snap.player_anchor[0]) if snap.player_anchor else None
+        if px is not None and not (left - 60 <= px <= right + 60):
+            return False
+        return True
+
+    def _remember_bounds(self, left: int, right: int):
+        self._last_good_bounds = (int(left), int(right))
+        self._last_good_bounds_at = time.perf_counter()
+
     def _span_of(self, snap: Snapshot):
+        """脚下平台屏幕区间；拿不到可信区间返回 None（调用方必须原地停稳）。
+
+        取值顺序：当帧 platform_bounds → 当帧 platform_span → `_last_good_bounds`
+        → `_home_bounds`（后两者都有时效窗口，过期即作废）。**不再回退整屏宽度**。
+        """
         bounds = getattr(snap, "platform_bounds", None)
         if bounds:
             left, right = int(bounds[0]), int(bounds[1])
-            w = snap.frame_hw[1] if snap.frame_hw else 1366
-            px = int(snap.player_anchor[0]) if snap.player_anchor else None
-            sane = (0 < right - left <= int(w * 1.25))
-            if px is not None:
-                sane = sane and (left - 60 <= px <= right + 60)
-            if sane:
+            if self._bounds_sane(left, right, snap):
+                self._remember_bounds(left, right)
                 return left, right
         span = getattr(snap, "platform_span", None)
         if span:
-            left, right, _y = span
-        else:
-            # 扫不到平台时的保守兜底：把视口当成可行走区（两端各让 60px）
-            w = snap.frame_hw[1] if snap.frame_hw else 1366
-            left, right = 60, w - 60
-        return int(left), int(right)
+            left, right = int(span[0]), int(span[1])
+            if self._bounds_sane(left, right, snap):
+                self._remember_bounds(left, right)
+                return left, right
+        now = time.perf_counter()
+        for cand, at in ((self._last_good_bounds, self._last_good_bounds_at),
+                         (self._home_bounds, self._home_bounds_at)):
+            if not cand or not at:
+                continue
+            if now - at > self._bounds_fallback_sec:
+                continue
+            left, right = int(cand[0]), int(cand[1])
+            if self._bounds_sane(left, right, snap):
+                if now - self._no_bounds_logged_at > 2.0:
+                    self._no_bounds_logged_at = now
+                    self.log(f"[bounds] 当帧无有效平台边界 → 回退缓存 [{left},{right}]"
+                             f"（{now - at:.2f}s 前）")
+                return left, right
+        if now - self._no_bounds_logged_at > 2.0:
+            self._no_bounds_logged_at = now
+            self.log("[bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）")
+        return None
 
     def _safe_band(self, snap: Snapshot):
-        left, right = self._span_of(snap)
+        """安全行走带；平台边界不可信时返回 None。"""
+        span = self._span_of(snap)
+        if span is None:
+            return None
+        left, right = span
         margin = max(12, self.fence_margin + int(self._fence_jitter))
         lo, hi = left + margin, right - margin
         if hi - lo < 60:                      # 平台太窄，缩小围栏而不是放弃
@@ -575,10 +621,14 @@ class ControlWorker(threading.Thread):
             lo, hi = mid - 30, mid + 30
         return lo, hi
 
-    def _safe_target(self, snap: Snapshot) -> int:
-        """以平台中心为基准、在中心带内随机取一个安全驻留点。"""
-        left, right = self._span_of(snap)
-        lo, hi = self._safe_band(snap)
+    def _safe_target(self, snap: Snapshot):
+        """以平台中心为基准、在中心带内随机取一个安全驻留点；无边界时返回 None。"""
+        span = self._span_of(snap)
+        band = self._safe_band(snap)
+        if span is None or band is None:
+            return None
+        left, right = span
+        lo, hi = band
         center = (left + right) // 2
         half = int((right - left) * max(0.05, self.center_band_ratio) / 2.0)
         block_lo = max(lo, center - half)
@@ -639,9 +689,11 @@ class ControlWorker(threading.Thread):
 
         规则（全部时间戳驱动，禁止 time.sleep）：
           1. 平台不一致需持续 0.35s 才认为是"真掉层"（防抖）；
-          2. 有 graph + world_x → `start_path(home_pid)`，由 40Hz 主循环推进；
-          3. 失败冷却 2s，连续失败 3 次后回退到视口兜底；
-          4. 无 graph/world 时保留非阻塞视口兜底（按方向走 + 到点后跳一下）。
+          2. 有 graph + 可信 world → `start_path(home_pid)`，由 40Hz 主循环推进；
+          3. 失败冷却 2s；**连续失败 3 次 → 8s 长冷却并清零计数，之后仍用 PathFSM**
+             （旧实现达到 3 次后永久退到视口兜底，会一直按方向撞墙 → D-121 卡死）；
+          4. 世界坐标暂时丢失 → 原地等待恢复，**不消耗失败次数**；
+          5. 只有完全没有拓扑（graph is None）时才用视口兜底。
         """
         now = time.perf_counter()
         cur = self._platform_now(snap)
@@ -661,35 +713,59 @@ class ControlWorker(threading.Thread):
         if now - self._recover_since < 0.35:
             return False
 
-        # --- PathFSM 回位 ---
-        if (not self._recover_active
-                and self.graph is not None
-                and self._world_fn is not None
-                and self._world_fn() is not None
-                and now >= self._recover_cooldown_until
-                and self.path_fsm is None
-                and self._recover_fail < 3):
+        # --- PathFSM 正在跑：本 tick 交给它 ---
+        if self._recover_active:
+            if self.path_fsm is not None:
+                self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
+                return True
+            self._recover_active = False
+            self._recover_fail += 1
+            self._recover_since = now
+            if self._recover_fail >= 3:
+                self._recover_cooldown_until = now + 8.0
+                self._recover_fail = 0
+                self.log("[recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）")
+            else:
+                self._recover_cooldown_until = now + 2.0
+                self.log(f"[recover] PathFSM 回位失败（第 {self._recover_fail} 次），冷却 2s")
+            return True
+
+        # --- 世界坐标暂时丢失：原地等，不消耗失败次数 ---
+        world = self._world_fn() if self._world_fn is not None else None
+        if world is None:
+            self._release_moves()
+            self._set_state("RECOVER", "世界坐标丢失，等待恢复（不计失败）")
+            return True
+
+        # --- 冷却期：原地不动，不消耗失败次数 ---
+        if now < self._recover_cooldown_until:
+            self._release_moves()
+            self._set_state("RECOVER", f"回位冷却 {self._recover_cooldown_until - now:.1f}s")
+            return True
+
+        # --- 有拓扑：PathFSM 回位 ---
+        if self.graph is not None and self.path_fsm is None:
+            try:
+                has_path = bool(self.graph.find_path(int(cur), int(self.home_pid)))
+            except Exception:
+                has_path = False
+            self.log(f"[recover] 平台 #{cur} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）"
+                     f" cur_pid={cur} home_pid={self.home_pid}"
+                     f" world=({float(world[0]):.0f},{float(world[1]):.0f}) path={has_path}")
+            if not has_path:
+                self.log(f"[recover] graph.find_path(#{cur}, #{self.home_pid}) 无路径"
+                         f" → 拓扑断边或平台孤立，PathFSM 仍会尝试")
             self._recover_active = True
-            self.log(f"[recover] 平台 #{cur} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）")
             self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
             if self.start_path(self.home_pid):
                 return True
             self._recover_active = False
-
-        if self._recover_active:
-            # PathFSM 正在跑：本 tick 交给它（_tick 里已经优先处理 path_fsm）
-            if self.path_fsm is not None:
-                self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
-                return True
-            # 会话结束仍未回到 → 计失败并冷却
-            self._recover_active = False
             self._recover_fail += 1
-            self._recover_since = now
             self._recover_cooldown_until = now + 2.0
-            self.log(f"[recover] PathFSM 回位失败（第 {self._recover_fail} 次），冷却 2s")
+            self.log("[recover] PathFSM 启动失败（climber/FSM 未就绪），冷却 2s")
             return True
 
-        # --- 视口兜底（无 graph / 连续失败后）：朝原平台中心走，到点跳一下 ---
+        # --- 完全没有拓扑：保留视口兜底（朝原平台中心走，到点跳一下） ---
         anchor = snap.player_anchor
         if anchor is None:
             return False
@@ -712,8 +788,13 @@ class ControlWorker(threading.Thread):
 
     def _fence_guard(self, snap: Snapshot) -> bool:
         """角色进入虚拟围栏 → 停止攻击，先走回安全区。返回 True 表示已接管本 tick。"""
+        if snap.player_anchor is None:
+            return False
+        band = self._safe_band(snap)
+        if band is None:                  # 边界不可信：不围栏、也不乱走（由巡逻停稳）
+            return False
+        lo, hi = band
         px = int(snap.player_anchor[0])
-        lo, hi = self._safe_band(snap)
         now = time.perf_counter()
         if lo <= px <= hi:
             return False
@@ -721,6 +802,10 @@ class ControlWorker(threading.Thread):
             self._fence_target = self._safe_target(snap)
             self.log(f"[fence] x={px} 越过围栏[{lo},{hi}] -> 撤向 {self._fence_target}")
         tx = self._fence_target
+        if tx is None:                    # 取不到安全点：停稳，别继续往外走
+            self._release_moves()
+            self._set_state("FENCE", f"x={px} 越界但无安全点 → 停稳")
+            return True
         if abs(px - tx) <= self.arrive_tolerance:
             self._release_moves()
             self._fence_target = None
@@ -743,9 +828,17 @@ class ControlWorker(threading.Thread):
         if snap.player_anchor is None:
             return
         px = int(snap.player_anchor[0])
-        left, right = self._span_of(snap)
-        span = max(1.0, float(right - left))
-        lo, hi = self._safe_band(snap)
+        span = self._span_of(snap)
+        if span is None:
+            # 平台边界不可信（当帧没量到、缓存也过期）→ 原地停稳，绝不按整屏宽度乱走
+            self._release_moves()
+            self._patrol_target_norm = None
+            self._set_state("IDLE", "平台边界不可信 → 原地停稳")
+            return
+        left, right = span
+        span_len = max(1.0, float(right - left))
+        band = self._safe_band(snap)
+        lo, hi = band if band is not None else (left, right)
 
         # ---- 反应延迟未到：原地不动（非阻塞） ----
         if now < self._move_ready_at:
@@ -788,7 +881,7 @@ class ControlWorker(threading.Thread):
             # 起步反应延迟
             self._move_ready_at = now + float(self.human.reaction())
 
-        target = int(left + span * self._patrol_target_norm)
+        target = int(left + span_len * self._patrol_target_norm)
         target = max(lo, min(hi, target))
 
         # ---- 到位 ----
@@ -943,12 +1036,20 @@ class ControlWorker(threading.Thread):
                 elif time.perf_counter() - self._home_candidate_since >= 0.5:
                     self.home_pid = _pid_now
                     self._home_bounds = getattr(snap, "platform_bounds", None)
+                    self._home_bounds_at = time.perf_counter()
                     self.log(f"[recover] 巡逻平台锁定 = #{self.home_pid}"
                              f"（pid_now={_pid_now} vision={snap.map_platform_id} "
                              f"world=({snap.world_x:.0f},{snap.world_y:.0f}) locate_ok={_world_ok}）")
             elif snap.map_platform_id != self.home_pid:
                 if self._recover_step(snap):
                     return
+            else:
+                # 在原平台上：顺手刷新 home 边界（镜头滚动后旧屏幕坐标会失效）
+                _hb = getattr(snap, "platform_bounds", None)
+                if _hb:
+                    if self._bounds_sane(int(_hb[0]), int(_hb[1]), snap):
+                        self._home_bounds = (int(_hb[0]), int(_hb[1]))
+                        self._home_bounds_at = time.perf_counter()
 
         # —— 虚拟围栏优先：进了边缘安全区就停止打怪、先走回安全区 ——
         if snap.player_anchor is not None and self._fence_guard(snap):
@@ -995,8 +1096,10 @@ class ControlWorker(threading.Thread):
                 t = level[0]
                 dx = t.center[0] - anchor_x
                 if abs(dx) <= self.attack_params.front * float(self.cfg.get("approach_ratio", 3.2)):
-                    self._approach(dx, snap)
-                    return
+                    # 追怪前先看虚拟围栏：怪在围栏外且已经贴边 → 不追，先回安全区
+                    if not self._approach_blocked_by_fence(t, snap):
+                        self._approach(dx, snap)
+                        return
             self._patrol_step(snap)
             return
 
@@ -1013,6 +1116,28 @@ class ControlWorker(threading.Thread):
                 self._approach(dx, snap)
                 return
         self._patrol(snap)
+
+    def _approach_blocked_by_fence(self, target: Detection, snap: Snapshot) -> bool:
+        """追怪前检查会不会越过虚拟围栏。True = 别追（怪在围栏外，已贴边）。
+
+        D-121 的成因之一：`_approach` 只看世界坐标的 edge_guard，围栏（`_fence_guard`）
+        又在本 tick 提前返回，于是"追边缘怪"能一路走出平台。这里补上闸门。
+        """
+        band = self._safe_band(snap)
+        if band is None:                  # 边界不可信：不追怪（交给巡逻停稳）
+            return True
+        if snap.player_anchor is None:
+            return False
+        lo, hi = band
+        px = float(snap.player_anchor[0])
+        tgt_x = float(target.center[0])
+        if tgt_x > hi and px >= hi - 8:
+            self.log(f"[fence] 目标 {target.name} 在围栏外（右 {tgt_x:.0f}>{hi}）→ 不追，先回安全区")
+            return True
+        if tgt_x < lo and px <= lo + 8:
+            self.log(f"[fence] 目标 {target.name} 在围栏外（左 {tgt_x:.0f}<{lo}）→ 不追，先回安全区")
+            return True
+        return False
 
     def _pick_target(self, hits: List[Detection], anchor_x: float) -> Detection:
         """带粘性的目标选择（参考 03 §Hold Latch）：短时间内不来回横跳。"""

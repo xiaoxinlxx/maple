@@ -1995,6 +1995,46 @@
 
 ---
 
+## D-122 防掉层与掉层回位三项修复（平台边界缓存 / 平台误认 / 回位不死锁）
+
+- **日期**：2026-11-30
+- **背景**：D-121 记录的两次失败（追怪越界掉层、掉层后 PathFSM 卡死 44s）。根因定位到三处：
+  ①`_span_of()` 拿不到平台边界时回退整屏 `[60, w-60]`，等于把整屏当可行走区，必然走出平台；
+  ②`identify_platform()` 第 2 分支（视觉量不到、只剩 world_x）直接 `max(length)` 选最宽平台，
+  角色在高台时会突然采用底层平台的宽度；
+  ③`_recover_step()` 失败 3 次后**永久退到视口兜底**（按方向+跳），在地图左边界处等于原地撞墙。
+- **改动**：
+  1. `src/engine/grind_bot.py`
+     - 新增 `self._last_good_bounds` / `_last_good_bounds_at` / `_home_bounds_at` / `_bounds_fallback_sec`(默认 2.0s)。
+     - `_span_of()` 取值顺序：当帧 `platform_bounds` → 当帧 `platform_span` → `_last_good_bounds`
+       → `_home_bounds`（后两者有时效窗口）→ **返回 None**；删除整屏兜底。
+     - `_safe_band()` / `_safe_target()` 在无边界时返回 None；`_patrol_step()` 在无边界时
+       `_release_moves()` + 状态 `IDLE 平台边界不可信 → 原地停稳`；`_fence_guard()` 无边界时不接管。
+     - 新增 `_approach_blocked_by_fence()`：`_tick()` 追怪前检查"怪在围栏外且角色已贴边"→ 不追，
+       交回 `_patrol_step()` 走回安全区（堵住 `_approach` 绕过围栏的漏洞）。
+     - `_recover_step()` 重写：失败 2s 冷却；**连续 3 次 → 8s 长冷却 + 计数清零，之后仍用 PathFSM**；
+       启动前先查 `_world_fn()`，世界坐标丢失只原地等待、不计失败；仅在 `graph is None` 时保留视口兜底；
+       日志补 `cur_pid / home_pid / world=(x,y) / find_path(...) 是否有路径`。
+     - 停在原平台时顺手刷新 `_home_bounds`（镜头滚动会让旧屏幕坐标失效）。
+  2. `src/engine/platform_tracker.py`
+     - `identify_platform()` 增加 `prev_y`、`prefer_pid`；第 2 分支优先沿用上一帧平台
+       （要求高度差 ≤60px，刚掉层时自动作废），其次取 `|n.y - prev_y|` 最近的候选，最后才是旧的"最宽"。
+  3. `VisionWorker` 调用 `identify_platform` 时传入 `prev_y=wy_est`（当前世界 y）与 `prefer_pid=cur_pid`。
+- **约束遵守**：全部时间戳驱动，**未新增任何 `time.sleep`**；控制循环仍 40Hz 非阻塞。
+- **验证**：
+  - `tools/test_bounds_fence_sim.py`（新增，18 项断言）**全通过**：无边界停稳且不发方向键、
+    缓存回退不上整屏、缓存过期即作废、高台/底层按 `prev_y` 正确区分（围栏宽度 400 而非 1700）、
+    8s 长冷却出现且冷却后仍走 PathFSM、世界坐标丢失不计失败。
+  - `tools/test_patrol_recover_sim.py` 回归**通过**（home 锁定、换向 40ms、RECOVER 356ms、tick 0.092ms/P95 0.143ms）。
+  - 真机 `--dry-run --seconds 20 --preview`：675 帧、定位失败 0、无异常，启动首帧正确"原地停稳"。
+  - 真机实跑 `--seconds 40 --preview`（平台 #12）：1222 帧（30.6fps）、定位失败 0、动作 133、
+    ATTACK 36 / APPROACH 37 / POSITION 7 / DWELL 2、**0 次围栏越界、0 次 RECOVER**，末态 ATTACK。
+- **未验证（待确认）**：修复针对的是"掉层后回位"路径，本次真机没有复现掉层，所以
+  D-121 的端到端场景（#6 追怪掉到 #1 再回位）**仍需一次 `--debug-video` 专项复现**才算闭环。
+- **状态**：生效（逻辑已改并有离屏回归；端到端掉层场景待复现）
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

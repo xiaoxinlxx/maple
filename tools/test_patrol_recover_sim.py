@@ -77,6 +77,11 @@ def make_worker(driver, cfg):
     w._home_candidate_since = 0.0
     w.home_pid = None
     w._home_bounds = None
+    w._home_bounds_at = 0.0
+    w._last_good_bounds = None
+    w._last_good_bounds_at = 0.0
+    w._bounds_fallback_sec = 2.0
+    w._no_bounds_logged_at = 0.0
     w._recover_since = None
     w._recover_cooldown_until = 0.0
     w._recover_fail = 0
