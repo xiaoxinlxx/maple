@@ -16,6 +16,8 @@ logs/*
 !logs/.gitkeep
 !logs/*.log
 !logs/*.jsonl
+# 运行摘要（last_run.json）与标定记录（runjump_calib.json）体积很小，属回溯证据，纳入版本库
+!logs/*.json
 # 录像与截图体积大，不入库（需要时单独上传）
 logs/*.mp4
 logs/*.png

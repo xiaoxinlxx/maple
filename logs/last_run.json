@@ -1,0 +1,13 @@
+{
+ "frames": 3852,
+ "locate_fail": 0,
+ "actions": 361,
+ "state": "ATTACK",
+ "dot_norm": [
+  0.6423611111111112,
+  0.6059322033898306
+ ],
+ "targets": 6,
+ "infer_ms": 63.573599996743724,
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261130_192740.log"
+}
