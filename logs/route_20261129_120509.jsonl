@@ -1,2 +1,0 @@
-{"t": 0.042, "event": "route_plan", "pid": 12, "world": [696.7, -369.7], "rope_id": 6, "kind": "绳索", "rope_world_x": 708.0}
-{"t": 0.542, "event": "grab_climb_start", "y0": 463, "gap": 42, "use_jump": true}
