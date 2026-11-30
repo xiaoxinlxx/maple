@@ -34,7 +34,7 @@ GIT = r"C:\Program Files\Git\cmd\git.exe"
 
 # 只上传"必要文件"：代码、文档、配置、结构化数据、运行日志。
 # 排除大体积素材/二进制（原型地图渲染图、驱动 exe/dll、精灵帧 png、录像、模型权重）。
-SKIP_DIRS = ("prototype/", "drivers/", "_unpacked/", "datasets/", "models/",
+SKIP_DIRS = ("drivers/", "_unpacked/", "datasets/", "models/",
              "_probe/", ".venv/", ".secrets/")
 SKIP_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".mp4", ".avi", ".exe",
              ".dll", ".sys", ".onnx", ".pt", ".pth", ".zip", ".rar", ".7z")

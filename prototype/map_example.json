@@ -1,0 +1,14 @@
+{
+  "map_id": "example",
+  "nodes": [
+    {"id": "left_ground", "x": 18, "y": 72},
+    {"id": "center_ground", "x": 50, "y": 72},
+    {"id": "right_ground", "x": 82, "y": 72},
+    {"id": "upper_platform", "x": 50, "y": 38}
+  ],
+  "edges": [
+    {"from": "left_ground", "to": "center_ground", "action": "walk"},
+    {"from": "center_ground", "to": "right_ground", "action": "walk"},
+    {"from": "center_ground", "to": "upper_platform", "action": "rope"}
+  ]
+}
