@@ -146,6 +146,17 @@
   （丢失时按 `cmd_dir` 外推、>300px 跳变直接吸附、爬绳吸附到绳位 26px）；缩放取整统一
   Half-Up（修 1.1×~1.5× 差 1px 的模板偏置）；入口 `cv2.setNumThreads(1)` 避免与 YOLO 抢核。
   离线 RMSE 55.8→27.5。**`cast_lock_ms=220` / `walk_speed_px_s=110` 都是估计值，待真机标定**。
+- **人物模板统一为 3 张（D-131 / C-183）**：`assets/templates/` 只需
+  **`player_nametag.png` + `hat_left.png` + `hat_right.png`**，`PlayerLocator`（主定位）
+  与 `HeroLocator`（爬绳定位）读同一套，换客户端只裁一遍。其余 5 张已归档为 `*.png.bak`
+  （`.gitignore` 忽略，不进仓库），要回滚直接去掉 `.bak`。
+  裁切铁律：**模板顶边 = 角色脚底**（`h≤50` 时 `feet_offset_y=0`）；按窗口实际分辨率 1:1 截，
+  不要缩放；存 PNG。帽子只作兜底，脚底 Y 靠 `config.json` 的 `player_hat_to_feet`（新号实测 38）。
+  改完必须跑 `.venv\Scripts\python.exe tools\whereami.py --frames 10` 或直接看 `[锚点]` 命中率。
+- **换客户端要改的路径**：`config.json` 的 `client_root` 必须指向**含 `Data\Map` 的那一层**。
+  北斗实际是 `...\LXX\BeiDou_Shapes_v4_Release\BeiDou-Client`（比旧配置多一层
+  `BeiDou_Shapes_v4_Release`）。指错了会报 `缺少本地地图 IMG：...\104040000.img`。
+  仍有工具（`calibrate_x`/`check_keys`/`measure_jump`/`analyze_minimap_period` 等）硬编码旧路径，属待办。
 - 基线数字：60s 平台巡逻 = 1941 帧 / 32.3fps / 动作 145 / 0 掉层（C-161）；
   #6 定点 150s = 4433 帧 / 29.6fps / 定位失败 0 / 动作 285 / 落地后 73s 零掉层（C-164）；
   patrol 80s = 2226 帧 / 定位失败 0 / 动作 490（C-165，冻结触发 2 次）。

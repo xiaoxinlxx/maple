@@ -2457,6 +2457,43 @@
 
 ---
 
+## D-131　人物模板统一为 3 张（铭牌 + 左帽 + 右帽），两套定位器共用同一套文件名
+
+- **背景**：换测试客户端（北斗）时，`assets/templates/` 里躺着 9 张 PNG，分属两套互不相干的
+  定位器：`PlayerLocator`（VisionWorker 主定位）读 `player_nametag.png` + `player_hat.png`；
+  `HeroLocator`（RopeClimber 爬绳定位）读 `nameplate.png` + `player_namebar.png` +
+  `hat_left.png` + `hat_right.png`。换一次客户端要按尺寸裁两遍、还得记住哪个文件归谁，
+  漏一个就出现"地面追踪正常、爬绳定位不到"这种半死状态。
+- **决定 1（只留 3 张）**：`player_nametag.png`（铭牌/名字条，主定位）+ `hat_left.png` +
+  `hat_right.png`（左右朝向帽子，兜底定位 + 判朝向）。`player_hat.png`（单张不分朝向的帽子）
+  是左右帽的子集，`player_namebar.png` 与铭牌是同一种图像，`nameplate.png`/`player_title_bar.png`
+  是旧实现残留 —— 全部改名 `*.png.bak` 归档（`.gitignore` 已忽略 `*.png.bak`，不进仓库，可随时回滚）。
+- **决定 2（文件名统一，定位器不合并）**：`PlayerLocator` 与 `HeroLocator` **保留两套**，
+  但都读这 3 张。理由：两者解决的问题不同 —— 前者是"铭牌切 10 块碎片投票 + 多峰值 + 中心偏好"
+  （抗遮挡、抗同屏抢锁，C-166 的基础），后者是"铭牌被遮 → 帽子兜底 + 给朝向"（爬绳贴在绳上
+  时铭牌常被绳/UI 遮挡）。合并成一套会把这两组特性互相削弱，收益小于风险。
+- **决定 3（`hat_to_feet` 参数化）**：帽子兜底的脚底 Y 靠 `帽子顶 + 帽高 + hat_to_feet`
+  估算，原先是硬编码 `+60`，换个角色尺寸就偏。改为构造参数 + `config.json` 的
+  `player_hat_to_feet`（当前新号实测 38），`VisionWorker` 透传给 `PlayerLocator`。
+- **决定 4（`facing` 顺带产出）**：`AnchorResult` 新增 `facing` 字段，帽子兜底命中哪张
+  就是哪个朝向；铭牌命中时为空（铭牌不携带朝向信息）。
+- **换客户端连带修复**：`config.json` 的 `client_root` 少了 `BeiDou_Shapes_v4_Release`
+  一层目录（真实路径 `...\BeiDou_Shapes_v4_Release\BeiDou-Client`），`whereami` 读地图 IMG
+  直接 `FileNotFoundError`；`client_size` 按实测改为 1280×720（该字段代码未使用，仅作记录）。
+  `whereami.py` 改为读 `config.json` 的 `client_root`，硬编码常量降级为 fallback。
+- **验证**：新增 `tools/test_templates_unified.py` 43 项（3 张即可加载 / 铭牌锚点几何 /
+  双帽兜底 + facing / HeroLocator 同名文件 / 旧单帽目录兼容 / 空目录不崩 / 耗时）；
+  真机 12/12 命中 score 1.000、3.4ms/次；走动后（背景从木地板换成草地）仍 5/5 命中，
+  score 降到 0.879。
+- **已知限制（待真机扩验）**：① 新号 Lv.1 只有**半透明**名字条（73×16），透出背景会让
+  score 随背景漂移（实测 1.000→0.879）；旧号是不透明"称号条"（100×42）没有这个问题。
+  ② 73×16 小于 `w>=48 且 h>=24` 的阈值，只切 4 个部件（full/left/right/mid），
+  拿不到 6 块小部件的抗遮挡投票。③ `hat_left.png` 由 `hat_right.png` **镜像生成**，
+  尚未在"角色真实朝左"的画面上验证。④ 其余工具（`calibrate_x`/`check_keys`/`measure_jump`
+  等）仍硬编码旧 `client_root`，属工具层待办。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

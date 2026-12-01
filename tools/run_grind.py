@@ -251,7 +251,8 @@ def main():
 
     vision = VisionWorker(wm, locator, detector, tracker,
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
-                          log=log, graph=graph)
+                          log=log, graph=graph,
+                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0))
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
     if args.home_pid:
         if args.home_pid not in graph.nodes:

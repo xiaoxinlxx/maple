@@ -44,7 +44,12 @@ class RopeClimber:
             import os
             tdir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__)))), "assets", "templates")
-            if os.path.isfile(os.path.join(tdir, "nameplate.png")):
+            # C-183：模板整合 —— 只维护 player_nametag.png + hat_left/right.png 三张，
+            # 与 VisionWorker 的主定位读同一套（换客户端只裁一遍）。
+            # 这里仍用 HeroLocator：它有"铭牌被遮 → 帽子兜底 + 判朝向"两件事，
+            # 爬绳贴在绳上时铭牌经常被绳/UI 遮住，正需要这条兜底。
+            if any(os.path.isfile(os.path.join(tdir, f))
+                   for f in ("player_nametag.png", "nameplate.png")):
                 from src.vision.hero_locator import HeroLocator
                 locator = HeroLocator(tdir)      # 铭牌 + 帽子(左右) 定位
             else:

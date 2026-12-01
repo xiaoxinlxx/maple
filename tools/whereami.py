@@ -27,7 +27,9 @@ from src.vision.wz_map_reader import WzMapReader
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.platform_tracker import identify_platform, world_x_from_norm
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+# 客户端根目录以 config.json 的 client_root 为准（C-183：换客户端只改一处）；
+# 这里的常量只在配置缺失时兜底。
+CLIENT_FALLBACK = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
 
 
 def main():
@@ -46,7 +48,9 @@ def main():
     rect = wm.get_client_rect()
     print(f"[窗口] {rect['width']}x{rect['height']}")
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    client_root = cfg.get("client_root") or CLIENT_FALLBACK
+    print(f"[客户端] {client_root}")
+    reader = WzMapReader(os.path.join(client_root, "Data", "Map"), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     graph = PlatformGraphBuilder.build_from_map_dict(
         reader.load_map(args.map), merge_short_platforms=True,

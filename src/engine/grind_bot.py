@@ -67,7 +67,8 @@ class Snapshot:
 class VisionWorker(threading.Thread):
     def __init__(self, window: WindowManager, locator: MinimapLocator, detector: YoloDetector,
                  tracker: MinimapTracker, yolo_every_n: int = 3, capture_fps: float = 60.0,
-                 log=print, frame_source=None, death_check_every: int = 10, graph=None):
+                 log=print, frame_source=None, death_check_every: int = 10, graph=None,
+                 hat_to_feet: float = 62.0):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -93,7 +94,9 @@ class VisionWorker(threading.Thread):
         self._death = None
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
-        self._anchor_locator = PlayerLocator(os.path.dirname(_tpl)) if os.path.isfile(_tpl) else None
+        self._anchor_locator = (
+            PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet))
+            if os.path.isfile(_tpl) else None)
         # 锚点连续性看门狗（C-166）：连续 6 次 miss 清空锚点强制全局重定位；
         # 大跳变（>260px）要求高分或连续 2 帧一致才切换，防锁到其他玩家。
         self._anchor_guard = AnchorTracker(miss_reset=6, jump_px=260.0,

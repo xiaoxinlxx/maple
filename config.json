@@ -1,9 +1,10 @@
 {
-  "client_root": "C:\\Users\\56993\\Desktop\\LXX\\BeiDou-Client",
+  "client_root": "C:\\Users\\56993\\Desktop\\LXX\\BeiDou_Shapes_v4_Release\\BeiDou-Client",
   "client_size": [
-    1366,
-    768
+    1280,
+    720
   ],
+  "player_hat_to_feet": 38,
   "input_mode": "background",
   "movement_speed_percent": 100,
   "compute_device": "auto",

@@ -31,19 +31,31 @@ class AnchorResult:
     hat_score: float = 0.0
     votes: int = 0
     peaks: int = 0          # 全局搜索时命中的候选峰数量（>1 说明同屏可能有人抢锁）
+    facing: str = ""        # C-183：命中哪张朝向帽子 → "left"/"right"/""（未用帽子时为空）
+
+
+# C-183：模板整合 —— 只用 3 张（铭牌 + 左帽 + 右帽）。
+# 原先是 player_nametag/player_hat/nameplate/player_namebar/hat_left/hat_right/... 共 9 张，
+# 分属两套定位器（PlayerLocator 与 HeroLocator），换客户端要替换两遍、还容易漏。
+# 现在两套定位器读同一套文件名，`player_hat.png` 只作旧目录兼容回落。
+HAT_FILES = ("hat_left.png", "hat_right.png", "player_hat.png")
 
 
 class PlayerLocator:
     def __init__(self, template_dir: str, min_score: float = 0.55,
-                 prev_radius: int = 420, min_votes: int = 2):
+                 prev_radius: int = 420, min_votes: int = 2,
+                 hat_to_feet: float = 62.0):
+        """hat_to_feet：帽子模板底边到脚底的像素距离（帽子兜底定位用，换模板必须标定）。"""
         self.template_dir = template_dir
         self.min_score = float(min_score)
         self.prev_radius = int(prev_radius)
         self.min_votes = max(1, int(min_votes))
+        self.hat_to_feet = float(hat_to_feet)
         self.parts: List[Tuple[str, np.ndarray, float, float]] = []  # name, gray, dx, dy
         self.nametag_size = (0, 0)
         self.feet_offset_y = 0
-        self.hat: Optional[np.ndarray] = None
+        self.hat: Optional[np.ndarray] = None            # 兼容旧字段：指向首选帽子
+        self.hats: List[Tuple[str, np.ndarray]] = []     # [(facing, gray)]，左/右朝向
         self._load()
 
     # ---------- 模板 ----------
@@ -81,15 +93,23 @@ class PlayerLocator:
                                    ((x1 + x2) / 2.0) - (w / 2.0),
                                    self.feet_offset_y - y1))
 
-        hat_path = os.path.join(self.template_dir, "player_hat.png")
-        if os.path.isfile(hat_path):
-            hat = cv2.imdecode(np.fromfile(hat_path, np.uint8), cv2.IMREAD_COLOR)
-            if hat is not None and hat.shape[0] >= 10 and hat.shape[1] >= 10:
-                self.hat = cv2.cvtColor(hat, cv2.COLOR_BGR2GRAY)
+        # C-183：左右朝向帽子都加载（取最高分那张兜底定位，同时得到朝向）。
+        # 旧目录只有 player_hat.png 时也能跑，只是拿不到朝向。
+        for fname in HAT_FILES:
+            hp = os.path.join(self.template_dir, fname)
+            if not os.path.isfile(hp):
+                continue
+            hat = cv2.imdecode(np.fromfile(hp, np.uint8), cv2.IMREAD_COLOR)
+            if hat is None or hat.shape[0] < 10 or hat.shape[1] < 10:
+                continue
+            facing = "left" if "left" in fname else ("right" if "right" in fname else "")
+            self.hats.append((facing, cv2.cvtColor(hat, cv2.COLOR_BGR2GRAY)))
+        if self.hats:
+            self.hat = self.hats[0][1]
 
     @property
     def available(self) -> bool:
-        return bool(self.parts) or self.hat is not None
+        return bool(self.parts) or bool(self.hats)
 
     # ---------- 匹配 ----------
     # 早退阈值：整块铭牌匹配到这个分数就认为命中，不再跑其余 9 个碎片
@@ -275,12 +295,24 @@ class PlayerLocator:
         """帽子兜底：**有 prev 时只搜窗口**；无 prev 时 0.5x 粗搜 + 原图精修。
 
         之前这里永远全图匹配（1366×768），一次就是几百毫秒，是"快照过期"的主因之一。
+        C-183：左右朝向帽子各试一次，取最高分；`facing` 记录是哪张命中的。
         """
-        if self.hat is None:
-            return None
-        th, tw = self.hat.shape[:2]
+        best: Optional[AnchorResult] = None
+        for facing, hat in self.hats:
+            r = self._find_hat_one(hat, gray, prev)
+            if r is None:
+                continue
+            r.facing = facing
+            if best is None or r.score > best.score:
+                best = r
+        return best
+
+    def _find_hat_one(self, hat: np.ndarray, gray: np.ndarray,
+                      prev=None) -> Optional[AnchorResult]:
+        th, tw = hat.shape[:2]
         if gray.shape[0] < th or gray.shape[1] < tw:
             return None
+        feet = th + self.hat_to_feet
 
         if prev is not None:
             R = 220
@@ -290,10 +322,10 @@ class PlayerLocator:
             gy2 = min(gray.shape[0], int(prev[1]) + R)
             if gx2 - gx1 >= tw and gy2 - gy1 >= th:
                 sub = gray[gy1:gy2, gx1:gx2]
-                res = cv2.matchTemplate(sub, self.hat, cv2.TM_CCOEFF_NORMED)
+                res = cv2.matchTemplate(sub, hat, cv2.TM_CCOEFF_NORMED)
                 _, score, _, loc = cv2.minMaxLoc(res)
                 if score >= 0.62:
-                    return AnchorResult((int(gx1 + loc[0] + tw / 2), int(gy1 + loc[1] + th + 60)),
+                    return AnchorResult((int(gx1 + loc[0] + tw / 2), int(gy1 + loc[1] + feet)),
                                         float(score), True, "hat", float(score), 1)
                 return None
 
@@ -302,7 +334,7 @@ class PlayerLocator:
         sth, stw = max(8, int(th * 0.5)), max(8, int(tw * 0.5))
         if small.shape[0] < sth or small.shape[1] < stw:
             return None
-        stpl = cv2.resize(self.hat, (stw, sth), interpolation=cv2.INTER_AREA)
+        stpl = cv2.resize(hat, (stw, sth), interpolation=cv2.INTER_AREA)
         res = cv2.matchTemplate(small, stpl, cv2.TM_CCOEFF_NORMED)
         _, score, _, loc = cv2.minMaxLoc(res)
         if score < 0.55:
@@ -313,11 +345,11 @@ class PlayerLocator:
         sub = gray[y1:y2, x1:x2]
         if sub.shape[0] < th or sub.shape[1] < tw:
             return None
-        res2 = cv2.matchTemplate(sub, self.hat, cv2.TM_CCOEFF_NORMED)
+        res2 = cv2.matchTemplate(sub, hat, cv2.TM_CCOEFF_NORMED)
         _, score2, _, loc2 = cv2.minMaxLoc(res2)
         if score2 < 0.62:
             return None
-        return AnchorResult((int(x1 + loc2[0] + tw / 2), int(y1 + loc2[1] + th + 60)),
+        return AnchorResult((int(x1 + loc2[0] + tw / 2), int(y1 + loc2[1] + feet)),
                             float(score2), True, "hat", float(score2), 1)
 
 
