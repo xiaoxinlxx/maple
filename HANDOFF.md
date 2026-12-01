@@ -193,6 +193,34 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 
 ---
 
+## 2.6 人物识别三模式（C-186 / D-134）
+
+现在人物锚点有**三条来源**，由 `config.json: player_detector_mode` 决定：
+
+| 模式 | 行为 | 何时用 |
+|---|---|---|
+| `opencv` | 只走铭牌（+帽子联合验证） | 现网模型无 `player` 类；先验收这条 |
+| `yolo` | 只取最高置信度 `player` 框底边中心 | 单独验收 YOLO 分支用 |
+| `fusion`（默认） | 铭牌 → YOLO 引导找回 → bbox 兜底 | 模型标了 `player` 之后 |
+
+**重要**：`fusion` / `yolo` 在模型不含 `player_class_names` 类别时会**自动降级为 `opencv`**，
+只打一行 `[anchor] ... 降级为 opencv 链路`，不报错、不影响怪物检测。所以现在
+（`best.onnx` 只有怪物类）默认配置实际跑的就是优化后的 opencv 链路。
+
+- 来源标识（`AnchorResult.source`，同时写进 `Snapshot.anchor_source`）：
+  `nametag_fast` / `nametag_hat` / `nametag_peak` / `nametag` / `hat` / `yolo_guided` / `yolo`。
+  `[vision] 均值/P95 ... 锚点源=nametag_fast:280,yolo:12` 每 300 帧一条，真机直接看这个。
+- 三条路径实测（1366×768，单线程）：`prev` 0.43ms / 全局 6.9ms / `guide_roi` 0.64ms；
+  全分辨率对照 20~28ms。
+- 离线验收：`python tools/test_player_detector.py`（56 项，含性能基准）。
+
+**下一步（按用户建议的顺序）**：
+1. `player_detector_mode = "opencv"` → 跑 Benchmark + 真机，确认锚点耗时与"双人同屏不抢锁"；
+2. 给 `best.onnx` 加 `player` 标注重训 → `player_detector_mode = "fusion"` → 真机验收
+   `yolo_guided` 与 `yolo` 两种来源是否真的接上了（看 `锚点源=` 里有没这两个 key）。
+
+---
+
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。

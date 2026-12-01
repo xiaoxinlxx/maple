@@ -2568,6 +2568,74 @@
 ---
 
 
+## D-134　人物识别拆成三模式（opencv / yolo / fusion），定位内核同时给"粗搜+精修+帽子联合验证"
+
+- **背景**：C-172~C-185 把性能与防抖做到了"能跑"，但人物定位一直是**单一路径**：
+  铭牌为主、帽子只在完全失败时兜底。真机跑下来三个问题：
+  1. 无 `prev` 时整幅 `matchTemplate`（1366×768）要 20~28ms，是视觉线程里最贵的一次调用；
+  2. 同屏有别的玩家时"近中心优先"会锁错人（C-166 的 `PEAK_TOL` 只是在分数同档里比距离，
+     两个铭牌分数都 1.00 时**完全没有区分度**）；
+  3. 角色被技能特效/怪物遮挡时铭牌帽子同时消失，`player_anchor` 直接断档 6 帧以上，
+     `AnchorTracker` 走 `reset_miss`，控制层被迫中断追击。
+
+- **决定 1（模式配置，默认 fusion，缺类自动降级）**：`config.json` 增
+  `player_detector_mode`(`fusion|opencv|yolo`)、`player_class_names`(`["player","hero"]`)、
+  `player_yolo_confidence`(0.50)。`VisionWorker.effective_player_mode()` 是唯一判定点：
+  模型 `names` 里找不到任一 `player_class_names` ⇒ fusion/yolo **自动降级 opencv**，
+  只打一行日志、不抛异常、不影响怪物检测。理由：现网 `best.onnx` 只有怪物类，
+  要求"先能跑再谈融合"，不能因为配置项存在就让主链路启动失败。
+
+- **决定 2（0.5x 粗搜 + 原图小 ROI 精修）**：全局搜峰 `_coarse_peaks()` 把灰度图降到 0.5x
+  做整块铭牌匹配，取 Top-K 峰后回原图在峰位 ±8px 的小窗口用**原图模板**重匹配，
+  坐标与分数都以精修结果为准（实测与全分辨率结果 **0px 差异**）。
+  有 `prev` 的快路径同样走 `_window_match()`（0.5x 粗筛 + ±8px 精修）：
+  300×360 窗口的全分辨率匹配 3.5ms → **0.43ms**。1366×768 全局 20~28ms → **6.9ms**。
+  理由：`TM_CCOEFF_NORMED` 的耗时几乎只取决于"搜索位置数 × 模板面积"，
+  降采样把两者各降 2 倍、合计 4 倍，而精修把精度损失全部补回。
+
+- **决定 3（帽子从"兜底"升为"联合验证"）**：几何关系固定为
+  `锚点 y = 帽底 y + hat_to_feet`（C-183 实机标定 38px，`_find_hat_one` 早已如此），
+  因此候选锚点头顶的预期窗口是闭式的，不需要全图搜帽子：
+  - `peaks > 1` 时对 Top-4 候选峰逐个跑**轻量**帽子匹配（窗口≈铭牌宽×帽高），
+    命中的候选在择优时 **+0.25**（远大于 `PEAK_TOL=0.06`，一定压过"近中心"）；
+  - 铭牌分数落灰区（0.55~0.80）时用帽子做**印证**：命中则 `source=nametag_hat`，
+    并用帽子中心微调 `feet_x`（偏移 ≤14px 才动，超过说明帽子不是这个人的）；
+  - 单次帽子验证 = 一个小 ROI 的 `matchTemplate`（~0.05ms），4 个候选也只有 0.2ms。
+  理由：同屏抢锁本质是"分数不可分"，必须引入**第二条独立证据**；帽子与铭牌同属角色，
+  又比铭牌更贴近头部中心，是最便宜的那条证据。
+
+- **决定 4（`guide_roi` 与 `exclusion_regions` 都只做"收窄搜索面"，不做坐标系变换）**：
+  `find(guide_roi=...)` 只在该矩形内搜铭牌/帽子（命中标 `source=yolo_guided`），
+  失败**不 return**，继续走 `prev`/全局 —— 宁可多花几毫秒也不让锚点断档；
+  `exclusion_regions` 只取 `player=True` 的矩形，在**候选阶段**就剔除（HUD 假峰进不了池子），
+  与 `YoloDetector` 的 `monster=True` 过滤各管一路，互不影响。
+
+- **决定 5（fusion 三级优先级，source 必须可读）**：
+  ① 铭牌/铭牌+帽子（`nametag_fast|nametag_hat|nametag|nametag_peak`）—— 脚底最稳，
+     不受技能特效拉框影响；
+  ② YOLO `player` 框扩边（向上 0.95h、向下 0.35h）当 `guide_roi` 找回（`yolo_guided`）；
+  ③ 都没命中且置信度 ≥ `player_yolo_confidence` ⇒ bbox 底边中心（`yolo`）兜底。
+  另外两模式：`opencv` 完全等价于 C-185 行为；`yolo` 只取最高置信度框。
+  所有来源都写进 `AnchorResult.source` + `Snapshot.anchor_source`，
+  `[vision]` 日志每 300 帧打印 `锚点源=nametag_fast:N,yolo:M`，真机可直接判"谁在供坐标"。
+
+- **影响**：`src/vision/player_locator.py`（搜索/消歧/引导/屏蔽区）、
+  `src/vision/yolo_detector.py`（`detect_split` / `player_ids` / `_excluded(regions)`）、
+  `src/engine/grind_bot.py`（`VisionWorker._locate_player` 等 6 个方法 + Snapshot 字段）、
+  `config.json`、`tools/run_grind.py`、`tools/replay_grind.py`、`tools/verify_vision_with_memory.py`。
+  新增 `tools/test_player_detector.py` 56 项；既有 51 项模板测试 + 27 项锚点测试全过
+  （`_peaks` / `_pick_peak` / `_find_hat` 签名与语义未变，老测试用 `__new__` 搭的"裸定位器"
+  靠类级默认值兜底）。
+
+- **待确认**：① 现网 ONNX 无 `player` 类别，fusion 尚未真机跑过"YOLO 引导/兜底"分支，
+  需要先标 player 再验；② `player_yolo_confidence=0.50` 与 `monster_confidence=0.35` 不同，
+  人物框更少但更准，等真机分布再定；③ `guide_roi` 扩边比例（0.95h/0.35h）按"铭牌在头顶"
+  的经验值给，人物比例差异大时要改成按 `hat_to_feet` 推算；④ 帽子消歧的 `HAT_BONUS=0.25`
+  与 `HAT_SNAP_PX=14` 需真机双人同屏场景复核；⑤ `exclusion_regions` 坐标是按 1366×768 配的，
+  换 1280×720 客户端后 `bottom_bar(y=700,h=68)` 只覆盖 20px，需要按当前分辨率重标。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

@@ -5,6 +5,12 @@
     720
   ],
   "player_hat_to_feet": 38,
+  "player_detector_mode": "fusion",
+  "player_class_names": [
+    "player",
+    "hero"
+  ],
+  "player_yolo_confidence": 0.5,
   "input_mode": "background",
   "movement_speed_percent": 100,
   "compute_device": "auto",

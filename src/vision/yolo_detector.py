@@ -1,10 +1,13 @@
-﻿"""yolo_detector.py - YOLO(ONNX) 怪物检测层（本项目自研）
+﻿"""yolo_detector.py - YOLO(ONNX) 怪物 + 人物检测层（本项目自研）
 
 职责：
   - 加载训练器产出的 `best.onnx` + `model_meta.json`
   - 单帧推理（onnxruntime，CPU 默认；可切 DML/CUDA provider）
   - 推理后按 `recognition_exclusion_regions` 丢弃 UI 误检（D-031）
   - 输出与参考包一致的 `MonsterTarget` 列表，供 CombatFSM 直接消费
+  - C-186：按 `player_class_names` 把结果**再拆一路人物候选框**（`detect_split()`），
+    用于 fusion 模式的 `guide_roi` 引导与重度遮挡时的兜底锚点。
+    人物框只经 `player=True` 的屏蔽区过滤，**不污染** `monsters` 列表。
 
 约定：
   - 输入 BGR uint8 帧（客户区 1366x768 或其它分辨率均可，内部 letterbox 到 imgsz）
@@ -44,6 +47,8 @@ class YoloDetector:
         exclusion_regions: Optional[Sequence[Dict[str, Any]]] = None,
         max_det: int = 100,
         intra_threads: int = 0,
+        player_class_names: Optional[Sequence[str]] = None,
+        player_conf: Optional[float] = None,
     ) -> None:
         import onnxruntime as ort
 
@@ -87,7 +92,32 @@ class YoloDetector:
             r for r in (exclusion_regions or [])
             if int(r.get("w", 0)) > 0 and int(r.get("h", 0)) > 0 and bool(r.get("monster", False))
         ]
+        # C-186：人物候选（只在模型真含这些类别时生效，否则 player_ids 为空 →
+        # 调用方会自动退化为纯 OpenCV 链路，不报错、不影响怪物检测）。
+        self.player_class_names = [str(n).strip().lower()
+                                   for n in (player_class_names or []) if str(n).strip()]
+        self.player_ids = self._class_ids(self.names, self.player_class_names)
+        self.player_conf = float(self.conf if player_conf is None else player_conf)
+        self.player_regions = [
+            r for r in (exclusion_regions or [])
+            if int(r.get("w", 0)) > 0 and int(r.get("h", 0)) > 0 and bool(r.get("player", False))
+        ]
         self._last_ms = 0.0
+        self._last_split = (0, 0)
+
+    # ---------- 类别 ----------
+    @staticmethod
+    def _class_ids(names: Dict[str, str], wanted: Sequence[str]) -> frozenset:
+        """把 `{"0": "monster", "1": "player"}` + `["player","hero"]` 变成 {1}。"""
+        want = {str(w).strip().lower() for w in (wanted or []) if str(w).strip()}
+        if not want:
+            return frozenset()
+        return frozenset(int(k) for k, v in (names or {}).items()
+                         if str(v).strip().lower() in want)
+
+    @property
+    def has_player_class(self) -> bool:
+        return bool(self.player_ids)
 
     # ---------- 元信息 ----------
     @staticmethod
@@ -115,25 +145,37 @@ class YoloDetector:
 
     # ---------- 推理 ----------
     def detect(self, frame: np.ndarray, run_ts: Optional[float] = None) -> List[Detection]:
+        """只返回怪物检测（向后兼容的老接口）。人物候选请用 `detect_split()`。"""
+        return self.detect_split(frame)[0]
+
+    def detect_split(self, frame: np.ndarray, run_ts: Optional[float] = None
+                     ) -> Tuple[List[Detection], List[Detection]]:
+        """一次推理，返回 `(monsters, players)`。
+
+        人物框只经 `player=True` 的屏蔽区过滤，与怪物列表完全隔离；模型不含
+        `player_class_names` 里任何类别时 `players` 恒为空列表（向后兼容）。
+        """
         if frame is None or frame.size == 0:
-            return []
+            return [], []
         t0 = time.perf_counter()
         canvas, r, lx, ty = self._letterbox(frame)
         blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True, crop=False)
         out = self.session.run(None, {self.input_name: blob})[0]
         pred = np.squeeze(out)
         if pred.ndim != 2:
-            return []
+            return [], []
         if pred.shape[0] < pred.shape[1]:
             pred = pred.T
         # 向量化后处理（逐行 Python 循环在 8400 候选下会吃掉 ~30ms）
         cls_scores = pred[:, 4:]
         cids = np.argmax(cls_scores, axis=1)
         scores_arr = cls_scores[np.arange(cls_scores.shape[0]), cids]
-        keep_mask = scores_arr >= self.conf
+        # 阈值取两者较小值：人物阈值可能比怪物低（默认同为 0.50/0.35 中较大者）
+        thr = min(self.conf, self.player_conf) if self.player_ids else self.conf
+        keep_mask = scores_arr >= thr
         if not np.any(keep_mask):
             self._last_ms = (time.perf_counter() - t0) * 1000.0
-            return []
+            return [], []
         rows = pred[keep_mask]
         scores_arr = scores_arr[keep_mask]
         cids = cids[keep_mask]
@@ -147,32 +189,44 @@ class YoloDetector:
         boxes_list = boxes.tolist()
         scores_list = scores_arr.tolist()
         dets: List[Detection] = []
-        idx = cv2.dnn.NMSBoxes(boxes_list, scores_list, self.conf, self.iou)
+        players: List[Detection] = []
+        idx = cv2.dnn.NMSBoxes(boxes_list, scores_list, thr, self.iou)
         keep = np.array(idx).flatten() if len(idx) else []
         for i in keep[: self.max_det]:
             x, y, w, h = [int(round(v)) for v in boxes_list[i]]
             if w <= 1 or h <= 1:
                 continue
-            if self._excluded(x, y, w, h):
-                continue
             cid = int(cids[i])
-            dets.append(Detection(
-                class_id=cid,
-                name=self.names.get(str(cid), f"cls{cid}"),
-                score=float(scores_list[i]),
-                bbox=(x, y, w, h),
-                center=(x + w / 2.0, y + h / 2.0),
-            ))
+            sc = float(scores_list[i])
+            name = self.names.get(str(cid), f"cls{cid}")
+            det = Detection(class_id=cid, name=name, score=sc, bbox=(x, y, w, h),
+                            center=(x + w / 2.0, y + h / 2.0))
+            if cid in self.player_ids:
+                # 人物：走 player 屏蔽区 + 独立阈值
+                if sc < self.player_conf:
+                    continue
+                if self._excluded(x, y, w, h, self.player_regions):
+                    continue
+                players.append(det)
+                continue
+            if sc < self.conf:
+                continue
+            if self._excluded(x, y, w, h, self.exclusion_regions):
+                continue
+            dets.append(det)
         self._last_ms = (time.perf_counter() - t0) * 1000.0
-        return dets
+        self._last_split = (len(dets), len(players))
+        return dets, players
 
     # ---------- UI 屏蔽 ----------
-    def _excluded(self, x: int, y: int, w: int, h: int) -> bool:
-        if not self.exclusion_regions:
+    def _excluded(self, x: int, y: int, w: int, h: int,
+                  regions: Optional[Sequence[Dict[str, Any]]] = None) -> bool:
+        regs = self.exclusion_regions if regions is None else regions
+        if not regs:
             return False
         cx, cy = x + w / 2.0, y + h / 2.0
         area = max(1, w * h)
-        for r in self.exclusion_regions:
+        for r in regs:
             rx, ry, rw, rh = int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"])
             if rx <= cx <= rx + rw and ry <= cy <= ry + rh:
                 return True
@@ -182,6 +236,11 @@ class YoloDetector:
                 if (ix2 - ix1) * (iy2 - iy1) / area >= 0.5:
                     return True
         return False
+
+    @property
+    def last_split(self) -> Tuple[int, int]:
+        """最近一次 `detect_split()` 的 (怪物数, 人物数)，供日志排查。"""
+        return self._last_split
 
     # ---------- 便于下游消费 ----------
     def detect_targets(self, frame: np.ndarray, now: Optional[float] = None) -> List[Any]:

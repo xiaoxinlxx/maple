@@ -125,10 +125,16 @@ def main():
     ap.add_argument("--home-pid", type=int, default=0,
                     help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
                          "与出生平台不同时，先用 PathFSM 走过去再巡逻")
+    ap.add_argument("--player-mode", default="",
+                    choices=("", "fusion", "opencv", "yolo"),
+                    help="人物识别模式覆盖（不填=读 config.player_detector_mode）；"
+                         "用于 A/B 对比与单路验收，C-186")
     args = ap.parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+    if args.player_mode:
+        cfg["player_detector_mode"] = args.player_mode
     log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
     grind = dict(cfg.get("grind") or {})
     if getattr(args, "grind_mode", ""):
@@ -207,8 +213,16 @@ def main():
             conf=float(cfg.get("monster_confidence", 0.35)),
             device=str(cfg.get("compute_device", "cpu")),
             exclusion_regions=cfg.get("recognition_exclusion_regions"),
+            player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+            player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
         )
         log(f"[检测] {os.path.basename(model_path)} classes={detector.names} provider={detector.provider}")
+        if detector.has_player_class:
+            log(f"[检测] 人物类别命中 → ids={sorted(detector.player_ids)} "
+                f"conf={detector.player_conf:.2f}")
+        else:
+            log(f"[检测] 模型不含人物类别 {cfg.get('player_class_names')} → "
+                f"人物识别走 opencv 链路（fusion/yolo 自动降级）")
     else:
         log("[检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻")
         detector = None
@@ -252,7 +266,13 @@ def main():
     vision = VisionWorker(wm, locator, detector, tracker,
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
                           log=log, graph=graph,
-                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0))
+                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0),
+                          player_mode=str(cfg.get("player_detector_mode", "fusion")),
+                          player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                          player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                          exclusion_regions=cfg.get("recognition_exclusion_regions"))
+    log(f"[人物] 模式={vision.player_mode}（生效={vision.effective_player_mode()}）"
+        f" 类别={vision.player_class_names} conf={vision.player_conf:.2f}")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
     if args.home_pid:
         if args.home_pid not in graph.nodes:

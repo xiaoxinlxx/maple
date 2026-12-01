@@ -29,7 +29,8 @@ from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog, LocateResult
 from src.vision.player_dot import find_player_dot
 from src.vision.yolo_detector import YoloDetector, Detection
-from src.vision.player_locator import PlayerLocator, AnchorTracker
+from src.vision.player_locator import (PlayerLocator, AnchorTracker, AnchorResult,
+                                       regions_as_rects)
 from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
@@ -56,6 +57,7 @@ class Snapshot:
     dead: bool = False                # 检测到死亡/复活弹窗
     player_anchor: Optional[tuple] = None   # 角色脚底中心（视口像素）
     anchor_score: float = 0.0
+    anchor_source: str = ""                 # C-186：nametag_fast / nametag_hat / hat / yolo ...
     hp_ratio: Optional[float] = None
     mp_ratio: Optional[float] = None
     platform_span: Optional[tuple] = None   # 脚下平台屏幕区间 (left, right, y)
@@ -68,7 +70,11 @@ class VisionWorker(threading.Thread):
     def __init__(self, window: WindowManager, locator: MinimapLocator, detector: YoloDetector,
                  tracker: MinimapTracker, yolo_every_n: int = 3, capture_fps: float = 60.0,
                  log=print, frame_source=None, death_check_every: int = 10, graph=None,
-                 hat_to_feet: float = 62.0):
+                 hat_to_feet: float = 62.0,
+                 player_mode: str = "fusion",
+                 player_class_names=None,
+                 player_conf: float = 0.50,
+                 exclusion_regions=None):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -95,8 +101,20 @@ class VisionWorker(threading.Thread):
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
         self._anchor_locator = (
-            PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet))
+            PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet),
+                          exclusion_regions=exclusion_regions)
             if os.path.isfile(_tpl) else None)
+        # C-186：人物识别三模式调度（opencv / yolo / fusion）
+        #   "fusion" 在模型不含 player 类别时自动退化到 "opencv"，不报错。
+        _m = str(player_mode or "fusion").strip().lower()
+        self.player_mode = _m if _m in ("fusion", "opencv", "yolo") else "fusion"
+        self.player_class_names = [str(n) for n in (player_class_names or ["player", "hero"])]
+        self.player_conf = float(player_conf if player_conf is not None else 0.50)
+        self._player_regions = tuple(regions_as_rects(exclusion_regions, "player"))
+        self._last_players: List[Detection] = []
+        self._last_players_ts = 0.0
+        self._anchor_src: Dict[str, int] = {}
+        self._mode_degraded_logged = False
         # 锚点连续性看门狗（C-166）：连续 6 次 miss 清空锚点强制全局重定位；
         # 大跳变（>260px）要求高分或连续 2 帧一致才切换，防锁到其他玩家。
         self._anchor_guard = AnchorTracker(miss_reset=6, jump_px=260.0,
@@ -140,6 +158,116 @@ class VisionWorker(threading.Thread):
         ts = getattr(self, "_last_frame_ts", 0.0)
         return float("inf") if not ts else (time.perf_counter() - ts)
 
+    # ---------- C-186：人物识别三模式调度 ----------
+    def effective_player_mode(self) -> str:
+        """实际生效的模式：模型不含 `player_class_names` 时 fusion/yolo 自动退化到 opencv。"""
+        if self.player_mode == "opencv":
+            return "opencv"
+        det = self.detector
+        if det is None or not bool(getattr(det, "has_player_class", False)):
+            if not self._mode_degraded_logged:
+                self._mode_degraded_logged = True
+                self.log(f"[anchor] player_detector_mode={self.player_mode} 但模型不含 "
+                         f"{self.player_class_names} 类别 → 降级为 opencv 链路"
+                         f"（怪物检测不受影响）")
+            return "opencv"
+        return self.player_mode
+
+    def _fresh_players(self, max_age: float = 0.35) -> List[Detection]:
+        """最近一次 YOLO 推理里置信度达标、且足够新鲜的人物框（按置信度降序）。"""
+        if not self._last_players:
+            return []
+        if time.perf_counter() - float(self._last_players_ts or 0.0) > max_age:
+            return []
+        out = [d for d in self._last_players
+               if float(d.score) >= self.player_conf
+               and not self._bbox_in_region(d.bbox)]
+        out.sort(key=lambda d: -float(d.score))
+        return out
+
+    def _bbox_in_region(self, bbox) -> bool:
+        """人物框是否落在 `player=True` 的 UI 屏蔽区（框中心或 ≥50% 面积）。"""
+        if not self._player_regions:
+            return False
+        x, y, w, h = bbox
+        cx, cy = x + w / 2.0, y + h / 2.0
+        area = max(1, w * h)
+        for rx, ry, rw, rh in self._player_regions:
+            if rx <= cx <= rx + rw and ry <= cy <= ry + rh:
+                return True
+            ix1, iy1 = max(x, rx), max(y, ry)
+            ix2, iy2 = min(x + w, rx + rw), min(y + h, ry + rh)
+            if ix2 > ix1 and iy2 > iy1 and (ix2 - ix1) * (iy2 - iy1) / area >= 0.5:
+                return True
+        return False
+
+    @staticmethod
+    def _expand_bbox(bbox, shape, pad_x: float = 0.45,
+                     pad_up: float = 0.95, pad_down: float = 0.35):
+        """人物框扩边成 `guide_roi`：**向上多留**（铭牌在头顶，YOLO 框通常只框住身体）。"""
+        x, y, w, h = bbox
+        H, W = shape[0], shape[1]
+        x1 = int(max(0, x - w * pad_x))
+        x2 = int(min(W, x + w * (1.0 + pad_x)))
+        y1 = int(max(0, y - h * pad_up))
+        y2 = int(min(H, y + h * (1.0 + pad_down)))
+        if x2 - x1 < 40:
+            x1 = max(0, (x + w // 2) - 20)
+            x2 = min(W, x1 + 40)
+        if y2 - y1 < 40:
+            y1 = max(0, (y + h // 2) - 20)
+            y2 = min(H, y1 + 40)
+        return (x1, y1, x2 - x1, y2 - y1)
+
+    def _yolo_anchor(self, det: Detection) -> AnchorResult:
+        """YOLO 人物框 → 锚点（bbox 底边中心，score 取检测置信度）。"""
+        x, y, w, h = det.bbox
+        return AnchorResult((int(round(x + w / 2.0)), int(round(y + h))),
+                            float(det.score), True, "yolo")
+
+    def _locate_player(self, frame, prev=None) -> AnchorResult:
+        """按 `player_detector_mode` 选择锚点来源（C-186）。
+
+        opencv : 只走铭牌 + 帽子（+ 屏蔽区 / 引导 ROI 优化）
+        yolo   : 只取最高置信度人物框底边中心
+        fusion : ① 铭牌/铭牌+帽子高分 → 直接用；
+                 ② 铭牌丢了 → 用 YOLO 框扩边当 `guide_roi` 快速找回；
+                 ③ 铭牌帽子都没命中 → YOLO 框底边中心兜底（防重度遮挡断档）
+        """
+        loc = self._anchor_locator
+        if loc is None:
+            return AnchorResult(None, 0.0, False)
+        mode = self.effective_player_mode()
+        if mode == "opencv":
+            return loc.find(frame, prev=prev)
+
+        players = self._fresh_players()
+        best = players[0] if players else None
+        if mode == "yolo":
+            return self._yolo_anchor(best) if best is not None \
+                else AnchorResult(None, 0.0, False)
+
+        # ---- fusion ----
+        ar = loc.find(frame, prev=prev)
+        if ar.matched and str(ar.source).startswith("nametag"):
+            return ar                                  # ① 铭牌（含铭牌+帽子联合）
+        if best is not None:
+            roi = self._expand_bbox(best.bbox, frame.shape)
+            guided = loc.find(frame, guide_roi=roi, guide_source="yolo_guided")
+            if guided.matched:
+                return guided                          # ② YOLO 引导找回铭牌/帽子
+            if ar.matched:
+                return ar                              # 引导失败但帽子还有位置，先用它
+            return self._yolo_anchor(best)             # ③ 兜底：bbox 底边中心
+        return ar
+
+    def anchor_source_stats(self) -> Dict[str, int]:
+        return dict(self._anchor_src)
+
+    @property
+    def last_players(self) -> List[Detection]:
+        return list(self._last_players)
+
     def stop(self):
         self._stopped.set()
 
@@ -170,6 +298,15 @@ class VisionWorker(threading.Thread):
                     _ee = getattr(self, "_scrolled_early_exit", 0)
                     if _ee:
                         extra += " 提前退窗=%d" % _ee
+                # C-186：锚点来源分布（排查"到底是谁在供坐标"）
+                _as = getattr(self, "_anchor_src", None)
+                if _as:
+                    _top = sorted(_as.items(), key=lambda kv: -kv[1])[:4]
+                    extra += "  锚点源=" + ",".join(f"{k}:{v}" for k, v in _top)
+                    self._anchor_src = {}
+                if getattr(self, "_players_seen", 0):
+                    extra += f" 人物框={self._players_seen}"
+                    self._players_seen = 0
                 self.log("[vision] 均值/P95 " + "  ".join(parts) + extra)
                 buf.clear()
 
@@ -446,16 +583,27 @@ class VisionWorker(threading.Thread):
             h, w = frame.shape[:2]
             if self.detector is not None and n % self.yolo_every_n == 0:
                 _t2 = time.perf_counter()
-                last_dets = self.detector.detect(frame)
+                # C-186：一次推理同时拿怪物 + 人物候选（人物不入 monsters 列表）
+                _mons, _pls = self.detector.detect_split(frame)
+                last_dets = _mons
+                if _pls or self._last_players:
+                    self._last_players = _pls
+                    self._last_players_ts = time.perf_counter()
+                    if _pls:
+                        self._players_seen = getattr(self, "_players_seen", 0) + len(_pls)
                 self._vision_stage("yolo", (time.perf_counter() - _t2) * 1000)
             _tb = time.perf_counter()
             hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
             self._vision_stage("bars", (time.perf_counter() - _tb) * 1000)
             anchor = self._snapshot.player_anchor
             ascore = self._snapshot.anchor_score
+            _src_now = self._snapshot.anchor_source
             if self._anchor_locator is not None and n % 4 == 1:
                 _t3 = time.perf_counter()
-                ar = self._anchor_locator.find(frame, prev=anchor)
+                ar = self._locate_player(frame, prev=anchor)
+                _src = str(getattr(ar, "source", "") or "none")
+                self._anchor_src[_src] = self._anchor_src.get(_src, 0) + 1
+                _src_now = _src if ar.matched else _src_now
                 # 防误锁 + 防跳变（C-166）：见 AnchorTracker 文档
                 anchor, ascore, _aev = self._anchor_guard.update(ar, time.perf_counter())
                 if _aev == "reset_miss":
@@ -558,6 +706,7 @@ class VisionWorker(threading.Thread):
                     dead=dead,
                     player_anchor=anchor,
                     anchor_score=ascore,
+                    anchor_source=_src_now,
                     hp_ratio=hp_ratio,
                     mp_ratio=mp_ratio,
                     platform_span=span,

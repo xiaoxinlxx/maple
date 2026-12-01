@@ -436,7 +436,8 @@ def build_pipeline(cfg: dict, map_id: int, hz: float, kalman: bool,
 
     tpl_dir = os.path.join(ROOT, "assets", "templates")
     pl = PlayerLocator(tpl_dir,
-                       hat_to_feet=float(cfg.get("player_hat_to_feet", 38) or 38))
+                       hat_to_feet=float(cfg.get("player_hat_to_feet", 38) or 38),
+                       exclusion_regions=cfg.get("recognition_exclusion_regions"))
 
     cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True,
                         max_fps=max(10.0, hz * 2.0))

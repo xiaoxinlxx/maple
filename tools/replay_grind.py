@@ -82,7 +82,9 @@ def main():
     model = (cfg.get("monster_models") or {}).get(str(args.map), "")
     model = os.path.join(ROOT, model) if model and not os.path.isabs(model) else model
     det = YoloDetector(model, imgsz=640, conf=float(cfg.get("monster_confidence", 0.35)),
-                       exclusion_regions=cfg.get("recognition_exclusion_regions")) if model else None
+                       exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                       player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                       player_conf=float(cfg.get("player_yolo_confidence", 0.50))) if model else None
     if det is None:
         raise SystemExit("没有该地图的模型")
 
@@ -90,7 +92,12 @@ def main():
     feeder = FrameFeeder(args.video, fps=15.0)
     vision = VisionWorker(None, MinimapLocator(graph), det, MinimapTracker(),
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
-                          capture_fps=30, frame_source=feeder, log=lambda m: None)
+                          capture_fps=30, frame_source=feeder, log=lambda m: None,
+                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0),
+                          player_mode=str(cfg.get("player_detector_mode", "fusion")),
+                          player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                          player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                          exclusion_regions=cfg.get("recognition_exclusion_regions"))
 
     class RecordingControl(ControlWorker):
         def _set_state(self, state, why=""):
