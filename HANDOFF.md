@@ -243,7 +243,39 @@
 .venv\Scripts\python.exe tools\test_locate_watchdog.py      # 12
 ```
 
-### 本轮验收（C-181 / C-182 / D-130）：真机第一轮 + 三处连锁 bug
+### 本轮验收（C-184 / D-132）：只读内存对账工具（**仅 tools/，不改主链路**）
+
+目的：把"视觉到底准不准"变成可量化数字 —— 内存里 `CUserLocal + 0x116C/0x1170` 是**精确脚底
+世界坐标**，拿它当 ground truth 跟视觉解算比。
+
+```powershell
+# 0) 前提：客户端窗口必须已还原（最小化 IsIconic=1 抓不到画面）
+#    并且本工具需要管理员权限（实测非管理员时 VM_READ 被拒，err=5）
+
+# 1) 先单独确认内存偏移表对得上当前客户端（5 秒）
+.venv\Scripts\python.exe tools\beidou_mem_reader.py --seconds 5 --hz 2
+#    期望：x/y 会随走位变化、map=104040000、name=你的角色名、ok=1
+
+# 2) 静止标定（角色站着别动 30s）→ 看 foot_offset_px 建议
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --duration 30 --hz 10 `
+    --out logs/mem_verify_static.jsonl
+
+# 3) 走动对账（60s）→ 看移动帧 P95 / 丢锁率 / 慢路径占比
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --duration 60 --hz 20 `
+    --out logs/mem_verify_move.jsonl
+```
+
+判读：
+- `dy` 的**中位数**（有符号）才是偏移量，目标 ≈ `-foot_offset_px`（当前 45）。绝对值那几列
+  看的是抖动幅度。
+- 报告会给出 `foot_offset_px` / `player_hat_to_feet` 建议值，**只打印不改配置**，人工确认后再改。
+- 若内存地图 ≠ `--map`，误差统计直接作废（报告会单独提示）。
+- 读不到内存（权限/保护）时视觉侧仍可用：`--no-mem` 只验视觉链路并照常写 JSONL。
+
+**边界（硬性）**：`src/vision/*` 与 `src/engine/*` 永远不 import 读内存模块；
+`tools/test_mem_verify.py` 里有扫描断言，谁违反谁测试红。
+
+### 上轮验收（C-181 / C-182 / D-130）：真机第一轮 + 三处连锁 bug
 
 **已经跑过的结果（2026-12-01，`#1` 巡逻 120s × 4 轮）**：
 

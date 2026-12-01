@@ -2494,6 +2494,44 @@
 
 ---
 
+## D-132　只读内存真值只作为 tools/ 校准工具，**禁止**进入主挂机链路
+
+- **背景**：北斗客户端带完整内存偏移表（`beidou_memory_offsets.md`），能直接读到脚底世界
+  `(x, y)`、`map_id`、朝向、怪物列表。用它做 ground truth 可以把"视觉到底准不准"从
+  "看日志猜"变成可量化对账。但一旦主链路依赖内存，纯视觉方案就失去了独立性，也会让
+  反作弊风险与客户端版本耦合一起上升。
+- **决定 1（单向依赖）**：读内存代码只允许存在于 `tools/beidou_mem_reader.py`，
+  只允许被 `tools/verify_vision_with_memory.py` 与离线测试引用。
+  `src/vision/*`、`src/engine/*`（尤其 `grind_bot.py`）**不得 import 它**；
+  `tools/test_mem_verify.py` 里有断言：扫描 `src/vision`、`src/engine` 全部 `.py`，
+  出现 `beidou_mem_reader` / `ReadProcessMemory` 即判失败。
+- **决定 2（只读到底）**：只 `OpenProcess(PROCESS_VM_READ|PROCESS_QUERY_INFORMATION)` +
+  `ReadProcessMemory` + `CloseHandle`，外加只读的 `CreateToolhelp32Snapshot`。
+  不写内存、不注入、不 `VirtualAllocEx`/`CreateRemoteThread`/`SetWindowsHookEx`（测试里
+  逐个断言这些字符串不存在）。授权掩码写死在常量里，不接受外部传入更宽的权限。
+- **决定 3（失败必须响亮）**：进程不存在、`OpenProcess` 被拒、指针为 NULL、地址越界、
+  `ReadProcessMemory` 部分拷贝，全部抛异常或写进 `errors` 列表并打印可操作建议；
+  不做"读失败就当 0"的静默兜底 —— 静默兜底会让误差统计看起来"正常"，比报错更有害。
+  本机实测 `BeiDou.exe` 返回 err=5，诊断结果是 `QUERY_LIMITED` 可开而 `VM_READ` 被拒
+  （客户端带反读取保护或以管理员运行），因此工具会明确要求"以管理员身份重跑"。
+- **决定 4（`dy` 的跳变按相对基准判定）**：`dy = vis_world_y - mem_y` 天然带有
+  `≈ -foot_offset_px` 的**固定分量**，若按需求字面用 `|dy| > 30` 判大跳变，几乎每一帧
+  都会被算成跳变（测试数据里 40 帧能报 40 次）。因此 `dx` 仍用绝对值（期望 0），
+  `dy` 改为 `|dy - median(静止 dy)| > 30`，并在报告里显式写出基准值。
+- **决定 5（只建议、不改配置）**：`foot_offset_px` 与 `player_hat_to_feet` 的建议值只打印，
+  不落盘；改配置仍由人确认。建议公式：`foot_offset_px = -median(dy)`（静止帧），
+  `player_hat_to_feet = 当前值 - median(vis_anchor_y - mem_y)`（仅 `anchor_source=hat` 帧）。
+  样本 <5 或 `|median(dy)|` 不在 15~90px（量级异常，多半是地图/基址套错）时只给提示。
+- **验证**：`tools/test_mem_verify.py` 110 项离线全绿（Ztl 编解码互逆/篡改、
+  指针链含换基址、玩家字段、怪物链表含自环、失败路径、统计、建议、JSONL 端到端、
+  隔离性）；13 个既有测试套件全绿。
+- **待确认**：① 本机 `VM_READ` 被拒，真机对账尚未跑通，需管理员权限并还原窗口；
+  ② 真实 `foot_offset_px` / `player_hat_to_feet` 尚未用真值标定过；
+  ③ `dy` 基准优先取"静止帧中位数"，静止样本 <3 时退回全体中位数（报告里用
+  `[static]` / `[all]` 标注来源）；若全程都在动，基准会偏松，看大跳变时以 `dx` 为主。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |
