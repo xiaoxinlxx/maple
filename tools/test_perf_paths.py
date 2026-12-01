@@ -328,7 +328,8 @@ def group4():
     cw._stuck_mark = None
     cw._pending_actions = []
     cw._pending_release = []
-    cw._held_dir = None
+    cw._held_dir = "right"          # C-182：必须真的按着方向才算"按着不走"
+    cw._last_attack = 0.0           # 不在攻击期
     cw._release_moves = lambda: None
     cw._key_down = lambda k: cw.driver.key_down(k)
     cw._key_up = lambda k: cw.driver.key_up(k)

@@ -263,11 +263,59 @@ def test_recover_cooldown():
         gb.time = real_time
 
 
+# ---------------- 2b) 长平台：超屏边界按端点裁剪（C-181） ----------------
+def test_long_platform():
+    """#1 世界长 2238px > 1.25 屏宽 → 旧实现整段拒绝，导致全程原地停稳。"""
+    drv = FakeDriver()
+    w = make_worker(drv)
+    # 角色在屏幕中央，平台两端都出屏：投影 [-138, 2100]
+    s = snap(683, bounds=(-138, 2100, "map"))
+    got = w._span_of(s)
+    check("长平台边界不再返回 None", got is not None, f"got={got}")
+    check("长平台裁剪为可见范围", got == (0, 1366), f"got={got}")
+    check("裁剪后仍包含角色", got is not None and got[0] <= 683 <= got[1], f"got={got}")
+    check("裁剪结果已进缓存", w._last_good_bounds == (0, 1366),
+          f"{w._last_good_bounds}")
+
+    # 只有右侧出屏（左端点在屏内 260）→ 左侧必须保留，不能被拉到 0
+    s2 = snap(683, bounds=(260, 2100, "map"))
+    got2 = w._span_of(s2)
+    check("仅右侧出屏时保留左端点", got2 == (260, 1366), f"got={got2}")
+
+    # 裁剪后巡逻应该能走（不再原地停稳）。巡逻带随机 dwell/驻留，多推几次避免抖动
+    drv.events.clear()
+    for _ in range(40):
+        w.state = "IDLE"
+        w._dwell_until = 0.0
+        w._fidget_at = 0.0
+        w._patrol_step(s)
+    moved = [e for e in drv.events if e[1] in ("left", "right")]
+    check("长平台上巡逻会移动（不再 IDLE 停稳）", bool(moved), f"events={drv.events[:6]}")
+
+    # 坏数据：宽到 4 屏以上 → 拒绝（防止别的平台的整段投影被当成脚下）
+    # 注意必须换新 worker，否则会命中上面刚写好的缓存（那是设计行为，不算拒绝）
+    w2 = make_worker(FakeDriver())
+    s3 = snap(683, bounds=(-3000, 5000, "map"))
+    check("退化宽区间（8000px）仍被拒绝", w2._span_of(s3) is None, f"{w2._span_of(s3)}")
+
+    # 裁剪后不包含角色 → 拒绝
+    w3 = make_worker(FakeDriver())
+    s4 = snap(100, bounds=(600, 2800, "map"))
+    check("裁剪后不含角色 → 拒绝", w3._span_of(s4) is None, f"{w3._span_of(s4)}")
+
+    # 恰好卡在 1.25 屏宽以内 → 原样返回，不触发裁剪
+    w4 = make_worker(FakeDriver())
+    s5 = snap(683, bounds=(100, 1700, "map"))
+    check("未超宽时原样返回", w4._span_of(s5) == (100, 1700), f"{w4._span_of(s5)}")
+
+
 def main():
     print("=" * 60)
     test_no_viewport_fallback()
     print("-" * 60)
     test_cached_bounds()
+    print("-" * 60)
+    test_long_platform()
     print("-" * 60)
     test_platform_pick()
     print("-" * 60)

@@ -208,6 +208,33 @@ def group_a():
     check("被挡计数增加", cw._turn_blocked >= 1, f"blocked={cw._turn_blocked}")
     check("施法窗内没有发出 left", "left" not in cw.driver.down, str(cw.driver.down))
 
+    print("\n[组 A-5] 攻击-追击交替：reach 不得清锁（C-182 真机回归）")
+    # 真机日志：怪群里 ATTACK/APPROACH 每秒交替十几次，旧 reach() 每次都把 side
+    # 清成 None → 下一帧按"最近怪"重新 start → 47 次换向/2min，跟没加锁一样。
+    ck = ChaseLock(ttl=1.0, budget=2.5)
+    ck.note(100.0, "right", (900.0, 400.0))
+    for i in range(6):
+        ck.reach(100.1 + i * 0.1)
+    check("连续 6 次 reach 后仍锁右侧", ck.side == "right", f"side={ck.side}")
+    check("reach 后同侧的对手方向仍被拒绝",
+          ck.note(100.8, "left", (400.0, 400.0)) == "hold")
+    check("reach 会重置预算计时", ck.expired(100.8) is False, f"since={ck.since}")
+
+    # 端到端：每 0.25s 进一次攻击盒（比攻击间隔更密），看换向是否被 TTL 压住
+    cw = _make_worker(ttl=1.0, budget=2.5)
+    _FAKE.t = 2000.0
+    for i in range(120):                      # 3s @40Hz
+        _FAKE.t += 0.025
+        cw._flush_pending_dir(_FAKE.t)
+        if i % 10 == 0:
+            cw._chase.reach(_FAKE.t)          # 模拟"进攻击盒"
+        cx = 860.0 if (i % 2 == 0) else 500.0
+        cw._approach(cx - 680.0, Snapshot(ts=_FAKE.t, locate_ok=False), _monster(cx))
+    turns = sum(1 for s in cw.logs if "[human] 换向" in s)
+    check("密集攻击下换向 ≤6 次/3s", turns <= 6, f"turns={turns}")
+    check("reach 计数确实涨了", cw._chase.stats["reach"] >= 10,
+          str(cw._chase.stats))
+
 
 # ---------------------------------------------------------------- 组 B
 def group_b():

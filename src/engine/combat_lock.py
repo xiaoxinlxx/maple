@@ -113,11 +113,18 @@ class ChaseLock:
         return False
 
     def reach(self, now: float) -> None:
-        """已进入攻击盒 → 追击完成，清锁（下一轮重新计时）。"""
+        """已进入攻击盒 → 追击完成：**保留 side**，只重置预算计时与位置基线。
+
+        C-182 真机复现：旧实现连 side 一起清掉，而 ATTACK/APPROACH 在怪群里
+        每秒交替十几次，于是每进一次攻击盒锁就被清零，下一帧 `note()` 又按
+        "当前最近怪"重新 `start` → 左右翻转 47 次/2min（和加锁之前一样）。
+        保留 side 后，同一侧连续作战不再丢锁；真要换边由 TTL(1.0s) 或
+        `abort()` 决定，不会被单次攻击重置。
+        """
         if self.side is not None:
             self.stats["reach"] += 1
-        self.side = None
-        self.pos = None
+            self.since = float(now)      # 打完这一只重新计预算，避免"刚打完就超时"
+        self.pos = None                  # 目标已到达，位置基线作废（下一帧重设）
 
     def idle_clear(self, now: float, after: Optional[float] = None) -> bool:
         """离开战斗（巡逻/回位）后清掉过期锁定，避免"锁着一个早就不存在的方向"。"""

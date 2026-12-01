@@ -112,6 +112,8 @@ class VisionWorker(threading.Thread):
         # C-177：快/慢路径一致性计数（连续 N 帧快路径已与滚动匹配一致 → 提前退出慢路径）
         self._scrolled_agree_n = 0
         self._fastslow_snapshot = None
+        # C-181：platform_span 的刷新时刻（probe 失败时保留上一帧区间，超 1.0s 才作废）
+        self._span_ts = 0.0
         # C-179：控制线程 → 视觉线程的单向"意图"通道（只写 int/float，原子）
         #   cmd_dir   +1 右 / -1 左 / 0 停
         #   climb_rope_x  当前目标绳的世界 X（非爬绳时 None）
@@ -497,7 +499,14 @@ class VisionWorker(threading.Thread):
                 _tp = time.perf_counter()
                 ps = probe_platform(frame, anchor)
                 self._vision_stage("probe", (time.perf_counter() - _tp) * 1000)
-                span = (ps.left, ps.right, ps.surface_y) if ps else None
+                if ps is not None:
+                    span = (ps.left, ps.right, ps.surface_y)
+                    self._span_ts = time.perf_counter()
+                elif self._span_ts and time.perf_counter() - self._span_ts > 1.0:
+                    # C-181：probe 偶发失败不要立刻把 span 清成 None（旧实现每 12 帧一次
+                    # 无条件覆盖，只要连续失败就永久丢区间）；角色会移动，所以最多留 1.0s。
+                    span = None
+                    self._span_ts = 0.0
             _t_mid = time.perf_counter()
             cur_pid = self._snapshot.map_platform_id
             bounds = self._snapshot.platform_bounds
@@ -631,6 +640,7 @@ class ControlWorker(threading.Thread):
         self._turn_blocked = 0            # 被施法锁/追击锁挡下的换向次数
         self._turn_block_log_at = 0.0
         self._chase_cd_skips = 0
+        self._chase_side_empty_n = 0      # C-182：锁定侧连续空帧计数（≥5 才解锁）
         pcfg = (cfg.get("patrol") or {})
         self.use_random_patrol = bool(pcfg.get("use_random", True))
         self._patrol_index = 0
@@ -1031,25 +1041,62 @@ class ControlWorker(threading.Thread):
         self._last_good_bounds = (int(left), int(right))
         self._last_good_bounds_at = time.perf_counter()
 
+    def _fit_span(self, left: int, right: int, snap: Snapshot):
+        """把超出屏幕的区间裁到可见范围（长平台专用），裁不动返回 None。
+
+        C-181 真机复现：`#1` 世界长度 2238px > 1.25 屏宽(1707)，整段投影必然过不了
+        `_bounds_sane`，于是围栏整段失效 → 全程 `[bounds] 无任何可信平台边界` → 原地
+        停稳（120s 只走了 230px，动作 94 次）。
+
+        端点落在屏幕外的那一侧用屏幕边界代替是**安全**的：相机跟随角色，屏幕边界距
+        角色恒定半个屏宽，比真实端点更远，所以不会因为裁剪而提前掉下去。
+        """
+        w = snap.frame_hw[1] if snap.frame_hw else 1366
+        if right - left <= int(w * 1.25):
+            return None                       # 本来就没超宽 → 交给调用方原样处理
+        if right - left > int(w * 4):
+            return None                       # 明显不是"脚下这一段"，是坏数据
+        l2, r2 = max(int(left), 0), min(int(right), int(w))
+        if r2 - l2 < 40:
+            return None
+        ax = int(snap.player_anchor[0]) if snap.player_anchor else None
+        if ax is not None and not (l2 - 2 <= ax <= r2 + 2):
+            return None
+        return l2, r2
+
     def _span_of(self, snap: Snapshot):
         """脚下平台屏幕区间；拿不到可信区间返回 None（调用方必须原地停稳）。
 
         取值顺序：当帧 platform_bounds → 当帧 platform_span → `_last_good_bounds`
-        → `_home_bounds`（后两者都有时效窗口，过期即作废）。**不再回退整屏宽度**。
+        → `_home_bounds`（后两者都有时效窗口，过期即作废）→ 地图边界投影。
+        **不再回退整屏宽度**（固定 [0,W] 那种），只在"地图平台确实比屏幕宽"时按
+        端点裁剪，见 `_fit_span`。
         """
+        now = time.perf_counter()
         bounds = getattr(snap, "platform_bounds", None)
         if bounds:
             left, right = int(bounds[0]), int(bounds[1])
             if self._bounds_sane(left, right, snap):
                 self._remember_bounds(left, right)
                 return left, right
+            fit = self._fit_span(left, right, snap)
+            if fit is not None:
+                self._remember_bounds(*fit)
+                if now - self._no_bounds_logged_at > 2.0:
+                    self._no_bounds_logged_at = now
+                    self.log(f"[bounds] 长平台 {right - left}px 超屏 → 裁到可见范围 "
+                             f"[{fit[0]},{fit[1]}]（原 [{left},{right}]）")
+                return fit
         span = getattr(snap, "platform_span", None)
         if span:
             left, right = int(span[0]), int(span[1])
             if self._bounds_sane(left, right, snap):
                 self._remember_bounds(left, right)
                 return left, right
-        now = time.perf_counter()
+            fit = self._fit_span(left, right, snap)
+            if fit is not None:
+                self._remember_bounds(*fit)
+                return fit
         for cand, at in ((self._last_good_bounds, self._last_good_bounds_at),
                          (self._home_bounds, self._home_bounds_at)):
             if not cand or not at:
@@ -1088,6 +1135,15 @@ class ControlWorker(threading.Thread):
                         self.log(f"[bounds] 当帧无边界 → 用 #{node.id} 地图边界投影 "
                                  f"[{left},{right}]（world_x={wx_now:.0f} anchor_x={ax:.0f}）")
                     return left, right
+                fit = self._fit_span(left, right, snap)
+                if fit is not None:
+                    self._remember_bounds(*fit)
+                    if now - self._no_bounds_logged_at > 2.0:
+                        self._no_bounds_logged_at = now
+                        self.log(f"[bounds] 当帧无边界 → #{node.id} 投影 {right - left}px 超屏 "
+                                 f"→ 裁到 [{fit[0]},{fit[1]}]"
+                                 f"（world_x={wx_now:.0f} anchor_x={ax:.0f}）")
+                    return fit
         if now - self._no_bounds_logged_at > 2.0:
             self._no_bounds_logged_at = now
             self.log("[bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）")
@@ -1360,9 +1416,31 @@ class ControlWorker(threading.Thread):
         return True
 
 
+    def _world_bounds_ok(self, snap: Snapshot) -> bool:
+        """当前平台是否有可靠的地图边界（世界坐标硬围栏可用）。
+
+        C-182 真机：屏幕围栏在长平台上会缩到 [40,982]，把屏幕右侧的怪判成"围栏外"
+        而不追 → 角色原地不动 → `[stuck]` 误判 → 下移掉到 #2 → recover。
+        有地图边界时就应该以地图为准（D-052），屏幕围栏只作兜底。
+        """
+        if self.graph is None or not getattr(snap, "locate_ok", False):
+            return False
+        fn = getattr(self, "_platform_now", None)
+        pid = fn(snap) if callable(fn) else getattr(snap, "map_platform_id", None)
+        if pid is None:
+            pid = getattr(snap, "platform_id", None)
+        if pid is None:
+            return False
+        node = (getattr(self.graph, "nodes", None) or {}).get(int(pid))
+        return node is not None and float(node.length) >= 120.0
+
     def _fence_guard(self, snap: Snapshot) -> bool:
         """角色进入虚拟围栏 → 停止攻击，先走回安全区。返回 True 表示已接管本 tick。"""
         if snap.player_anchor is None:
+            return False
+        if self._world_bounds_ok(snap):
+            # 有地图边界 → `_world_fence()` 已在上一行用世界坐标做了硬闸，
+            # 这里再叠一个屏幕围栏只会更紧、把正常巡逻判成越界。
             return False
         band = self._safe_band(snap)
         if band is None:                  # 边界不可信：不围栏、也不乱走（由巡逻停稳）
@@ -1834,6 +1912,10 @@ class ControlWorker(threading.Thread):
         D-121 的成因之一：`_approach` 只看世界坐标的 edge_guard，围栏（`_fence_guard`）
         又在本 tick 提前返回，于是"追边缘怪"能一路走出平台。这里补上闸门。
         """
+        if self._world_bounds_ok(snap):
+            # 世界边界以地图为准（D-052），屏幕 band 会误判"屏幕右侧的怪在围栏外"；
+            # 越界风险由 `_world_fence()` 与 `_edge_guard()` 在世界坐标上兜住。
+            return False
         band = self._safe_band(snap)
         if band is None:                  # 边界不可信：不追怪（交给巡逻停稳）
             return True
@@ -1923,8 +2005,13 @@ class ControlWorker(threading.Thread):
         now = time.perf_counter()
         side = "right" if dx > 0 else "left"
         _ck = getattr(self, "_chase", None)
+        _prev_side = getattr(_ck, "side", None) if _ck is not None else None
         if target is not None and _ck is not None:
             ev = _ck.note(now, side, target.center)
+            if ev == "switch" and now - getattr(self, "_chase_sw_log_at", 0.0) > 1.5:
+                self._chase_sw_log_at = now
+                self.log(f"[chase] 换边 {_prev_side}→{side}（TTL {self.chase_lock_ttl:.1f}s 已过，"
+                         f"目标 {target.name} dx={dx:.0f}px）")
             if ev == "hold":
                 # 锁定期内：沿用锁定侧，哪怕另一侧那只"看起来更近"
                 side = _ck.side or side
@@ -1963,10 +2050,20 @@ class ControlWorker(threading.Thread):
         比在 `_hold_dir()` 里硬挡更自然（角色仍朝锁定侧走，只是选的怪是锁定侧的）。
         """
         side = getattr(self._chase, "side", None) if getattr(self, "_chase", None) else None
-        if side is None or len(hits) < 2:
+        if side is None:
             return hits
         same = [m for m in hits if ((m.center[0] >= anchor_x) == (side == "right"))]
         if not same:
+            # C-182：锁定侧一个目标都没有 → 说明锁失效，但要**连续几帧**都空才放开。
+            # 检测抖动（怪被特效挡住一两帧）会瞬间走空，一帧就解锁会变成 101 次换向/2min。
+            self._chase_side_empty_n = getattr(self, "_chase_side_empty_n", 0) + 1
+            if self._chase_side_empty_n >= 5:
+                self._chase.side = None
+                self._chase.pos = None
+                self._chase_side_empty_n = 0
+            return hits
+        self._chase_side_empty_n = 0
+        if len(hits) < 2:
             return hits
         best_any = min(hits, key=lambda m: abs(m.center[0] - anchor_x))
         best_same = min(same, key=lambda m: abs(m.center[0] - anchor_x))
@@ -2022,6 +2119,16 @@ class ControlWorker(threading.Thread):
         """
         now = time.perf_counter()
         nx = snap.dot_norm[0]
+        # C-182：只在"确实按着方向"且"不在打怪"时才算卡住。
+        # 真机日志里 `[stuck] 1.2s 内黄点只移动 0.0000` 都是站桩打怪时触发的，
+        # 结果被误判成卡住 → 下移 → 掉到 #2 → recover，来回折腾。
+        if getattr(self, "_held_dir", None) is None:
+            self._stuck_mark = None
+            self._stuck_hits = 0
+            return
+        if now - float(getattr(self, "_last_attack", 0.0) or 0.0) < 0.9:
+            self._stuck_mark = (now, nx)
+            return
         mark = self._stuck_mark
         if mark is None:
             self._stuck_mark = (now, nx)
