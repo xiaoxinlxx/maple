@@ -127,6 +127,25 @@ class PlayerLocator:
     PEAK_TOL = 0.06
     PEAK_MAX = 10
 
+    # C-185：屏幕 HUD 禁区。真机实测（北斗 1280x720）：全局搜索偶尔在左下角
+    # 聊天栏 / 底部技能栏打出 0.98+ 的假峰，一旦采信就会锁死在 (119,702) 这种
+    # 位置，并且因为 prev 引导把它当"上一帧"反复命中，形成永久误锁。
+    # 名字条不可能出现在底部 HUD 条与左上小地图覆盖区，这里直接硬拒。
+    HUD_BOTTOM_RATIO = 0.86
+    HUD_MINIMAP_W = 260
+    HUD_MINIMAP_H = 215
+
+    def _hud_reject(self, x, y, shape) -> bool:
+        """锚点是否落在 HUD 禁区（底部条 / 左上小地图）。"""
+        if x is None or y is None:
+            return True
+        h = shape[0] if shape else 0
+        if h and float(y) >= h * self.HUD_BOTTOM_RATIO:
+            return True
+        if float(x) <= self.HUD_MINIMAP_W and float(y) <= self.HUD_MINIMAP_H:
+            return True
+        return False
+
     def find(self, frame: np.ndarray, prev=None, prefer_x: Optional[float] = None) -> AnchorResult:
         """定位角色脚底。
 
@@ -140,6 +159,10 @@ class PlayerLocator:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
 
         # ---- 有 prev：小窗口 + 整块铭牌早退（1 次匹配，通常 <10ms）----
+        # C-185：prev 本身落在 HUD 禁区时直接忽略它 —— 否则一旦误锁，
+        # 局部窗口会一直在禁区里"命中"，永远回不到正确位置（真机粘性误锁）。
+        if prev is not None and self._hud_reject(prev[0], prev[1], gray.shape):
+            prev = None
         if prev is not None:
             R = self.PREV_RADIUS
             gx1 = max(0, int(prev[0]) - R)
@@ -158,21 +181,32 @@ class PlayerLocator:
                         if score >= self.EARLY_EXIT_SCORE:
                             feet_x = gx1 + loc[0] + tw / 2.0 + dx
                             feet_y = gy1 + loc[1] + dy
+                            if self._hud_reject(feet_x, feet_y, gray.shape):
+                                # C-185：窗口内命中了 HUD 假峰 → 丢弃 prev 重建
+                                return self._global_search(gray, prefer_x)
                             return AnchorResult((int(feet_x), int(feet_y)), float(score),
                                                 True, "nametag_fast", 0.0, 1)
                 # 分不够 → 走完整投票（仍然只在窗口内）
                 return self._vote(gray, prev, crop=(gx1, gy1, sub))
 
-        # ---- 无 prev：全局多峰值搜索（NMS + 中心偏好），避免误锁其他玩家 ----
+        # ---- 无 prev：全局多峰值搜索（NMS + HUD 过滤 + 中心偏好）----
+        return self._global_search(gray, prefer_x)
+
+    def _global_search(self, gray: np.ndarray, prefer_x=None) -> AnchorResult:
+        """全局多峰值搜索：NMS 去重 + HUD 禁区剔除 + 中心偏好。"""
+        shape = gray.shape
         full = next((p for p in self.parts if p[0] == "full"), None)
         if full is not None:
             _n, tpl, dx, dy = full
             th, tw = tpl.shape[:2]
-            if gray.shape[0] >= th and gray.shape[1] >= tw:
+            if shape[0] >= th and shape[1] >= tw:
                 res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
                 nms = max(12, int(tw * 0.5))
                 cands = self._peaks(res, self.PEAK_THR, nms, self.PEAK_MAX)
-                pick = self._pick_peak(cands, gray.shape[1], prefer_x, tw)
+                # C-185：先剔除落在 HUD 禁区的假峰（真机上聊天栏能打到 0.98+）
+                cands = [(s, xy) for (s, xy) in cands
+                         if not self._hud_reject(xy[0] + tw / 2.0 + dx, xy[1] + dy, shape)]
+                pick = self._pick_peak(cands, shape[1], prefer_x, tw)
                 if pick is not None:
                     score, (lx, ly) = pick
                     feet_x = int(lx + tw / 2.0 + dx)
@@ -186,17 +220,28 @@ class PlayerLocator:
                     R = self.PREV_RADIUS
                     gx1 = max(0, feet_x - R)
                     gy1 = max(0, feet_y - R - 60)
-                    gx2 = min(gray.shape[1], feet_x + R)
-                    gy2 = min(gray.shape[0], feet_y + R)
+                    gx2 = min(shape[1], feet_x + R)
+                    gy2 = min(shape[0], feet_y + R)
                     if gx2 - gx1 >= 60 and gy2 - gy1 >= 60:
                         sub = gray[gy1:gy2, gx1:gx2]
                         vr = self._vote(gray, None, crop=(gx1, gy1, sub))
-                        if vr.matched:
+                        if vr.matched and not self._hud_reject(vr.anchor[0], vr.anchor[1], shape):
                             vr.peaks = len(cands)
                             return vr
-                    return AnchorResult((feet_x, feet_y), float(score), True,
-                                        "nametag_peak", 0.0, 1, len(cands))
-        return self._vote(gray, None, crop=None)
+                    if not self._hud_reject(feet_x, feet_y, shape):
+                        return AnchorResult((feet_x, feet_y), float(score), True,
+                                            "nametag_peak", 0.0, 1, len(cands))
+        # 全局没有可信峰：先做多部件投票（比单模板宽松），再退帽子；
+        # 两者都落在 HUD 禁区就如实报未匹配（上层冻结，不乱走）。
+        vr = self._vote(gray, None, crop=None)
+        if vr.matched and vr.anchor is not None \
+                and not self._hud_reject(vr.anchor[0], vr.anchor[1], shape):
+            return vr
+        hat = self._find_hat(gray, None)
+        if hat is not None and hat.anchor is not None \
+                and not self._hud_reject(hat.anchor[0], hat.anchor[1], shape):
+            return hat
+        return AnchorResult(None, 0.0, False)
 
     # ---------- 多峰值 ----------
     @staticmethod

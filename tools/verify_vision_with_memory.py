@@ -447,6 +447,128 @@ def build_pipeline(cfg: dict, map_id: int, hz: float, kalman: bool,
     }
 
 
+class OfflineMem:
+    """离线内存真值：读提权进程单独采的 JSONL，按 ts 最近邻取样本。
+
+    为什么两段式：真机实测在**管理员上下文里抓图**会偶发原生崩溃（跑 45 帧左右
+    进程直接消失、无 Python traceback）。拆成"普通权限抓视觉 + 管理员只读内存"，
+    中间只靠时间戳对齐，两边都稳，而且提权进程只做 ReadProcessMemory，权限面更小。
+    """
+
+    def __init__(self, path: str, max_gap: float = 0.30):
+        self.path = path
+        self.rows: List[dict] = []
+        self.ts: List[float] = []
+        self.max_gap = float(max_gap)
+        self.hits = 0
+        self.misses = 0
+        self._mtime = None
+        self._size = -1
+        self._reload()
+
+    def _reload(self) -> None:
+        """重读整份真值文件。
+
+        内存真值是"短段滚动"写入的（反作弊约每 5 秒清一次持有句柄的进程，单进程
+        活不过 5 秒），所以视觉侧必须一边采样一边反复重读，否则只看得到启动那一刻
+        已经落盘的那一两段。
+        """
+        rows: List[dict] = []
+        # 提权子进程的 stdout 是系统 locale 编码（cp936），日志头还混着中文提示，
+        # 这里一律容错解码：坏字节只影响那些提示行，JSON 行本身是纯 ASCII 数字。
+        with open(self.path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except Exception:        # noqa: BLE001  坏行跳过，不因此整趟失败
+                    continue
+                if r.get("ts") is None:
+                    continue
+                rows.append(r)
+        rows.sort(key=lambda r: float(r["ts"]))
+        self.rows = rows
+        self.ts = [float(r["ts"]) for r in rows]
+
+    def _check_reload(self) -> None:
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return
+        if st.st_mtime != self._mtime or st.st_size != self._size:
+            self._mtime, self._size = st.st_mtime, st.st_size
+            try:
+                self._reload()
+            except OSError:
+                pass
+
+    def read_state(self) -> dict:
+        self._check_reload()
+        return self.read_at(time.time())
+
+    def read_at(self, ts: float) -> dict:
+        """按给定墙钟时间取最近邻真值（离线重放用）。"""
+        import bisect
+
+        now = float(ts)
+        if not self.ts:
+            self.misses += 1
+            return {"mem_x": None, "mem_y": None, "mem_map_id": None,
+                    "mem_ok": False, "mem_error": "offline: 空文件", "mem_read_ms": 0.0}
+        i = bisect.bisect_left(self.ts, now)
+        cands = [j for j in (i - 1, i) if 0 <= j < len(self.ts)]
+        j = min(cands, key=lambda k: abs(self.ts[k] - now))
+        gap = abs(self.ts[j] - now)
+        if gap > self.max_gap:
+            self.misses += 1
+            return {"mem_x": None, "mem_y": None, "mem_map_id": None,
+                    "mem_ok": False,
+                    "mem_error": f"offline: 最近样本差 {gap:.2f}s > 容差 {self.max_gap:.2f}s",
+                    "mem_read_ms": 0.0}
+        self.hits += 1
+        r = dict(self.rows[j])
+        r["mem_ok"] = bool(r.get("mem_ok", True))
+        r["mem_ts"] = self.ts[j]
+        r["mem_read_ms"] = gap * 1000.0
+        return r
+
+    def close(self):
+        return None
+
+
+def replay_visual(vis_path: str, mem: "OfflineMem") -> List[dict]:
+    """把已采好的视觉 JSONL 与离线内存真值按 ts 对齐，重新算 dx/dy。"""
+    rows: List[dict] = []
+    with open(vis_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except Exception:            # noqa: BLE001
+                continue
+            if r.get("ts") is None:
+                continue
+            m = mem.read_at(float(r["ts"]))
+            r["mem_x"] = m.get("mem_x")
+            r["mem_y"] = m.get("mem_y")
+            r["mem_map_id"] = m.get("mem_map_id")
+            r["mem_ts"] = m.get("mem_ts")
+            r["mem_ok"] = bool(m.get("mem_ok"))
+            r["mem_error"] = m.get("mem_error", "")
+            if r.get("vis_world_x") is not None and r.get("mem_x") is not None:
+                r["dx"] = round(float(r["vis_world_x"]) - float(r["mem_x"]), 2)
+                r["dy"] = round(float(r["vis_world_y"]) - float(r["mem_y"]), 2)
+            else:
+                r["dx"] = None
+                r["dy"] = None
+            rows.append(r)
+    return rows
+
+
 def _read_state(reader, retries: int = 1) -> dict:
     """内存读失败时重试一次（切图瞬间常见撕裂缝），仍失败返回 ok=False 的行。"""
     if reader is None:                      # --no-mem：只验视觉链路
@@ -477,6 +599,7 @@ def sample_once(pipe: dict, reader, state: dict, args) -> dict:
         "mem_x": mem.get("mem_x"),
         "mem_y": mem.get("mem_y"),
         "mem_map_id": mem.get("mem_map_id"),
+        "mem_ts": mem.get("mem_ts"),
         "vis_world_x": None,
         "vis_world_y": None,
         "vis_anchor_x": None,
@@ -607,6 +730,14 @@ def main(argv=None) -> int:
     ap.add_argument("--no-mem", action="store_true",
                     help="诊断用：完全不读内存，只验证视觉链路与 JSONL 输出"
                          "（此时误差统计必然为空）")
+    ap.add_argument("--mem-jsonl", default=None,
+                    help="离线内存真值 JSONL（提权进程单独采），给了就不 attach 进程："
+                         "两段式对账，避开管理员上下文抓图的偶发原崩")
+    ap.add_argument("--mem-gap", type=float, default=0.30,
+                    help="离线真值最近邻容差（秒），超过则该帧按丢真值计（默认 0.30）")
+    ap.add_argument("--replay-vis", default=None,
+                    help="离线重放：对已采好的视觉 JSONL 重新对账（配合 --mem-jsonl），"
+                         "不再抓图、不再 attach 进程")
     ap.add_argument("--hwnd", type=int, default=None,
                     help="直接绑定窗口句柄（北斗窗口标题是'北斗'，默认匹配不到时用）")
     ap.add_argument("--window-process", default=None,
@@ -617,8 +748,60 @@ def main(argv=None) -> int:
 
     cfg = load_cfg()
     reader = None
+    if args.replay_vis:
+        if not args.mem_jsonl:
+            print("[失败] --replay-vis 必须同时给 --mem-jsonl（离线真值）")
+            return 2
+        try:
+            memr = OfflineMem(args.mem_jsonl, max_gap=args.mem_gap)
+        except Exception as exc:            # noqa: BLE001
+            print(f"[失败] 读离线内存真值失败：{exc}")
+            return 3
+        if not memr.ts:
+            print(f"[失败] 离线真值 {args.mem_jsonl} 没有可用样本")
+            return 3
+        print(f"[重放] 视觉 {args.replay_vis}")
+        print(f"[内存] 离线真值 {os.path.basename(args.mem_jsonl)}：{len(memr.rows)} 条，"
+              f"ts {memr.ts[0]:.1f}~{memr.ts[-1]:.1f}，最近邻容差 ±{memr.max_gap:.2f}s")
+        rows = replay_visual(args.replay_vis, memr)
+        if not rows:
+            print("[失败] 视觉 JSONL 里没有可用样本")
+            return 1
+        tot = memr.hits + memr.misses
+        print(f"[离线对齐] 命中 {memr.hits}/{tot}"
+              + (f"（{memr.hits / tot * 100:.1f}%）" if tot else ""))
+        compute_is_moving(rows)
+        summary = summarize(rows)
+        suggestions = suggest_offsets(rows, cfg)
+        report = format_report(summary, suggestions, cfg, args.out)
+        print()
+        print(report)
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        print(f"[输出] 已把带真值的样本写到 {args.out}")
+        if args.summary_out:
+            with open(args.summary_out, "w", encoding="utf-8") as fh:
+                json.dump({"summary": summary, "suggestions": suggestions},
+                          fh, ensure_ascii=False, indent=2)
+            print(f"[汇总] 已写入 {args.summary_out}")
+        return 0
+
     if args.no_mem:
         print("[内存] 已禁用（--no-mem）：本趟只验证视觉链路，不做误差对账")
+    elif args.mem_jsonl:
+        try:
+            reader = OfflineMem(args.mem_jsonl, max_gap=args.mem_gap)
+        except Exception as exc:            # noqa: BLE001
+            print(f"[失败] 读离线内存真值失败：{exc}")
+            return 3
+        if not reader.ts:
+            print(f"[失败] 离线真值 {args.mem_jsonl} 没有可用样本")
+            return 3
+        print(f"[内存] 离线真值 {os.path.basename(args.mem_jsonl)}：{len(reader.rows)} 条，"
+              f"覆改 ts {reader.ts[0]:.1f}~{reader.ts[-1]:.1f}，最近邻容差 {reader.max_gap:.2f}s")
+        print("[提示] 两段式：提权进程只读内存，本进程只抓视觉，按 ts 对齐")
     else:
         try:
             reader = BeiDouMemoryReader(args.process, pid=args.pid).attach()
@@ -701,6 +884,11 @@ def main(argv=None) -> int:
             reader.close()
 
     compute_is_moving(rows)
+    if isinstance(reader, OfflineMem):
+        tot = reader.hits + reader.misses
+        print(f"\n[离线对齐] 命中 {reader.hits}/{tot}"
+              + (f"（{reader.hits / tot * 100:.1f}%）" if tot else "")
+              + f"，容差 ±{reader.max_gap:.2f}s")
     summary = summarize(rows)
     suggestions = suggest_offsets(rows, cfg)
     report = format_report(summary, suggestions, cfg, args.out)

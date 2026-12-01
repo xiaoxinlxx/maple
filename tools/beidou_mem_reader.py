@@ -713,8 +713,10 @@ class BeiDouMemoryReader:
     # ---------- 采样（给对账脚本用）----------
     def read_state(self) -> dict:
         t0 = time.perf_counter()
+        ts = time.time()                    # 墙钟时间戳：离线两段式对账靠它对齐
         p = self.read_player()
         row = p.as_dict()
+        row["ts"] = round(ts, 3)
         row["mem_read_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
         row["mem_pid"] = self.pid
         row["mem_base"] = self.module_base

@@ -267,6 +267,64 @@ def group7_perf():
     check("全局搜索 < 120ms", glob_ms < 120.0, f"{glob_ms:.2f}ms")
 
 
+def _read_any(names):
+    for n in names:
+        img = _imread(os.path.join(TPL_DIR, n))
+        if img is not None:
+            return img
+    return None
+
+
+def group8_hud_reject():
+    """C-185：HUD 禁区过滤（真机在左下角聊天栏打出 0.98+ 假峰，导致永久误锁）。"""
+    print("\n[组 8] HUD 禁区过滤（底部聊天栏假峰 / 左上小地图）")
+    pl = PlayerLocator(TPL_DIR)
+    tpl = _read("player_nametag.png")
+    th, tw = tpl.shape[:2]
+    true_x, true_y = 600, 380
+    true_cx = true_x + tw / 2.0
+
+    # 真名字条在中央偏下，另在底部 HUD 贴一块同样的图案（同分假峰，且更靠近画面中心）
+    frame = _bg()
+    _stick(frame, tpl, true_x, true_y)
+    _stick(frame, tpl, 560, 680)
+    check("HUD 底部阈值落在禁区内", 680 >= frame.shape[0] * PlayerLocator.HUD_BOTTOM_RATIO)
+
+    ar = pl.find(frame, prev=None)
+    check("全局搜索命中真名字条（未被底部假峰抢走）", ar.matched is True,
+          f"matched={ar.matched} anchor={ar.anchor}")
+    if ar.matched:
+        check("锚点 x 正确", abs(ar.anchor[0] - (true_cx)) <= 8, str(ar.anchor))
+        check("锚点 y 在禁区内之外", ar.anchor[1] < frame.shape[0] * PlayerLocator.HUD_BOTTOM_RATIO,
+              str(ar.anchor))
+
+    # 误锁恢复：prev 被喂了 HUD 哨兵（真机实测的 119,702）
+    ar2 = pl.find(frame, prev=(119, 702))
+    check("prev 落在禁区 → 丢弃 prev 重建", ar2.matched is True and ar2.anchor is not None,
+          f"anchor={ar2.anchor}")
+    if ar2.matched and ar2.anchor:
+        check("重建后回到真名字条", abs(ar2.anchor[0] - true_cx) <= 8, str(ar2.anchor))
+
+    # 只有 HUD 假峰：宁可报未匹配，也不能把锚点交到禁区
+    only_hud = _bg(seed=11)
+    _stick(only_hud, tpl, 560, 680)
+    ar3 = pl.find(only_hud, prev=None)
+    ok3 = (ar3.matched is False) or (
+        ar3.anchor is not None
+        and ar3.anchor[1] < only_hud.shape[0] * PlayerLocator.HUD_BOTTOM_RATIO
+        and not (ar3.anchor[0] <= PlayerLocator.HUD_MINIMAP_W
+                 and ar3.anchor[1] <= PlayerLocator.HUD_MINIMAP_H))
+    check("只剩 HUD 假峰时不返回禁区锚点", ok3, f"matched={ar3.matched} anchor={ar3.anchor}")
+
+    # 左上小地图区同理
+    mini = _bg(seed=13)
+    _stick(mini, tpl, 100, 120)
+    ar4 = pl.find(mini, prev=None)
+    ok4 = (ar4.matched is False) or not (
+        ar4.anchor[0] <= PlayerLocator.HUD_MINIMAP_W and ar4.anchor[1] <= PlayerLocator.HUD_MINIMAP_H)
+    check("左上小地图区不被采信", ok4, f"matched={ar4.matched} anchor={ar4.anchor}")
+
+
 def main():
     print("=" * 66)
     group1_load()
@@ -276,6 +334,7 @@ def main():
     group5_legacy_hat()
     group6_empty()
     group7_perf()
+    group8_hud_reject()
     print("=" * 66)
     print(f"结果：PASS={PASS}  FAIL={FAIL}")
     return 0 if FAIL == 0 else 1

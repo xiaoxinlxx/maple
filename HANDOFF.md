@@ -163,6 +163,36 @@
 
 ---
 
+### 本轮验收（C-185 / D-133）：只读内存对账**必须两段式**
+
+真机限制（2026-12-01 实测，别再用单进程方案）：
+- 管理员上下文里抓图，约 **45 帧**后进程原生崩溃（无 traceback）；
+- 客户端反作弊约**每 5 秒**清一次持有游戏句柄的进程，单进程**活不过 5 秒**（第 2 段起 0.2s 内即死）。
+
+所以"读内存"和"抓视觉"拆两个进程，靠时间戳对齐：
+
+```powershell
+# 1) 终端 A（普通权限）：视觉长窗口采样 150s
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --duration 150 --hz 10 `
+    --hwnd <HWND> --no-mem --out logs\vis_live.jsonl
+
+# 2) 视觉已进采样 ~20s 后，另开管理员窗口跑 5s 真值（会弹 UAC，点"是"）
+python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，产出 logs\mem_live.jsonl
+
+# 3) 离线对齐出报告（不抓图、不 attach）
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --replay-vis logs\vis_live.jsonl `
+    --mem-jsonl logs\mem_live.jsonl --mem-gap 0.35 --out logs\verify_pair.jsonl
+```
+
+真机结论（地图 104040000，北斗 PID 18356，1280×720，静止）：
+- **世界 Y 通**：`dy` 中位 -14.5px、P95 -14.5；`world_y + 45` 与 `mem_y=215` 只差 7.5px。
+- **世界 X 该图不可用**：`world_x` 出现 `-192.1`，`minimap_score` 0.57（健康应 ≥0.78）。
+  根因见 D-133：该图小地图是**整图缩略图**（canvas 144×114 == inner 144×114），
+  不是滚动视口；换算得 -40.2 而真值 320，需 `minimap_x_offset ≈ -360`，当前 config 是 0.0。
+- **锚点 HUD 误锁已修**：不再锁到左下角 `(119,702)`；`prev` 被喂禁区坐标也能自愈回 `(609,440)`。
+
+---
+
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。
