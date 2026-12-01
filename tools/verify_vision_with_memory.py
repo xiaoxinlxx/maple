@@ -638,14 +638,17 @@ def main(argv=None) -> int:
         print(f"[内存] {args.process} PID={reader.pid} 基址=0x{reader.module_base:X}"
               + ("（模块基址未取到，按 0x400000 兜底）" if reader._base_warned else ""))
 
-        first = reader.read_state()
+        try:
+            first = reader.read_state()
+        except Exception as exc:              # 首读就炸（句柄失效/客户端切图）也不能崩
+            first = {"mem_ok": False, "mem_error": str(exc)}
         if not first.get("mem_ok"):
             print(f"[警告] 首次读内存失败：{first.get('mem_error')}")
             print("       常见原因：还没进入游戏 / 角色未加载 / 基址与当前客户端版本不符")
         else:
-            print(f"[真值] x={first['mem_x']} y={first['mem_y']} "
-                  f"map={first['mem_map_id']} lv={first['mem_level']} "
-                  f"name={first['mem_name'] or '-'}")
+            print(f"[真值] x={first.get('mem_x')} y={first.get('mem_y')} "
+                  f"map={first.get('mem_map_id')} lv={first.get('mem_level')} "
+                  f"name={first.get('mem_name') or '-'}")
             if first.get("mem_map_id") is not None and int(first["mem_map_id"]) != args.map:
                 print(f"[警告] 内存地图 {first['mem_map_id']} ≠ --map {args.map}："
                       f"小地图 canvas 会套错，误差统计无效。确认地图后重跑。")
