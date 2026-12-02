@@ -213,6 +213,12 @@ class VisionWorker(threading.Thread):
             return
         self._player_regions = tuple(regions_as_rects(
             scale_regions(raw, key[0], key[1], base), "player"))
+        if key != getattr(self, "_regions_logged", None):
+            self._regions_logged = key
+            _log = getattr(self, "log", None)
+            if callable(_log):
+                _log(f"[vision] 屏蔽区按 {key[0]}x{key[1]} 重算"
+                     f"（基准 {base[0]}x{base[1]}，防止底栏只盖住最底下一条）")
 
     def _bbox_in_region(self, bbox) -> bool:
         """人物框是否落在 `player=True` 的 UI 屏蔽区（框中心或 ≥50% 面积）。"""

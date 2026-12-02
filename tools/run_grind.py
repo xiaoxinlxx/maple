@@ -174,6 +174,15 @@ def main():
         return 2
     rect = wm.get_client_rect()
     log(f"[窗口] hwnd={hwnd} 客户区={rect['width']}x{rect['height']}")
+    # C-187：config 里的 client_size 只是记录值，以实际客户区为准；不一致要说出来，
+    # 因为屏蔽区/模板裁剪都是按分辨率标的（屏蔽区另有自动缩放兜底）。
+    _cs = cfg.get("client_size") or []
+    if len(_cs) >= 2 and (int(_cs[0]) != int(rect["width"])
+                          or int(_cs[1]) != int(rect["height"])):
+        log(f"[分辨率] config.client_size={list(_cs)[:2]} 与实际客户区 "
+            f"{rect['width']}x{rect['height']} 不一致 → 屏蔽区按 "
+            f"{cfg.get('recognition_exclusion_base_size') or [1366, 768]} 自动缩放；"
+            f"建议同步改 client_size（模板裁剪仍按实际画面复核）")
     grind.setdefault("screen_center_x", rect["width"] / 2.0)
 
     cap = __import__("src.vision.capture", fromlist=["ScreenCapture"]).ScreenCapture(
