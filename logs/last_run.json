@@ -1,13 +1,13 @@
 {
- "frames": 117,
+ "frames": 179,
  "locate_fail": 0,
- "actions": 2,
- "state": "PATROL",
+ "actions": 178,
+ "state": "FENCE",
  "dot_norm": [
-  0.9323559670781894,
-  0.7865497076023392
+  0.96875,
+  0.7850877192982456
  ],
  "targets": 0,
  "infer_ms": 0.0,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261202_091418.log"
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261202_094707.log"
 }

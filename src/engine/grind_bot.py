@@ -76,7 +76,9 @@ class VisionWorker(threading.Thread):
                  player_class_names=None,
                  player_conf: float = 0.50,
                  exclusion_regions=None,
-                 regions_base_size=None):
+                 regions_base_size=None,
+                 nametag_masked: bool = True,
+                 nametag_masked_thr: float = 0.60):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -105,7 +107,9 @@ class VisionWorker(threading.Thread):
         self._anchor_locator = (
             PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet),
                           exclusion_regions=exclusion_regions,
-                          regions_base_size=regions_base_size)
+                          regions_base_size=regions_base_size,
+                          nametag_masked=bool(nametag_masked),
+                          nametag_masked_thr=float(nametag_masked_thr))
             if os.path.isfile(_tpl) else None)
         # C-186：人物识别三模式调度（opencv / yolo / fusion）
         #   "fusion" 在模型不含 player 类别时自动退化到 "opencv"，不报错。
@@ -432,6 +436,13 @@ class VisionWorker(threading.Thread):
                     _ee = getattr(self, "_scrolled_early_exit", 0)
                     if _ee:
                         extra += " 提前退窗=%d" % _ee
+                # C-190：铭牌文字验证被自动关掉时，必须让操作者看见（否则
+                # 会以为"识别变差了"，其实是模板名与当前角色不符）
+                _al = getattr(self, "_anchor_locator", None)
+                _why = getattr(_al, "nt_disabled_reason", "") if _al is not None else ""
+                if _why and not getattr(self, "_nt_off_logged", False):
+                    self._nt_off_logged = True
+                    self.log(f"[人物] {_why}")
                 # C-186：锚点来源分布（排查"到底是谁在供坐标"）
                 _as = getattr(self, "_anchor_src", None)
                 if _as:

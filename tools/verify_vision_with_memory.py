@@ -439,7 +439,9 @@ def build_pipeline(cfg: dict, map_id: int, hz: float, kalman: bool,
     pl = PlayerLocator(tpl_dir,
                        hat_to_feet=float(cfg.get("player_hat_to_feet", 38) or 38),
                        exclusion_regions=cfg.get("recognition_exclusion_regions"),
-                       regions_base_size=cfg.get("recognition_exclusion_base_size"))
+                       regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                       nametag_masked=bool(cfg.get("player_nametag_masked", True)),
+                       nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
 
     cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True,
                         max_fps=max(10.0, hz * 2.0))

@@ -102,7 +102,9 @@ def main():
                           player_class_names=cfg.get("player_class_names") or ["player", "hero"],
                           player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
                           exclusion_regions=cfg.get("recognition_exclusion_regions"),
-                          regions_base_size=cfg.get("recognition_exclusion_base_size"))
+                          regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                          nametag_masked=bool(cfg.get("player_nametag_masked", True)),
+                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
 
     class RecordingControl(ControlWorker):
         def _set_state(self, state, why=""):

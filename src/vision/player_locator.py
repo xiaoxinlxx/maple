@@ -54,6 +54,20 @@ class AnchorResult:
 # 现在两套定位器读同一套文件名，`player_hat.png` 只作旧目录兼容回落。
 HAT_FILES = ("hat_left.png", "hat_right.png", "player_hat.png")
 
+# C-190：铭牌"文字级"验证参数（只比文字像素，背景完全不参与）。
+#   NT_TEXT_THR     模板里算"文字像素"的亮度阈值（名字条是白字黑描边）；
+#   NT_MASK_GROW    掩码膨胀核（把抗锯齿边缘一起算进去，否则 1px 错位就崩）；
+#   NT_VERIFY_SEARCH 验证时允许的对齐误差（±px，取最好的一格）；
+#   NT_MASK_THR     判定"这就是我的名字"的下限（真机实测：真名字 0.92，
+#                   随机背景 p99.9=0.17、全图最大值 0.42，中间有很宽的安全带）；
+#   NT_OFF_STREAK   连续多少帧"灰度很像但文字不符"就自动关掉验证（换角色后防瘫）。
+NT_TEXT_THR = 150
+NT_MASK_GROW = 3
+NT_VERIFY_SEARCH = 2
+NT_MASK_THR = 0.60
+NT_MIN_STD = 6.0          # 掩码内灰度标准差下限（低于此是纯色区，NCC 不可信）
+NT_OFF_STREAK = 80
+
 
 def regions_as_rects(regions, want: str = "player") -> List[Tuple[int, int, int, int]]:
     """从 `recognition_exclusion_regions` 里筛出 `want=True` 的矩形（x, y, w, h）。
@@ -87,13 +101,22 @@ class PlayerLocator:
     _raw_regions: Tuple = ()
     _regions_key: Optional[Tuple[int, int]] = None
     regions_base_size: Optional[Tuple[int, int]] = None
+    # C-190：`PlayerLocator.__new__` 手工搭的裸定位器没有走 __init__，
+    # 掩码相关字段也要有类级默认，否则 find() 里 AttributeError。
+    _nt: Optional[Dict[str, object]] = None
+    nametag_masked: bool = True
+    nametag_masked_thr: float = NT_MASK_THR
+    _nt_low_streak: int = 0
+    nt_disabled_reason: str = ""
 
     def __init__(self, template_dir: str, min_score: float = 0.55,
                  prev_radius: int = 420, min_votes: int = 2,
                  hat_to_feet: float = 62.0,
                  exclusion_regions: Optional[Sequence[dict]] = None,
                  coarse_scale: float = 0.5,
-                 regions_base_size: Optional[Sequence[int]] = None):
+                 regions_base_size: Optional[Sequence[int]] = None,
+                 nametag_masked: bool = True,
+                 nametag_masked_thr: float = NT_MASK_THR):
         """hat_to_feet：帽子模板底边到锚点（铭牌顶边）的像素距离，换模板必须标定。
 
         exclusion_regions：`recognition_exclusion_regions` 原样传入即可，
@@ -120,6 +143,15 @@ class PlayerLocator:
         self.feet_offset_y = 0
         self.hat: Optional[np.ndarray] = None            # 兼容旧字段：指向首选帽子
         self.hats: List[Tuple[str, np.ndarray]] = []     # [(facing, gray)]，左/右朝向
+        # C-190：铭牌"文字级"验证（只比文字像素，不比背景）。
+        # 背景一变（角色走过草丛/房屋，或相机追赶时背景相对角色滚动），
+        # 整块灰度相关的分数会从 0.98 掉到 0.56~0.67 —— 真机 10% 的帧就是这样
+        # 掉进 vote 分支并在 60~80px 内漂。掩码 NCC 在同样背景下仍是 0.92。
+        self.nametag_masked = bool(nametag_masked)
+        self.nametag_masked_thr = float(nametag_masked_thr)
+        self._nt: Optional[Dict[str, object]] = None      # 掩码/模板平铺（见 _build_nametag_mask）
+        self._nt_low_streak = 0                           # 连续"灰度很像但文字不符"
+        self.nt_disabled_reason = ""                      # 自动降级的说明（日志用）
         self._load()
 
     # ---------- 模板 ----------
@@ -170,6 +202,8 @@ class PlayerLocator:
             self.hats.append((facing, cv2.cvtColor(hat, cv2.COLOR_BGR2GRAY)))
         if self.hats:
             self.hat = self.hats[0][1]
+        # 铭牌文字掩码：只有 parts 里有 full 才有意义（C-190）
+        self._build_nametag_mask()
 
     @property
     def available(self) -> bool:
@@ -177,6 +211,170 @@ class PlayerLocator:
 
     def _find_part(self, name: str):
         return next((p for p in self.parts if p[0] == name), None)
+
+    # ---------- 铭牌文字级验证（C-190）----------
+    def _build_nametag_mask(self) -> None:
+        """从 `full` 模板里提取"文字像素"掩码，供 `_masked_ncc_peak()` 用。
+
+        为什么不直接比对整块：模板 69×16 里文字只占 18.6% 的像素，其余 81.4%
+        是截图时带进来的背景（真机这张是深绿草地噪点）。灰度相关会把背景一起
+        算进分母，于是"同一段文字 + 不同背景"的分数能从 0.99 掉到 0.56 ——
+        这不是失配，只是背景换了。掩码里只剩文字笔画，背景彻底不参与。
+        """
+        full = self._find_part("full")
+        if full is None:
+            return
+        _n, tpl, dx, dy = full
+        t = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY) if tpl.ndim == 3 else tpl
+        core = t >= NT_TEXT_THR
+        if int(core.sum()) < 20:            # 偏暗模板兜底：取最亮的 30%
+            core = t >= float(np.percentile(t, 70))
+        if int(core.sum()) < 12:
+            return
+        grow = cv2.dilate(core.astype(np.uint8),
+                          np.ones((NT_MASK_GROW, NT_MASK_GROW), np.uint8))
+        mask = grow.astype(bool).ravel()
+        flat = t.astype(np.float32).ravel()
+        vals = flat[mask]
+        vals = vals - float(vals.mean())
+        self._nt = {
+            "mask": mask,
+            "mask2d": grow.astype(bool),
+            "tpl": vals,
+            "tpl2d": t,
+            "tnorm": float(np.linalg.norm(vals)),
+            "shape": (int(t.shape[0]), int(t.shape[1])),
+            "dx": float(dx),
+            "dy": float(dy),
+            "coverage": float(core.mean()),
+        }
+
+    def _masked_ncc_peak(self, gray: np.ndarray, x: float, y: float,
+                         search: Optional[int] = None) -> float:
+        """在 (x, y)=模板左上角附近 ±search 内取"文字掩码 NCC"的最大值。
+
+        返回 -1.0 表示不可用（未建掩码 / 已关闭 / 越界）—— 调用方应回退到灰度分。
+        """
+        nt = self._nt
+        if nt is None or not self.nametag_masked:
+            return -1.0
+        tn = float(nt["tnorm"])
+        if tn <= 1e-6:
+            return -1.0
+        H, W = nt["shape"]
+        m = nt["mask"]
+        s = NT_VERIFY_SEARCH if search is None else max(0, int(search))
+        x0, y0 = int(round(x)) - s, int(round(y)) - s
+        gh, gw = gray.shape[:2]
+        if x0 < 0 or y0 < 0 or x0 + W + 2 * s > gw or y0 + H + 2 * s > gh:
+            # 贴屏幕边缘（真机：角色走到地图最右端时铭牌会被裁掉一截）——
+            # 退化成"只用可见部分"的单点 NCC，可见面积不足就如实放弃。
+            return self._masked_ncc_clipped(gray, int(round(x)), int(round(y)))
+        big = gray[y0:y0 + H + 2 * s, x0:x0 + W + 2 * s]
+        # 一次取出 (2s+1)² 个平移窗口，批量算 NCC —— 比 Python 循环快一个量级
+        win = np.lib.stride_tricks.sliding_window_view(big, (H, W))
+        win = win.reshape(-1, H * W)[:, m].astype(np.float32)
+        win -= win.mean(axis=1, keepdims=True)
+        num = win @ nt["tpl"]
+        den = np.linalg.norm(win, axis=1) * tn
+        v = np.divide(num, np.maximum(den, 1e-6))
+        # 纯色/低方差区域（白光柱、无纹理的草丛）NCC 会虚高 —— 真机 09:30
+        # 就在右下角白光条上打出 0.99 的假峰。要求窗口自身方差足够大：
+        # 文字笔画区域 std 通常 40~80，纯色区 <5。
+        win_sd = np.sqrt((win * win).mean(axis=1))
+        v = np.where(win_sd >= NT_MIN_STD, v, -1.0)
+        return float(v.max()) if v.size else -1.0
+
+    def _masked_ncc_clipped(self, gray: np.ndarray, x: int, y: int,
+                            search: Optional[int] = None) -> float:
+        """模板一部分在帧外时的文字 NCC —— 在 ±search 内取最好的一格。
+
+        贴边时锚点会被 `int()` 截断，差 1 列就能让笔画对不上（真机 1px 错位
+        实测 0.99→0.19），所以这里也要做对齐搜索。
+        """
+        s = NT_VERIFY_SEARCH if search is None else max(0, int(search))
+        best = -1.0
+        for dy in range(-s, s + 1):
+            for dx in range(-s, s + 1):
+                v = self._masked_ncc_clipped_at(gray, int(x) + dx, int(y) + dy)
+                if v > best:
+                    best = v
+        return best
+
+    def _masked_ncc_clipped_at(self, gray: np.ndarray, x: int, y: int) -> float:
+        """只用"看得见的那部分"算文字 NCC（单点，不做对齐搜索）。
+
+        为什么值得单独写：104040000 的地图右边界外就是屏幕右边缘，角色走到
+        平台最右端时铭牌会被裁掉一截（真机 09:30 实测整块灰度只剩 0.32，
+        连"浙CB888"都对不上，直接丢锁）。这里按可见区域裁模板与掩码，
+        要求至少 60% 的模板宽度、70% 的高度可见才认。
+        """
+        nt = self._nt
+        if nt is None:
+            return -1.0
+        H, W = nt["shape"]
+        gh, gw = gray.shape[:2]
+        vx1, vy1 = max(0, x), max(0, y)
+        vx2, vy2 = min(gw, x + W), min(gh, y + H)
+        vw, vh = vx2 - vx1, vy2 - vy1
+        if vw <= 4 or vh <= 4 or vw < W * 0.60 or vh < H * 0.70:
+            return -1.0
+        tx1, ty1 = vx1 - x, vy1 - y
+        m2 = nt["mask2d"][ty1:ty1 + vh, tx1:tx1 + vw]
+        t2 = nt["tpl2d"][ty1:ty1 + vh, tx1:tx1 + vw]
+        sel = m2.ravel()
+        if int(sel.sum()) < 12:
+            return -1.0
+        a = gray[vy1:vy2, vx1:vx2].ravel()[sel].astype(np.float32)
+        b = t2.ravel()[sel].astype(np.float32)
+        a -= a.mean()
+        b -= b.mean()
+        if float(np.sqrt((a * a).mean())) < NT_MIN_STD:   # 纯色区，NCC 会虚高
+            return -1.0
+        den = float(np.linalg.norm(a) * np.linalg.norm(b))
+        return float((a @ b) / den) if den > 1e-6 else 0.0
+
+    def _masked_at_anchor(self, gray: np.ndarray, ax: float, ay: float) -> float:
+        """锚点（= 模板左上角 + (W/2+dx, dy)）处的文字掩码分数。"""
+        nt = self._nt
+        if nt is None:
+            return -1.0
+        W = float(nt["shape"][1])
+        return self._masked_ncc_peak(gray, float(ax) - W / 2.0 - float(nt["dx"]),
+                                     float(ay) - float(nt["dy"]))
+
+    def _pick_by_masked(self, gray: np.ndarray, cands, tpl, limit: int = 3):
+        """在若干灰度候选里，按"文字掩码分"挑最像自己的那个。
+
+        这是对付"同屏别人铭牌"的正解：名字长度相近时灰度分可能都在 0.85+，
+        但只有自己的名字能过掩码验证（别人的字完全不同 → 接近 0）。
+        """
+        if self._nt is None or not self.nametag_masked:
+            return None
+        th, tw = tpl.shape[:2]
+        best = None
+        for _s, (lx, ly) in list(cands)[:max(1, int(limit))]:
+            score, (rx, ry) = self._refine(gray, tpl, lx, ly)
+            mv = self._masked_ncc_peak(gray, rx, ry)
+            if mv < 0:
+                continue
+            if best is None or mv > best[0]:
+                best = (mv, score, (rx, ry))
+        return best
+
+    def _note_masked_miss(self, gray_score: float, masked: float) -> None:
+        """换角色后"灰度一直很像、文字一直不符"→ 自动关掉掩码验证，别让识别瘫掉。"""
+        if not self.nametag_masked or masked < 0:
+            return
+        if masked < 0.30 and gray_score >= 0.90:
+            self._nt_low_streak += 1
+            if self._nt_low_streak >= NT_OFF_STREAK:
+                self.nametag_masked = False
+                self.nt_disabled_reason = (
+                    f"连续 {NT_OFF_STREAK} 帧灰度≥0.90 但文字掩码<0.30："
+                    f"模板里的名字与当前角色不符，已回退纯灰度匹配（重截 player_nametag.png 可恢复）")
+        else:
+            self._nt_low_streak = 0
 
     # ---------- 阈值 ----------
     # 早退阈值：整块铭牌（原图精修后）匹配到这个分数就认为命中，不再跑其余碎片
@@ -286,8 +484,11 @@ class PlayerLocator:
             R = self.PREV_RADIUS
             gx1 = max(0, int(prev[0]) - R)
             gy1 = max(0, int(prev[1]) - R - 60)
-            gx2 = min(gray.shape[1], int(prev[0]) + R)
-            gy2 = min(gray.shape[0], int(prev[1]) + R)
+            # C-190：窗口边界要按"模板左上角能落到的范围"算 —— prev 是模板
+            # **中心** x / **顶边** y，右边/下边只 +R 会让模板放不下（真机
+            # 贴右边缘时 prev=1100、铭牌在 1226~1295，窗口截到 1250 直接丢锁）。
+            gx2 = min(gray.shape[1], int(prev[0]) + R + self.nametag_size[0])
+            gy2 = min(gray.shape[0], int(prev[1]) + R + self.nametag_size[1])
             if gx2 - gx1 >= 60 and gy2 - gy1 >= 60:
                 sub = gray[gy1:gy2, gx1:gx2]
                 full = self._find_part("full")
@@ -296,20 +497,43 @@ class PlayerLocator:
                     th, tw = tpl.shape[:2]
                     if sub.shape[0] >= th and sub.shape[1] >= tw:
                         score, loc = self._window_match(sub, tpl)
-                        if score >= self.EARLY_EXIT_SCORE:
+                        if score >= 0.45:      # 粗筛就有戏才值得往下算（省一次掩码）
                             feet_x = gx1 + loc[0] + tw / 2.0 + dx
                             feet_y = gy1 + loc[1] + dy
                             if self._reject(feet_x, feet_y, gray.shape):
                                 # C-185：窗口内命中了禁区假峰 → 丢弃 prev 重建
                                 return self._global_search(gray, prefer_x)
-                            return AnchorResult((int(feet_x), int(feet_y)), float(score),
-                                                True, "nametag_fast", 0.0, 1)
+                            # C-190：再用"文字掩码"确认一次 —— 背景变了灰分会掉，
+                            # 但文字没变，掩码分照样 0.9+；反过来别人的铭牌灰分
+                            # 可能 0.9 而掩码分接近 0，正好把假峰挡在早退之外。
+                            mv = self._masked_at_anchor(gray, feet_x, feet_y)
+                            self._note_masked_miss(score, mv)
+                            eff = mv if mv >= 0 else float(score)
+                            if eff >= self.EARLY_EXIT_SCORE:
+                                return AnchorResult((int(feet_x), int(feet_y)), float(eff),
+                                                    True, "nametag_fast", 0.0, 1)
+                # C-190：prev 贴在屏幕右边缘时模板根本放不下（窗口被截断），
+                # 碎片投票也一定失败 —— 直接走"裁剪模板"的贴边兜底，省掉
+                # 一轮 9 个 part 的全窗口匹配（真机实测 117ms → ~5ms）。
+                if int(prev[0]) + self.nametag_size[0] > gray.shape[1] - 24:
+                    _edge0 = self._edge_search(gray)
+                    if _edge0 is not None:
+                        return _edge0
                 # 分不够 → 走完整投票（仍然只在窗口内）
                 vr = self._vote(gray, prev, crop=(gx1, gy1, sub))
                 if vr.matched and vr.anchor is not None \
                         and self._reject(vr.anchor[0], vr.anchor[1], gray.shape):
                     vr = AnchorResult(None, 0.0, False)
-                return vr
+                if vr.matched:
+                    return vr
+                # C-190：窗口内彻底没找到（角色刚走出 prev 半径 / 走到屏幕边缘
+                # 铭牌被裁）→ 落到下面的全局搜索重建，别直接返回失败。
+                # 原先这里直接 return None，上层保留旧 prev，下一帧还在同一个
+                # 窗口里空转，会连续丢锁。
+                if int(prev[0]) + self.nametag_size[0] > gray.shape[1] - 24:
+                    _edge = self._edge_search(gray)
+                    if _edge is not None:
+                        return _edge
 
         # ---- 无 prev：全局多峰值搜索（粗搜 + 精修 + 帽子消歧）----
         return self._global_search(gray, prefer_x)
@@ -403,9 +627,23 @@ class PlayerLocator:
                     score, (rx, ry) = self._refine(gray, tpl, lx, ly)
                     feet_x = int(rx + tw / 2.0 + dx)
                     feet_y = int(ry + dy)
+                    # C-190：先用文字掩码验一遍。灰分挑出来的峰可能是"别人的铭牌"
+                    # 或背景巧合；掩码分低就说明字不对，到其它候选峰里找真正像自己的。
+                    mv = self._masked_ncc_peak(gray, rx, ry)
+                    self._note_masked_miss(score, mv)
+                    eff = float(mv) if mv >= 0 else float(score)
+                    if (self._nt is not None and self.nametag_masked
+                            and eff < self.nametag_masked_thr):
+                        alt = self._pick_by_masked(
+                            gray, [c for c in cands if c[1] != (lx, ly)], tpl, limit=3)
+                        if alt is not None and alt[0] > eff:
+                            eff, score, (rx, ry) = (float(alt[0]), float(alt[1]),
+                                                    alt[2])
+                            feet_x = int(rx + tw / 2.0 + dx)
+                            feet_y = int(ry + dy)
                     if not self._reject(feet_x, feet_y, shape):
-                        if score >= self.EARLY_EXIT_SCORE:
-                            return AnchorResult((feet_x, feet_y), float(score),
+                        if eff >= self.EARLY_EXIT_SCORE:
+                            return AnchorResult((feet_x, feet_y), float(eff),
                                                 True, "nametag_fast", 0.0, 1, len(cands))
                         # 灰区（0.55~0.80）：帽子联合印证 + 用帽子中心微调 feet_x
                         hv = hats.get((lx, ly))
@@ -413,7 +651,7 @@ class PlayerLocator:
                             hv = self._hat_verify(gray, feet_x, feet_y)
                         if hv is not None:
                             return AnchorResult((self._snap_x(feet_x, hv[1]), feet_y),
-                                                float(score), True, "nametag_hat",
+                                                float(eff), True, "nametag_hat",
                                                 float(hv[0]), 1, len(cands), hv[2])
                         # 无帽子印证：以选中峰为中心做局部投票精修（±PREV_RADIUS）
                         R = self.PREV_RADIUS
@@ -427,7 +665,12 @@ class PlayerLocator:
                             if vr.matched and not self._reject(vr.anchor[0], vr.anchor[1], shape):
                                 vr.peaks = len(cands)
                                 return vr
-                        return AnchorResult((feet_x, feet_y), float(score), True,
+                        # 文字掩码都不认这张牌 → 宁可这一帧报未匹配（上层冻结/
+                        # 走帽子），也别把"别人的铭牌"当成自己锁上去。
+                        if (self._nt is not None and self.nametag_masked
+                                and eff < self.nametag_masked_thr):
+                            return AnchorResult(None, 0.0, False)
+                        return AnchorResult((feet_x, feet_y), float(eff), True,
                                             "nametag_peak", 0.0, 1, len(cands))
         # 全局没有可信峰：先做多部件投票（比单模板宽松），再退帽子；
         # 两者都落在禁区就如实报未匹配（上层冻结或切 YOLO 兜底）。
@@ -439,7 +682,66 @@ class PlayerLocator:
         if hat is not None and hat.anchor is not None \
                 and not self._reject(hat.anchor[0], hat.anchor[1], shape):
             return hat
+        # C-190：最后再试一次"角色贴屏幕边缘、铭牌被裁"的情况
+        edge = self._edge_search(gray)
+        if edge is not None:
+            return edge
         return AnchorResult(None, 0.0, False)
+
+    def _edge_search(self, gray: np.ndarray) -> Optional[AnchorResult]:
+        """铭牌被屏幕左/右边缘裁掉时的兜底：用"裁剪模板"在贴边窄条里找。
+
+        真机场景（104040000）：地图右边界就在屏幕右缘，角色走到平台最右端时
+        铭牌只剩左半截（实测整块模板灰度 0.32，连"浙CB888"都对不上）。
+        这里按 90%/80%/70%/60%/50% 五档裁掉模板右侧（或左侧），只在对应的
+        边缘窄条里匹配，并要求命中位置确实贴边，避免把裁剪模板用到画面中间。
+        """
+        nt = self._nt
+        if nt is None:
+            return None
+        H, W = nt["shape"]
+        gh, gw = gray.shape[:2]
+        tpl2d = nt["tpl2d"]
+        best = None
+        for keep in (0.9, 0.8, 0.7, 0.6, 0.5):
+            k = int(W * keep)
+            if k < 20 or k >= gw:
+                continue
+            for side in ("right", "left"):
+                if side == "right":
+                    x1 = max(0, gw - k - 40)
+                    strip = gray[:, x1:gw]
+                    if strip.shape[1] < k or strip.shape[0] < H:
+                        continue
+                    res = cv2.matchTemplate(strip, tpl2d[:, :k], cv2.TM_CCOEFF_NORMED)
+                    _, s, _, loc = cv2.minMaxLoc(res)
+                    gx = x1 + int(loc[0])
+                    edge_hit = gx + k >= gw - 8
+                else:
+                    strip = gray[:, :min(gw, k + 40)]
+                    if strip.shape[1] < k or strip.shape[0] < H:
+                        continue
+                    res = cv2.matchTemplate(strip, tpl2d[:, W - k:], cv2.TM_CCOEFF_NORMED)
+                    _, s, _, loc = cv2.minMaxLoc(res)
+                    gx = int(loc[0]) - (W - k)
+                    edge_hit = gx <= 8
+                if not edge_hit or float(s) < 0.70:
+                    continue
+                fx = int(gx + W / 2.0 + nt["dx"])
+                fy = int(loc[1] + nt["dy"])
+                if self._reject(fx, fy, gray.shape):
+                    continue
+                # 最终仍用文字掩码确认（可见部分不足 60% 时它会返回 -1，那就只信灰度）
+                mv = self._masked_at_anchor(gray, fx, fy)
+                eff = float(mv) if mv >= 0 else float(s)
+                if eff < 0.70:
+                    continue
+                if best is None or eff > best[1]:
+                    best = (AnchorResult((fx, fy), eff, True, "nametag_edge",
+                                         0.0, 1, 0), eff)
+                    if eff >= 0.92:        # 已经够好，不必再试更小的裁剪档
+                        return best[0]
+        return best[0] if best is not None else None
 
     def _search_roi(self, gray: np.ndarray, roi) -> Optional[AnchorResult]:
         """只在给定 ROI 内搜铭牌（再退帽子）。ROI 由 YOLO player 框扩边提供。"""
@@ -476,16 +778,23 @@ class PlayerLocator:
                         score, (rx, ry) = self._refine(gray, tpl, lx, ly)
                         feet = (int(rx + tw / 2.0 + dx), int(ry + dy))
                         if not self._reject(feet[0], feet[1], gray.shape):
-                            if score >= self.EARLY_EXIT_SCORE:
-                                return AnchorResult(feet, float(score), True,
+                            # C-190：ROI 里也可能是别的玩家 → 同样用文字掩码确认
+                            mv = self._masked_at_anchor(gray, feet[0], feet[1])
+                            self._note_masked_miss(score, mv)
+                            eff = float(mv) if mv >= 0 else float(score)
+                            if eff >= self.EARLY_EXIT_SCORE:
+                                return AnchorResult(feet, float(eff), True,
                                                     "nametag_fast", 0.0, 1, len(cands))
+                            if (self._nt is not None and self.nametag_masked
+                                    and eff < self.nametag_masked_thr):
+                                return None        # 字不对：让上层回落到 prev / 全局
                             hv = self._hat_verify(gray, feet[0], feet[1]) \
                                 if getattr(self, "hats", ()) else None
                             if hv is not None:
                                 return AnchorResult((self._snap_x(feet[0], hv[1]), feet[1]),
-                                                    float(score), True, "nametag_hat",
+                                                    float(eff), True, "nametag_hat",
                                                     float(hv[0]), 1, len(cands), hv[2])
-                            return AnchorResult(feet, float(score), True,
+                            return AnchorResult(feet, float(eff), True,
                                                 "nametag_peak", 0.0, 1, len(cands))
         # ROI 内没有铭牌 → 帽子（同样只在 ROI 内搜）
         hr = self._find_hat(sub, None)
@@ -606,6 +915,8 @@ class PlayerLocator:
     def _vote(self, gray: np.ndarray, prev, crop=None) -> AnchorResult:
         """完整多部件投票（无早退）。crop=(gx1, gy1, sub) 时只在窗口内搜。"""
         votes: List[Tuple[float, float, float]] = []
+        full_rejected = False
+        full_vote: Optional[Tuple[float, float, float]] = None
         pad_left = pad_top = 0
         src = gray
         if crop is not None:
@@ -629,10 +940,29 @@ class PlayerLocator:
             else:
                 _, score, _, loc = cv2.minMaxLoc(res)
                 loc = (loc[0] + pad_left, loc[1] + pad_top)
-            if score < self.min_score:
+            # C-190：整块铭牌先用"文字掩码"打分 —— 背景换了不该降分，
+            # 别人的名字才该降分。**必须排在灰度分门槛之前**：真机贴边时
+            # 整块灰度只有 0.287，若先按 0.55 拦掉，就永远走不到文字验证，
+            # 锚点只能靠碎片凑（比真值偏 18px）。其它碎片保持灰度分。
+            eff = float(score)
+            if name == "full" and self._nt is not None and self.nametag_masked:
+                mv = self._masked_ncc_peak(gray, loc[0], loc[1])
+                if mv >= 0:
+                    self._note_masked_miss(score, mv)
+                    eff = float(mv)
+                    if eff < self.nametag_masked_thr:
+                        full_rejected = True
+            if eff < self.min_score:
                 continue
-            votes.append((loc[0] + tw / 2.0 + dx, loc[1] + dy, float(score)))
+            _vx, _vy = loc[0] + tw / 2.0 + dx, loc[1] + dy
+            votes.append((_vx, _vy, eff))
+            if name == "full" and not full_rejected:
+                full_vote = (_vx, _vy, eff)
 
+        self.last_vote_debug = {"full_rejected": bool(full_rejected),
+                               "full": full_vote, "n": len(votes)}
+        if full_rejected and votes:
+            votes = []
         if not votes:
             hat = self._find_hat(gray, prev)
             if hat is not None:
@@ -647,6 +977,12 @@ class PlayerLocator:
         xs = [v[0] for v in cluster]
         ys = [v[1] for v in cluster]
         score = max(v[2] for v in cluster)
+        # C-190：整块铭牌可信时**以它为准**，碎片只贡献"票数"。
+        # 原先对所有碎片取中位数，碎片各自的定位误差会把锚点拉偏
+        # （真机 09:30：整块给 1260、左右半给 1242，中位数变成 1242，差 18px）。
+        if full_vote is not None and full_vote[2] >= self.nametag_masked_thr:
+            return AnchorResult((int(full_vote[0]), int(full_vote[1])),
+                                float(full_vote[2]), True, "nametag", 0.0, len(cluster))
         return AnchorResult((int(np.median(xs)), int(np.median(ys))), float(score),
                             True, "nametag", 0.0, len(cluster))
 

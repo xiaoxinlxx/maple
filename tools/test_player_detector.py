@@ -10,7 +10,8 @@
   E. fusion：重度遮挡（铭牌帽子全无）→ 退化为 YOLO bbox 底边中心（source=yolo）；
   F. 三模式切换 + 模型无 player 类别时的向后兼容（自动退化 opencv，不报错）；
   G. `player=True` 的 UI 屏蔽区过滤（PlayerLocator 与 YoloDetector 两侧）；
-  H. 性能基准：1366x768 下有 prev / 无 prev 全局 / 带 guide_roi 三条路径平均耗时。
+  H. 性能基准：1366x768 下有 prev / 无 prev 全局 / 带 guide_roi 三条路径平均耗时；
+  I. 铭牌文字掩码验证（C-190）：同文字换背景不掉分、别人的名字被挡、换号自动降级。
 
 全部用合成图 + 假检测器驱动，不 sleep、不连游戏、不加载 ONNX。
 
@@ -71,6 +72,12 @@ def _bare(tpl, hats=(), hat_to_feet=38.0, regions=()):
     loc.hat_to_feet = float(hat_to_feet)
     loc.exclusion_regions = tuple(regions)
     loc.coarse_scale = 0.5
+    loc.nametag_masked = True          # C-190：裸定位器也要建文字掩码
+    loc.nametag_masked_thr = 0.60
+    loc._nt = None
+    loc._nt_low_streak = 0
+    loc.nt_disabled_reason = ""
+    loc._build_nametag_mask()
     return loc
 
 
@@ -96,6 +103,32 @@ class _FakeDetector:
 
     def detect_split(self, frame, run_ts=None):
         return self.split
+
+
+class _StubLocator:
+    """只记录调用顺序、按预设返回的假定位器 —— 专测 VisionWorker 的调度顺序。
+
+    C-190 之后 `find(prev=...)` 在窗口失配时会自己落到全局重建，真实定位器
+    很难再构造"全局也找不到"的画面，所以调度逻辑改用桩来验证。
+    """
+
+    available = True
+
+    def __init__(self, by_call=None):
+        self.by_call = dict(by_call or {})
+        self.calls = []
+
+    def find(self, frame, prev=None, prefer_x=None, guide_roi=None,
+             guide_source=None):
+        kind = ("guide" if guide_roi is not None
+                else ("prev" if prev is not None else "global"))
+        self.calls.append(kind)
+        r = self.by_call.get(kind)
+        if r is None:
+            return AnchorResult(None, 0.0, False)
+        if guide_source and kind == "guide":
+            r.source = guide_source
+        return r
 
 
 def _worker(locator, det, mode="fusion"):
@@ -237,22 +270,33 @@ def group_d_fusion_guide(tpl):
     loc = _bare(tpl)
     # prev 远离真名字条（模拟丢锁后 prev 已经不可信）
     ar0 = loc.find(f, prev=(90, 400))
-    check("opencv 单路用失效 prev 确实找不到", not ar0.matched, ar0.source)
+    # C-190：窗口失配不再直接返回失败，而是落到全局重建 —— 这条以前会一直丢锁
+    check("opencv 单路：prev 失效 → 全局重建仍能找回", ar0.matched,
+          f"{ar0.source} {ar0.anchor}")
 
     det = _FakeDetector()
-    v = _worker(loc, det, mode="fusion")
+    stub = _StubLocator({"prev": AnchorResult(None, 0.0, False),
+                         "guide": AnchorResult((nx + tw // 2, ny + th), 0.95, True,
+                                               "nametag_fast")})
+    v = _worker(stub, det, mode="fusion")
     v._last_players = _players((nx - 20, ny, tw + 40, 140), score=0.88)
     v._last_players_ts = time.perf_counter()
     ar = v._locate_player(f, prev=(90, 400))
+    check("fusion：prev 丢失 → 依次走 prev/guide 两条路", stub.calls == ["prev", "guide"],
+          str(stub.calls))
     check("fusion 由 YOLO 引导找回铭牌", ar.matched and ar.source == "yolo_guided", ar.source)
     check("引导锚点 = 铭牌中心", abs(ar.anchor[0] - (nx + tw // 2)) <= 2, str(ar.anchor))
 
-    # 引导 ROI 覆盖不到 → 不应把结果锁死在引导框里
-    v._last_players = _players((10, 10, 60, 60), score=0.88)
-    v._last_players_ts = time.perf_counter()
-    ar2 = v._locate_player(f, prev=(90, 400))
-    check("引导框没用时不会返回引导框内的假坐标",
-          (not ar2.matched) or ar2.source != "yolo_guided", f"{ar2.source} {ar2.anchor}")
+    # 引导 ROI 里也没找到 → 不该把结果锁死在引导框内的假坐标
+    stub2 = _StubLocator({"prev": AnchorResult(None, 0.0, False),
+                          "guide": AnchorResult(None, 0.0, False)})
+    v2 = _worker(stub2, det, mode="fusion")
+    v2._last_players = _players((10, 10, 60, 60), score=0.88)
+    v2._last_players_ts = time.perf_counter()
+    ar2 = v2._locate_player(f, prev=(90, 400))
+    check("引导也没找到时退回 YOLO bbox 底边中心",
+          ar2.source == "yolo" and abs(ar2.anchor[0] - 40) <= 2,
+          f"{ar2.source} {ar2.anchor}")
 
     # 引导 ROI 的扩边方向：向上留得比向下多（铭牌在头顶）
     x, y, w, h = 500, 400, 100, 120
@@ -457,6 +501,144 @@ def group_h_benchmark(tpl):
           f"{full_ms:.1f}ms / {glob_ms:.1f}ms")
 
 
+# ---------------------------------------------------------------- I
+def group_i_masked_nametag(tpl):
+    """C-190：铭牌"文字级"验证 —— 背景换了不掉分，别人的名字才掉分。
+
+    真机现象：62s 采样里 10% 的帧 `anchor_score` 掉到 0.65~0.73、anchor_x 在
+    60~80px 内漂，而小地图链路恒 1.0。原因是模板 69x16 里文字只占 18.6%，
+    其余是截图带进来的草地背景 —— 灰度相关把背景算进分母，背景一换分数就崩。
+    """
+    print("\n[I] 铭牌文字掩码验证（背景无关 / 名字敏感）")
+    th, tw = tpl.shape
+    loc = _bare(tpl)
+    check("掩码已建立", loc._nt is not None)
+    if loc._nt is None:
+        return
+    cov = float(loc._nt["coverage"])
+    check("文字像素占比在合理区间（0.10~0.60）", 0.10 <= cov <= 0.60, f"{cov:.1%}")
+    check("掩码形状与模板一致", tuple(loc._nt["shape"]) == (th, tw), str(loc._nt["shape"]))
+
+    # ---- 1) 同一段文字 + 不同背景：掩码分该稳，灰度分该掉 ----
+    rng = np.random.default_rng(31)
+    mask = loc._nt["mask"].reshape(th, tw)
+    bgs = {
+        "草地噪声": np.clip(60 + rng.normal(0, 22, (th, tw)), 0, 255).astype(np.uint8),
+        "亮天空": np.clip(205 + rng.normal(0, 12, (th, tw)), 0, 255).astype(np.uint8),
+        "深色阴影": np.clip(25 + rng.normal(0, 8, (th, tw)), 0, 255).astype(np.uint8),
+        "强纹理": np.tile(np.array([[30, 200], [200, 30]], np.uint8), (th // 2 + 1, tw // 2 + 1))[:th, :tw],
+    }
+    masked_scores, gray_scores = [], []
+    for label, bg in bgs.items():
+        canvas = bg.copy()
+        canvas[mask] = tpl[mask]           # 同一角色名，贴到不同背景
+        m_ = loc._masked_ncc_peak(canvas, 0, 0, search=0)
+        g_ = float(cv2.minMaxLoc(cv2.matchTemplate(canvas, tpl, cv2.TM_CCOEFF_NORMED))[1])
+        masked_scores.append(m_)
+        gray_scores.append(g_)
+        print(f"      {label:<8} 掩码={m_:.3f}  灰度={g_:.3f}")
+    check("换背景后掩码分仍 ≥0.95", min(masked_scores) >= 0.95,
+          f"min={min(masked_scores):.3f}")
+    check("换背景后灰度分明显更低（说明背景确实在拖后腿）",
+          max(gray_scores) - min(gray_scores) > 0.15,
+          f"灰度跨度={max(gray_scores) - min(gray_scores):.3f}")
+    check("掩码分跨度远小于灰度分跨度",
+          (max(masked_scores) - min(masked_scores)) < (max(gray_scores) - min(gray_scores)) / 3.0)
+
+    # ---- 2) 不同文字（镜像字形）应该被挡下 ----
+    other = cv2.flip(tpl, 1)
+    canvas = bgs["草地噪声"].copy()
+    canvas[mask] = other[mask]
+    m_other = loc._masked_ncc_peak(canvas, 0, 0, search=0)
+    g_other = float(cv2.minMaxLoc(cv2.matchTemplate(canvas, tpl, cv2.TM_CCOEFF_NORMED))[1])
+    print(f"      别人的名字  掩码={m_other:.3f}  灰度={g_other:.3f}")
+    check("别人的名字掩码分 <0.30", m_other < 0.30, f"{m_other:.3f}")
+    check("别人的名字掩码分远低于阈值 0.60", m_other < 0.60, f"{m_other:.3f}")
+
+    # ---- 3) 背景剧变时，find() 仍走 fast 且位置不漂 ----
+    big1 = _bg(720, 1280, seed=61, mean=120, sigma=8)
+    big2 = _bg(720, 1280, seed=62, mean=70, sigma=26)
+    # 第二帧背景完全不同（模拟角色走进草丛/房屋前），但文字位置只挪 3px
+    nx, ny = 620, 380
+    for big, dx in ((big1, 0), (big2, 3)):
+        big[ny:ny + th, nx + dx:nx + dx + tw] = tpl
+    r1 = loc.find(big1, prev=None)
+    r2 = loc.find(big2, prev=r1.anchor)
+    print(f"      背景剧变前 {r1.source:<13} anchor={r1.anchor} score={r1.score:.3f}")
+    print(f"      背景剧变后 {r2.source:<13} anchor={r2.anchor} score={r2.score:.3f}")
+    check("背景剧变后仍命中", r2.matched)
+    check("背景剧变后仍走 fast 快路径", r2.source == "nametag_fast", r2.source)
+    check("背景剧变后位置不漂（≤2px）",
+          r2.anchor is not None and abs(r2.anchor[0] - (nx + 3 + tw // 2)) <= 2,
+          str(r2.anchor))
+    check("背景剧变后分数仍 ≥0.80（灰度分此时更低）", r2.score >= 0.80, f"{r2.score:.3f}")
+    g2 = float(cv2.minMaxLoc(cv2.matchTemplate(
+        big2[ny - 8:ny + th + 8, nx - 8:nx + tw + 8], tpl, cv2.TM_CCOEFF_NORMED))[1])
+    print(f"      同一帧的灰度分 {g2:.3f}（掩码 {r2.score:.3f}）")
+
+    # ---- 4) 开关关闭 → 完全回退灰度口径 ----
+    loc_off = _bare(tpl)
+    loc_off.nametag_masked = False
+    f = _bg(720, 1280, seed=63, mean=120, sigma=6)
+    f[400:400 + th, 500:500 + tw] = tpl
+    r_off = loc_off.find(f, prev=None)
+    check("关闭掩码后仍能命中", r_off.matched)
+    check("关闭掩码后掩码验证直接失效（返回 -1）",
+          loc_off._masked_ncc_peak(f, 500, 400) == -1.0,
+          str(loc_off._masked_ncc_peak(f, 500, 400)))
+
+    # ---- 5) 换角色：连续"灰度很像但文字不符" → 自动降级 ----
+    loc_swap = _bare(tpl)
+    loc_swap._nt_low_streak = 0
+    for _ in range(80):
+        loc_swap._note_masked_miss(0.95, 0.10)
+    check("连续 80 帧文字不符 → 自动关闭掩码验证", loc_swap.nametag_masked is False)
+    check("降级原因写清楚了", "重截" in loc_swap.nt_disabled_reason,
+          loc_swap.nt_disabled_reason[:40])
+    loc_ok = _bare(tpl)
+    for _ in range(80):
+        loc_ok._note_masked_miss(0.95, 0.92)
+    check("文字一直相符时不会误降级", loc_ok.nametag_masked is True)
+
+    # ---- 6) 贴屏幕边缘：铭牌被裁时用"可见部分"兜底（C-190）----
+    f_edge = _bg(720, 1280, seed=65)
+    vis = int(tw * 0.70)
+    f_edge[400:400 + th, 1280 - vis:1280] = tpl[:, :vis]
+    r_edge = loc.find(f_edge, prev=None)
+    print(f"      贴右边缘(露出70%) {r_edge.source:<13} anchor={r_edge.anchor} score={r_edge.score:.3f}")
+    check("贴右边缘 → 走 nametag_edge 兜底",
+          r_edge.matched and r_edge.source == "nametag_edge", r_edge.source)
+    check("贴边锚点按完整模板算（含被裁掉的右半）",
+          r_edge.anchor is not None and abs(r_edge.anchor[0] - (1280 - vis + tw // 2)) <= 3,
+          str(r_edge.anchor))
+
+    f_edge_l = _bg(720, 1280, seed=66)
+    f_edge_l[400:400 + th, 0:vis] = tpl[:, tw - vis:]
+    r_el = loc.find(f_edge_l, prev=None)
+    check("贴左边缘同样能兜底",
+          r_el.matched and r_el.source == "nametag_edge", f"{r_el.source} {r_el.anchor}")
+
+    # 只露出 40% 时不硬凑（宁可报未匹配，也别给个错坐标）
+    f_thin = _bg(720, 1280, seed=67)
+    thin = int(tw * 0.40)
+    f_thin[400:400 + th, 1280 - thin:1280] = tpl[:, :thin]
+    r_thin = loc.find(f_thin, prev=None)
+    check("只露 40% → 不硬凑", not r_thin.matched, f"{r_thin.source} {r_thin.anchor}")
+
+    # ---- 7) 掩码验证的额外开销 ----
+    f2 = _bg(720, 1280, seed=64)
+    f2[400:400 + th, 500:500 + tw] = tpl
+    loc_b = _bare(tpl)
+    for _ in range(5):
+        loc_b._masked_at_anchor(f2, 500 + tw // 2, 400)
+    t0 = time.perf_counter()
+    for _ in range(60):
+        loc_b._masked_at_anchor(f2, 500 + tw // 2, 400)
+    ms = (time.perf_counter() - t0) / 60 * 1000
+    print(f"      单次掩码验证     : {ms:6.3f} ms")
+    check("单次掩码验证 ≤0.50ms", ms <= 0.50, f"{ms:.3f}ms")
+
+
 def main():
     print("=" * 70)
     print("人物识别三模式（opencv / yolo / fusion）离屏回归  C-186")
@@ -480,6 +662,7 @@ def main():
     group_f_modes(tpl)
     group_g_exclusion_regions(tpl)
     group_h_benchmark(tpl)
+    group_i_masked_nametag(tpl)
 
     ok = all(c for _, c in RESULTS)
     print("\n" + "=" * 70)

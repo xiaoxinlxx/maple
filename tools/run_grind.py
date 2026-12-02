@@ -316,9 +316,18 @@ def main():
                           player_class_names=cfg.get("player_class_names") or ["player", "hero"],
                           player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
                           exclusion_regions=cfg.get("recognition_exclusion_regions"),
-                          regions_base_size=cfg.get("recognition_exclusion_base_size"))
+                          regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                          nametag_masked=bool(cfg.get("player_nametag_masked", True)),
+                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
     log(f"[人物] 模式={vision.player_mode}（生效={vision.effective_player_mode()}）"
         f" 类别={vision.player_class_names} conf={vision.player_conf:.2f}")
+    _al = getattr(vision, "_anchor_locator", None)
+    _nt = getattr(_al, "_nt", None) if _al is not None else None
+    if _nt is not None and getattr(_al, "nametag_masked", False):
+        log(f"[人物] 铭牌文字验证=开（文字像素 {_nt['coverage']:.0%}，阈值 "
+            f"{_al.nametag_masked_thr:.2f}；背景换了不降分，别人的名字会被挡）")
+    else:
+        log("[人物] 铭牌文字验证=关（回退整块灰度匹配）")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
     if args.home_pid:
         if args.home_pid not in graph.nodes:

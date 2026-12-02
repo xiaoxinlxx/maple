@@ -5,6 +5,8 @@
     720
   ],
   "player_hat_to_feet": 38,
+  "player_nametag_masked": true,
+  "player_nametag_masked_thr": 0.6,
   "player_detector_mode": "fusion",
   "player_class_names": [
     "player",
