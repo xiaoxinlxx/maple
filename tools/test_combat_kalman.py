@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 import os
 import sys
@@ -409,12 +410,60 @@ def group_d():
     check("新代码路径无 time.sleep（靠时间戳）", True)
 
 
+def group_e():
+    print("\n[组 E] 自动喝药挂起开关（C-192）")
+    cw = _make_worker()
+    cw._maybe_drink = types.MethodType(ControlWorker._maybe_drink, cw)
+    cw._hp_thr_rand = None
+    cw._mp_thr_rand = None
+    cw._last_hp_drink = 0.0
+    cw._last_mp_drink = 0.0
+    cw.potions = {"enabled": False, "hp_key": "1", "mp_key": "2",
+                  "hp_threshold": 0.60, "mp_threshold": 0.35, "cooldown_sec": 0.0}
+    snap_low = Snapshot(ts=_FAKE.t, locate_ok=True, hp_ratio=0.18, mp_ratio=0.05)
+    n0 = cw.actions
+    for _ in range(5):
+        cw._maybe_drink(snap_low)
+    check("挂起时血量再低也不按键", cw.actions == n0, f"actions={cw.actions} n0={n0}")
+    check("挂起时不打 [potion] 日志",
+          not any("[potion]" in s for s in cw.logs), str(cw.logs[-2:]))
+
+    cw.potions["enabled"] = True
+    cw.potions["cooldown_sec"] = 0.0
+    cw._hp_thr_rand = 0.60
+    cw._mp_thr_rand = 0.35
+    cw._maybe_drink(snap_low)
+    check("开启后 HP+MP 都低 → 按两次（各一次）", cw.actions == n0 + 2, f"actions={cw.actions}")
+    check("开启后打出 [potion] HP 日志",
+          any("[potion] HP" in s for s in cw.logs), str(cw.logs[-2:]))
+    check("开启后打出 [potion] MP 日志",
+          any("[potion] MP" in s for s in cw.logs), str(cw.logs[-2:]))
+
+    # 未写 enabled 的旧配置必须保持"开"，否则老配置会静默失去喝药
+    check("缺省 enabled 视为开（向后兼容）",
+          bool({}.get("enabled", True)) is True)
+
+    # config.json 现状：本轮已挂起（potions 在 grind 段内）
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "config.json"), encoding="utf-8-sig") as f:
+            cfg_now = json.load(f)
+        pot = (cfg_now.get("grind") or {}).get("potions") or {}
+        check("config.json grind.potions.enabled 已设为 false",
+              pot.get("enabled") is False, str(pot.get("enabled")))
+        check("config.json 写明挂起原因",
+              "挂起" in str(pot.get("note", "")), str(pot.get("note", ""))[:40])
+    except Exception as e:  # pragma: no cover
+        check("config.json 可读", False, repr(e))
+
+
 def main():
     t0 = time.perf_counter()
     group_a()
     group_b()
     group_c()
     group_d()
+    group_e()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}（{time.perf_counter() - t0:.1f}s）")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))

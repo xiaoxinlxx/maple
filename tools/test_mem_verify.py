@@ -351,9 +351,15 @@ def group_g_suggest():
                  "anchor_source": "hat"} for _ in range(10)]
     vv.compute_is_moving(rows_hat)
     sug2 = vv.suggest_offsets(rows_hat, cfg)
-    check("帽子锚点偏高 6px → hat_to_feet 建议 32",
-          sug2["player_hat_to_feet"]["suggest"] == 32.0,
+    # C-191：vis_anchor_y 是屏幕 y、mem_y 是世界 y，二者相减混着镜头常量，
+    # 反推 hat_to_feet 会得到 0 这种荒谬值（真机 +242px 实证）→ 只诊断、不建议。
+    check("帽子残差是「屏幕−世界」→ 不给 hat_to_feet 建议",
+          sug2["player_hat_to_feet"]["suggest"] is None
+          and "屏幕" in sug2["player_hat_to_feet"]["note"],
           str(sug2["player_hat_to_feet"]))
+    check("帽子残差仍留作诊断值（6px）",
+          abs((sug2["player_hat_to_feet"]["median_anchor_residual"] or 0) - 6.0) < 1e-9,
+          str(sug2["player_hat_to_feet"]["median_anchor_residual"]))
 
     # 静止样本不足
     few = [{"is_moving": False, "dx": 1.0, "dy": -40.0,

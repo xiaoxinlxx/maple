@@ -1070,6 +1070,11 @@ class ControlWorker(threading.Thread):
         self._variant_left = 0
         pc = (cfg.get("potions") or {})
         self.potions = {
+            # C-192 / D-140：自动喝药改为可挂起。当前测试端（北斗）与实际运行端的
+            # 血/蓝条几何不同，`read_bars` 的固定矩形读出来是伪值（实测恒 16%），
+            # 按药键只会白刷 1/2 键，故 config 里默认 enabled=false；
+            # 默认值仍取 True 以保持旧配置与离线单测行为不变。
+            "enabled": bool(pc.get("enabled", True)),
             "hp_key": str(pc.get("hp_key", "1")),
             "mp_key": str(pc.get("mp_key", "2")),
             "hp_threshold": float(pc.get("hp_threshold", 60)),
@@ -2014,7 +2019,9 @@ class ControlWorker(threading.Thread):
         return False
 
     def _maybe_drink(self, snap: Snapshot):
-        """血/蓝低于阈值就按药水键（带冷却）。"""
+        """血/蓝低于阈值就按药水键（带冷却）。挂起时直接跳过。"""
+        if not self.potions.get("enabled", True):
+            return
         now = time.perf_counter()
         cd = self.potions["cooldown_sec"]
         hp_ok = snap.hp_ratio is not None and snap.hp_ratio > 0.02   # <2% 视为读数异常，不刷药

@@ -329,6 +329,14 @@ def main():
     else:
         log("[人物] 铭牌文字验证=关（回退整块灰度匹配）")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    _pot = getattr(control, "potions", {}) or {}
+    if not _pot.get("enabled", True):
+        log("[药水] 自动加血/加蓝=挂起（potions.enabled=false）："
+            "当前测试端血蓝条几何与实际端不同，读数为伪值；"
+            "状态栏仍采样但不按键，实际端适配后再开")
+    else:
+        log(f"[药水] 自动加血/加蓝=开（HP<{_pot.get('hp_threshold', 0)*100:.0f}% → {_pot.get('hp_key')}，"
+            f"MP<{_pot.get('mp_threshold', 0)*100:.0f}% → {_pot.get('mp_key')}）")
     if args.home_pid:
         if args.home_pid not in graph.nodes:
             log(f"[失败] --home-pid {args.home_pid} 不在地图 {map_id} 的平台表里"

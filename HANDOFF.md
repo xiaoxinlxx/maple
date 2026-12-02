@@ -1,17 +1,25 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-11-30 ｜ 交接状态：正常（§2.1 与 §3 已对齐到 C-171 / D-126，其余章节仍为 11-29 内容，缺口见 STATUS C-144~C-171）
+> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-192 / D-140；§2.7 §2.9 §2.10 与 §3 可信，更早章节按历史读）
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
 
-## 0. 最近三条结论（2026-11-29）
+## 0. 最近结论（2026-12-02）
 
 1. **小地图颜色语义**：**黄色 = 本角色**，**红色 = 其他玩家**，青色 = 传送点图标。
-   定位只认黄色（`player_dot.py`）；判平台要把黄点 y **+38px 下移到脚底**。详见 `DECISIONS.md` D-094（D-093 已被更正）。
-2. **坐标链已切换红点**：`player_dot.py` 红色优先、`minimap_x_offset=0`、`minimap_feet_offset_world=38`。
-   任何"世界坐标偏几百 px""平台判错"的现象，先怀疑锁错点。
-3. **上行路线已确定**：`#1 --绳1--> #6 --绳4--> #12 --绳6--> #18 --跳--> #20 --绳8--> #23`，
+   定位只认黄色（`player_dot.py`）；判平台要把黄点 y **+38px 下移到脚底**。
+   详见 `DECISIONS.md` D-094（D-093 已被更正）。
+2. **104040000 的世界坐标已闭环（C-191 / D-139）**：`x_offset=-7.8`、`foot_offset_px=55`，
+   777 样本回归、斜率差 1.2%、残差 P95 12.4px。**D-133 的 `x_offset=-360` 是错的，别再引用**。
+   只有新图/新分辨率才会看到"该图未标定"的告警，按 §2.7 三步重标。
+3. **120s 带模型实跑通过（C-192）**：视觉帧 3257 / **定位失败 0**、`[wfence]` **0 条**、
+   无掉层；`[control] tick` 均值 4.6~7.9ms、`>30ms` 4.7~6%。帧率瓶颈是 **YOLO 34.2ms**
+   （≈27.5 FPS），`capture` 20.4ms 次之。
+4. **血蓝/经验读数已挂起（D-140）**：测试端（北斗）与实际运行端底部 UI 不同，
+   `status_bars` 的固定矩形读出**恒 16% 伪值**，122s 里盲按了 196 次 `1` 键。
+   换端后必须重新标定矩形（并加"读数不变自动挂起"护栏）才允许再开 `potions.enabled`。
+5. **上行路线**：`#1 --绳1--> #6 --绳4--> #12 --绳6--> #18 --跳--> #20 --绳8--> #23`，
    绳梯段全部实测通过；`#18→#20` 跳跃段用 `path_executor.py` 执行（带物理校验与重规划）。
 
 ## 0.5 同步到 GitHub（每次更新后执行）
@@ -184,11 +192,17 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
     --mem-jsonl logs\mem_live.jsonl --mem-gap 0.35 --out logs\verify_pair.jsonl
 ```
 
+**句柄别写死**：北斗每次重启 PID/HWND 都会变（本轮就由 18356/4524322 变成 22684/11666988），
+跑之前先 `.venv\Scripts\python.exe tools\window_info.py` 现查 —— 它会按
+`MapleStoryClass` + 客户区面积挑窗口，顺带核对 `config.client_size`。
+不要用 `FindWindowW(None, "北斗")`：同族里有个隐藏的 **124×0** 辅助窗口，抓到它只会得到空帧。
+
 真机结论（地图 104040000，北斗 PID 18356，1280×720，静止）：
 - **世界 Y 通**：`dy` 中位 -14.5px、P95 -14.5；`world_y + 45` 与 `mem_y=215` 只差 7.5px。
 - **世界 X 该图不可用**：`world_x` 出现 `-192.1`，`minimap_score` 0.57（健康应 ≥0.78）。
   根因见 D-133：该图小地图是**整图缩略图**（canvas 144×114 == inner 144×114），
   不是滚动视口；换算得 -40.2 而真值 320，需 `minimap_x_offset ≈ -360`，当前 config 是 0.0。
+  （**该 -360 已被 C-191 / D-139 的 777 样本证伪，实测为 -7.8；这段保留作历史记录**。）
 - **锚点 HUD 误锁已修**：不再锁到左下角 `(119,702)`；`prev` 被喂禁区坐标也能自愈回 `(609,440)`。
 
 ---
@@ -237,24 +251,86 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 - 真机 75 帧实测（北斗 1280×720）：`minimap_score` 0.57→1.00，
   `world_x` 从 `-192/41` 抖动 → 稳定 `1231.9`，`platform_id=2` 稳定。
 
-### 世界 X 还差一个"按图偏移"
+### 世界 X 已按图标定（C-191 / D-139）
 
-`world = dot × (W_wz/inner) − centerX − x_offset`。104040000 的 `x_offset` **还没标定**
-（日志会提示"该图未标定 x_offset：世界 X 只能同图内相对比较"），因为它需要
-**多点**采样才能同时验证斜率。标定步骤：
+`world = dot × (W_wz/inner) − centerX − x_offset`。**104040000 已标定：`x_offset = -7.8`**
+（`config.minimap_calibration["104040000"]`），启动日志应显示
+`[locate] ... x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）`，
+**不再**出现"该图未标定 x_offset"那句告警。
+
+真机 777 样本的标定结果（2026-12-02，1366×768）：黄点跨度 66px / 世界跨度 1063px、
+斜率 15.901 对理论 16.090 差 1.2%、`dx` 中位 -7.8、标定后残差 P95 12.4px。
+**D-133 的 -360.2 是错的，别再引用**（原因见 D-139：地图 `[-530,1787]` 恰好包住
+平台 1 的 `[-489,1749]`，若真偏 -360，平台右端会跑到缩略图外面）。
+
+重新标定（换分辨率/换图/换客户端后）按这三步：
 
 ```bat
-:: 1) 角色在该图上左右各走约 200px，边跑边采（两段式：普通权限抓视觉 + 提权只读内存）
-python tools\verify_vision_with_memory.py --duration 60 --hz 10 --hwnd <HWND> ^
-    --mem-jsonl logs\mem_live.jsonl --out logs\vis.jsonl
-:: 2) 先看分析（不写盘）
-python tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000
-:: 3) 判定通过再写进 config.json
-python tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000 --write
+:: 0) 先拿当前窗口句柄（北斗重启后 PID/HWND 必变，别复用上一轮的常量）
+.venv\Scripts\python.exe tools\window_info.py
+
+:: 1) 两段式并行采样：A=管理员终端跑真值，B=普通终端抓视觉（--no-mem 只抓图）
+::    A: .venv\Scripts\python.exe tools\_elevated_run.py <PID> <HWND> 4 mem-loop 4 18
+::    B:（A 起 5s 后开始）
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --duration 120 --hz 15 ^
+    --map 104040000 --hwnd <HWND> --no-mem --out logs\vis_calib.jsonl
+
+:: 2) 离线按 ts 对齐 → 3) 分析 → 4) 判定通过再写盘
+.venv\Scripts\python.exe tools\verify_vision_with_memory.py --replay-vis logs\vis_calib.jsonl ^
+    --mem-jsonl logs\mem_truth.jsonl --mem-gap 0.35 --out logs\vis.jsonl ^
+    --summary-out logs\vis_summary.json
+.venv\Scripts\python.exe tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000
+.venv\Scripts\python.exe tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000 --write
 ```
 
-工具会拒绝"样本 <8 / 黄点位移 <40px / 残差 P95 >25px / 斜率与 WZ 理论值差 >5%"的组合，
-写盘位置是 `config.minimap_calibration["104040000"].x_offset`，下次启动自动生效。
+**走位要够宽**：1 个小地图像素 = 2317/144 = **16.09 世界px**，判据是黄点位移 ≥40px，
+所以世界跨度至少要 **644px**；单程走 200px 只有 ~12px，必被判"跨度不足"。
+建议单程 ≥500px、来回共 ~1000px，两端各站定 10s（静止样本同时用来定 `foot_offset_px`）。
+站定时被怪击退不影响标定（击退只改位置，不改"位置 ↔ 真值"的对应关系，中位数也扛离群）。
+
+工具会拒绝"样本 <8 / 黄点位移 <40px / 残差 P95 >25px / 斜率与 WZ 理论值差 >5%"的组合。
+
+### 120s 带模型实跑：链路验收通过（C-192）
+
+`logs/grind_20261202_104738.log`（122s，1366×768，hwnd 11666988）的关键数字，
+下一轮改动后拿这几条做回归基线：
+
+| 项 | 本轮值 | 说明 |
+| :--- | :--- | :--- |
+| 视觉帧 / 定位失败 | **3257 / 0** | 失败率 0%，最硬的一条 |
+| 锚点源（750 帧） | `nametag_fast` 80.7% / `nametag` 14.1% / `hat` 3.1% / `none` 2.1% / `edge` 0 | 铭牌族 94.8%；edge 为 0 是**没走到贴边**，不算失效 |
+| `[control] tick` | 均值 4.6~7.9ms，`>30ms` 14~18/300（4.7~6%），最大 640ms | 640ms 只在首段启动瞬态出现 |
+| `[vision]` 环节 | loop 36.3ms(P95 72.7) / yolo **34.2ms** / capture 20.4 / anchor 6.9 | ≈27.5 FPS，**YOLO 是唯一瓶颈** |
+| `[wfence]` / `[fence]` | **0 条** | 对比 C-181 时代的 60 次，`x_offset` 标定站住了 |
+| 状态分布 | ATTACK 46 / APPROACH 47 / PATROL 2 / WAIT 1 | 全程有目标，没空转 |
+| 追击 | 换边 29 次、超预算放弃 **1** 次、换向被挡 5、abort 1 | 放弃后正确进了 0.8s 冷却 |
+| `[recover]` / PathFSM | 各 1 / 0 | **无掉层**，只在启动锁定平台 #1 |
+
+**提速方向**（按性价比排）：`yolo 34.2ms` 决定帧率上限 → 换 GPU provider / 缩输入尺寸 /
+降推理频率（怪物位置本来就有 Kalman 平滑）；`capture 20.4ms` 是 WGC 的固有开销，
+`anchor 6.9ms` 与 `platform 8.8ms` 都还有余量但不是瓶颈。
+
+### 自动喝药 / 经验检测**已挂起**（C-192 / D-140）
+
+`config.grind.potions.enabled = false`。启动日志会出现：
+
+```
+[药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，
+       读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+```
+
+**为什么**：`status_bars.py` 的 `hp_rect=(466,747,178,16)` 是照 1366×768 某张截图写死的，
+测试端（北斗）与实际要跑的端**底部 UI 不同**，同一矩形落在空处 → `hp_ratio` 恒 16%，
+于是 122 秒里盲按了 196 次 `1` 键（1.6 次/秒）。这不是"血少"，是**读数伪造**。
+伪值驱动真实按键的代价不可控（实际端 `1` 键未必是药水），所以宁可少一个自动功能。
+
+**恢复顺序**（D-140 有完整版）：① 实际端满/半/空血三张截图 → HSV 定真实矩形（别照搬
+1366 假设）；② 用 3 个已知血量点验单调性；③ 加"连续 120 帧比例完全不变 → 自动挂起并
+打原因"的护栏；④ 再置 `enabled=true`。经验条按同样流程。
+
+`_maybe_drink()` 首行就短路，**不按键、不打日志**；`read_bars` 仍在跑（0.3ms/帧）只是
+为了 overlay 与诊断。已核对全仓 `hp_ratio` 只被喝药与 `debug_overlay` 读到，
+不进寻路/攻击/围栏，所以挂起不影响任何决策链路。
 
 ### 屏蔽区与分辨率
 

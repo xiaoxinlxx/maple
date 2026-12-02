@@ -187,8 +187,9 @@ def suggest_offsets(rows: Sequence[dict], cfg: dict) -> dict:
 
     * `foot_offset_px`：静止时 `dy = vis_world_y - mem_y ≈ -foot_offset`，
       故建议值 = `-median(dy)`。
-    * `player_hat_to_feet`：帽子兜底时 `vis_anchor_y` 直接从帽底推脚底，
-      残差 `vis_anchor_y - mem_y` 为正说明锚点偏低（脚底算到脚下了）→ 减小该值。
+    * `player_hat_to_feet`：**不给建议**。`vis_anchor_y` 是屏幕 y、`mem_y` 是世界 y，
+      相减得到的差值里混着随镜头变化的常量（真机实测 +242px），反推会得到
+      hat_to_feet=0 这种荒谬值。该参数只能在屏幕空间用同帧「帽底→脚底」样本标定。
     """
     cur_foot = float(cfg.get("foot_offset_px", 45) or 45)
     cur_h2f = float(cfg.get("player_hat_to_feet", 38) or 38)
@@ -226,14 +227,18 @@ def suggest_offsets(rows: Sequence[dict], cfg: dict) -> dict:
            if str(r.get("anchor_source")) == "hat"
            and r.get("vis_anchor_y") is not None and r.get("mem_y") is not None]
     if len(hat) >= 5:
+        # 坐标系统一（C-191）：`vis_anchor_y` 是**屏幕** y，`mem_y` 是**世界** y，
+        # 两者相差一个随镜头位置变化的常量（104040000 实测就是 +242px）。直接相减
+        # 得到的"残差"里混着镜头常量，反推出的 hat_to_feet 会是 0 这种荒谬值。
+        # 真机 777 样本那次就踩到了（见 C-191 记录），这里改成只诊断、不建议。
         resid = [float(r["vis_anchor_y"]) - float(r["mem_y"]) for r in hat]
         med = statistics.median(resid)
         out["player_hat_to_feet"]["median_anchor_residual"] = med
-        new = float(max(0, min(120, int(round(cur_h2f - med)))))
-        out["player_hat_to_feet"]["suggest"] = new
-        out["player_hat_to_feet"]["delta"] = new - cur_h2f
+        out["player_hat_to_feet"]["residual_space"] = "screen_y - world_y（含镜头常量）"
         out["player_hat_to_feet"]["note"] = (
-            "与当前值基本一致，无需调整" if abs(new - cur_h2f) < 2.0 else "")
+            f"无法从内存真值反推：vis_anchor_y 是屏幕坐标、mem_y 是世界坐标，"
+            f"本批残差中位 {med:+.0f}px 其实是镜头常量，不能拿来改 hat_to_feet。"
+            f"该值只能在屏幕空间用同帧「帽底→脚底」样本标定（待补采集）")
     else:
         out["player_hat_to_feet"]["note"] = (
             f"帽子兜底样本不足（{len(hat)} < 5）：铭牌正常时不会走帽子，"
@@ -367,8 +372,9 @@ def format_report(summary: dict, suggestions: dict, cfg: dict, out_path: str) ->
         add(f"      说明：{h_['note']}")
     nt_resid = suggestions.get("nametag_anchor_residual_median")
     if nt_resid is not None:
-        flag = "正常" if abs(nt_resid) <= 6 else "偏大，检查铭牌裁剪上沿"
-        add(f"  铭牌锚点 Y 残差中位 = {nt_resid:+.1f}px（{flag}；该值应≈0）")
+        # 同样是「屏幕 y − 世界 y」：数值本身没有判据意义，只作链路连通的粗诊断
+        add(f"  铭牌锚点 Y 残差中位 = {nt_resid:+.1f}px"
+            f"（屏幕 y − 世界 y，含镜头常量，**不可**当误差判据；只用于确认链路在动）")
     add("")
     add("判读提示：")
     add("  · dy 中位数稳定在 -20~-80px 说明坐标链路通，只是偏移量需要微调；")

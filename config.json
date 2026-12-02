@@ -1,8 +1,8 @@
 {
   "client_root": "C:\\Users\\56993\\Desktop\\LXX\\BeiDou_Shapes_v4_Release\\BeiDou-Client",
   "client_size": [
-    1280,
-    720
+    1366,
+    768
   ],
   "player_hat_to_feet": 38,
   "player_nametag_masked": true,
@@ -27,7 +27,7 @@
   "monster_confidence": 0.35,
   "minimap_default_pad_px": 12,
   "minimap_match_min_score": 0.55,
-  "foot_offset_px": 45,
+  "foot_offset_px": 55,
   "tracker_buffer_ms": 100,
   "attack_observation_hard_timeout_ms": 500,
   "recognition_exclusion_regions": [
@@ -108,6 +108,8 @@
     "stuck_min_dx": 12,
     "stuck_min_norm": 0.004,
     "potions": {
+      "enabled": false,
+      "note": "2026-12-02 挂起（C-192/D-140）：测试端(北斗)与实际运行端的血/蓝/经验 UI 几何不同，status_bars 固定矩形读出来是伪值（实测恒 16%），按药键只会白刷。实际端 UI 定版后重新标定 hp_rect/mp_rect 并把 enabled 改回 true。",
       "hp_key": "1",
       "mp_key": "2",
       "hp_threshold": 60,
@@ -166,10 +168,15 @@
   "minimap_calibration": {
     "104040000": {
       "mode": "full_thumb",
-      "note": "射手训练场：inner 144x114 == canvas 144x114，整图缩略图。x_offset 待多点标定（单点估算约 -360，见 D-133/D-135），标定前世界 X 只能同图内相对比较。"
+      "note": "射手训练场：inner 144x114 == canvas 144x114，整图缩略图。2026-12-02 真机多点标定（777 样本 / 黄点跨度 66px、世界跨度 1063px，斜率 15.90 对理论 16.09 差 1.2%，标定后残差 P95 12.4px）：x_offset=-7.8。D-133 的单点 -360 已证伪——地图 X 覆盖 [-530,1787] 恰好包住平台 1 的 [-489,1749]。",
+      "x_offset": -7.8,
+      "calibrated_at": "2026-12-02"
     }
   },
-  "recognition_exclusion_base_size": [1366, 768],
+  "recognition_exclusion_base_size": [
+    1366,
+    768
+  ],
   "prefer_rope_route": true,
   "ladder_jump_first": false,
   "air_steer_max": 0.0,
