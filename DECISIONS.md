@@ -2937,6 +2937,55 @@
 
 ---
 
+## D-141　`--preview` 的帧来源**只能有一份**；画中画的数据源在 `VisionWorker`，不在叠加层
+
+- **背景**：`run_grind.py` 的主循环里同时存在两次抓屏：
+  ① `VisionWorker.run()` 每帧 `cap.capture_frame()`（视觉链路的输入）；
+  ② 主循环为了喂预览，每 50ms 再 `_cap.capture_frame()` 一次。
+  两次都是 WGC 抓客户区（实测单次 20ms 级），等于**白白多花一份采集预算**，
+  而 `Snapshot` 里的定位/锚点本来就来自第一份帧 —— 预览看到的是"另一时刻的另一张图"，
+  叠加坐标与快照字段还可能错位半帧。
+- **决定 1（帧复用，O(1) 引用，不拷贝）**：`VisionWorker._last_frame` 早在 C-173 就为
+  `RopeSensor` 留了一份最新帧引用（`latest_frame()` / `latest_frame_age()` 都是 O(1)），
+  预览直接用它，**主循环不再抓图**；只有 `latest_frame_age() > 0.5s`（视觉线程卡住/正在重连）
+  才跳过本次提交，避免把陈帧当现状。实测干跑 6s：无 viewer 135 帧、带录像 133 帧（-1.5%），
+  相比"多一次 20ms 抓图"的量级（每 50ms 一次 ≈ 占满 40% 采集时间）是数量级的改善。
+  理由：预览/录屏是**观察手段**，不能反过来改变被观察对象的时序。
+- **决定 2（`Snapshot.minimap` 由视觉线程填，5Hz 一次）**：画中画需要
+  `inner_box / dot / dot_norm / mode / score / offset / scale / canvas / degraded / kf`，
+  这些只有 `locate` 分支里才有。把它做成 `Snapshot` 的一个可选 dict 字段，
+  在 **5Hz 定位帧**里构造一次、其余帧复用同一引用 —— 40Hz 主循环不重复构造，
+  调试功能对主链路是"零增量"（不改变定位频率、不加锁、不做深拷贝）。
+  理由：如果让叠加层自己去读 `locator` 内部状态，就得跨线程访问正在被写的成员，
+  迟早出现"读到半更新的 `_last_offset`"这类幽灵问题。
+- **决定 3（画中画放右上角，且限制尺寸）**：小地图在左上（186×182），HUD 也在左上，
+  画中画放右上不打架；放大倍数取 `--debug-minimap-scale`（默认 2.0），
+  并硬性限制"最大 430px 或屏宽 40%"—— 1366 宽下 144px 小地图放大后 288px，
+  不会盖住角色活动区。`scrolled` 的视口框用 `offset/scale` 反推 canvas 坐标，
+  纵向超高图按高度反算宽度（实测 140×320 也不会溢出 PiP）。
+- **决定 4（围栏画两条、脏值不画）**：`fence_lo` / `fence_hi` 都画（原来只有 `lo`），
+  颜色 `(255,0,255)`；`|x|>20000` 或 `NaN` 直接跳过 —— `int(float('nan'))` 会抛
+  `ValueError`，必须显式 catch，否则预览线程每帧都进异常分支（虽然有 try 兜住，
+  但会刷日志、还会静默丢掉同帧其它绘制）。
+- **顺手修的既有 bug（`WS_EX_NOACTIVATE` 从未生效）**：`_make_nonfocus()` 用
+  `FindWindowW(None, "debug [旁观] - q/esc 关闭")` 取句柄，但 OpenCV highgui 是 **ANSI**
+  设标题，中文取回来是乱码，精确匹配必然落空 —— 也就是说"预览不抢焦点"这条
+  从写下起就没工作过，只是没人验证。改为按**本进程 PID** 枚举顶层可见窗口
+  （标题含 `debug/旁观` 加权），并限制最多试 40 帧（窗口映射需要一两帧）。
+  验证：日志首次出现 `[debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）`。
+- **影响**：`src/vision/debug_overlay.py`（`_dashed_line/_dashed_rect/_draw_minimap_pip/
+  _draw_exclusion_regions/_find_own_preview_window`、HUD 三行、锚点标签、`DebugViewer` 新参数
+  `exclusion_regions/regions_base_size/minimap_scale` 与 `_regions_for` 缓存）、
+  `src/engine/grind_bot.py`（`Snapshot.minimap`、`_mini_dbg`、`ControlWorker.dbg`）、
+  `tools/run_grind.py`（删二次抓图、`--debug-minimap-scale`、`_extra` 五字段）、
+  新增 `tools/test_debug_overlay.py`（**53 项**）。离线 21 套件 649 项全绿。
+- **待确认**：① `--preview` 在**真机实跑**（带 YOLO、40Hz 控制）下长时间开着是否影响
+  `[control] tick`（本轮只做了干跑 4~6s 冒烟，P95 未对照）；② 画中画在 1280×720 /
+  4K 缩放下的最佳倍数（当前只按 1366×768 与宽度比例约束）；③ `nametag_edge` 等
+  稀有来源的标签颜色是否要单独区分。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

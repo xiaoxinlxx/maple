@@ -64,6 +64,7 @@ class Snapshot:
     platform_span: Optional[tuple] = None   # 脚下平台屏幕区间 (left, right, y)
     map_platform_id: Optional[int] = None   # 地图文件认定的平台 id
     platform_bounds: Optional[tuple] = None # (left_screen, right_screen, source)
+    minimap: Optional[dict] = None          # C-193：调试预览用的小地图快照（见 _mini_dbg）
 
 
 # ---------------- 视觉线程 ----------------
@@ -145,6 +146,9 @@ class VisionWorker(threading.Thread):
         self._scrolled_y_logged = False       # C-189：纵向可滚动提示只打一次
         self._last_frame = None               # C-173：给 RopeSensor 复用的最新帧
         self._last_frame_ts = 0.0
+        # C-193：预览画中画用的最小定位快照 dict（每 5Hz 定位帧更新一次，
+        # 其余帧复用同一引用 —— 不在 40Hz 主循环里重复构造，避免给调试功能加开销）
+        self._mini_dbg: Optional[dict] = None
         # C-177：快/慢路径一致性计数（连续 N 帧快路径已与滚动匹配一致 → 提前退出慢路径）
         self._scrolled_agree_n = 0
         self._fastslow_snapshot = None
@@ -768,6 +772,31 @@ class VisionWorker(threading.Thread):
                                     self._kf_err_logged = True
                                     self.log(f"[locate] Kalman 滤波异常（已忽略）：{_kfe}")
                         dot_norm = _dn
+                        # C-193：给 --preview 的画中画留一份最小定位快照。
+                        # 只在这个 5Hz 定位分支里构造一次，其余帧复用同一引用，
+                        # 40Hz 主循环零额外开销；字段全部是标量/小元组，不需要加锁。
+                        try:
+                            _cw, _ch = self.locator.canvas_size
+                            self._mini_dbg = {
+                                "mode": str(getattr(loc, "mode", "") or _mini_mode),
+                                "inner_box": tuple(int(v) for v in box),
+                                "dot": (float(dot[0]), float(dot[1])),
+                                "dot_norm": (float(_dn[0]), float(_dn[1])),
+                                "score": float(getattr(loc, "score", 0.0) or 0.0),
+                                "matched": bool(getattr(loc, "matched", False)),
+                                "offset": tuple(float(v) for v in
+                                                (getattr(loc, "offset", None) or (0.0, 0.0))),
+                                "scale": float(getattr(loc, "scale", 1.0) or 1.0),
+                                "residual": getattr(loc, "residual_px", None),
+                                "degraded": str(getattr(loc, "degraded_reason", "") or ""),
+                                "kf": str(getattr(loc, "kf_state", "") or ""),
+                                "world": (float(getattr(loc, "world_x", 0.0) or 0.0),
+                                          float(getattr(loc, "world_y", 0.0) or 0.0)),
+                                "canvas": (float(_cw), float(_ch)),
+                                "inner": (float(bw), float(bh)),
+                            }
+                        except Exception:
+                            self._mini_dbg = None
                 self._vision_stage("tracker", (time.perf_counter() - _t1) * 1000)
                 self._loc_cache = (box, loc, dot_norm)
             else:
@@ -906,6 +935,7 @@ class VisionWorker(threading.Thread):
                     platform_span=span,
                     map_platform_id=cur_pid,
                     platform_bounds=bounds,
+                    minimap=self._mini_dbg,
                 )
                 if loc is None:
                     self.locate_fail += 1
@@ -952,6 +982,9 @@ class ControlWorker(threading.Thread):
             min_targets=int(acfg.get("min_targets", 1)),
             mode=str(acfg.get("mode", "aabb")))
         self.last_box = None
+        # C-193：--preview 用的控制快照。只放标量/小元组，控制线程每 tick 直接赋值，
+        # 读侧（DebugViewer 线程）只读不写 —— GIL 下 dict 赋值是原子的，不需要锁。
+        self.dbg: Dict[str, Any] = {}
         self.human = Humanizer()          # 拟人化节奏
         self.climb_sess = None            # 非阻塞爬绳会话（P0）
         self.path_fsm = None              # 非阻塞跨层路径状态机（P0）
@@ -2162,6 +2195,12 @@ class ControlWorker(threading.Thread):
         # —— 巡逻平台锁定（连续稳定 0.5s 才锁；要求视觉世界坐标可用，避免锁定到垃圾值）——
         _pid_now = self._platform_now(snap)
         _world_ok = bool(getattr(snap, "locate_ok", False))
+        # C-193：调试预览的控制快照（安全带走 `_safe_band()`，纯计算，无 IO）
+        try:
+            self.dbg["band"] = self._safe_band(snap)
+            self.dbg["patrol_target"] = self._patrol_target
+        except Exception:
+            pass
         if _pid_now is not None and (_world_ok or self._world_fn is not None):
             if self.home_pid is None:
                 # 连续稳定 0.5s 才锁定，避免出生帧/跳跃瞬间误锁
@@ -2321,6 +2360,10 @@ class ControlWorker(threading.Thread):
     # ---- 动作 ----
     def _attack(self, target: Detection, dx: float):
         now = time.perf_counter()
+        try:                                   # C-193：预览里画"锚点→目标"连线
+            self.dbg["target_center"] = (float(target.center[0]), float(target.center[1]))
+        except Exception:
+            pass
         self._release_moves()
         self._set_state("ATTACK", f"{target.name} dx={dx:.0f}")
         want = "right" if dx >= 0 else "left"
@@ -2357,6 +2400,11 @@ class ControlWorker(threading.Thread):
         """
         now = time.perf_counter()
         side = "right" if dx > 0 else "left"
+        if target is not None:
+            try:                               # C-193：预览里画"锚点→目标"连线
+                self.dbg["target_center"] = (float(target.center[0]), float(target.center[1]))
+            except Exception:
+                pass
         _ck = getattr(self, "_chase", None)
         _prev_side = getattr(_ck, "side", None) if _ck is not None else None
         if target is not None and _ck is not None:

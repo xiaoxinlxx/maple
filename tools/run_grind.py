@@ -119,6 +119,8 @@ def main():
     ap.add_argument("--preview", action="store_true", help="弹出实时调试小窗（旁观，不抢焦点）")
     ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
     ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
+    ap.add_argument("--debug-minimap-scale", type=float, default=2.0,
+                    help="预览里小地图画中画的放大倍数（默认 2.0；太大会盖住半个屏幕）")
     ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
                     help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
@@ -359,7 +361,10 @@ def main():
         elif vpath and not vpath.endswith(".mp4"):
             vpath = vpath + ".mp4"
         _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
-                              scale=float(args.debug_scale), log=log)
+                              scale=float(args.debug_scale), log=log,
+                              exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                              regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                              minimap_scale=float(args.debug_minimap_scale))
         _viewer.start()
 
     vision.start()
@@ -372,18 +377,26 @@ def main():
             if _viewer is not None:
                 try:
                     _snap = vision.snapshot()
-                    _cap = getattr(vision, "cap", None)
-                    _frame = _cap.capture_frame() if _cap is not None else None
-                    _held = list(getattr(driver, "active_keys", {}) or {})
-                    _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
-                    _extra = {}
-                    try:
-                        _extra["attack_box"] = getattr(control, "last_box", None)
-                        _extra["target_pid"] = getattr(control, "home_pid", None)
-                    except Exception:
-                        pass
-                    _viewer.submit(_frame, _snap, getattr(control, "state", ""),
-                                   getattr(control, "path_fsm", None), _held, _fps, _extra)
+                    # C-193：**复用视觉线程已经抓过的那一帧**（`VisionWorker._last_frame`，
+                    # C-173 就有），不再在主循环里二次 `capture_frame()` —— 原来那一发
+                    # 会额外跑一次 WGC 抓屏（实测 20ms 级），直接把视觉 FPS 打下来。
+                    _frame = vision.latest_frame()
+                    _age = vision.latest_frame_age()
+                    if _frame is not None and _age <= 0.5:
+                        _held = list(getattr(driver, "active_keys", {}) or {})
+                        _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
+                        _dbg = getattr(control, "dbg", None) or {}
+                        _band = _dbg.get("band")
+                        _extra = {
+                            "attack_box": getattr(control, "last_box", None),
+                            "target_pid": getattr(control, "home_pid", None),
+                            "patrol_target": _dbg.get("patrol_target"),
+                            "target_center": _dbg.get("target_center"),
+                        }
+                        if _band:
+                            _extra["fence_lo"], _extra["fence_hi"] = _band[0], _band[1]
+                        _viewer.submit(_frame, _snap, getattr(control, "state", ""),
+                                       getattr(control, "path_fsm", None), _held, _fps, _extra)
                 except Exception:
                     pass
             s = vision.snapshot()

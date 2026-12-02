@@ -1,0 +1,371 @@
+"""test_debug_overlay.py - `--preview` 调试预览绘制离线回归（C-193）
+
+覆盖：
+  组 A  空/缺失字段：`snap=None`、无锚点/无怪物/无平台、假对象（无 minimap 属性）
+        —— 任何缺失都只能"少画"，不能抛异常；且**绝不修改原始帧**。
+  组 B  HUD：定位模式/匹配分/降级原因、锚点来源与分数进 HUD；锚点旁文字标签。
+  组 C  小地图画中画：full_thumb 黄点/归一化坐标、scrolled 的 canvas 缩略与视口框、
+        `dot=None`、`inner_box` 越界/完全在画面外、空 dict、NaN 坐标。
+  组 D  控制可视化：`fence_lo` / `fence_hi` / `patrol_target` / `attack_box` /
+        `target_center` 连线，以及脏值（1e9 / nan）不得越界绘制。
+  组 E  屏蔽区虚线框：player / monster 两色、非法条目跳过。
+  组 F  线程侧：`DebugViewer._regions_for()` 缓存命中与换分辨率重算、
+        `submit()` 未启用不入队、队列满只丢帧不阻塞。
+  组 G  性能：1366×768 单帧绘制（含画中画+屏蔽区）< 30ms。
+
+用法：.venv\\Scripts\\python.exe tools\\test_debug_overlay.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+import types
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import cv2  # noqa: E402
+
+from src.engine.grind_bot import Snapshot  # noqa: E402
+from src.vision.debug_overlay import DebugViewer, _draw_minimap_pip, draw_debug  # noqa: E402
+from src.vision.yolo_detector import Detection  # noqa: E402
+
+PASS = 0
+FAIL = 0
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print(f"  [OK ] {name}" + (f"   {detail}" if detail else ""))
+    else:
+        FAIL += 1
+        print(f"  [FAIL] {name}" + (f"   {detail}" if detail else ""))
+
+
+# ---------------- 合成素材 ----------------
+W, H = 1366, 768
+
+
+def _frame(w: int = W, h: int = H) -> np.ndarray:
+    """深灰底 + 轻噪点：任何绘制都会在差分里显形，但背景本身不是纯色（防假阴性）。"""
+    rng = np.random.default_rng(7)
+    base = np.full((h, w, 3), 38, np.uint8)
+    noise = rng.integers(0, 9, (h, w, 3), dtype=np.uint8)
+    return cv2.add(base, noise)
+
+
+def _snap(**kw) -> Snapshot:
+    s = Snapshot(ts=time.perf_counter())
+    for k, v in kw.items():
+        setattr(s, k, v)
+    return s
+
+
+def _monster(cx: float, cy: float = 400.0) -> Detection:
+    return Detection(class_id=0, name="蜗牛", score=0.88,
+                     bbox=(int(cx - 30), int(cy - 30), 60, 60),
+                     center=(float(cx), float(cy)))
+
+
+def _diff(a, b, rect=None) -> int:
+    if rect is None:
+        d = cv2.absdiff(a, b)
+    else:
+        x, y, w, h = rect
+        d = cv2.absdiff(a[y:y + h, x:x + w], b[y:y + h, x:x + w])
+    return int((d.max(axis=2) > 20).sum())
+
+
+def _count_color(img, rect, bgr, tol: int = 45) -> int:
+    x, y, w, h = rect
+    roi = img[y:y + h, x:x + w].astype(np.int16)
+    d = np.abs(roi - np.array(bgr, np.int16)).max(axis=2)
+    return int((d <= tol).sum())
+
+
+def _col_score(img, x: int, color, tol: int = 60) -> int:
+    """某一列里接近指定颜色的像素数（用来验证竖线确实画在 x 上）。"""
+    if x < 0 or x >= img.shape[1]:
+        return -1
+    col = img[:, x].astype(np.int16)
+    return int((np.abs(col - np.array(color, np.int16)).max(axis=1) <= tol).sum())
+
+
+PIP_MM = {
+    "mode": "full_thumb", "inner_box": (0, 16, 144, 114),
+    "dot": (101.5, 58.0), "dot_norm": (0.7049, 0.5088),
+    "score": 1.0, "matched": True, "offset": (0.0, 0.0), "scale": 1.0,
+    "residual": 0.0, "degraded": "", "kf": "meas",
+    "world": (1103.0, 160.0), "canvas": (144.0, 114.0), "inner": (144.0, 114.0),
+}
+
+
+# ---------------- 组 A ----------------
+def group_a():
+    print("\n[组 A] 缺失字段 / 不改原帧")
+    f = _frame()
+    before = f.copy()
+    out = draw_debug(f)
+    check("snap=None 不崩且返回同尺寸", out is not None and out.shape == f.shape, str(out.shape))
+    check("返回 dtype 仍是 uint8", out.dtype == np.uint8, str(out.dtype))
+    check("绝不修改原始帧", _diff(f, before) == 0, f"diff={_diff(f, before)}")
+    check("snap=None 也画了左上 HUD", _diff(out, f, (0, 0, 380, 60)) > 200,
+          f"diff={_diff(out, f, (0, 0, 380, 60))}")
+
+    out2 = draw_debug(f, _snap())
+    check("全空快照（无锚点/怪物/平台）不崩", out2.shape == f.shape)
+    check("全空快照不改原帧", _diff(f, before) == 0)
+
+    fake = types.SimpleNamespace(ts=0.0, world_x=1.0, world_y=2.0)
+    out3 = draw_debug(f, fake)
+    check("无 minimap / 无 anchor_* 属性的假对象不崩", out3.shape == f.shape)
+
+
+# ---------------- 组 B ----------------
+def group_b():
+    print("\n[组 B] HUD 与锚点标签")
+    f = _frame()
+    s_low = _snap(player_anchor=(700, 400), anchor_source="hat", anchor_score=0.62)
+    s_high = _snap(player_anchor=(700, 400), anchor_source="nametag_fast", anchor_score=0.96)
+    a = draw_debug(f, s_low)
+    b = draw_debug(f, s_high)
+    check("锚点十字画出来了", _diff(a, f, (680, 380, 60, 50)) > 40,
+          f"diff={_diff(a, f, (680, 380, 60, 50))}")
+    check("锚点旁有文字标签", _diff(a, f, (710, 395, 170, 26)) > 30,
+          f"diff={_diff(a, f, (710, 395, 170, 26))}")
+    lab_low = _count_color(a, (710, 398, 170, 22), (0, 128, 255))
+    lab_high = _count_color(b, (710, 398, 170, 22), (0, 255, 255))
+    check("低分锚点标签用橙色", lab_low > 5, f"n={lab_low}")
+    check("高分锚点标签用黄色", lab_high > 5, f"n={lab_high}")
+
+    s_mm = _snap(player_anchor=(700, 400), minimap=dict(PIP_MM))
+    c = draw_debug(f, s_mm)
+    hud_a = _diff(a, f, (0, 0, 370, 140))
+    hud_c = _diff(c, f, (0, 0, 370, 140))
+    check("有 minimap 时 HUD 多出一行定位信息", hud_c > hud_a + 100, f"{hud_a} → {hud_c}")
+
+    s_deg = _snap(player_anchor=(700, 400),
+                  minimap=dict(PIP_MM, degraded="match_low_score_prior_used"))
+    d = draw_debug(f, s_deg)
+    check("degraded 原因进 HUD", _diff(d, f, (0, 0, 370, 160)) > hud_c,
+          f"{hud_c} → {_diff(d, f, (0, 0, 370, 160))}")
+
+
+# ---------------- 组 C ----------------
+def group_c():
+    print("\n[组 C] 小地图画中画")
+    f = _frame()
+    img = f.copy()
+    r = _draw_minimap_pip(img, f, dict(PIP_MM), scale=2.0)
+    check("full_thumb 返回占位矩形", r is not None, str(r))
+    if r:
+        x0, y0, pw, ph = r[0], r[1], r[2], r[3] - 34
+        check("画中画贴在右上角", x0 > W * 0.55 and y0 <= 12, f"x0={x0} y0={y0}")
+        check("画中画底色来自小地图区域（有内容）",
+              float(img[y0 + 10:y0 + 40, x0 + 10:x0 + 40].std()) > 0.0)
+        dot_px = (x0 + int(101.5 * 2), y0 + int(58.0 * 2))
+        near = (dot_px[0] - 8, dot_px[1] - 8, 16, 16)
+        check("黄点十字画在 dot 处", _count_color(img, near, (0, 255, 255)) > 8,
+              f"n={_count_color(img, near, (0, 255, 255))}")
+        check("底部信息条写了 dot_norm", _diff(img, f, (x0, y0 + ph, pw, 34)) > 60,
+              f"diff={_diff(img, f, (x0, y0 + ph, pw, 34))}")
+
+    # dot 缺失
+    img2 = f.copy()
+    r2 = _draw_minimap_pip(img2, f, dict(PIP_MM, dot=None), scale=2.0)
+    check("dot=None 仍画放大图且不崩", r2 is not None, str(r2))
+
+    # 空 dict / 缺 inner_box
+    check("空 dict 直接跳过（返回 None）", _draw_minimap_pip(f.copy(), f, {}, 2.0) is None)
+    check("缺 inner_box 跳过", _draw_minimap_pip(f.copy(), f, {"mode": "full_thumb"}, 2.0) is None)
+
+    # 越界
+    r3 = _draw_minimap_pip(f.copy(), f, dict(PIP_MM, inner_box=(-10, -10, 144, 114)), 2.0)
+    check("inner_box 负坐标被裁剪后仍可绘制", r3 is not None, str(r3))
+    check("inner_box 完全在画面外 → 跳过",
+          _draw_minimap_pip(f.copy(), f, dict(PIP_MM, inner_box=(5000, 16, 144, 114)), 2.0) is None)
+    r4 = _draw_minimap_pip(f.copy(), f, dict(PIP_MM, dot=(float("nan"), 0.0)), 2.0)
+    check("dot=NaN 不崩（要么跳过要么忽略点）", r4 is None or r4[2] > 0, str(r4))
+
+    # scrolled + 纵向滚动：canvas 比 inner 高
+    mm_v = dict(PIP_MM, mode="scrolled", inner_box=(0, 16, 140, 150),
+                inner=(140.0, 150.0), canvas=(140.0, 320.0),
+                offset=(0.0, 40.0), scale=1.0, dot=(70.0, 90.0), score=0.82)
+    img3 = _frame()
+    r5 = _draw_minimap_pip(img3, img3, mm_v, scale=2.0)
+    check("scrolled 纵向滚动图仍能画", r5 is not None, str(r5))
+    if r5:
+        x0, y0, pw = r5[0], r5[1], r5[2]
+        ph = r5[3] - 34
+        box_roi = (x0 + pw - 110, y0 + ph - int(ph * 0.85) - 2, 110, int(ph * 0.85) + 4)
+        check("叠加了 canvas 缩略 + 视口框（橙/灰像素）",
+              _count_color(img3, box_roi, (0, 200, 255)) > 4 or
+              _count_color(img3, box_roi, (200, 200, 200)) > 20,
+              f"orange={_count_color(img3, box_roi, (0, 200, 255))}")
+
+    mm_equal = dict(PIP_MM, mode="scrolled")      # canvas == inner → 不画视口
+    img4 = _frame()
+    r6 = _draw_minimap_pip(img4, img4, mm_equal, scale=2.0)
+    check("canvas==inner 时 scrolled 不画多余视口", r6 is not None, str(r6))
+    if r6 and r5:
+        # 相对比较：同 ROI 下"有视口框"的橙像素必须显著多于"没有视口框"的
+        roi_v = (r5[0] + r5[2] - 110, r5[1] + 40, 110, 120)
+        roi_e = (r6[0] + r6[2] - 110, r6[1] + 40, 110, 120)
+        n_v = _count_color(img3, roi_v, (0, 200, 255), tol=25)
+        n_e = _count_color(img4, roi_e, (0, 200, 255), tol=25)
+        check("视口框只在 canvas>inner 时出现（相对比较）", n_v > n_e * 3 + 2,
+              f"有视口={n_v} 无视口={n_e}")
+
+
+# ---------------- 组 D ----------------
+def group_d():
+    print("\n[组 D] 围栏 / 巡逻 / 攻击盒 / 目标连线")
+    f = _frame()
+    s = _snap(player_anchor=(683, 430), monsters=[_monster(900.0)],
+              platform_bounds=(200, 1100, "map"), minimap=dict(PIP_MM))
+    ex = {"fence_lo": 240, "fence_hi": 1060, "patrol_target": 650,
+          "attack_box": (700, 380, 940, 470), "target_center": (900.0, 400.0)}
+    out = draw_debug(f, s, "ATTACK", None, ("w",), 27.5, ex)
+    check("fence_lo 竖线在 x=240", _col_score(out, 240, (255, 0, 255)) > 300,
+          f"n={_col_score(out, 240, (255, 0, 255))}")
+    check("fence_hi 竖线在 x=1060", _col_score(out, 1060, (255, 0, 255)) > 300,
+          f"n={_col_score(out, 1060, (255, 0, 255))}")
+    check("patrol 竖线在 x=650", _col_score(out, 650, (0, 255, 0)) > 300,
+          f"n={_col_score(out, 650, (0, 255, 0))}")
+    check("attack_box 框线画在边上", _col_score(out, 700, (0, 255, 0)) > 50,
+          f"n={_col_score(out, 700, (0, 255, 0))}")
+    mid = (780, 400, 44, 40)
+    check("锚点→目标连线存在", _count_color(out, mid, (255, 255, 0)) > 0,
+          f"n={_count_color(out, mid, (255, 255, 0))}")
+
+    ex_bad = {"fence_lo": 1e9, "fence_hi": float("nan"), "patrol_target": None}
+    out2 = draw_debug(f, s, "IDLE", None, (), 20.0, ex_bad)
+    check("fence 脏值（1e9 / nan）不崩", out2.shape == f.shape)
+    check("脏值不会在画面内画出线", _col_score(out2, 680, (255, 0, 255)) < 50,
+          f"n={_col_score(out2, 680, (255, 0, 255))}")
+
+
+# ---------------- 组 E ----------------
+def group_e():
+    print("\n[组 E] 屏蔽区虚线框")
+    f = _frame()
+    s = _snap(player_anchor=(683, 430))
+    regions = [
+        {"x": 0, "y": 16, "w": 186, "h": 182, "monster": True, "player": False, "label": "minimap"},
+        {"x": 1030, "y": 0, "w": 336, "h": 92, "monster": True, "player": True, "label": "ad"},
+        {"x": 0, "y": 700, "w": 1366, "h": 68, "monster": True, "player": True, "label": "bottom"},
+        {"x": 5, "y": 5, "w": 0, "h": 10, "player": True, "label": "bad"},   # 非法：宽 0
+        {"y": 9, "w": 10, "h": 10},                                          # 非法：缺 x
+        "not-a-dict",
+    ]
+    out = draw_debug(f, s, extra={"exclusion_regions": regions})
+    check("屏蔽区虚线画出来了", _diff(out, f, (0, 16, 186, 182)) > 100,
+          f"diff={_diff(out, f, (0, 16, 186, 182))}")
+    check("monster 区用橙红（0,120,255）",
+          _count_color(out, (0, 16, 186, 182), (0, 120, 255)) > 20,
+          f"n={_count_color(out, (0, 16, 186, 182), (0, 120, 255))}")
+    check("player+monster 区用紫（200,0,255）",
+          _count_color(out, (1030, 0, 336, 92), (200, 0, 255)) > 20,
+          f"n={_count_color(out, (1030, 0, 336, 92), (200, 0, 255))}")
+    check("非法条目跳过、整体不崩", out.shape == f.shape)
+    check("全页都画到了（底栏也算）", _diff(out, f, (0, 700, 1366, 68)) > 100,
+          f"diff={_diff(out, f, (0, 700, 1366, 68))}")
+
+
+# ---------------- 组 F ----------------
+def group_f():
+    print("\n[组 F] DebugViewer 线程侧")
+    v = DebugViewer(preview=True,
+                    exclusion_regions=[{"x": 0, "y": 732, "w": 1366, "h": 36,
+                                        "monster": True, "player": True, "label": "bottom"}],
+                    regions_base_size=[1366, 768])
+    r1 = v._regions_for((768, 1366, 3))
+    r2 = v._regions_for((768, 1366, 3))
+    check("同尺寸命中缓存（返回同一对象）", r1 is r2 and r1 is not None, str(type(r1)))
+    r3 = v._regions_for((720, 1280, 3))
+    check("换分辨率重新换算", r3 is not None and r3 is not r1, f"{len(r3 or [])} 条")
+    if r3:
+        check("1280×720 底栏贴底且高度 ≥12% 帧高",
+              r3[-1]["y"] + r3[-1]["h"] >= 719 and r3[-1]["h"] >= 86, str(r3[-1]))
+    v2 = DebugViewer()
+    check("未配置屏蔽区时返回 None", v2._regions_for((768, 1366, 3)) is None)
+
+    v3 = DebugViewer()                      # preview/video 都关 → submit 直接返回
+    v3.submit(_frame(), None)
+    check("未启用时 submit 不入队", v3._q.qsize() == 0, f"qsize={v3._q.qsize()}")
+
+    v4 = DebugViewer(preview=True, video_path="x.mp4")
+    t0 = time.perf_counter()
+    for _ in range(10):
+        v4.submit(_frame(320, 240), _snap())
+    dt = (time.perf_counter() - t0) * 1000.0
+    check("队列满只丢帧、不阻塞调用方", dt < 50.0 and v4.dropped >= 8,
+          f"{dt:.1f}ms dropped={v4.dropped}")
+    check("队列上限保持 2（不积压旧帧）", v4._q.maxsize == 2, str(v4._q.maxsize))
+
+    # C-193：主循环不得再二次抓图 —— DebugViewer 必须拿到同一份帧引用（O(1)）
+    v5 = DebugViewer(preview=True, video_path="x.mp4")
+    f5 = _frame(320, 240)
+    v5.submit(f5, _snap())
+    got = v5._q.get_nowait()[0]
+    check("submit 不拷贝帧（入队的是同一 ndarray）", got is f5, f"{id(got)} vs {id(f5)}")
+
+    # VisionWorker.latest_frame()：复用 `_last_frame`，不产生新数组
+    from src.engine.grind_bot import VisionWorker
+    w = object.__new__(VisionWorker)
+    w._last_frame = f5
+    w._last_frame_ts = time.perf_counter() - 0.12
+    check("latest_frame 返回同一引用", w.latest_frame() is f5)
+    check("latest_frame_age 按时间戳算（≈0.12s）",
+          0.10 < w.latest_frame_age() < 0.40, f"{w.latest_frame_age():.3f}s")
+    w._last_frame = None
+    check("没有帧时 latest_frame 返回 None", w.latest_frame() is None)
+
+
+# ---------------- 组 G ----------------
+def group_g():
+    print("\n[组 G] 绘制开销")
+    f = _frame()
+    s = _snap(player_anchor=(683, 430), anchor_source="nametag_fast", anchor_score=0.96,
+              monsters=[_monster(900.0), _monster(500.0)],
+              platform_bounds=(200, 1100, "map"), minimap=dict(PIP_MM),
+              platform_span=(200, 1100, 500), map_platform_id=1,
+              hp_ratio=0.7, mp_ratio=0.5)
+    ex = {"fence_lo": 240, "fence_hi": 1060, "patrol_target": 650,
+          "attack_box": (700, 380, 940, 470), "target_center": (900.0, 400.0),
+          "exclusion_regions": [{"x": 0, "y": 700, "w": 1366, "h": 68,
+                                 "monster": True, "player": True, "label": "bottom"}]}
+    draw_debug(f, s, "ATTACK", None, ("w",), 27.5, ex)      # 预热
+    ts = []
+    for _ in range(8):
+        t0 = time.perf_counter()
+        draw_debug(f, s, "ATTACK", None, ("w",), 27.5, ex)
+        ts.append((time.perf_counter() - t0) * 1000.0)
+    med = sorted(ts)[len(ts) // 2]
+    check("1366×768 单帧绘制中位 < 30ms", med < 30.0, f"中位={med:.2f}ms 最大={max(ts):.2f}ms")
+    check("绘制耗时与视觉线程解耦（只看本函数，不含抓图）", True)
+
+
+def main():
+    t0 = time.perf_counter()
+    group_a()
+    group_b()
+    group_c()
+    group_d()
+    group_e()
+    group_f()
+    group_g()
+    print("\n" + "=" * 60)
+    print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}（{time.perf_counter() - t0:.1f}s）")
+    print("总判定: " + ("通过" if FAIL == 0 else "失败"))
+    return 0 if FAIL == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

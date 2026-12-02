@@ -442,6 +442,41 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 真机对照探针：`python tools\probe_nametag_motion.py --seconds 30 --hz 20 --save-jpeg 25`。
 
 
+## 2.11 `--preview` 看什么、怎么开（C-193 / D-141）
+
+```bat
+:: 边跑边看（旁观窗口，不抢游戏焦点）
+.venv\Scripts\python.exe tools\run_grind.py --seconds 60 --preview
+
+:: 只在没人的时候录一段（不弹窗）
+.venv\Scripts\python.exe tools\run_grind.py --seconds 60 --debug-video logs\dbg.mp4
+
+:: 画中画倍数（默认 2.0；太大会盖住角色活动区）
+... --preview --debug-minimap-scale 1.6
+```
+
+窗口标题是 `debug [旁观] - q/esc 关闭`，启动 1~2 帧内会把 `WS_EX_NOACTIVATE` 打上去，
+日志会打印 `[debug] 预览窗口已设为不抢焦点` —— **如果没这行，说明这时序没生效**，
+跑之前先确认游戏窗口仍是前台（Interception 前台发键依赖焦点）。
+
+| 位置 | 内容 | 什么时候看 |
+| :--- | :--- | :--- |
+| 左上 HUD | `state / fps`、`platform`、`world + locate_ok`、`hp/mp`、`minimap: <mode> score=… matched=… kf=…`、`anchor: <source> <score>`、`PATH`、`keys` | 一眼判断链路是否降级：`score` 掉到 0.6、`matched=0`、`kf=extrap` 三个都是坏信号 |
+| 锚点旁 | `nametag_fast 0.96`（≥0.70 黄）／`hat 0.62`（<0.70 橙） | 橙色说明在使用帽子兜底或贴边兜底，不是正常铭牌 |
+| 右上画中画 | 小地图 `inner` 放大 2x，黄点十字+圆 + `dot nx/ny`；底部 `mode s=… off=(…) wx=…` | 黄点是否贴着边框（角色到边界）、`off` 是否在跳（偏移缓存抖动） |
+| 画中画右下（仅 `scrolled`） | canvas 全图缩略 + 橙色视口框 | 超高地图（魔法密林 140×320）看视口是否跟着纵向滚动走 |
+| 全屏 | 灰色 `bounds` 竖线、品红 `fence_lo`/`fence_hi`、绿色 `patrol`、绿框 `attack_box`、青色 `锚点→目标` 连线 | 走位是否被围栏卡住、巡逻目标是否在安全带内 |
+| 虚线框 | `P` 青 = 只屏蔽人物，`M` 橙红 = 只屏蔽怪物，`P M` 紫 = 都屏蔽 | 换分辨率后看屏蔽区有没有挪错位置 |
+
+**性能**：预览**不再二次抓图**（D-141）。主循环复用 `vision.latest_frame()`
+（C-173 就有那份引用），`latest_frame_age() > 0.5s` 才跳过提交。干跑 6s 对照：
+无 viewer **135 帧** / 带 `--debug-video` **133 帧（-1.5%）**；
+绘制本身 1366×768 中位 **4.5ms**（在独立 18FPS 线程里，不占视觉/控制线程）。
+
+**排查"画中画不出现"**：先看 HUD 有没有 `minimap:` 行。没有就是
+`Snapshot.minimap is None` —— 说明 5Hz 定位分支没走到（`find_player_dot` 没找到点、
+或 `inner_box` 判定失败），与叠加层无关。
+
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。
