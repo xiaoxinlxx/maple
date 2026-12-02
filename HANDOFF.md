@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-196 / D-145；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-197 / D-146；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值

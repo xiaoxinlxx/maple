@@ -477,6 +477,15 @@ class VisionWorker(threading.Thread):
                 if getattr(self, "_players_seen", 0):
                     extra += f" 人物框={self._players_seen}"
                     self._players_seen = 0
+                # C-197：按需触发状态机统计（player 模型实际触发频度）
+                _od = getattr(self.detector, "od_stats", None)
+                if _od is not None:
+                    extra += (f"  od锁={int(_od['locked'])}"
+                              f" miss={int(_od['miss'])}"
+                              f" 兜底段={int(_od['fallback_count'])}"
+                              f" 兜底tick={int(_od['fallback_ticks'])}")
+                    _od["fallback_count"] = 0
+                    _od["fallback_ticks"] = 0
                 # C-187：小地图形态与慢路径跳过次数（缩略图模式下应恒为 0 慢匹配）
                 _mm = str(getattr(self.locator, "minimap_mode", "") or "")
                 if _mm:
@@ -846,6 +855,15 @@ class VisionWorker(threading.Thread):
                 ar = self._locate_player(frame, prev=anchor)
                 _src = str(getattr(ar, "source", "") or "none")
                 self._anchor_src[_src] = self._anchor_src.get(_src, 0) + 1
+                # C-197：把锚点源回喂给 DualDetector 按需状态机——nametag* 稳定
+                # 锚定期间不跑 player 模型（YOLO 槽位全让给怪物），连续 miss 达
+                # 阈值才触发 player 兜底。非 DualDetector（单模型）无此方法，跳过。
+                _notify = getattr(self.detector, "notify_anchor", None)
+                if _notify is not None:
+                    try:
+                        _notify(_src if ar.matched else "")
+                    except Exception:
+                        pass
                 _src_now = _src if ar.matched else _src_now
                 # 防误锁 + 防跳变（C-166）：见 AnchorTracker 文档
                 anchor, ascore, _aev = self._anchor_guard.update(ar, time.perf_counter())
@@ -1212,6 +1230,23 @@ class ControlWorker(threading.Thread):
             ms = int(self.human.dwell() * 1000)
         self.driver.press_key(key, duration_ms=ms)
 
+    def _tap_nb(self, key: str, ms: Optional[int] = None):
+        """非阻塞点按（C-197）：与 `_tap` 同语义（拟人驻留），但不 sleep。
+
+        按下后把"松开时刻"排进待办，由 40Hz 循环自然兑现（误差 ≤1 tick）。
+        原 `_tap`（同步 sleep 50~120ms）是 [control] tick 71~116ms 尖刺的直接
+        来源——C-173 只异步化了高频攻击，转身观望/短跳/起跳自救/喝药这五个
+        低频点每 300 tick 窗口仍各贡献 1~2 次 >30ms 尖刺。全部改走本方法。
+        若该键在驻留期内被 `_hold_dir` 重新持有，`_flush_pending_release`
+        会跳过松开（见下），不会误杀持有中的方向键。
+        """
+        if ms is None:
+            try:
+                ms = int(self.human.dwell() * 1000)
+            except Exception:
+                ms = 70
+        self._tap_async(key, max(20, int(ms)))
+
     def _tap_async(self, key: str, ms: int = 70):
         """非阻塞点按：先按下，把"松开的时刻"排进待办，由下一个 tick 松开（C-173）。
 
@@ -1238,6 +1273,10 @@ class ControlWorker(threading.Thread):
         keep = []
         for at, key in pend:
             if now >= at:
+                # C-197：驻留期内该键被 _hold_dir 重新持有（如转身后同向追击）
+                # → 跳过松开，否则会把持有中的方向键误杀（角色急停）。
+                if key == getattr(self, "_held_dir", None):
+                    continue
                 try:
                     self.driver.key_up(key)
                 except Exception:
@@ -1813,7 +1852,7 @@ class ControlWorker(threading.Thread):
         if now - self._last_recover_at > 1.2:
             self._last_recover_at = now
             self._hold_dir(self.patrol_dir)
-            self._tap(str(self.cfg.get("jump_key", "space")), 90)
+            self._tap_nb(str(self.cfg.get("jump_key", "space")), 90)
             self._recover_tries += 1
             self.log(f"[recover] 视口兜底：起跳尝试（第 {self._recover_tries} 次）")
             self._set_state("RECOVER", "起跳尝试")
@@ -1951,7 +1990,7 @@ class ControlWorker(threading.Thread):
             # DWELL 内偶发自然小动作：轻点反方向转身观望
             if now >= self._fidget_at and random.random() < 0.35:
                 side = "left" if self.facing == "right" else "right"
-                self._tap(side, random.randint(60, 130))
+                self._tap_nb(side, random.randint(60, 130))
                 self.log(f"[human] 停留中转身观望（{side}）")
                 self._fidget_at = now + float(trunc_gauss(2.2, 0.8, 0.8, 4.5))
             return
@@ -2001,7 +2040,7 @@ class ControlWorker(threading.Thread):
         if (dist > 120 and now >= self._jump_at
                 and (px - lo) > 60 and (hi - px) > 60 and random.random() < 0.12):
             self._hold_dir("right" if target > px else "left")
-            self._tap(str(self.cfg.get("jump_key", "space")), 85)
+            self._tap_nb(str(self.cfg.get("jump_key", "space")), 85)
             self._jump_at = now + float(trunc_gauss(4.0, 1.5, 1.5, 8.0))
             self.log("[human] 长距离走动中短跳一次")
 
@@ -2089,13 +2128,13 @@ class ControlWorker(threading.Thread):
         if hp_ok and snap.hp_ratio < self._hp_thr_rand:
             if now - self._last_hp_drink >= cd:
                 self._last_hp_drink = now
-                self._tap(self.potions["hp_key"])
+                self._tap_nb(self.potions["hp_key"])
                 self.log("[potion] HP {:.0f}% -> 按 {}".format(snap.hp_ratio * 100, self.potions["hp_key"]))
         mp_ok = snap.mp_ratio is not None and snap.mp_ratio > 0.02
         if mp_ok and snap.mp_ratio < self._mp_thr_rand:
             if now - self._last_mp_drink >= cd:
                 self._last_mp_drink = now
-                self._tap(self.potions["mp_key"])
+                self._tap_nb(self.potions["mp_key"])
                 self.log("[potion] MP {:.0f}% -> 按 {}".format(snap.mp_ratio * 100, self.potions["mp_key"]))
 
     def _handle_death(self):
@@ -2395,7 +2434,7 @@ class ControlWorker(threading.Thread):
         # 施法锁定窗内禁止反向：刚出招就转身会把技能前摇掐掉。
         if want != self.facing:
             if _ck is None or _ck.can_turn(now, self.facing, want):
-                self._tap(want)
+                self._tap_nb(want)
                 self.facing = want
                 # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要，
                 # 改成时间戳门控（30ms 内先不出招，让转身先落地）。

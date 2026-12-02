@@ -252,12 +252,14 @@ def main():
     if model_path and not os.path.isabs(model_path):
         model_path = os.path.join(ROOT, model_path)
     detector = None
+    _intra = int(cfg.get("infer_intra_threads", 0) or 0)   # 0=自动 min(8, cpu)
     if not args.no_yolo and model_path and os.path.isfile(model_path):
         detector = YoloDetector(
             model_path,
             imgsz=int(cfg.get("monster_infer_imgsz", 640)),
             conf=float(cfg.get("monster_confidence", 0.35)),
             device=str(cfg.get("compute_device", "cpu")),
+            intra_threads=_intra,
             exclusion_regions=cfg.get("recognition_exclusion_regions"),
             player_class_names=cfg.get("player_class_names") or ["player", "hero"],
             player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
@@ -286,6 +288,7 @@ def main():
                 imgsz=int(cfg.get("player_infer_imgsz", 640)),
                 conf=float(cfg.get("player_yolo_confidence", 0.50)),
                 device=str(cfg.get("compute_device", "cpu")),
+                intra_threads=_intra,
                 exclusion_regions=cfg.get("recognition_exclusion_regions"),
                 player_class_names=cfg.get("player_class_names") or ["player", "hero"],
                 player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
@@ -293,10 +296,18 @@ def main():
             )
             if _pdet.has_player_class:
                 _every = max(1, int(cfg.get("player_model_every", 2)))
-                detector = DualDetector(detector, _pdet, player_every=_every)
+                _on_demand = bool(cfg.get("player_on_demand", False))
+                _miss_thr = max(1, int(cfg.get("nametag_miss_threshold", 2)))
+                detector = DualDetector(detector, _pdet, player_every=_every,
+                                        on_demand=_on_demand,
+                                        nametag_miss_threshold=_miss_thr)
+                _od_txt = (f"按需触发(miss>={_miss_thr})" if _on_demand
+                           else f"错帧 every_n={_every}")
                 log(f"[检测] player 模型接入：{os.path.basename(_pm)} "
                     f"names={_pdet.names} conf={_pdet.player_conf:.2f} "
-                    f"every_n={_every}（错帧推理）")
+                    f"imgsz={_pdet.imgsz}"
+                    + (f"（钳制自 {_pdet.imgsz_clamped[0]}）" if _pdet.imgsz_clamped else "")
+                    + f" {_od_txt}")
             else:
                 log(f"[检测] player 模型 {_pm} 不含人物类别，忽略")
 

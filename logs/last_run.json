@@ -1,13 +1,13 @@
 {
- "frames": 3762,
+ "frames": 3720,
  "locate_fail": 0,
- "actions": 155,
- "state": "APPROACH",
+ "actions": 223,
+ "state": "ATTACK",
  "dot_norm": [
-  0.3298611111111111,
+  0.3368055555555556,
   0.7850877192982456
  ],
- "targets": 8,
- "infer_ms": 47.16020000341814,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261202_201939.log"
+ "targets": 7,
+ "infer_ms": 45.80030000943225,
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261202_212041.log"
 }

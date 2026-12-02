@@ -55,16 +55,31 @@ class DualDetector:
     对 `VisionWorker` 透明：透传 `has_player_class / player_ids / player_conf /
     detect_split() / last_infer_ms` 等。player 框**只**来自 player 模型
     （主模型的 player 输出忽略，避免同框双计）。
+
+    C-197 按需触发（`on_demand=True`，默认 False 保持旧行为）：VisionWorker 通过
+    `notify_anchor(source)` 回喂锚点源——nametag* 稳定锚定期间 player 模型完全不跑
+    （YOLO 槽位全让给怪物，怪物刷新率翻倍）；铭牌连续 miss ≥
+    `nametag_miss_threshold`（默认 2）才切入 player 兜底；恢复锚定立即停跑。
     """
 
     MONSTER_MAX_AGE = 0.40
     PLAYER_MAX_AGE = 0.45   # 略大于 VisionWorker._fresh_players 的 0.35s
 
     def __init__(self, monster_det: "YoloDetector", player_det: "YoloDetector",
-                 player_every: int = 2) -> None:
+                 player_every: int = 2, on_demand: bool = False,
+                 nametag_miss_threshold: int = 2) -> None:
         self.monster_det = monster_det
         self.player_det = player_det
         self.player_every = max(1, int(player_every))
+        # C-197：按需触发模式。铭牌（nametag*）稳定锚定期间完全不跑 player 模型，
+        # YOLO 槽位全让给怪物模型（怪物刷新率翻倍）；铭牌连续 miss 达阈值才
+        # 临时触发 player 兜底（yolo/yolo_guided），恢复锚定后立即停跑。
+        self.on_demand = bool(on_demand)
+        self.nametag_miss_threshold = max(1, int(nametag_miss_threshold))
+        self._nametag_miss = int(self.nametag_miss_threshold)   # 启动期视为未锚定 → 首轮先跑 player 引导
+        self._nametag_locked = False
+        self._od_fallback_ticks = 0                             # 统计：本段兜底已跑 player 的 tick 数
+        self._od_fallback_count = 0                             # 统计：进入兜底状态的次数
         self._call_idx = 0
         self._monsters_cache: List[Detection] = []
         self._monsters_ts = 0.0        # 缓存内容的落帧时间（有效性）
@@ -111,6 +126,37 @@ class DualDetector:
     def _age(self, ts: float) -> float:
         return time.perf_counter() - ts
 
+    # ---- 按需触发状态机（C-197）----
+    def notify_anchor(self, source: str) -> None:
+        """VisionWorker 在每个锚点 tick（n%4==1）把定位结果回喂给本状态机。
+
+        - `source` 以 `nametag` 开头（nametag_fast/nametag/nametag_hat/nametag_edge）
+          → 视为稳定锚定：清零 miss 计数、置锁定位，player 模型立即停跑；
+        - 其它（hat / yolo* / none）或未命中 → miss +1，达到
+          `nametag_miss_threshold` 后 detect_split 自动切入 player 兜底。
+        没有反馈时（如 --no-yolo、纯 patrol），miss 维持初始值 ≥ 阈值 →
+        行为退化为「player 每 tick 兜底」，与旧错帧模式的安全取向一致。
+        """
+        s = str(source or "").strip().lower()
+        if s.startswith("nametag"):
+            self._nametag_locked = True
+            self._nametag_miss = 0
+            # 注意：不清 _od_fallback_ticks/count —— 统计由日志消费方
+            # （grind_bot 周期日志）读取后自行清零，这里清会丢掉本段数据。
+        else:
+            self._nametag_locked = False
+            self._nametag_miss += 1
+
+    @property
+    def od_stats(self) -> Dict[str, float]:
+        """按需触发运行统计（run_grind 周期日志用）。"""
+        return {
+            "locked": 1.0 if self._nametag_locked else 0.0,
+            "miss": float(self._nametag_miss),
+            "fallback_count": float(self._od_fallback_count),
+            "fallback_ticks": float(self._od_fallback_ticks),
+        }
+
     def detect_split(self, frame: np.ndarray, run_ts: Optional[float] = None
                      ) -> Tuple[List[Detection], List[Detection]]:
         if frame is None or frame.size == 0:
@@ -124,7 +170,25 @@ class DualDetector:
         # 否则 every=3 时启动期会多插一次 player、打乱稳态比例。
         mon_overdue = self._monsters_run_ts > 0 and (now - self._monsters_run_ts) > self.MONSTER_MAX_AGE
         pl_overdue = self._players_run_ts > 0 and (now - self._players_run_ts) > self.PLAYER_MAX_AGE
-        run_player = (self._call_idx % self.player_every == 0) or (pl_overdue and not mon_overdue)
+        if self.on_demand:
+            # C-197 按需触发：nametag* 锁定 → 只跑怪物（怪物刷新率翻倍）；
+            # miss ≥ 阈值 → 切入 player 兜底。兜底期**同样按 player_every
+            # 交替**而不是 player 每 tick 强跑——否则怪物超期自愈会与 player
+            # 叠加成单 tick 双推理（实机首跑 yolo P95 84~91ms 的来源），
+            # 交替后怪物 150ms 刷新、player 150ms 刷新，P95 回到单推理水平。
+            # 锁定优先级最高：超期自愈也不抢跑（锚定时根本用不到 player）。
+            if self._nametag_locked:
+                run_player = False
+                self._od_in_fallback = False   # 恢复锚定 = 兜底段结束
+            else:
+                _need = (self._nametag_miss >= self.nametag_miss_threshold) or pl_overdue
+                run_player = _need and (pl_overdue
+                                        or self._call_idx % self.player_every == 0)
+                if run_player and not getattr(self, "_od_in_fallback", False):
+                    self._od_in_fallback = True
+                    self._od_fallback_count += 1
+        else:
+            run_player = (self._call_idx % self.player_every == 0) or (pl_overdue and not mon_overdue)
         monsters: List[Detection] = []
         players: List[Detection] = []
         try:
@@ -132,6 +196,8 @@ class DualDetector:
                 _, players = self.player_det.detect_split(frame, run_ts)
                 self._players_cache = list(players)
                 self._players_ts = self._players_run_ts = time.perf_counter()
+                if self.on_demand:
+                    self._od_fallback_ticks += 1
                 # 怪物用缓存回填；怪物模型也超期未跑则本 tick 补跑（双重超期，罕见）
                 if mon_overdue:
                     monsters, _ = self.monster_det.detect_split(frame, run_ts)
@@ -161,7 +227,7 @@ class YoloDetector:
         self,
         onnx_path: str,
         meta_path: Optional[str] = None,
-        imgsz: int = 640,
+        imgsz: Optional[int] = None,
         conf: float = 0.35,
         iou: float = 0.45,
         device: str = "cpu",
@@ -177,7 +243,7 @@ class YoloDetector:
 
         self.onnx_path = onnx_path
         self.meta_path = meta_path or os.path.join(os.path.dirname(onnx_path), "model_meta.json")
-        self.imgsz = int(imgsz)
+        self.imgsz = int(imgsz or 0)
         self.conf = float(conf)
         self.iou = float(iou)
         self.max_det = int(max_det)
@@ -186,8 +252,14 @@ class YoloDetector:
             payload = json.load(open(self.meta_path, encoding="utf-8-sig"))
             self.names = {str(k): str(v) for k, v in (payload.get("names") or {}).items()}
         w, h = self._meta_imgsz(self.meta_path)
-        if w and h and w == h:
+        # C-197：显式传入的 imgsz 优先于 meta（以前 meta [640,640] 无条件覆盖，
+        # 导致 `player_infer_imgsz=416/320` 完全不生效——基准测试 45.0ms 与
+        # 640 完全相同即是此因）。默认（None/0）才回落 meta，再回落 640。
+        if not int(imgsz or 0) and w and h and w == h:
             self.imgsz = w
+        if self.imgsz <= 0:
+            self.imgsz = 640
+        self.imgsz_clamped: Optional[Tuple[int, int]] = None   # (配置值, 实际生效值)
 
         so = ort.SessionOptions()
         so.intra_op_num_threads = int(intra_threads or min(8, os.cpu_count() or 4))
@@ -219,6 +291,15 @@ class YoloDetector:
         self.session = ort.InferenceSession(onnx_path, so, providers=providers)
         self.provider = self.session.get_providers()[0]
         self.input_name = self.session.get_inputs()[0].name
+        # C-197：固定轴模型与 imgsz 不符时，ORT 会在 run 时抛 shape 错 →
+        # 启动期直接钳回会话要求值并留痕（动态轴 dim_param 不受影响）。
+        try:
+            _in_hw = [v for v in self.session.get_inputs()[0].shape[-2:] if isinstance(v, int)]
+            if len(_in_hw) == 2 and _in_hw[0] == _in_hw[1] and self.imgsz != _in_hw[0]:
+                self.imgsz_clamped = (self.imgsz, _in_hw[0])
+                self.imgsz = _in_hw[0]
+        except Exception:
+            pass
 
         self.exclusion_regions = [
             r for r in (exclusion_regions or [])

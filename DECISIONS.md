@@ -3103,3 +3103,37 @@
 - **影响**：`models/player/` 正式入库；换实际端后若分辨率变化，按 C-195 重合成
   重训并把 `player_model_path` 指向新权重即可。`replay_grind.py` 暂未接 DualDetector
   （离线回放用不到 player 兜底）。
+## D-146　player 模型改按需触发；imgsz 显式参数优先 + 动态轴重导出；_tap 全量异步化
+
+- **背景**：C-196 落地后 yolo 全程均值 47.2ms，但日志显示 `nametag_fast`/`nametag`
+  稳定锚定占绝对多数，`player_model_every=2` 让 player 模型白占 ~50% YOLO 槽位；
+  `[control] tick` 仍有 71~413ms 尖刺。
+- **决定**：
+  1. **player 按需触发（`player_on_demand=true`）**：`DualDetector.notify_anchor()`
+     状态机——`nametag*` 锚定 → 只跑怪物；连续 miss ≥ `nametag_miss_threshold`(2)
+     → 兜底；恢复锚定 → 立即停跑。**兜底期也按 `player_every` 交替**：首跑实测
+     "player 每 tick 强跑 + 怪物 0.4s 自愈"叠加出单 tick 双推理（yolo P95 84~91ms），
+     交替后回落 50~53ms 且怪物不被饿死。锁定优先级最高（锚定时用不到 player，
+     超期自愈也不许抢跑）。「过期按上次运行时间判定」原则不变。
+  2. **imgsz 显式参数优先**：`_meta_imgsz` 曾无条件覆盖构造参数，导致
+     `player_infer_imgsz` 配置从未生效。现在显式传参优先、默认才回落 meta；
+     固定轴 ONNX 与 imgsz 不符时启动期钳回会话值（`imgsz_clamped` 留痕），
+     动态轴模型（ultralytics `dynamic=True` 重导出）可任选 imgsz。
+     实测 640/416/320 = 42.3/20.9/14.9ms，召回 100%/82.5%/7.5% → config 取
+     **416**（2.0x 提速，兜底场景 82.5% 可接受；320 弃用）。
+  3. **`infer_intra_threads` 配置化**（0=auto）：实测 auto(8) 21.6ms/P95 24.3
+     优于 4 线程 31.9ms/P95 34.7 → 本机保持 auto；配置留给其它机器实验。
+  4. **`_tap` 全量异步化（`_tap_nb`）**：C-173 只异步化了攻击；起跳自救/
+     DWELL 转身观望/短跳/喝药/攻击转身 5 处仍同步 sleep 50~120ms，是
+     `[control] tick` 71~116ms 尖刺的全部来源（413ms 为启动焦点点击一次性）。
+     新增 `_flush_pending_release` **持有键保护**：驻留期内键被 `_hold_dir`
+     重新持有则跳过松开——否则转身后同向追击会把持有中的方向键误杀。
+  5. **DML**：`compute_device=auto` 的 CUDA→DML→CPU 降级已存在且实测平滑
+     （无 DML 包 → CPU），不做额外改动。
+- **理由**：铭牌链路是主锚点源（C-196 已证实 YOLO 只是遮挡兜底），锚定稳定期
+  每 150ms 跑一次 player 是纯浪费；让出的槽位使怪物检测刷新率翻倍，对 CombatFSM
+  的目标新鲜度是净收益。imgsz bug 属"配置静默失效"类缺陷，必须修。
+- **影响**：稳定期兜底 tick 占比 ~13%（旧 50%）；`[control] tick` P95 1~2ms、
+  >30ms=0（旧 71~116ms 尖刺根除）；`anchor` 2.2~2.3ms/P95≤3.0（历史最优）。
+  风险：铭牌持续丢失场景下兜底频率翻倍回 every=2 水平（可控）；换实际端后
+  若铭牌模板/分辨率变化导致 miss 频发，od 统计会在日志里显形。

@@ -86,6 +86,10 @@ class FakeHuman:
     def turn_gap(self):
         return 0.03
 
+    def dwell(self):
+        """C-197：_tap_nb 的拟人驻留时长（秒）。"""
+        return 0.07
+
 
 def _monster(cx, cy=400.0, w=60, h=60):
     return Detection(class_id=0, name="蜗牛", score=0.9,

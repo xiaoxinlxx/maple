@@ -739,6 +739,127 @@ def group_j_dual_detector():
     check("J9 last_infer_ms ≥0", dual.last_infer_ms >= 0.0)
 
 
+def group_k_on_demand():
+    """C-197：DualDetector 按需触发状态机（nametag* 锁定不跑 player / miss 达阈值兜底 / 恢复停跑）。"""
+    import importlib
+    _yd = importlib.import_module("src.vision.yolo_detector")
+    DualDetector = _yd.DualDetector
+
+    class _CountingDet:
+        def __init__(self, tag, out):
+            self.tag = tag
+            self.out = out
+            self.calls = 0
+            self.player_ids = frozenset({0}) if tag == "player" else frozenset()
+            self.player_conf = 0.50
+            self.names = {tag: tag}
+            self._ms = 1.0
+
+        @property
+        def has_player_class(self):
+            return bool(self.player_ids)
+
+        @property
+        def last_infer_ms(self):
+            return self._ms
+
+        @property
+        def provider(self):
+            return "cpu"
+
+        def detect_split(self, frame, run_ts=None):
+            self.calls += 1
+            return (list(self.out[0]), list(self.out[1]))
+
+    def _det(name="player"):
+        return Detection(class_id=0, name=name, score=0.9, bbox=(100, 200, 40, 70),
+                         center=(120.0, 235.0))
+
+    frame = _bg(720, 1280)
+    THR = 2
+
+    def _new_dual():
+        return DualDetector(_CountingDet("monster", ([_det("mob")], [])),
+                            _CountingDet("player", ([], [_det()])),
+                            player_every=2, on_demand=True,
+                            nametag_miss_threshold=THR)
+
+    # ---- 1) nametag* 连续锚定：只跑怪物，player 完全不触发 ----
+    d = _new_dual()
+    d.notify_anchor("nametag_fast")
+    for _ in range(6):
+        mo, pl = d.detect_split(frame)
+    check("K1 锚定期 6 tick 只跑怪物", d.monster_det.calls == 6 and d.player_det.calls == 0,
+          f"m={d.monster_det.calls} p={d.player_det.calls}")
+    check("K1 怪物每 tick 都是新鲜推理", len(mo) == 1 and mo[0].name == "mob")
+
+    # ---- 2) miss < 阈值（1 帧）：仍不触发 ----
+    d.notify_anchor("hat")                    # 非铭牌 → miss=1
+    d.detect_split(frame)
+    check("K2 miss=1 未达阈值不触发", d.player_det.calls == 0,
+          f"p={d.player_det.calls} miss={d._nametag_miss}")
+
+    # ---- 3) miss 达阈值：切入 player 兜底（按 player_every 交替，防双推理） ----
+    d.notify_anchor("hat")                    # miss=2
+    mo, pl = d.detect_split(frame)
+    check("K3 miss=2 触发 player 兜底", d.player_det.calls == 1,
+          f"p={d.player_det.calls} miss={d._nametag_miss}")
+    check("K3 兜底 tick 返回 player 框", len(pl) == 1 and pl[0].name == "player")
+    d.detect_split(frame)                     # 交替 → 本 tick 跑怪物（保持新鲜，无自愈叠加）
+    d.detect_split(frame)                     # 交替 → 本 tick 跑 player
+    check("K3 兜底期按 every=2 交替（怪物不被饿死）",
+          d.player_det.calls == 2 and d.monster_det.calls >= 8,
+          f"p={d.player_det.calls} m={d.monster_det.calls}")
+
+    # ---- 4) 恢复 nametag* 锚定：立即停跑 player ----
+    d.notify_anchor("nametag")                # 重新锚定
+    d.detect_split(frame)
+    check("K4 恢复锚定停跑 player", d.player_det.calls == 2 and d.monster_det.calls > 0,
+          f"p={d.player_det.calls} m={d.monster_det.calls}")
+    for _ in range(4):
+        d.detect_split(frame)
+    check("K4 锚定持续期 player 保持停跑", d.player_det.calls == 2,
+          f"p={d.player_det.calls}")
+
+    # ---- 5) 锁定优先级高于超期自愈：player 缓存超龄也不强跑 ----
+    d._players_run_ts -= 2.0                  # 远超 PLAYER_MAX_AGE(0.45)
+    d.detect_split(frame)
+    check("K5 锁定期超龄自愈不抢跑 player", d.player_det.calls == 2,
+          f"p={d.player_det.calls}")
+
+    # ---- 6) od_stats：兜底段计数与 miss 反映状态 ----
+    st = d.od_stats
+    check("K6 od_stats locked=1", st["locked"] == 1.0 and st["miss"] == 0.0,
+          f"{st}")
+    check("K6 od_stats 兜底段=1", st["fallback_count"] == 1.0 and st["fallback_ticks"] == 2.0,
+          f"{st}")
+
+    # ---- 7) 定位失败（source=""）按 miss 计 ----
+    d2 = _new_dual()
+    d2.notify_anchor("nametag_fast")
+    d2.notify_anchor("")                      # locate 失败 → miss=1
+    d2.detect_split(frame)
+    check("K7 空 source 计 miss 未触发", d2.player_det.calls == 0, f"p={d2.player_det.calls}")
+    d2.notify_anchor("")                      # miss=2
+    d2.detect_split(frame)
+    check("K7 连续空 source 达阈值触发", d2.player_det.calls == 1, f"p={d2.player_det.calls}")
+
+    # ---- 8) 启动期（无任何反馈）：视为未锚定，按 every 轮值先跑出 player 引导 ----
+    d3 = _new_dual()
+    d3.detect_split(frame)                    # call1 → 怪物（奇数槽位）
+    d3.detect_split(frame)                    # call2 → player（bootstrap）
+    check("K8 无反馈时按轮值跑 player（bootstrap）", d3.player_det.calls == 1,
+          f"p={d3.player_det.calls}")
+
+    # ---- 9) 旧错帧模式不受影响：不调 notify_anchor 也按 every 交替 ----
+    d4 = DualDetector(_CountingDet("monster", ([], [])), _CountingDet("player", ([], [])),
+                      player_every=2, on_demand=False)
+    for _ in range(4):
+        d4.detect_split(frame)
+    check("K9 on_demand=False 保持交替", d4.monster_det.calls == 2 and d4.player_det.calls == 2,
+          f"m={d4.monster_det.calls} p={d4.player_det.calls}")
+
+
 def main():
     print("=" * 70)
     print("人物识别三模式（opencv / yolo / fusion）离屏回归  C-186")
@@ -764,6 +885,7 @@ def main():
     group_h_benchmark(tpl)
     group_i_masked_nametag(tpl)
     group_j_dual_detector()
+    group_k_on_demand()
 
     ok = all(c for _, c in RESULTS)
     print("\n" + "=" * 70)
