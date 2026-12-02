@@ -453,13 +453,18 @@ class PlayerLocator:
 
     # ---------- 主入口 ----------
     def find(self, frame: np.ndarray, prev=None, prefer_x: Optional[float] = None,
-             guide_roi=None, guide_source: Optional[str] = None) -> AnchorResult:
+             guide_roi=None, guide_source: Optional[str] = None,
+             allow_global: bool = True) -> AnchorResult:
         """定位角色锚点。
 
         prev 非 None 时只在上帧位置周边 150px 内找（快、稳）；
         prev 为 None（首帧 / 连续 miss 后重建）时走**全局多峰值**搜索：
         0.5x 粗搜取峰 → 原图小 ROI 精修 → 帽子消歧 → 同分档内优选近中心。
         guide_roi=(x, y, w, h) 时优先只在该框内搜（fusion 模式的 YOLO 引导）。
+        `allow_global=False`（C-196）：prev 窗口失配时**不**自动落全图重建，
+        直接返回未命中 —— fusion 模式在手里有新鲜 YOLO 人物框时用它：
+        先窗口、再引导 ROI，全图搜索由调用方在引导也失败后才兜底跑一次
+        （真机实测：遮挡场景下每 tick 白付一次 ~90ms 全图搜索）。
         """
         if frame is None or not self.available:
             return AnchorResult(None, 0.0, False)
@@ -502,7 +507,9 @@ class PlayerLocator:
                             feet_y = gy1 + loc[1] + dy
                             if self._reject(feet_x, feet_y, gray.shape):
                                 # C-185：窗口内命中了禁区假峰 → 丢弃 prev 重建
-                                return self._global_search(gray, prefer_x)
+                                if allow_global:
+                                    return self._global_search(gray, prefer_x)
+                                return AnchorResult(None, 0.0, False)
                             # C-190：再用"文字掩码"确认一次 —— 背景变了灰分会掉，
                             # 但文字没变，掩码分照样 0.9+；反过来别人的铭牌灰分
                             # 可能 0.9 而掩码分接近 0，正好把假峰挡在早退之外。
@@ -536,7 +543,9 @@ class PlayerLocator:
                         return _edge
 
         # ---- 无 prev：全局多峰值搜索（粗搜 + 精修 + 帽子消歧）----
-        return self._global_search(gray, prefer_x)
+        if allow_global:
+            return self._global_search(gray, prefer_x)
+        return AnchorResult(None, 0.0, False)
 
     # ---------- 全局搜索 ----------
     def _coarse_peaks(self, gray: np.ndarray,

@@ -37,7 +37,7 @@ from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
-from src.vision.yolo_detector import YoloDetector
+from src.vision.yolo_detector import YoloDetector, DualDetector
 from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
                                      candidate_client_roots, load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
@@ -273,6 +273,32 @@ def main():
     else:
         log("[检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻")
         detector = None
+
+    # C-196：独立跨地图 player 模型（models/player/best.onnx）。怪物模型不含
+    # player 类时接入 DualDetector；player 框只来自专用模型，错帧推理控耗时。
+    if detector is not None and not detector.has_player_class:
+        _pm = str(cfg.get("player_model_path") or "")
+        if _pm and not os.path.isabs(_pm):
+            _pm = os.path.join(ROOT, _pm)
+        if _pm and os.path.isfile(_pm):
+            _pdet = YoloDetector(
+                _pm,
+                imgsz=int(cfg.get("player_infer_imgsz", 640)),
+                conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                device=str(cfg.get("compute_device", "cpu")),
+                exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                regions_base_size=cfg.get("recognition_exclusion_base_size"),
+            )
+            if _pdet.has_player_class:
+                _every = max(1, int(cfg.get("player_model_every", 2)))
+                detector = DualDetector(detector, _pdet, player_every=_every)
+                log(f"[检测] player 模型接入：{os.path.basename(_pm)} "
+                    f"names={_pdet.names} conf={_pdet.player_conf:.2f} "
+                    f"every_n={_every}（错帧推理）")
+            else:
+                log(f"[检测] player 模型 {_pm} 不含人物类别，忽略")
 
     driver = None
     driver_kind = "win32"

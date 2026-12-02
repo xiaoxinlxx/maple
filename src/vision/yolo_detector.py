@@ -37,6 +37,125 @@ class Detection:
     center: Tuple[float, float]
 
 
+class DualDetector:
+    """C-196：怪物模型 + 独立 player 模型的组合适配器（完全错帧调度）。
+
+    背景：per-map 怪物模型只含怪物类，跨地图 player 模型（models/player/）只含
+    `player` 类 —— 两个 ONNX 无法合并。实测（1366x768@640，Ryzen 6800H）：
+
+      - 单 session ~42-45ms；两个 spinning session 交替会互抢核 → 各涨到 ~80ms；
+      - 两边都 `allow_spinning=0` 后交替恢复 ~41ms；单 tick 双推理 ~82ms
+        会击穿视觉节奏（C-180 教训）。
+
+    因此本适配器**每次调用只跑一个模型**：`player_every=2` 时怪物/player
+    严格交替（各自 ~150ms 刷新一次）；不跑的那路返回缓存（超龄则本次强制
+    补跑自愈）。怪物缓存回填让 `snap.monsters` 不出现"隔帧清空"，
+    CombatFSM 的 `has_target` 不会抖动。
+
+    对 `VisionWorker` 透明：透传 `has_player_class / player_ids / player_conf /
+    detect_split() / last_infer_ms` 等。player 框**只**来自 player 模型
+    （主模型的 player 输出忽略，避免同框双计）。
+    """
+
+    MONSTER_MAX_AGE = 0.40
+    PLAYER_MAX_AGE = 0.45   # 略大于 VisionWorker._fresh_players 的 0.35s
+
+    def __init__(self, monster_det: "YoloDetector", player_det: "YoloDetector",
+                 player_every: int = 2) -> None:
+        self.monster_det = monster_det
+        self.player_det = player_det
+        self.player_every = max(1, int(player_every))
+        self._call_idx = 0
+        self._monsters_cache: List[Detection] = []
+        self._monsters_ts = 0.0        # 缓存内容的落帧时间（有效性）
+        self._monsters_run_ts = 0.0    # 上次实际跑怪物模型的时刻（自愈判定用）
+        self._players_cache: List[Detection] = []
+        self._players_ts = 0.0
+        self._players_run_ts = 0.0
+        self._last_ms = 0.0
+        self._last_split = (0, 0)
+        self.names: Dict[str, str] = dict(monster_det.names)
+        for k, v in player_det.names.items():
+            self.names.setdefault(k, v)
+
+    # ---- 透传属性（与 YoloDetector 对齐） ----
+    @property
+    def has_player_class(self) -> bool:
+        return bool(self.player_det.player_ids)
+
+    @property
+    def player_ids(self) -> frozenset:
+        return self.player_det.player_ids
+
+    @property
+    def player_conf(self) -> float:
+        return self.player_det.player_conf
+
+    @property
+    def provider(self) -> str:
+        return f"{self.monster_det.provider}+{self.player_det.provider}"
+
+    @property
+    def last_infer_ms(self) -> float:
+        return self._last_ms
+
+    @property
+    def last_split(self) -> Tuple[int, int]:
+        return self._last_split
+
+    @property
+    def player_infer_ms(self) -> float:
+        return self.player_det.last_infer_ms
+
+    # ---- 推理 ----
+    def _age(self, ts: float) -> float:
+        return time.perf_counter() - ts
+
+    def detect_split(self, frame: np.ndarray, run_ts: Optional[float] = None
+                     ) -> Tuple[List[Detection], List[Detection]]:
+        if frame is None or frame.size == 0:
+            return [], []
+        t0 = time.perf_counter()
+        self._call_idx += 1
+        now = time.perf_counter()
+        # 「过期」按**上次运行时间**判定，而不是按缓存是否非空：player 不在画面
+        # 时输出为空是有效知识，不能因此让 player 每 tick 强跑、把怪物饿死。
+        # run_ts==0（从未跑过）不算超期 —— 首个 player 推理交给周期轮值，
+        # 否则 every=3 时启动期会多插一次 player、打乱稳态比例。
+        mon_overdue = self._monsters_run_ts > 0 and (now - self._monsters_run_ts) > self.MONSTER_MAX_AGE
+        pl_overdue = self._players_run_ts > 0 and (now - self._players_run_ts) > self.PLAYER_MAX_AGE
+        run_player = (self._call_idx % self.player_every == 0) or (pl_overdue and not mon_overdue)
+        monsters: List[Detection] = []
+        players: List[Detection] = []
+        try:
+            if run_player:
+                _, players = self.player_det.detect_split(frame, run_ts)
+                self._players_cache = list(players)
+                self._players_ts = self._players_run_ts = time.perf_counter()
+                # 怪物用缓存回填；怪物模型也超期未跑则本 tick 补跑（双重超期，罕见）
+                if mon_overdue:
+                    monsters, _ = self.monster_det.detect_split(frame, run_ts)
+                    self._monsters_cache = list(monsters)
+                    self._monsters_ts = self._monsters_run_ts = time.perf_counter()
+                else:
+                    monsters = (list(self._monsters_cache)
+                                if self._age(self._monsters_ts) <= self.MONSTER_MAX_AGE else [])
+            else:
+                monsters, _ = self.monster_det.detect_split(frame, run_ts)
+                self._monsters_cache = list(monsters)
+                self._monsters_ts = self._monsters_run_ts = time.perf_counter()
+                players = (list(self._players_cache)
+                           if self._age(self._players_ts) <= self.PLAYER_MAX_AGE else [])
+        except Exception:
+            pass
+        self._last_ms = (time.perf_counter() - t0) * 1000.0
+        self._last_split = (len(monsters), len(players))
+        return monsters, players
+
+    def detect(self, frame: np.ndarray, run_ts: Optional[float] = None) -> List[Detection]:
+        return self.detect_split(frame, run_ts)[0]
+
+
 class YoloDetector:
     def __init__(
         self,
@@ -49,6 +168,7 @@ class YoloDetector:
         exclusion_regions: Optional[Sequence[Dict[str, Any]]] = None,
         max_det: int = 100,
         intra_threads: int = 0,
+        allow_spinning: bool = False,
         player_class_names: Optional[Sequence[str]] = None,
         player_conf: Optional[float] = None,
         regions_base_size: Optional[Sequence[int]] = None,
@@ -72,6 +192,15 @@ class YoloDetector:
         so = ort.SessionOptions()
         so.intra_op_num_threads = int(intra_threads or min(8, os.cpu_count() or 4))
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # C-196：默认关线程自旋。实测（Ryzen 6800H, 1366x768@640）：
+        #   - 单 session：spin on/off 差异在噪声内（44.6 vs 42.8ms）；
+        #   - DualDetector 两 session 交替时 spinning 互抢核 → 各涨到 ~80ms，
+        #     关自旋后恢复 ~41ms。默认 False 保证组合场景不被退化。
+        if not allow_spinning:
+            try:
+                so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            except Exception:
+                pass
         providers = ["CPUExecutionProvider"]
         avail = ort.get_available_providers()
         dev = (device or "auto").lower()

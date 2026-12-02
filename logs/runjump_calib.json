@@ -1,86 +1,66 @@
 [
   {
     "trial": 1,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      626,
-      -109.5,
-      591.8,
-      1.2,
-      0.177
-    ],
-    "y0": 467,
-    "y1": 467
+    "gate": null,
+    "y0": null,
+    "y1": 750
   },
   {
     "trial": 2,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      739,
-      103.7,
-      771.4,
-      -8.4,
-      0.177
-    ],
-    "y0": 463,
-    "y1": 498
+    "gate": null,
+    "y0": null,
+    "y1": 750
   },
   {
     "trial": 3,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      630,
-      -107.4,
-      596.4,
-      -2.4,
-      0.177
-    ],
-    "y0": 463,
-    "y1": 466
+    "gate": null,
+    "y0": null,
+    "y1": 750
   },
   {
     "trial": 4,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      729,
-      115.6,
-      756.4,
-      6.6,
-      0.102
-    ],
-    "y0": 496,
-    "y1": 498
+    "gate": null,
+    "y0": null,
+    "y1": 750
   },
   {
     "trial": 5,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      636,
-      -124.3,
-      597.2,
-      -5.2,
-      0.177
-    ],
-    "y0": 463,
-    "y1": 466
+    "gate": null,
+    "y0": null,
+    "y1": 750
   },
   {
     "trial": 6,
-    "committed": true,
+    "committed": false,
     "ok": false,
-    "gate": [
-      738,
-      109.6,
-      772.3,
-      1.7,
-      0.177
-    ],
-    "y0": 463,
-    "y1": 466
+    "gate": null,
+    "y0": null,
+    "y1": 750
+  },
+  {
+    "trial": 7,
+    "committed": false,
+    "ok": false,
+    "gate": null,
+    "y0": null,
+    "y1": 750
+  },
+  {
+    "trial": 8,
+    "committed": false,
+    "ok": false,
+    "gate": null,
+    "y0": null,
+    "y1": 750
   }
 ]

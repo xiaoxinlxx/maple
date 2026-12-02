@@ -374,7 +374,8 @@ class VisionWorker(threading.Thread):
         yolo   : 只取最高置信度人物框底边中心
         fusion : ① 铭牌/铭牌+帽子高分 → 直接用；
                  ② 铭牌丢了 → 用 YOLO 框扩边当 `guide_roi` 快速找回；
-                 ③ 铭牌帽子都没命中 → YOLO 框底边中心兜底（防重度遮挡断档）
+                 ③ 都没命中 → 全图重建（节流 1s）→ 仍失败用 YOLO 框底边中心
+                    （防重度遮挡断档）
         """
         loc = self._anchor_locator
         if loc is None:
@@ -390,18 +391,38 @@ class VisionWorker(threading.Thread):
                 else AnchorResult(None, 0.0, False)
 
         # ---- fusion ----
-        ar = loc.find(frame, prev=prev)
-        if ar.matched and str(ar.source).startswith("nametag"):
-            return ar                                  # ① 铭牌（含铭牌+帽子联合）
+        # C-196：手里有新鲜 YOLO 人物框且 prev 还在时，第一跳 find 禁用内部
+        # 全图重建（prev 窗口失配 + 遮挡场景下，原来每个锚点 tick 都白付
+        # ~90ms 全图搜索，实跑 anchor 均值 92ms / P95 288ms）。顺序改为：
+        #   窗口（快） → YOLO 引导 ROI（快） → 全图重建（节流兜底） → bbox 兜底
+        # prev 为 None（锚点丢失）时保留旧行为：第一跳就允许全图重建一次，
+        # 此时后面不再重复跑兜底全局。
         if best is not None:
+            did_global = False
+            if prev is not None:
+                ar = loc.find(frame, prev=prev, allow_global=False)
+            else:
+                ar = loc.find(frame, prev=None)
+                did_global = True
+            if ar.matched and str(ar.source).startswith("nametag"):
+                return ar                              # ① 铭牌（含铭牌+帽子联合）
             roi = self._expand_bbox(best.bbox, frame.shape)
-            guided = loc.find(frame, guide_roi=roi, guide_source="yolo_guided")
+            guided = loc.find(frame, guide_roi=roi, guide_source="yolo_guided",
+                              allow_global=False)
             if guided.matched:
-                return guided                          # ② YOLO 引导找回铭牌/帽子
+                return guided                          # ② YOLO 引导找回铭牌/帽子/贴边
             if ar.matched:
                 return ar                              # 引导失败但帽子还有位置，先用它
-            return self._yolo_anchor(best)             # ③ 兜底：bbox 底边中心
-        return ar
+            # ③ 全图重建兜底：引导也失败才跑，且失败后节流 1s（防持续遮挡时
+            #    每 tick 都付 ~90ms）；期间用 YOLO bbox 底边中心顶住
+            now = time.perf_counter()
+            if not did_global and now >= getattr(self, "_anchor_global_block_until", 0.0):
+                g = loc.find(frame, prev=None)
+                if g.matched:
+                    return g
+                self._anchor_global_block_until = now + 1.0
+            return self._yolo_anchor(best)
+        return loc.find(frame, prev=prev)              # 无 YOLO：维持旧行为
 
     def anchor_source_stats(self) -> Dict[str, int]:
         return dict(self._anchor_src)

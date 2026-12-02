@@ -13,6 +13,9 @@
     "hero"
   ],
   "player_yolo_confidence": 0.5,
+  "player_model_path": "models/player/best.onnx",
+  "player_model_every": 2,
+  "player_infer_imgsz": 640,
   "input_mode": "background",
   "movement_speed_percent": 100,
   "compute_device": "auto",

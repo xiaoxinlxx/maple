@@ -119,7 +119,7 @@ class _StubLocator:
         self.calls = []
 
     def find(self, frame, prev=None, prefer_x=None, guide_roi=None,
-             guide_source=None):
+             guide_source=None, allow_global=True):
         kind = ("guide" if guide_roi is not None
                 else ("prev" if prev is not None else "global"))
         self.calls.append(kind)
@@ -287,16 +287,25 @@ def group_d_fusion_guide(tpl):
     check("fusion 由 YOLO 引导找回铭牌", ar.matched and ar.source == "yolo_guided", ar.source)
     check("引导锚点 = 铭牌中心", abs(ar.anchor[0] - (nx + tw // 2)) <= 2, str(ar.anchor))
 
-    # 引导 ROI 里也没找到 → 不该把结果锁死在引导框内的假坐标
+    # 引导 ROI 里也没找到 → 全图重建兜底（C-196：节流前首跑）→ 仍失败退 YOLO bbox
     stub2 = _StubLocator({"prev": AnchorResult(None, 0.0, False),
-                          "guide": AnchorResult(None, 0.0, False)})
+                          "guide": AnchorResult(None, 0.0, False),
+                          "global": AnchorResult(None, 0.0, False)})
     v2 = _worker(stub2, det, mode="fusion")
     v2._last_players = _players((10, 10, 60, 60), score=0.88)
     v2._last_players_ts = time.perf_counter()
     ar2 = v2._locate_player(f, prev=(90, 400))
-    check("引导也没找到时退回 YOLO bbox 底边中心",
+    check("窗口/引导/全图三路全失 → 退 YOLO bbox 底边中心",
           ar2.source == "yolo" and abs(ar2.anchor[0] - 40) <= 2,
           f"{ar2.source} {ar2.anchor}")
+    check("C-196 调度顺序 prev→guide→global", stub2.calls == ["prev", "guide", "global"],
+          str(stub2.calls))
+
+    # 全图兜底失败后节流 1s：下一次不再跑 global，直接 YOLO bbox
+    ar3 = v2._locate_player(f, prev=(90, 400))
+    check("节流生效：global 不再连跑", stub2.calls == ["prev", "guide", "global",
+                                                      "prev", "guide"], str(stub2.calls))
+    check("节流期仍用 YOLO bbox 顶住", ar3.source == "yolo", ar3.source)
 
     # 引导 ROI 的扩边方向：向上留得比向下多（铭牌在头顶）
     x, y, w, h = 500, 400, 100, 120
@@ -639,6 +648,97 @@ def group_i_masked_nametag(tpl):
     check("单次掩码验证 ≤0.50ms", ms <= 0.50, f"{ms:.3f}ms")
 
 
+# ---------------------------------------------------------------- J
+def group_j_dual_detector():
+    """C-196：DualDetector 错帧调度（怪物/player 交替 + 双向缓存回填 + 超龄自愈）。"""
+    import importlib
+    _yd = importlib.import_module("src.vision.yolo_detector")
+    DualDetector = _yd.DualDetector
+
+    class _CountingDet:
+        """记录每次 detect_split 跑的是哪个模型、返回预设输出。"""
+
+        def __init__(self, tag, out):
+            self.tag = tag
+            self.out = out
+            self.calls = 0
+            self.player_ids = frozenset({0}) if tag == "player" else frozenset()
+            self.player_conf = 0.50
+            self.names = {tag: tag}
+            self._ms = 1.0
+
+        @property
+        def has_player_class(self):
+            return bool(self.player_ids)
+
+        @property
+        def last_infer_ms(self):
+            return self._ms
+
+        @property
+        def provider(self):
+            return "cpu"
+
+        def detect_split(self, frame, run_ts=None):
+            self.calls += 1
+            return (list(self.out[0]), list(self.out[1]))
+
+    def _det(name="player", score=0.9):
+        return Detection(class_id=0, name=name, score=score, bbox=(100, 200, 40, 70),
+                         center=(120.0, 235.0))
+
+    frame = _bg(720, 1280)
+
+    # ---- 1) 严格交替：player_every=2 时每 tick 只跑一个模型 ----
+    m = _CountingDet("monster", ([_det("mob")], []))
+    p = _CountingDet("player", ([], [_det()]))
+    dual = DualDetector(m, p, player_every=2)
+    mo1, pl1 = dual.detect_split(frame)   # call1 → 怪物 tick
+    check("J1 首 tick 跑怪物", m.calls == 1 and p.calls == 0, f"m={m.calls} p={p.calls}")
+    check("J1 首 tick 无 player 缓存", len(pl1) == 0)
+    mo2, pl2 = dual.detect_split(frame)   # call2 → player tick
+    check("J2 次 tick 跑 player", m.calls == 1 and p.calls == 1, f"m={m.calls} p={p.calls}")
+    check("J2 player tick 怪物回填缓存", len(mo2) == 1 and mo2[0].name == "mob")
+    check("J2 player tick 有 player", len(pl2) == 1 and pl2[0].name == "player")
+    dual.detect_split(frame)              # call3 → 怪物
+    dual.detect_split(frame)              # call4 → player
+    check("J3 交替计数 2:2", m.calls == 2 and p.calls == 2, f"m={m.calls} p={p.calls}")
+
+    # ---- 2) 透传属性 ----
+    check("J4 has_player_class", dual.has_player_class is True)
+    check("J4 player_ids 来自 player 模型", dual.player_ids == frozenset({0}))
+    check("J4 player_conf", dual.player_conf == 0.50)
+    check("J4 provider 拼接", "+" in dual.provider)
+
+    # ---- 3) 超龄自愈：把 player 的运行时间戳拨老 → 下个 tick 强制补跑 ----
+    dual._players_run_ts -= 1.0            # 超过 PLAYER_MAX_AGE(0.45)
+    pm_calls = p.calls
+    dual.detect_split(frame)              # call5 本轮怪物；player 超期且怪物新鲜 → 补跑
+    check("J5 player 超龄自愈补跑", p.calls == pm_calls + 1, f"p={p.calls}")
+
+    # ---- 4) 怪物超期未跑时，player tick 上补跑怪物 ----
+    dual._monsters_run_ts -= 1.0           # 怪物也超期
+    mm_calls = m.calls
+    dual.detect_split(frame)
+    check("J6 双超龄时 player tick 补跑怪物", m.calls == mm_calls + 1, f"m={m.calls}")
+
+    # ---- 5) player_every=3：3 个 tick 才跑一次 player ----
+    m3 = _CountingDet("monster", ([], []))
+    p3 = _CountingDet("player", ([], []))
+    dual3 = DualDetector(m3, p3, player_every=3)
+    for _ in range(6):
+        dual3.detect_split(frame)
+    check("J7 every=3 比例 4:2", m3.calls == 4 and p3.calls == 2, f"m={m3.calls} p={p3.calls}")
+
+    # ---- 6) 空 frame 直接短路 ----
+    z = DualDetector(_CountingDet("monster", ([], [])), _CountingDet("player", ([], [])), 2)
+    check("J8 空 frame 返回空", z.detect_split(None) == ([], []))
+
+    # ---- 7) last_split / last_infer_ms ----
+    check("J9 last_split 元组", isinstance(dual.last_split, tuple) and len(dual.last_split) == 2)
+    check("J9 last_infer_ms ≥0", dual.last_infer_ms >= 0.0)
+
+
 def main():
     print("=" * 70)
     print("人物识别三模式（opencv / yolo / fusion）离屏回归  C-186")
@@ -663,6 +763,7 @@ def main():
     group_g_exclusion_regions(tpl)
     group_h_benchmark(tpl)
     group_i_masked_nametag(tpl)
+    group_j_dual_detector()
 
     ok = all(c for _, c in RESULTS)
     print("\n" + "=" * 70)

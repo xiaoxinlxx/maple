@@ -1,6 +1,12 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-195 / D-144；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-196 / D-145；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
+>
+> **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
+> `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
+> （全部 session `allow_spinning=0`），fusion 顺序 = 窗口→YOLO 引导→全图重建（节流 1s）→bbox 兜底。
+> 真机 120s：31.3FPS、anchor 4~9ms、定位失败 0、0 围栏；铭牌仍是主锚点源，YOLO 只在遮挡时接管。
+> 模型换版：改 `player_model_path` 即可；实机视频 `evaluate_video` 闭环仍欠（等视频）。
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---

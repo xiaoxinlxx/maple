@@ -3076,3 +3076,30 @@
   数据集、job config（`job_player_800.json`）、strip 脚本都在 `LXX/YOLOtrain/`（套件仓库，不入本项目 git）。
 - **待确认**：实机视频评估（miss_flicker/isolated_blip）未做；换实际端后分辨率若变，
   需按 `synthesis_overrides.viewport_*` 重合成重训。
+## D-145　独立 player 模型以 DualDetector 错帧并入主链路；fusion 禁用「每 tick 全图重建」
+
+- **背景**：C-195 产出的跨地图 player 模型（nc=1）与 per-map 怪物模型是两个 ONNX，
+  无法合并；`VisionWorker` 只持一个 detector。第一轮真机（20:09）暴露两个问题：
+  ① 两 session 交替推理互抢核（ORT spinning），单次从 ~45ms 涨到 ~80ms；
+  ② fusion 每 tick 白付 ~90ms 全图重建（遮挡场景下 prev 窗口粗筛 <0.45 →
+  `find()` 内部自动落全局 → 全局又被遮挡拒 → 再走 YOLO 引导），anchor 均值 92ms、
+  视觉帧掉到 2324/120s。
+- **决定**：
+  1. **不合并模型**，新增 `DualDetector` 适配器：每次 `detect_split()` 只跑一个
+     模型，怪物/player 按 `player_every`（config `player_model_every`，默认 2）
+     轮值；不跑的一路用缓存回填。理由：单 tick 双推理 82ms 会击穿 40Hz 节奏
+     （C-180 教训），而怪物/player 各 150ms 刷新对 CombatFSM 与锚点都够用。
+  2. **全部 ONNX session 默认 `allow_spinning=0`**（`YoloDetector(allow_spinning=False)`）：
+     单模型耗时无损（42.8 vs 44.6ms，噪声内），多 session 交替恢复 ~41ms。
+  3. **过期按「上次运行时间」判定，不按缓存非空**：player 不在画面时输出为空是
+     有效知识；若把"空缓存"当过期，player 会每 tick 强跑、怪物被饿到 0.4s 才跑一次。
+  4. **fusion 重排序 + 全图重建节流**：`find(allow_global=False)` 让 prev 窗口
+     失配时不再自动落全图；顺序 = 窗口 → YOLO 引导 ROI → 全图重建（引导也失败
+     才跑，失败后节流 1s）→ YOLO bbox 兜底。prev 为 None（锚点丢失）时保留旧的
+     「全图一次」语义。铭牌链路仍是主锚点源，YOLO 只做遮挡兜底 —— 不本末倒置。
+- **理由**：人物检测的真正价值在铭牌被遮挡时防断档（真机 yolo_guided/yolo 各窗
+  0~3 次接管即为此），而不是替代铭牌；性能上错帧 + 节流让 anchor 回到 4~9ms、
+  视觉帧 3762/120s（31.3FPS，历史最高）。
+- **影响**：`models/player/` 正式入库；换实际端后若分辨率变化，按 C-195 重合成
+  重训并把 `player_model_path` 指向新权重即可。`replay_grind.py` 暂未接 DualDetector
+  （离线回放用不到 player 兜底）。
