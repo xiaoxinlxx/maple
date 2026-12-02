@@ -271,6 +271,37 @@ python tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000 --write
 
 ---
 
+## 2.8 离线地图资产：没有客户端也能建图（C-188 / D-136）
+
+`assets/maps_offline.json` 是按 `map_id` 索引的地图字典缓存（`footholds` /
+`ladderRopes` / `portals` / `miniMap.canvas`），结构：
+
+```json
+{"_meta": {"count": 2, "map_ids": [104040000, 105040304]},
+ "104040000": {"id": 104040000, "footholds": [...], "miniMap": {"canvas": "<base64 PNG>"}}}
+```
+
+- **写入**：每次跑 `python tools\map_pipeline.py --map <id> [--stage ...]`，只要
+  `--client-root/Data/Map` 里有这张 `.img`，启动时就会 `WzMapReader.load_map()` 并
+  **合并**写入（只覆盖同 `map_id` 一条，其它地图原样保留）。`--no-offline-export` 关闭，
+  `--offline-out` 换路径。导出失败只告警，不会中断生成/训练。
+- **读取**（`run_grind.py`）：候选根目录 = `--client-root` → `config.client_root` →
+  仓库同级 `BeiDou-Client` → `BeiDou_Shapes_v4_Release/BeiDou-Client`；第一个有
+  `Data/Map` 且含该 `.img` 的目录胜出，全落空就读离线 JSON。日志会明确打
+  `[地图数据] 来源=WZ img 104040000.img` 或 `来源=离线JSON assets\maps_offline.json`。
+- `--offline-only`：强制只读离线缓存（验证"无客户端"场景、排除 WZ 解析干扰）。
+- 两级都没有时才报错，消息里逐个列出候选目录的状态（无 `Data/Map` / 缺 `xxx.img` /
+  解析失败）并给出修复命令，不再是一句 `FileNotFoundError`。
+- canvas 是 base64 PNG，`MinimapLocator` 直接吃它，所以离线建图的定位与形态判定
+  （144×114 ⇒ `full_thumb`）跟走 WZ **完全一致**；真机交叉验证过：23 平台 / 8 梯绳两侧相同。
+
+**当前已缓存**：104040000（23 平台 / 8 梯绳 / canvas 144×114）、105040304（83×177）。
+新图必须在有客户端的机器上跑一次流水线才能进缓存；只拷仓库到别的机器时，
+记得把 `assets/maps_offline.json` 一起带走。
+
+---
+
+
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。

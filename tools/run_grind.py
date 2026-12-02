@@ -38,11 +38,14 @@ from src.core.input_driver import InputDriver
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector
-from src.vision.wz_map_reader import WzMapReader
+from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
+                                     candidate_client_roots, load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+# C-188：默认客户端目录改成"仓库同级"，不再写死绝对路径；真正的候选列表
+# 由 offline_maps.candidate_client_roots() 汇总（config.client_root 优先）。
+CLIENT = os.path.abspath(os.path.join(ROOT, "..", "BeiDou-Client"))
 
 LOG_DIR = os.path.join(ROOT, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -129,6 +132,14 @@ def main():
                     choices=("", "fusion", "opencv", "yolo"),
                     help="人物识别模式覆盖（不填=读 config.player_detector_mode）；"
                          "用于 A/B 对比与单路验收，C-186")
+    ap.add_argument("--client-root", default="",
+                    help="客户端根目录（含 Data/Map）。不填则依次试 config.client_root "
+                         "与仓库同级 BeiDou-Client；都不行就回退离线地图缓存，C-188")
+    ap.add_argument("--offline-maps", default=DEFAULT_OFFLINE_PATH,
+                    help="离线地图缓存（默认 assets/maps_offline.json）；"
+                         "客户端/.img 缺失时自动用它建图，C-188")
+    ap.add_argument("--offline-only", action="store_true",
+                    help="只用离线缓存建图（跳过 WZ 解析，用于验证无客户端场景）")
     args = ap.parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")
@@ -199,12 +210,30 @@ def main():
         return 2
     log(f"[地图] {map_id}")
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
-                         parser_root=os.path.join(ROOT, "wz_python_tool"))
+    # C-188：地图数据「本地 WZ .img → assets/maps_offline.json」两级回退。
+    # 以前这里写死 `LXX\BeiDou-Client` + 直接 load_map()，客户端不在（或多机/换目录/
+    # .img 未解包）就抛 FileNotFoundError，连"只跑巡逻"都起不来。现在候选根目录来自
+    # `--client-root` 与 config.client_root；都没有就读 map_pipeline 导出的离线 JSON，
+    # 两者都没有才报错，且错误消息里列清每个候选的具体状态。
+    roots = candidate_client_roots(cfg, extra=[args.client_root])
+    try:
+        map_dict, map_source = load_map_dict(map_id, roots,
+                                             offline_path=args.offline_maps,
+                                             allow_wz=not args.offline_only)
+    except MapSourceError as exc:
+        log("[失败] 地图数据不可用：")
+        for line in str(exc).splitlines():
+            log("   " + line.strip())
+        return 2
     graph = PlatformGraphBuilder.build_from_map_dict(
-        reader.load_map(map_id), merge_short_platforms=True,
+        map_dict, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
+    _kind = "离线JSON" if map_source.startswith("offline:") else "WZ img"
+    log(f"[地图数据] 来源={_kind} {map_source.split(':', 1)[1]}")
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
+    if _kind == "离线JSON":
+        log("[地图数据] 当前无客户端/该 .img：用的是离线缓存（canvas 与 foothold 同源，"
+            "定位不受影响）；新图请先跑 tools/map_pipeline.py --map <id> 同步")
 
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)),

@@ -2719,6 +2719,42 @@
 
 ---
 
+## D-136　地图数据分两级：WZ `.img` 为真源，`assets/maps_offline.json` 为可提交的离线缓存
+
+- **背景**：`run_grind.py` 用 `WzMapReader(CLIENT\Data\Map).load_map(map_id)` 建拓扑，
+  `CLIENT` 还是写死的 `C:\Users\56993\Desktop\LXX\BeiDou-Client` —— 这个目录**实际不存在**
+  （真正在用 `BeiDou_Shapes_v4_Release\BeiDou-Client`，`config.client_root` 里写对了）。
+  等于"换机器/换目录就挂"，而建图这一步挂在 `main()` 很前面的位置，一挂连"只跑巡逻"都起不来。
+- **决定**：地图字典（foothold / ladderRope / portal / miniMap.canvas）是**纯静态数据**，
+  解析一次就落盘，做成仓内资产 `assets/maps_offline.json`（按 `str(map_id)` 索引）。
+  - **写入**只在一个地方：`tools/map_pipeline.py` 每次带 `--map` 启动时（`WzMapReader` → 合并写入）。
+    这样"要打哪张图就先跑流水线"天然覆盖，不需要另一个手动导出命令；导出失败只告警不中断，
+    因为紧跟着的生成/训练可能已经跑了几小时。
+  - **读取**统一走 `src/vision/offline_maps.load_map_dict()`：先 WZ（多候选客户端根目录），
+    再离线 JSON，两者都没有才抛 `MapSourceError`（消息里列每个候选的状态）。
+  - 离线 JSON 的 `miniMap.canvas` 是 base64 PNG，与 WZ 路径**同一份**，所以
+    `MinimapLocator` 的 canvas 尺寸与形态判定（144×114 ⇒ `full_thumb`）不需要任何分支。
+- **为什么不直接把 WZ 解析结果当"缓存目录"散着放**：单文件便于同步 GitHub（仓库只在
+  `焚绝_0921` 内，客户端 2.5GB 不进库）、便于 diff 看清哪张图更新了；`_meta` 里带
+  `map_ids`/时间戳，接手的机器一眼能看出缓存覆盖了哪些图。
+- **为什么不自动从 WZ 批量预导出全部 5725 张**：单图 canvas PNG base64 让单条 40~50KB，
+  全量几百 MB，且绝大多数图永远用不到。按需导出。
+- **对现状的影响**：
+  - `tools/map_pipeline.py`：新增 `export_offline_map()` + `--offline-out` / `--no-offline-export`。
+  - `tools/run_grind.py`：地图加载改两级回退、新增 `--client-root` / `--offline-maps` / `--offline-only`，
+    删掉写死的 `CLIENT` 绝对路径（改成 `ROOT/../BeiDou-Client` 作兜底候选）。
+  - 新增 `src/vision/offline_maps.py`（路径候选、原子合并写入、两级加载、错误消息）。
+  - 新增 `tools/test_offline_map_load.py`（50 项）；`assets/maps_offline.json` 首次提交
+    104040000 / 105040304 两张图（84KB）。
+- **验收**：真机两段式干跑 —— WZ 路径 210 帧、`--offline-only` 180 帧，两侧均
+  `平台=23 梯绳=8`、`canvas=144x114`、`full_thumb`、`定位失败=0`；缺失地图（12345678）
+  的错误消息逐条列出候选状态并给出修复命令。全套 16 个套件 / 514 项通过。
+- **待确认**：① 其它图的 `canvas` 是否也满足 `inner==canvas`（决定离线缓存的价值密度）；
+  ② 是否要在 CI/启动时校验"离线缓存的 foothold 与本地 WZ 一致"，防止 `.img` 换了但 JSON 旧；
+  ③ `105040304` 这类竖版 canvas（83×177）的形态判定真机尚未跑过。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |
