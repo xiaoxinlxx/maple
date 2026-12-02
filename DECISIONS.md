@@ -2636,6 +2636,89 @@
 
 ---
 
+## D-135　小地图按形态分流（full_thumb / scrolled）：形态先判、公式分开、标定按图
+
+- **背景**：D-133 已确认 104040000 的 `inner 144×114` 与 WZ `canvas 144×114`
+  **完全相等**（整图缩略图），但代码里 `locate_from_dot()` 仍走
+  `_match_offset()`（整块画布多倍率匹配）。后果是三条同时坏：
+  1. 观测量与画布等大 ⇒ 可滑动位置≈0，`TM_CCOEFF_NORMED` 只剩"边缘一致性"，
+     实测 `minimap_score` 长期 0.57~0.59（健康值 ≥0.78），刚好压在阈值 0.55 上；
+  2. 匹配偏移量的噪声被直接乘上 16.09 世界 px/canvas px ⇒ `world_x` 输出
+     **-192.1 / 41.2** 这种负数与来回跳变，平台判定跟着乱；
+  3. 冻结看门狗把"X 不动"误判成"定位冻结"，每 3s 拉起一次慢匹配（20~40ms），
+     而慢匹配在缩略图模式下同样无解 —— 形成无效循环。
+
+- **决定 1（形态必须先判，且判在唯一入口）**：
+  `MinimapLocator.classify(inner_box)` 是唯一判定点，规则只有一条尺寸关系：
+  `|bw−cw| ≤ tol 且 |bh−ch| ≤ tol` ⇒ `full_thumb`（tol 默认 2px，可被
+  `minimap_thumb_size_tol_px` 覆盖）；否则 canvas 有效 ⇒ `scrolled`；
+  canvas 缺失/尺寸为 0 ⇒ `unknown`（保持旧行为）。
+  `locate()` 与 `locate_scrolled()` 都先过这一关，**不允许**各自猜形态。
+  理由：形态是**地图级静态属性**，每帧重判既浪费又容易在两帧之间翻转；
+  缓存 `_mode_key=(bw,bh)` 后只在尺寸变化时重算，`mode_counts` / `mode_changes`
+  供日志核对。
+
+- **决定 2（缩略图模式用闭式换算，彻底绕开模板匹配）**：
+  `world = dot × (W_wz / inner_w) − centerX − x_offset`，分母用**观测框**尺寸
+  而不是 canvas（两者在容差内相等，但以游戏实际绘制的框为准更准，且与
+  `world_from_dot_clamped()` 同一口径）。结果直接 `matched=True`、`score=1.0`、
+  `offset=(0,0)`、`mode="full_thumb"`；`locate_scrolled()` 在缩略图模式
+  **直接返回 None** 并累加 `scrolled_skipped`，让上层不再对着无解问题反复试。
+  真机 75 帧验证：慢匹配 0 次、`world_x` 稳定 1231.9（原 41.2/-192.1 抖动）、
+  `platform_id=2` 稳定。
+  反向保护：`vision_worker` 里两条"清偏移缓存"护栏（黄点没动但世界跳 >500px、
+  世界坐标连续 8 次完全相同）在缩略图模式下**必须跳过** —— 那里没有偏移缓存可清，
+  清了只会白跑一次全局搜索并刷日志。
+
+- **决定 3（X 偏移按图标定，且标定值必须能被工具验证）**：
+  新增 `config.minimap_calibration = { "<map_id>": {"mode": "...", "x_offset": ...} }`，
+  解析顺序「标定条目 > 按图 `minimap_x_offset` 字典 > 全局标量」，逐级兜底。
+  标定条目里写了 `mode` 就强制，但**与实际尺寸差 >20% 时以几何为准**（安全阀）：
+  小地图面板被误检成小框时，"整图公式"会把 X 整体算偏，宁可退回慢路径。
+  `tools/calibrate_minimap.py` 只读对账 JSONL，用 `vis_world_x − mem_x` 的中位数定
+  offset（对离群点稳健），并用最小二乘拟合 `mem_x = a·dot_x + b`，把 `a` 与 WZ 理论
+  斜率 `map_w/inner_w` 比对 —— 差 >5% 说明缩略图带内边距、斜率本身要重标；
+  样本 <8、黄点位移 <40px、残差 P95 >25px 时**拒绝写盘**（要写须 `--force`）。
+  当前 104040000 的 `x_offset` **故意留空**：单点只能定截距、验证不了斜率，
+  宁可让日志打出"该图未标定 x_offset：世界 X 只能同图内相对比较"，
+  也不写一个可能把其他地图带偏的数字。
+
+- **决定 4（屏蔽区按基准尺寸缩放，基准必须显式声明）**：
+  `recognition_exclusion_base_size`（默认写 `[1366,768]`）是唯一口径来源；
+  缩放时三条锚定规则：贴右（差 ≤2% 宽）⇒ 右对齐；贴底（差 ≤8px）⇒ 底边钉底且
+  **高度 ≥12% 帧高**；`y ≥ 70% 基准高` 的组件（技能栏）同样按底边锚定
+  —— 等比缩放会把它从 606 抬到 568（画面上方），实测 1280×720 正确位置是 636。
+  基准与帧尺寸相同时**原样返回**，不动已标定的 1366×768 配置；
+  **未声明基准（`base_size=None`）时也原样返回**：合成帧/录像/单测里的矩形本来就是
+  那一帧的坐标，硬套 1366×768 会把它挪走（这条踩过一次，`test_player_detector`
+  的屏蔽区用例当场变红）。
+
+- **决定 5（附带修掉桌面切换 bug）**：`WindowManager._ensure_desktop_access()`
+  原实现无条件 `SetThreadDesktop(OpenInputDesktop())`。当系统输入桌面是
+  `Screen-saver`/`Winlogon` 时，这把**当前线程**绑到另一个桌面，之后本进程对游戏窗口的
+  `PrintWindow`/`BitBlt` 全部返回空帧（实测同一进程 `capture_hwnd()` 调用前后
+  由 `(720,1280,3)` 变 None；`run_grind.py` 开局那次同步抓帧也受影响）。
+  改成"仅当当前线程桌面名不是 `Default` 才切"，并 `CloseDesktop` 释放句柄。
+  验证：`GetThreadDesktop` 名称构造前后都是 `Default`，抓图恢复。
+
+- **影响**：`src/vision/minimap_locator.py`（形态/标定/换算/跳过慢路径）、
+  新增 `src/vision/exclusion.py`、`src/vision/player_locator.py`（懒重算屏蔽区）、
+  `src/vision/yolo_detector.py`（同一套缩放）、`src/engine/grind_bot.py`
+  （形态日志、缩略图下跳过慢路径与偏移护栏）、`src/core/window.py`（桌面切换）、
+  `config.json`、`tools/run_grind.py`、`tools/replay_grind.py`、
+  `tools/verify_vision_with_memory.py`（JSONL 增 `minimap_mode/map_w/canvas_w/inner_w/dot_x`）、
+  新增 `tools/calibrate_minimap.py` 与 `tools/test_minimap_modes.py`（78 项）。
+  全套 15 个套件、累计 464 项通过。
+
+- **待确认**：① 104040000 的 `x_offset` 需**多点**采样（左右各走 ~200px）才能定，
+  单点估算 -360 未写入；② 其余地图的 `canvas vs inner` 尺寸关系尚未普查，
+  形态判定虽然通用，但 `scrolled` 侧仍需逐图验证；③ 缩略图模式 `score=1.0`
+  是"换算确定性"而非"测量置信度"，若将来接入质量门控需要单独字段；
+  ④ 12% 底栏比例按 1280×720 实拍（HUD 顶边约 634~645）定的，换 4:3 分辨率要复核；
+  ⑤ `WindowManager` 的桌面逻辑在锁屏/多用户切换场景下还需实测一次。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

@@ -431,13 +431,15 @@ def build_pipeline(cfg: dict, map_id: int, hz: float, kalman: bool,
     locator = MinimapLocator(graph,
                              pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)),
-                             kf_enabled=bool(kalman))
+                             kf_enabled=bool(kalman), map_id=int(map_id))
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    locator.configure_from_config(cfg, map_id=int(map_id))   # C-187
 
     tpl_dir = os.path.join(ROOT, "assets", "templates")
     pl = PlayerLocator(tpl_dir,
                        hat_to_feet=float(cfg.get("player_hat_to_feet", 38) or 38),
-                       exclusion_regions=cfg.get("recognition_exclusion_regions"))
+                       exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                       regions_base_size=cfg.get("recognition_exclusion_base_size"))
 
     cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True,
                         max_fps=max(10.0, hz * 2.0))
@@ -623,6 +625,16 @@ def sample_once(pipe: dict, reader, state: dict, args) -> dict:
         "kalman_state": "",
         "anchor_score": None,
         "platform_source": "",
+        # C-187：小地图形态与小地图观测几何（tools/calibrate_minimap.py 要用）
+        "minimap_mode": "",
+        "map_w": None,          # WZ 世界宽/高
+        "map_h": None,
+        "canvas_w": None,       # WZ canvas 尺寸
+        "canvas_h": None,
+        "inner_w": None,        # 小地图观测框尺寸
+        "inner_h": None,
+        "dot_x": None,          # 黄点在内框里的坐标（缩略图模式下即画布坐标）
+        "dot_y": None,
     }
     if frame is None:
         row["frame_ok"] = False
@@ -643,6 +655,14 @@ def sample_once(pipe: dict, reader, state: dict, args) -> dict:
             dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
         if dot is not None:
             state["prev_dot"] = dot
+            row["inner_w"], row["inner_h"] = int(bw), int(bh)
+            row["dot_x"], row["dot_y"] = round(float(dot[0]), 2), round(float(dot[1]), 2)
+            _meta = getattr(locator, "_meta", {}) or {}
+            row["map_w"] = _meta.get("width")
+            row["map_h"] = _meta.get("height")
+            _cs = getattr(locator, "canvas_size", (0.0, 0.0))
+            row["canvas_w"] = round(float(_cs[0]), 1)
+            row["canvas_h"] = round(float(_cs[1]), 1)
             try:
                 loc = locator.locate_from_dot(frame, box, dot)
             except Exception:
@@ -659,6 +679,8 @@ def sample_once(pipe: dict, reader, state: dict, args) -> dict:
     if loc is not None:
         row["minimap_score"] = round(float(getattr(loc, "score", 0.0)), 4)
         row["kalman_state"] = getattr(loc, "kf_state", "") or ""
+        row["minimap_mode"] = (getattr(loc, "mode", "")
+                               or str(getattr(locator, "minimap_mode", "") or ""))
         if args.kalman:
             try:
                 loc = locator.filter_world_x(loc, now=time.perf_counter())

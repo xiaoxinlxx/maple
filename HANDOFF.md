@@ -221,6 +221,56 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 
 ---
 
+## 2.7 小地图两种形态与按图标定（C-187 / D-135）
+
+**先看这一行日志**：启动后每条 `[locate] 小地图形态=...` 会打出 `inner` 与 `canvas` 尺寸。
+
+| 形态 | 判据 | 行为 |
+|---|---|---|
+| `full_thumb` | `|inner − canvas| ≤ 2px`（104040000 是 144×114 == 144×114） | 纯线性换算，**不跑**任何模板匹配 |
+| `scrolled` | inner 明显小于 canvas（如 116×130 vs 144×114） | 走 `locate_scrolled()` 滑窗 + 冻结接管 |
+| `unknown` | 没有 canvas 数据 | 保持旧行为 |
+
+- 缩略图模式下 `locate_scrolled()` **直接返回 None**（`scrolled_skipped` 计数），
+  `VisionWorker` 里"清偏移缓存"的两条护栏也会跳过 —— 它们对缩略图无意义。
+- `[vision] ... 小地图=full_thumb(跳过慢匹配0)` 每 300 帧一条，可直接确认没在浪费慢路径。
+- 真机 75 帧实测（北斗 1280×720）：`minimap_score` 0.57→1.00，
+  `world_x` 从 `-192/41` 抖动 → 稳定 `1231.9`，`platform_id=2` 稳定。
+
+### 世界 X 还差一个"按图偏移"
+
+`world = dot × (W_wz/inner) − centerX − x_offset`。104040000 的 `x_offset` **还没标定**
+（日志会提示"该图未标定 x_offset：世界 X 只能同图内相对比较"），因为它需要
+**多点**采样才能同时验证斜率。标定步骤：
+
+```bat
+:: 1) 角色在该图上左右各走约 200px，边跑边采（两段式：普通权限抓视觉 + 提权只读内存）
+python tools\verify_vision_with_memory.py --duration 60 --hz 10 --hwnd <HWND> ^
+    --mem-jsonl logs\mem_live.jsonl --out logs\vis.jsonl
+:: 2) 先看分析（不写盘）
+python tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000
+:: 3) 判定通过再写进 config.json
+python tools\calibrate_minimap.py --vis logs\vis.jsonl --map 104040000 --write
+```
+
+工具会拒绝"样本 <8 / 黄点位移 <40px / 残差 P95 >25px / 斜率与 WZ 理论值差 >5%"的组合，
+写盘位置是 `config.minimap_calibration["104040000"].x_offset`，下次启动自动生效。
+
+### 屏蔽区与分辨率
+
+`recognition_exclusion_regions` 仍是 **1366×768** 坐标，`recognition_exclusion_base_size`
+显式声明了这个基准；运行时按帧尺寸等比缩放 + 贴右/贴底锚定（底栏至少 12% 帧高）。
+1280×720 实测：`bottom_bar=(0,634,1280,86)`、`skill_grid=(1138,636,142,84)`。
+**新增分辨率时不用改配置**，但换了布局（HUD 位置变了）仍要重标基准值。
+
+### 一个容易踩的坑（已修）
+
+`WindowManager` 过去会无条件把线程切到"输入桌面"。当系统处于屏保/锁屏
+（输入桌面 = `Screen-saver`）时，本进程的 GDI 抓图会**全部返回空帧**，
+表现为"窗口明明在、就是抓不到画面"。现在只在当前桌面不是 `Default` 时才切。
+
+---
+
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。

@@ -31,6 +31,7 @@ from src.vision.player_dot import find_player_dot
 from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import (PlayerLocator, AnchorTracker, AnchorResult,
                                        regions_as_rects)
+from src.vision.exclusion import needs_rescale, scale_regions
 from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
@@ -74,7 +75,8 @@ class VisionWorker(threading.Thread):
                  player_mode: str = "fusion",
                  player_class_names=None,
                  player_conf: float = 0.50,
-                 exclusion_regions=None):
+                 exclusion_regions=None,
+                 regions_base_size=None):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -102,7 +104,8 @@ class VisionWorker(threading.Thread):
         _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
         self._anchor_locator = (
             PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet),
-                          exclusion_regions=exclusion_regions)
+                          exclusion_regions=exclusion_regions,
+                          regions_base_size=regions_base_size)
             if os.path.isfile(_tpl) else None)
         # C-186：人物识别三模式调度（opencv / yolo / fusion）
         #   "fusion" 在模型不含 player 类别时自动退化到 "opencv"，不报错。
@@ -111,6 +114,13 @@ class VisionWorker(threading.Thread):
         self.player_class_names = [str(n) for n in (player_class_names or ["player", "hero"])]
         self.player_conf = float(player_conf if player_conf is not None else 0.50)
         self._player_regions = tuple(regions_as_rects(exclusion_regions, "player"))
+        # C-187：屏蔽区按帧尺寸自适应（配置按 1366×768 标的，客户端常是 1280×720）
+        self.regions_base_size = (tuple(int(v) for v in regions_base_size[:2])
+                                  if isinstance(regions_base_size, (list, tuple))
+                                  and len(regions_base_size) >= 2 else None)
+        self._player_regions_raw = tuple(dict(r) for r in (exclusion_regions or [])
+                                         if isinstance(r, dict))
+        self._regions_key: Optional[tuple] = None
         self._last_players: List[Detection] = []
         self._last_players_ts = 0.0
         self._anchor_src: Dict[str, int] = {}
@@ -184,6 +194,25 @@ class VisionWorker(threading.Thread):
                and not self._bbox_in_region(d.bbox)]
         out.sort(key=lambda d: -float(d.score))
         return out
+
+    def _sync_regions(self, shape) -> None:
+        """按帧尺寸重算 `player=True` 屏蔽区（C-187）：只在首帧/换分辨率时算一次。"""
+        raw = getattr(self, "_player_regions_raw", ())
+        if not raw:
+            return
+        try:
+            key = (int(shape[1]), int(shape[0]))
+        except (IndexError, TypeError, ValueError):
+            return
+        if key == getattr(self, "_regions_key", None):
+            return
+        self._regions_key = key
+        base = getattr(self, "regions_base_size", None)
+        if not needs_rescale(key[0], key[1], base):
+            self._player_regions = tuple(regions_as_rects(raw, "player"))
+            return
+        self._player_regions = tuple(regions_as_rects(
+            scale_regions(raw, key[0], key[1], base), "player"))
 
     def _bbox_in_region(self, bbox) -> bool:
         """人物框是否落在 `player=True` 的 UI 屏蔽区（框中心或 ≥50% 面积）。"""
@@ -307,6 +336,15 @@ class VisionWorker(threading.Thread):
                 if getattr(self, "_players_seen", 0):
                     extra += f" 人物框={self._players_seen}"
                     self._players_seen = 0
+                # C-187：小地图形态与慢路径跳过次数（缩略图模式下应恒为 0 慢匹配）
+                _mm = str(getattr(self.locator, "minimap_mode", "") or "")
+                if _mm:
+                    _sk = int(getattr(self.locator, "scrolled_skipped", 0))
+                    _dsk = _sk - int(getattr(self, "_scrolled_skip_seen", 0))
+                    self._scrolled_skip_seen = _sk
+                    extra += f" 小地图={_mm}"
+                    if _dsk:
+                        extra += f"(跳过慢匹配{_dsk})"
                 self.log("[vision] 均值/P95 " + "  ".join(parts) + extra)
                 buf.clear()
 
@@ -329,6 +367,7 @@ class VisionWorker(threading.Thread):
             # 抢采集锁（实测能让一次 tick 阻塞 300ms+）。
             self._last_frame = frame
             self._last_frame_ts = time.perf_counter()
+            self._sync_regions(frame.shape)     # C-187：屏蔽区随分辨率自适应
             n += 1
             self.frames = n
             # 小地图定位限频（canvas 匹配很贵）：最多 5Hz，其余帧复用
@@ -362,10 +401,34 @@ class VisionWorker(threading.Thread):
                         prev_dot = dot
                         _dn = (dot[0] / max(1, bw), dot[1] / max(1, bh))
                         loc = self.locator.locate_from_dot(frame, box, dot)
+                        # C-187：整图缩略图（inner == canvas）下"滚动视口匹配"没有意义，
+                        # 下面的慢路径接管与偏移缓存护栏全部跳过（否则只会白烧 20~40ms
+                        # 并把世界坐标来回改）。
+                        _mini_mode = str(getattr(self.locator, "minimap_mode", "") or "")
+                        if _mini_mode and _mini_mode != getattr(self, "_mini_mode_logged", ""):
+                            self._mini_mode_logged = _mini_mode
+                            try:
+                                _cw, _ch = self.locator.canvas_size
+                                _xo = self.locator.resolve_x_offset()
+                                _entry = self.locator.calibration_entry()
+                            except Exception:
+                                _cw = _ch = 0.0
+                                _xo = 0.0
+                                _entry = {}
+                            _uncal = (_mini_mode == "full_thumb"
+                                      and (not isinstance(_entry, dict)
+                                           or _entry.get("x_offset") is None))
+                            self.log(f"[locate] 小地图形态={_mini_mode} inner={bw}x{bh} "
+                                     f"canvas={_cw:.0f}x{_ch:.0f} x_offset={_xo:.1f}"
+                                     + ("（整图缩略图：跳过滑窗匹配，走线性换算）"
+                                        if _mini_mode == "full_thumb" else "")
+                                     + ("（该图未标定 x_offset：世界 X 只能同图内相对比较，"
+                                        "跑 tools/calibrate_minimap.py 标定）" if _uncal else ""))
                         # 冻结善后：上一轮被判"世界坐标冻结"后的 3s 内，优先用**滚动视口匹配**
                         # （全局沿 x 滑动 + 多倍率，不会锁在旧偏移上）。只有与当前读数差 >80px
                         # 才接管，避免把正常读数换成低分结果。
-                        if time.perf_counter() < getattr(self, "_prefer_scrolled_until", 0.0):
+                        if (_mini_mode != "full_thumb"
+                                and time.perf_counter() < getattr(self, "_prefer_scrolled_until", 0.0)):
                             # C-166：带上"上一个滚动匹配结果"当位移先验（±450px 内优先），
                             # 重复纹理场景下可以把最佳峰从歧义拷贝拉回真实位置。
                             _sp = getattr(self, "_scrolled_prev", None)
@@ -512,7 +575,8 @@ class VisionWorker(threading.Thread):
                         # 一致性护栏：黄点几乎没动、世界坐标却跳了几百像素 → 说明小地图
                         # 匹配的快路径挂在了错的偏移上。清掉缓存偏移，强制走一次全局搜索。
                         _pw = getattr(self, "_prev_world", None)
-                        if (loc is not None and getattr(loc, "matched", False) and _pw is not None
+                        if (_mini_mode != "full_thumb"
+                                and loc is not None and getattr(loc, "matched", False) and _pw is not None
                                 and abs(_dn[0] - dot_norm[0]) < 0.05
                                 and abs(_dn[1] - dot_norm[1]) < 0.05
                                 and (abs(loc.world_x - _pw[0]) > 500 or abs(loc.world_y - _pw[1]) > 500)):
@@ -529,7 +593,12 @@ class VisionWorker(threading.Thread):
                             # 一直判"走位停滞"）。连续 8 次定位结果完全一样就清偏移缓存，
                             # 逼下一次走全局匹配（角色真站着不动时只多花一次慢匹配）。
                             _wkey = (round(float(loc.world_x)), round(float(loc.world_y)))
-                            if _wkey == getattr(self, "_world_key", None):
+                            if _mini_mode == "full_thumb":
+                                # 缩略图模式下"世界坐标不动"就是真的站着不动：
+                                # 没有偏移缓存可清，清它只会白跑一次全局搜索。
+                                self._world_key = _wkey
+                                self._same_world_n = 0
+                            elif _wkey == getattr(self, "_world_key", None):
                                 self._same_world_n = getattr(self, "_same_world_n", 0) + 1
                                 if self._same_world_n >= 8:
                                     self._same_world_n = 0

@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from src.vision.exclusion import needs_rescale, scale_regions
+
 
 @dataclass
 class Detection:
@@ -49,6 +51,7 @@ class YoloDetector:
         intra_threads: int = 0,
         player_class_names: Optional[Sequence[str]] = None,
         player_conf: Optional[float] = None,
+        regions_base_size: Optional[Sequence[int]] = None,
     ) -> None:
         import onnxruntime as ort
 
@@ -102,6 +105,14 @@ class YoloDetector:
             r for r in (exclusion_regions or [])
             if int(r.get("w", 0)) > 0 and int(r.get("h", 0)) > 0 and bool(r.get("player", False))
         ]
+        # C-187：屏蔽区按帧尺寸自适应。配置是按 1366×768 标的，实际 1280×720 时
+        # `bottom_bar(y=700,h=68)` 只剩 20px 有效 → 首帧按实际尺寸重算一次并缓存。
+        self.regions_base_size = (tuple(int(v) for v in regions_base_size[:2])
+                                  if isinstance(regions_base_size, (list, tuple))
+                                  and len(regions_base_size) >= 2 else None)
+        self._monster_regions_raw = [dict(r) for r in self.exclusion_regions]
+        self._player_regions_raw = [dict(r) for r in self.player_regions]
+        self._regions_key: Optional[tuple] = None
         self._last_ms = 0.0
         self._last_split = (0, 0)
 
@@ -158,6 +169,7 @@ class YoloDetector:
         if frame is None or frame.size == 0:
             return [], []
         t0 = time.perf_counter()
+        self._sync_regions(frame.shape[0], frame.shape[1])
         canvas, r, lx, ty = self._letterbox(frame)
         blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True, crop=False)
         out = self.session.run(None, {self.input_name: blob})[0]
@@ -219,6 +231,24 @@ class YoloDetector:
         return dets, players
 
     # ---------- UI 屏蔽 ----------
+    def _sync_regions(self, frame_h: int, frame_w: int) -> None:
+        """按当前帧尺寸重算屏蔽区（C-187）：只在首帧/分辨率变化时算一次。"""
+        raw_m = getattr(self, "_monster_regions_raw", None)
+        if raw_m is None:
+            return
+        key = (int(frame_w), int(frame_h))
+        if key == getattr(self, "_regions_key", None):
+            return
+        self._regions_key = key
+        base = getattr(self, "regions_base_size", None)
+        if not needs_rescale(key[0], key[1], base):
+            self.exclusion_regions = [dict(r) for r in raw_m]
+            self.player_regions = [dict(r) for r in getattr(self, "_player_regions_raw", [])]
+            return
+        self.exclusion_regions = scale_regions(raw_m, key[0], key[1], base)
+        self.player_regions = scale_regions(getattr(self, "_player_regions_raw", []),
+                                           key[0], key[1], base)
+
     def _excluded(self, x: int, y: int, w: int, h: int,
                   regions: Optional[Sequence[Dict[str, Any]]] = None) -> bool:
         regs = self.exclusion_regions if regions is None else regions

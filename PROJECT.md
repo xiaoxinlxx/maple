@@ -39,8 +39,8 @@
 
 ### 2.1 功能需求
 
-1. **自适应小地图解析**：支持 1~3 行标题栏、不同 DPI、不同分辨率；输出 `inner_box`、黄点归一化坐标、卷轴偏移 `(offset_x, offset_y)`。
-2. **卷轴逆解**：超长/超高地图（小地图只显示局部）必须通过完整 Canvas 模板匹配逆解当前窗口全局偏移。
+1. **自适应小地图解析**：支持 1~3 行标题栏、不同 DPI、不同分辨率；输出 `inner_box`、黄点归一化坐标、卷轴偏移 `(offset_x, offset_y)`，并判定小地图形态：`inner == WZ canvas`（±2px）为**整图缩略图**（`full_thumb`，纯线性换算，不做模板匹配），明显更小才是**滚动视口**（`scrolled`）。
+2. **卷轴逆解**：超长/超高地图（小地图只显示局部）必须通过完整 Canvas 模板匹配逆解当前窗口全局偏移；整图缩略图则按 `world = dot × (W_wz/inner) − center − x_offset` 直接换算，`x_offset` 按图存于 `config.minimap_calibration`（C-187 / D-135）。
 3. **世界坐标换算与吸附**：映射到 Foothold 世界坐标；站台吸附 `snapped_y = platform.surface_y_at(x) - 45`；梯绳吸附 `snapped_x = ladder.x`。
 4. **水平滤波**：以 `InputAwareHorizontalKalman` 为主输出，把方向键推力作为控制输入，抑制小地图量化抖动（1 小地图像素 ≈ 15~40 世界像素）。
 5. **主视口人物识别**：名字牌颜色指纹 + 多部件重叠聚类 + 多玩家防误认 + 攻击动作锁 + 多模态朝向判定。

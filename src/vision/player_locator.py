@@ -31,6 +31,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from src.vision.exclusion import needs_rescale, scale_regions
+
 TEMPLATE_DIR = os.path.join("assets", "templates")
 
 
@@ -82,16 +84,21 @@ class PlayerLocator:
     hats: Tuple = ()
     hat_to_feet: float = 62.0
     last_global_ms: float = 0.0
+    _raw_regions: Tuple = ()
+    _regions_key: Optional[Tuple[int, int]] = None
+    regions_base_size: Optional[Tuple[int, int]] = None
 
     def __init__(self, template_dir: str, min_score: float = 0.55,
                  prev_radius: int = 420, min_votes: int = 2,
                  hat_to_feet: float = 62.0,
                  exclusion_regions: Optional[Sequence[dict]] = None,
-                 coarse_scale: float = 0.5):
+                 coarse_scale: float = 0.5,
+                 regions_base_size: Optional[Sequence[int]] = None):
         """hat_to_feet：帽子模板底边到锚点（铭牌顶边）的像素距离，换模板必须标定。
 
         exclusion_regions：`recognition_exclusion_regions` 原样传入即可，
-        内部只取 `player=True` 的矩形当人物识别的 UI 屏蔽区。
+        内部只取 `player=True` 的矩形当人物识别的 UI 屏蔽区；**按帧尺寸自适应**
+        （配置按 1366×768 标的，1280×720 下会自动重算，见 C-187 / D-135）。
         coarse_scale：全局搜索降采样倍率（0.5 ≈ 1/4 像素量，实测精度无损）。
         """
         self.template_dir = template_dir
@@ -99,6 +106,12 @@ class PlayerLocator:
         self.prev_radius = int(prev_radius)
         self.min_votes = max(1, int(min_votes))
         self.hat_to_feet = float(hat_to_feet)
+        self._raw_regions = tuple(dict(r) for r in (exclusion_regions or [])
+                                  if isinstance(r, dict))
+        self.regions_base_size = (tuple(int(v) for v in regions_base_size[:2])
+                                  if isinstance(regions_base_size, (list, tuple))
+                                  and len(regions_base_size) >= 2 else None)
+        self._regions_key = None
         self.exclusion_regions = tuple(regions_as_rects(exclusion_regions, "player"))
         sc = float(coarse_scale or 0.5)
         self.coarse_scale = sc if 0.3 <= sc < 1.0 else 0.5
@@ -215,6 +228,31 @@ class PlayerLocator:
                 return True
         return False
 
+    def _sync_regions(self, shape) -> None:
+        """按当前帧尺寸重算 `player=True` 屏蔽区（C-187 / D-135）。
+
+        配置里的矩形是按 1366×768 手标的；客户区是 1280×720 时原样套用会让
+        `bottom_bar(y=700,h=68)` 只剩最后 20px 有效，聊天栏/技能栏上半截漏在
+        识别范围里（真机就是这里打出 0.989 假峰）。首帧（或分辨率变化）时按
+        `src/vision/exclusion.py` 的锚定规则重算一次，之后只比一个元组。
+        """
+        raw = getattr(self, "_raw_regions", ())
+        if not raw:
+            return
+        try:
+            h, w = int(shape[0]), int(shape[1])
+        except (IndexError, TypeError, ValueError):
+            return
+        key = (w, h)
+        if key == getattr(self, "_regions_key", None):
+            return
+        self._regions_key = key
+        if not needs_rescale(w, h, getattr(self, "regions_base_size", None)):
+            self.exclusion_regions = tuple(regions_as_rects(raw, "player"))
+            return
+        scaled = scale_regions(raw, w, h, getattr(self, "regions_base_size", None))
+        self.exclusion_regions = tuple(regions_as_rects(scaled, "player"))
+
     # ---------- 主入口 ----------
     def find(self, frame: np.ndarray, prev=None, prefer_x: Optional[float] = None,
              guide_roi=None, guide_source: Optional[str] = None) -> AnchorResult:
@@ -228,6 +266,7 @@ class PlayerLocator:
         if frame is None or not self.available:
             return AnchorResult(None, 0.0, False)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+        self._sync_regions(gray.shape)
 
         # ---- 外部引导 ROI：只在框内找，跳过全图扫描 ----
         if guide_roi is not None:

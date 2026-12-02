@@ -30,6 +30,17 @@ from src.vision.x_kalman import XKalman
 DEFAULT_PAD_PX = 12
 DEFAULT_MIN_SCORE = 0.55
 MATCH_SCORE_STRONG = 0.80
+# ---- 小地图两种形态（C-187 / D-135）----
+# full_thumb：游戏把**整张** canvas 等比缩放到观测框里（实测 104040000 的
+#             inner 144×114 == WZ canvas 144×114）。此时黄点→世界坐标是纯线性换算，
+#             滑窗匹配没有任何意义：观测量与画布一样大，可滑动范围只有 0，
+#             实测分数长期 0.57~0.59（健康值 ≥0.78），还会把 world_x 拖成负数。
+# scrolled  ：观测框只是画布的一块窗口（如 116×130 vs 144×114），才用滑窗匹配。
+# unknown   ：没有 canvas / 尺寸异常 → 保持旧行为，不冒险改路径。
+MODE_FULL_THUMB = "full_thumb"
+MODE_SCROLLED = "scrolled"
+MODE_UNKNOWN = "unknown"
+THUMB_SIZE_TOL_PX = 2
 PLATFORM_ACCEPT_PX = 60.0   # 与站立面允许的最大残差（超过视为不在任何平台上）
 # 两个滚动匹配候选世界 X 相距 ≤ 此值 → 视为同一位置的"肩峰"，不计入歧义。
 # C-168 实测标定（`tools/analyze_minimap_period.py --map 104040000`）：
@@ -80,6 +91,7 @@ class LocateResult:
     hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
     scale: float = 1.0         # 滚动匹配命中的缩放倍率（与 offset 一起可回灌给 locate()）
     kf_state: str = ""         # C-179：Kalman 处理结果 meas / extrap / snap / stale
+    mode: str = ""             # C-187：full_thumb（整图缩略图）/ scrolled（滚动视口）
 
 
 @dataclass
@@ -254,6 +266,9 @@ class MinimapLocator:
         kf_enabled: bool = True,
         walk_speed_px_s: float = 110.0,
         rope_snap_px: float = 26.0,
+        map_id: Optional[int] = None,
+        size_tol_px: int = THUMB_SIZE_TOL_PX,
+        calibration: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.graph = graph
         self.pad_px = int(pad_px)
@@ -266,6 +281,21 @@ class MinimapLocator:
         self._last_offset: Optional[Tuple[float, float]] = None
         self._meta = (getattr(graph, "minimap_meta", None) or {})
         self._prepare_canvas()
+        # ---- C-187：小地图形态分流（D-135）----
+        # map_id 优先用显式传入，其次取 graph.map_id（平台图构建时就有）。
+        self.map_id = int(map_id if map_id is not None
+                          else (getattr(graph, "map_id", 0) or 0) or 0)
+        self.size_tol_px = max(0, int(size_tol_px))
+        self.calibration: Dict[str, Any] = dict(calibration or {})
+        self._x_offset_by_map: Dict[str, float] = {}
+        self._forced_mode: str = ""
+        self.x_offset: float = 0.0             # 全局兜底（旧配置 minimap_x_offset）
+        self.minimap_mode: str = ""            # 最近一次判定的形态
+        self._mode_key: Optional[Tuple[int, int]] = None
+        self.mode_counts: Dict[str, int] = {}
+        self.mode_changes = 0
+        self.scrolled_skipped = 0              # 缩略图模式下被跳过的慢匹配次数
+        self.thumb_hits = 0
         # ---- C-179：1D 输入感知 Kalman（world_x）----
         # 只做"横向平滑 + 短时外推 + 爬绳吸附"，不参与平台判定（y 不动）。
         self.kf_enabled = bool(kf_enabled)
@@ -311,6 +341,155 @@ class MinimapLocator:
         """清掉滚动偏移缓存 → 下一次匹配强制走全局多倍率搜索（慢路径）。"""
         self._last_offset = None
 
+    # ---------- 形态判定 / 按图标定（C-187） ----------
+    def calibration_entry(self) -> Dict[str, Any]:
+        """当前地图的标定条目（`minimap_calibration[map_id]`，缺省回落 `_default`）。"""
+        cal = self.calibration or {}
+        if not isinstance(cal, dict):
+            return {}
+        for key in (str(int(self.map_id or 0)), str(self.map_id or ""), "_default"):
+            e = cal.get(key)
+            if isinstance(e, dict):
+                return e
+        return {}
+
+    def resolve_x_offset(self) -> float:
+        """按图 X 偏移：标定条目 > 按图字典 > 全局 `minimap_x_offset`。"""
+        entry = self.calibration_entry()
+        for src in (entry.get("x_offset"),):
+            if src is not None:
+                try:
+                    return float(src)
+                except (TypeError, ValueError):
+                    pass
+        try:
+            v = self._x_offset_by_map.get(str(int(self.map_id or 0)))
+            if v is not None:
+                return float(v)
+        except (TypeError, ValueError):
+            pass
+        try:
+            return float(self.x_offset or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def configure_from_config(self, cfg: Optional[Dict[str, Any]],
+                              map_id: Optional[int] = None) -> None:
+        """从 `config.json` 读取按图标定（`minimap_calibration` / 按图 `minimap_x_offset`）。
+
+        兼容三种写法：
+          - `minimap_x_offset: 0.0`（旧版全局标量）；
+          - `minimap_x_offset: {"104040000": -360.2}`（按图字典）；
+          - `minimap_calibration: {"104040000": {"mode": "full_thumb", "x_offset": -360.2}}`
+            （**推荐**：还能显式指定形态，跳过尺寸自动判定）。
+        必须在 `locator.x_offset = ...` 之后调用：它会把全局值当兜底保留。
+        """
+        cfg = cfg or {}
+        if map_id is not None:
+            self.map_id = int(map_id)
+        xo = cfg.get("minimap_x_offset", 0.0)
+        if isinstance(xo, dict):
+            self._x_offset_by_map = {str(k): float(v) for k, v in xo.items()
+                                     if v is not None}
+        else:
+            try:
+                self.x_offset = float(xo or 0.0)
+            except (TypeError, ValueError):
+                self.x_offset = 0.0
+        cal = cfg.get("minimap_calibration")
+        # 配置即真相：没写 `minimap_calibration` 就视为"本图没有按图标定"，
+        # 否则上一张图的 offset 会跟着新 cfg 一起活下去（切换 / 重配置时很危险）。
+        self.calibration = dict(cal) if isinstance(cal, dict) else {}
+        tol = cfg.get("minimap_thumb_size_tol_px")
+        if tol is not None:
+            try:
+                self.size_tol_px = max(0, int(tol))
+            except (TypeError, ValueError):
+                pass
+        entry = self.calibration_entry()
+        mode = str(entry.get("mode") or "").strip().lower()
+        self._forced_mode = mode if mode in (MODE_FULL_THUMB, MODE_SCROLLED) else ""
+        self.x_offset = self.resolve_x_offset()
+        self._mode_key = None            # 标定变了 → 下次重新判定
+
+    def classify(self, inner_box: Optional[Tuple[int, int, int, int]]) -> str:
+        """按 `inner_box` 与 WZ canvas 的尺寸关系判定小地图形态。
+
+        判定规则（D-135 决定 2）：
+          `|bw-cw| <= tol 且 |bh-ch| <= tol` ⇒ `full_thumb`（整图缩略图）；
+          否则若 canvas 有效 ⇒ `scrolled`（滚动视口，才允许滑窗匹配）；
+          canvas 缺失/尺寸为 0 ⇒ `unknown`（保持旧行为）。
+        结果缓存在 `self.minimap_mode`，同时累计 `mode_counts` 供日志统计。
+        """
+        if not inner_box:
+            return MODE_UNKNOWN
+        try:
+            bw, bh = int(inner_box[2]), int(inner_box[3])
+        except (TypeError, IndexError, ValueError):
+            return MODE_UNKNOWN
+        cw, ch = self._canvas_size
+        if self._forced_mode:
+            mode = self._forced_mode
+            # 安全阀：强制值与实际尺寸严重矛盾（小地图面板被误检成小框等）时以几何为准，
+            # 否则会拿一个"整图"公式去算局部窗口，X 会整体偏掉。
+            if (mode == MODE_FULL_THUMB and cw > 0 and ch > 0
+                    and (abs(bw - cw) > max(self.size_tol_px, int(cw * 0.2))
+                         or abs(bh - ch) > max(self.size_tol_px, int(ch * 0.2)))):
+                mode = MODE_SCROLLED
+        elif cw <= 0 or ch <= 0 or bw <= 0 or bh <= 0:
+            mode = MODE_UNKNOWN
+        elif (abs(bw - cw) <= self.size_tol_px
+              and abs(bh - ch) <= self.size_tol_px):
+            mode = MODE_FULL_THUMB
+        else:
+            mode = MODE_SCROLLED
+        if self.minimap_mode and mode != self.minimap_mode:
+            self.mode_changes += 1
+        self.minimap_mode = mode
+        self.mode_counts[mode] = self.mode_counts.get(mode, 0) + 1
+        self._mode_key = (bw, bh)
+        return mode
+
+    def _thumb_world(self, inner_box, dot_xy) -> Optional[Tuple[float, float]]:
+        """整图缩略图：内框坐标 → 世界坐标（纯线性，无模板匹配）。
+
+        分母用**观测框**尺寸而不是 canvas：缩略图模式下两者相等（±tol），
+        但万一差 1~2px，以游戏实际绘制出来的框为准更准（与
+        `world_from_dot_clamped()` 同一口径）。
+        """
+        if not inner_box or dot_xy is None:
+            return None
+        try:
+            _bx, _by, bw, bh = [int(v) for v in inner_box]
+        except (TypeError, ValueError):
+            return None
+        meta = self._meta or {}
+        w_wz = float(meta.get("width", 0) or 0)
+        h_wz = float(meta.get("height", 0) or 0)
+        cx0 = float(meta.get("centerX", 0) or 0)
+        cy0 = float(meta.get("centerY", 0) or 0)
+        if bw <= 0 or bh <= 0 or w_wz <= 0 or h_wz <= 0:
+            return None
+        wx = float(dot_xy[0]) * (w_wz / float(bw)) - cx0 - self.resolve_x_offset()
+        wy = float(dot_xy[1]) * (h_wz / float(bh)) - cy0
+        return wx, wy
+
+    def locate_thumb(self, inner_box, dot_xy) -> Optional[LocateResult]:
+        """整图缩略图的定位入口（不碰 `_last_offset`，也不进慢路径）。"""
+        wxy = self._thumb_world(inner_box, dot_xy)
+        if wxy is None:
+            return None
+        wx, wy = wxy
+        pid, residual = self._resolve_platform(wx, wy,
+                                               prefer_pid=getattr(self, "_last_pid", None))
+        self._last_pid = pid if pid is not None else getattr(self, "_last_pid", None)
+        self.thumb_hits += 1
+        self.minimap_mode = MODE_FULL_THUMB
+        return LocateResult(matched=True, world_x=wx, world_y=wy, platform_id=pid,
+                            score=1.0, offset=(0.0, 0.0), inner_box=inner_box,
+                            residual_px=residual, degraded_reason="",
+                            mode=MODE_FULL_THUMB)
+
     # ---------- 主入口 ----------
     def locate_from_dot(self, frame_bgr: np.ndarray,
                         inner_box: Tuple[int, int, int, int],
@@ -348,12 +527,12 @@ class MinimapLocator:
             return None
         x = max(0.0, min(float(bw) - 1.0, float(dot_xy[0])))
         y = max(0.0, min(float(bh) - 1.0, float(dot_xy[1])))
-        wx = x * (w_wz / float(bw)) - cx0 - float(getattr(self, "x_offset", 0.0) or 0.0)
+        wx = x * (w_wz / float(bw)) - cx0 - self.resolve_x_offset()
         wy = y * (h_wz / float(bh)) - cy0
         return LocateResult(matched=bool(confidence >= 0.3), world_x=wx, world_y=wy,
                             platform_id=None, score=float(confidence),
                             offset=(0.0, 0.0), inner_box=inner_box, residual_px=None,
-                            degraded_reason="edge_clamped")
+                            degraded_reason="edge_clamped", mode=self.minimap_mode)
 
     def locate_scrolled(self, frame_bgr, inner_box, dot_xy=None, min_score=None,
                         hint_world_x=None, hint_px=450.0):
@@ -381,6 +560,13 @@ class MinimapLocator:
         """
         if frame_bgr is None or inner_box is None:
             return None
+        # C-187：整图缩略图（inner == canvas）走滑窗匹配毫无意义 —— 观测量与画布等大，
+        # 可滑动范围 ≈0，分数被"边缘一致性"压到 0.57 一带，选中峰位置噪声会把
+        # world_x 推出几百像素。这里直接拒绝，让上层继续用 `locate()` 的线性结果
+        # （`world_from_dot_clamped()` 同公式），不再烧 20~40ms 的慢匹配。
+        if self.classify(inner_box) == MODE_FULL_THUMB:
+            self.scrolled_skipped += 1
+            return None
         bx, by, bw, bh = inner_box
         obs = frame_bgr[by:by + bh, bx:bx + bw]
         if obs.size == 0:
@@ -397,7 +583,7 @@ class MinimapLocator:
         h_wz = float(meta.get("height", 0) or 0)
         cx0 = float(meta.get("centerX", 0) or 0)
         cy0 = float(meta.get("centerY", 0) or 0)
-        x_off = float(getattr(self, "x_offset", 0.0) or 0.0)
+        x_off = self.resolve_x_offset()
 
         # 黄点要在匹配前取到：hint / 平台复排都要用它反推候选的世界坐标
         dot = dot_xy
@@ -540,6 +726,14 @@ class MinimapLocator:
             dot = (float(dot[0]), float(dot[1]))
         lx, ly = float(dot[0]), float(dot[1])
 
+        # C-187：先判形态再选算法。整图缩略图（如 104040000 的 144×114）直接线性换算，
+        # **不跑** `_match_offset()` —— 那里在观测量==画布时只有 0 个可滑动位置，
+        # 分数长期 0.57（阈值 0.55 勉强过），X 会被偏移量带成负数（真机 -192）。
+        if self.classify(inner_box) == MODE_FULL_THUMB:
+            _r = self.locate_thumb(inner_box, dot)
+            if _r is not None:
+                return _r
+
         offset, score, reason = self._match_offset(frame_bgr, bx, by, bw, bh)
         if offset is None:
             return None
@@ -547,7 +741,8 @@ class MinimapLocator:
         if not matched:
             if self._last_offset is None:
                 return LocateResult(False, 0.0, 0.0, None, score, (0.0, 0.0), inner_box, None,
-                                    reason or "match_low_score_no_prior")
+                                    reason or "match_low_score_no_prior",
+                                    mode=self.minimap_mode)
             offset = self._last_offset
             reason = reason or "match_low_score_prior_used"
         else:
@@ -560,7 +755,8 @@ class MinimapLocator:
         pid, residual = self._resolve_platform(wx, wy,
                                               prefer_pid=getattr(self, "_last_pid", None))
         self._last_pid = pid if pid is not None else getattr(self, "_last_pid", None)
-        return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason)
+        return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason,
+                            mode=self.minimap_mode)
 
     # ---------- Kalman 平滑 / 爬绳吸附（C-179） ----------
     def filter_world_x(self, loc: Optional[LocateResult], now: Optional[float] = None,
@@ -709,8 +905,9 @@ class MinimapLocator:
         cw, ch = self._canvas_size
         if cw <= 0 or ch <= 0 or w_wz <= 0 or h_wz <= 0:
             return 0.0, 0.0
-        # x_offset：用绳索地标标定出的系统偏移（见 tools/calibrate_x.py）
-        return (cx * w_wz / cw - center_x - float(getattr(self, "x_offset", 0.0)),
+        # x_offset：用绳索地标标定出的系统偏移（见 tools/calibrate_x.py）；
+        # C-187：改为按图解析（`minimap_calibration[map_id].x_offset` 优先）。
+        return (cx * w_wz / cw - center_x - self.resolve_x_offset(),
                 cy * h_wz / ch - center_y)
 
     def _resolve_platform_hit(self, wx: float, wy: float,

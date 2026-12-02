@@ -160,6 +160,14 @@
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
+  "minimap_thumb_size_tol_px": 2,
+  "minimap_calibration": {
+    "104040000": {
+      "mode": "full_thumb",
+      "note": "射手训练场：inner 144x114 == canvas 144x114，整图缩略图。x_offset 待多点标定（单点估算约 -360，见 D-133/D-135），标定前世界 X 只能同图内相对比较。"
+    }
+  },
+  "recognition_exclusion_base_size": [1366, 768],
   "prefer_rope_route": true,
   "ladder_jump_first": false,
   "air_steer_max": 0.0,

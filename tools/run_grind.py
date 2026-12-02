@@ -198,8 +198,14 @@ def main():
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
 
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
-                             min_score=float(cfg.get("minimap_match_min_score", 0.55)))
+                             min_score=float(cfg.get("minimap_match_min_score", 0.55)),
+                             map_id=int(map_id))
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    # C-187：按图标定（minimap_calibration / 按图 minimap_x_offset）与形态覆盖
+    locator.configure_from_config(cfg, map_id=int(map_id))
+    log(f"[小地图] 形态={locator.minimap_mode or '待判定'} "
+        f"canvas={locator.canvas_size[0]:.0f}x{locator.canvas_size[1]:.0f} "
+        f"x_offset={locator.x_offset:.1f}")
     tracker = MinimapTracker()
 
     model_path = args.model or (cfg.get("monster_models") or {}).get(str(map_id)) or ""
@@ -215,6 +221,7 @@ def main():
             exclusion_regions=cfg.get("recognition_exclusion_regions"),
             player_class_names=cfg.get("player_class_names") or ["player", "hero"],
             player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+            regions_base_size=cfg.get("recognition_exclusion_base_size"),
         )
         log(f"[检测] {os.path.basename(model_path)} classes={detector.names} provider={detector.provider}")
         if detector.has_player_class:
@@ -270,7 +277,8 @@ def main():
                           player_mode=str(cfg.get("player_detector_mode", "fusion")),
                           player_class_names=cfg.get("player_class_names") or ["player", "hero"],
                           player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
-                          exclusion_regions=cfg.get("recognition_exclusion_regions"))
+                          exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                          regions_base_size=cfg.get("recognition_exclusion_base_size"))
     log(f"[人物] 模式={vision.player_mode}（生效={vision.effective_player_mode()}）"
         f" 类别={vision.player_class_names} conf={vision.player_conf:.2f}")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
