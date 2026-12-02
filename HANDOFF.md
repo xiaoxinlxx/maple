@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-194 / D-143；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-195 / D-144；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
@@ -21,6 +21,12 @@
    换端后必须重新标定矩形（并加"读数不变自动挂起"护栏）才允许再开 `potions.enabled`。
 5. **上行路线**：`#1 --绳1--> #6 --绳4--> #12 --绳6--> #18 --跳--> #20 --绳8--> #23`，
    绳梯段全部实测通过；`#18→#20` 跳跃段用 `path_executor.py` 执行（带物理校验与重规划）。
+6. **跨地图主角色模型已训好（C-195 / D-144）**：`player_8maps_v1`（yolo11n@640，8 图 800 张合成，
+   player 单类），val mAP50=0.9984 / mAP50-95=0.907，ONNX 抽检正样本命中 98.3%、负样本 0 误检。
+   模型在 `LXX/YOLOtrain/WZ_YOLO_Suite/2_YOLO_Trainer_Lab/runs/player_8maps_v1/weights/`
+   （best.onnx + model_meta.json），**还没复制到 `models/player/`**，接入见 N-24。
+   注意：MCP `start_training` 的子进程会随 MCP 客户端退出被杀，长训练直接跑
+   `2_YOLO_Trainer_Lab/app/yolo_trainer_lab/core/mcp_train_runner.py --job-file <job_spec.json>`。
 
 ## 0.5 同步到 GitHub（每次更新后执行）
 

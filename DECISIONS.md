@@ -3051,3 +3051,28 @@
 | Q-07 | ~~冰雷法师群攻技能 ID 与 `lt/rb`~~ **已读：2211002 冰咆哮 400×300 / 6 体；2221006 链环闪电与 2211003/2211006 无显式 `lt/rb`，判定框仍待确认** | 进游戏实测框或另找 WZ 字段 |
 | Q-08 | 首个刷怪地图 ID 与刷怪点 | 所有者给定或进图 OCR 读取 |
 | Q-09 | 等级上限与四转是否开放（决定用 221 还是 222 的技能表） | 技能面板 / 角色等级上限 |
+## D-144　主角色 YOLO 模型独立成类：player 单类训练，怪物标签在合成后剥离
+
+- **背景**：C-192 实测 YOLO 34.2ms 是帧率瓶颈，且当时模型只有怪物类，人物走 opencv 链路。
+  要建跨地图通用的主角色检测器，套件（WZ_YOLO_Suite v1.7.2）是唯一合成数据源。
+  但套件的 job 结构**强制**每张图选怪物帧（`selected_mob_ids=[]` 直接报
+  `no valid monster frames were selected/resolved`），怪物必然被写成正类 ——
+  与「怪物不标成正类、只当背景/遮挡」的要求冲突。
+- **决定**：
+  1. 合成阶段保留怪物帧（保证遮挡/战斗遮挡/前景真实感），**合成后用
+     `YOLOtrain/strip_to_player.py` 后处理**：把怪物/掉落等非 player 标签全部剔除
+     （本轮剥离 6175 个、留 player 654 个），`data.yaml` 重写 `nc=1, names={0: player}`。
+     被剥离的怪物成为隐式背景 —— 这正是"怪物当负样本"的合规实现，且无需改套件源码。
+  2. 其他玩家路人**不做负样本**（`enable_player_negatives=False`）：他们与主角色同类，
+     当负样本会压制对真人的检测；NPC/宠物/怪物卡片/空背景负样本照常保留。
+  3. 主角色单类（不做左/中/右方向类）：`main_character_direction_classes=False`，
+     下游按名字匹配 `config.player_class_names`，与现有 fusion 逻辑兼容。
+  4. 训练通过套件 `mcp_train_runner.py --job-file` 直跑（MCP `start_training` 拉起的
+     子进程随 MCP 客户端退出被杀，不适合长任务），status.json/log/runs 输出与 MCP 一致。
+- **理由**：人物外观固定且小（~40×70px），单类收敛更快、推理端只需一个输出通道；
+  怪物类留着只会摊薄梯度与 logits，还会诱导"以怪找人"。
+- **影响**：`models/player/` 将新增 `best.onnx + model_meta.json`（当前在
+  `runs/player_8maps_v1/weights/`）；`yolo_detector` 需增 player 分支（N-24）。
+  数据集、job config（`job_player_800.json`）、strip 脚本都在 `LXX/YOLOtrain/`（套件仓库，不入本项目 git）。
+- **待确认**：实机视频评估（miss_flicker/isolated_blip）未做；换实际端后分辨率若变，
+  需按 `synthesis_overrides.viewport_*` 重合成重训。
