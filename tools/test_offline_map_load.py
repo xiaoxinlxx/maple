@@ -252,6 +252,17 @@ def group_e(tmpdir: str):
         return
     check("export_offline_map 存在", callable(getattr(map_pipeline, "export_offline_map", None)))
 
+    explicit = os.path.join(tmpdir, "explicit_client")
+    os.makedirs(explicit, exist_ok=True)
+    check("显式 --client-root 原样返回（不偷偷换客户端）",
+          os.path.abspath(map_pipeline.resolve_client_root(explicit)) == os.path.abspath(explicit))
+    resolved = map_pipeline.resolve_client_root("")
+    check("不填时解析出 config.client_root 或仓库同级目录",
+          isinstance(resolved, str) and bool(resolved), resolved)
+    check("解析结果要么含 Data/Map、要么是旧默认路径",
+          bool(map_root_of(resolved)) or os.path.abspath(resolved) == os.path.abspath(map_pipeline.CLIENT),
+          resolved)
+
     out = os.path.join(tmpdir, "maps_e.json")
     bogus = os.path.join(tmpdir, "not_a_client")
     res = map_pipeline.export_offline_map(104040000, bogus, out)

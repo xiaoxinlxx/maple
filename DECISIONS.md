@@ -2744,11 +2744,11 @@
   - `tools/run_grind.py`：地图加载改两级回退、新增 `--client-root` / `--offline-maps` / `--offline-only`，
     删掉写死的 `CLIENT` 绝对路径（改成 `ROOT/../BeiDou-Client` 作兜底候选）。
   - 新增 `src/vision/offline_maps.py`（路径候选、原子合并写入、两级加载、错误消息）。
-  - 新增 `tools/test_offline_map_load.py`（50 项）；`assets/maps_offline.json` 首次提交
+  - 新增 `tools/test_offline_map_load.py`（53 项）；`assets/maps_offline.json` 首次提交
     104040000 / 105040304 两张图（84KB）。
 - **验收**：真机两段式干跑 —— WZ 路径 210 帧、`--offline-only` 180 帧，两侧均
   `平台=23 梯绳=8`、`canvas=144x114`、`full_thumb`、`定位失败=0`；缺失地图（12345678）
-  的错误消息逐条列出候选状态并给出修复命令。全套 16 个套件 / 514 项通过。
+  的错误消息逐条列出候选状态并给出修复命令。全套 16 个套件 / 517 项通过。
 - **待确认**：① 其它图的 `canvas` 是否也满足 `inner==canvas`（决定离线缓存的价值密度）；
   ② 是否要在 CI/启动时校验"离线缓存的 foothold 与本地 WZ 一致"，防止 `.img` 换了但 JSON 旧；
   ③ `105040304` 这类竖版 canvas（83×177）的形态判定真机尚未跑过。

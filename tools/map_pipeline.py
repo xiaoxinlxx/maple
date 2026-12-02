@@ -32,7 +32,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "_probe"))
 from mcp_probe import McpClient, EXE, SUITE, MCP_CWD  # noqa: E402
 from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH,  # noqa: E402
-                                     map_root_of, write_offline_entry)
+                                     candidate_client_roots, map_root_of,
+                                     write_offline_entry)
 
 CLIENT = os.path.join(ROOT, "..", "BeiDou-Client")  # 默认同目录布局，可 --client-root 覆盖
 CLIENT = os.path.abspath(CLIENT)
@@ -77,6 +78,30 @@ class Pipeline:
 
     def close(self):
         self.c.close()
+
+
+def resolve_client_root(explicit: str = "") -> str:
+    """`--client-root` 未显式给出时，按 config.client_root → 仓库同级顺序找第一个含 Data/Map 的目录。
+
+    历史默认值是仓库同级 `../BeiDou-Client`，但本机真实客户端在
+    `../BeiDou_Shapes_v4_Release/BeiDou-Client`（`config.client_root` 里写对了）。
+    不解析一下，生成器会拿一个不存在的目录、离线导出也会静默跳过。
+    **显式指定时原样返回**：用户说用哪个客户端就用哪个，找不到就让它自己报错，
+    不要悄悄换成另一个客户端（本机就同时存在两个布局，换错了很难发现）。
+    """
+    if explicit:
+        return explicit
+    cfg = {}
+    cfg_path = os.path.join(ROOT, "config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    for root in candidate_client_roots(cfg):
+        if map_root_of(root):
+            return root
+    return CLIENT
 
 
 def export_offline_map(map_id, client_root, out_path=DEFAULT_OFFLINE_PATH):
@@ -207,7 +232,8 @@ def main():
     ap.add_argument("--images", type=int, default=900)
     ap.add_argument("--val-ratio", type=float, default=0.15)
     ap.add_argument("--base-config", default="", help="生成器 job config（沿用主角/掉落/特效设置）")
-    ap.add_argument("--client-root", default=CLIENT)
+    ap.add_argument("--client-root", default="",
+                    help="客户端根目录（含 Data/Map）。不填则按 config.client_root → 仓库同级兜底")
     ap.add_argument("--stage", default="all",
                     choices=("generate", "train", "train_eval", "all"))
     ap.add_argument("--data", default="", help="已有 data.yaml（stage=train/train_eval 时用）")
@@ -249,6 +275,10 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     record = {"map_id": args.map, "started_at": stamp, "stages": {}}
+
+    if not args.client_root:
+        args.client_root = resolve_client_root()
+        print(f"[客户端] 未指定 --client-root，解析为 {args.client_root}")
 
     # C-188：先做离线地图同步 —— 哪怕后面 MCP 连不上/训练炸了，
     # 这张图的 foothold 也已经进仓库，真机可以直接离线建图。
