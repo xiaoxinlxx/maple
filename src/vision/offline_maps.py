@@ -84,6 +84,38 @@ def candidate_client_roots(
     return roots
 
 
+def _config_client_root() -> Optional[str]:
+    """读 `config.json: client_root`（给不接收 cfg 的老工具兜底）；失败返回 None。"""
+    try:
+        with open(os.path.join(PROJECT_ROOT, "config.json"), encoding="utf-8-sig") as f:
+            return json.load(f).get("client_root")
+    except Exception:
+        return None
+
+
+def first_client_root(cfg: Optional[Dict[str, Any]] = None,
+                      extra: Optional[Iterable[str]] = None) -> str:
+    """按候选顺序返回第一个**真的有 `Data/`** 的客户端根目录；都没有返回空串。
+
+    给 `tools/` 下的诊断脚本用：它们过去写死 `LXX\\BeiDou-Client`（本机不存在），
+    一跑就 `FileNotFoundError`。`cfg=None` 时会去读 `config.json: client_root`，
+    所以多机/换目录只要改配置，不用再改脚本。
+    """
+    if cfg is None:
+        cfg = {"client_root": _config_client_root()}
+    for root in candidate_client_roots(cfg, extra):
+        if os.path.isdir(os.path.join(root, "Data")):
+            return root
+    return ""
+
+
+def first_map_root(cfg: Optional[Dict[str, Any]] = None,
+                   extra: Optional[Iterable[str]] = None) -> str:
+    """`Data/Map` 目录（等价于 `map_root_of(first_client_root())`），没有则空串。"""
+    root = first_client_root(cfg, extra)
+    return map_root_of(root) if root else ""
+
+
 # ----------------------------------------------------------------- 离线 JSON
 def _read_json(path: str) -> Tuple[Dict[str, Any], Optional[str]]:
     """读离线 JSON；返回 (数据, 损坏原因)。文件不存在是正常情况，原因返回 None。"""

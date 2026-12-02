@@ -24,10 +24,9 @@ from src.vision.capture import ScreenCapture
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.player_dot import find_player_dot
-from src.vision.wz_map_reader import WzMapReader
+from src.vision.offline_maps import (MapSourceError, candidate_client_roots,
+                                     load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
-
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
 
 
 def main():
@@ -36,22 +35,35 @@ def main():
     ap.add_argument("--dir", default="right")
     ap.add_argument("--hold", type=float, default=0.8)
     ap.add_argument("--dry", action="store_true", help="只观测，不发键")
+    ap.add_argument("--client-root", default=None, help="客户端根目录（缺省按 config/离线回退）")
     args = ap.parse_args()
 
-    cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
+    cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     wm = WindowManager()
     hwnd = wm.find_game_window()
     if not hwnd:
         print("[失败] 没找到游戏窗口")
         return 2
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
-                         parser_root=os.path.join(ROOT, "wz_python_tool"))
+    # 地图来源走 C-188 的两级回退（本地 WZ → assets/maps_offline.json），
+    # 不再写死客户端路径：本机 `LXX\BeiDou-Client` 根本不存在，旧版这里必然崩。
+    try:
+        payload, src = load_map_dict(
+            int(args.map),
+            candidate_client_roots(cfg, extra=[args.client_root] if args.client_root else None))
+    except MapSourceError as exc:
+        print(f"[失败] {exc}")
+        return 3
+    print(f"[地图数据] 来源={src}")
     graph = PlatformGraphBuilder.build_from_map_dict(
-        reader.load_map(args.map), merge_short_platforms=True,
+        payload, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)))
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    # 按图标定（minimap_calibration["<map>"].x_offset）必须走这条，
+    # 否则探针打印的 world_x 和实跑差一个固定偏移（C-191 之后差 -7.8）。
+    locator.configure_from_config(cfg, map_id=int(args.map))
+    print(f"[小地图] x_offset={locator.x_offset:.1f}")
     tracker = MinimapTracker()
     cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True, max_fps=30)
 

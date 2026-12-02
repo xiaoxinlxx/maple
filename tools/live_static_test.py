@@ -21,6 +21,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 
 from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
@@ -29,7 +30,7 @@ from src.engine.platform_graph import PlatformGraphBuilder
 from src.vision.wz_map_reader import WzMapReader
 from src.vision.minimap_locator import MinimapLocator, FOOT_OFFSET_PX
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 MAP_INDEX_CACHE = os.path.join(ROOT, "assets", "map_name_index.json")
 
 
@@ -103,7 +104,7 @@ def main():
     print(f"[抓屏] {w}x{h}")
 
     # 地图识别
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    reader = WzMapReader(first_map_root(), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     map_id = args.map
     if not map_id:
@@ -149,7 +150,7 @@ def main():
             print("[失败] 无法从标题识别地图，请用 --map 指定")
             return 2
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    reader = WzMapReader(first_map_root(), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     graph = PlatformGraphBuilder.build_from_map_dict(
         reader.load_map(map_id), merge_short_platforms=True,

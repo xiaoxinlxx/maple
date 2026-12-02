@@ -16,6 +16,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 
 from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
@@ -25,7 +26,7 @@ from src.vision.player_dot import find_player_dot
 from src.vision.wz_map_reader import WzMapReader
 from src.engine.platform_graph import PlatformGraphBuilder
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 
 
 def main():
@@ -43,7 +44,7 @@ def main():
     if not hwnd:
         print("[失败] 没找到游戏窗口")
         return 2
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    reader = WzMapReader(first_map_root(), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     graph = PlatformGraphBuilder.build_from_map_dict(
         reader.load_map(args.map), merge_short_platforms=True,

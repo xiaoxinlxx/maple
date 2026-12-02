@@ -25,7 +25,9 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLIENT_MAP_ROOT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client\Data\Map"
+sys.path.insert(0, ROOT)
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
+CLIENT_MAP_ROOT = first_map_root()  # C-194：不再写死客户端路径
 
 
 def build_graph(map_id: int, map_root: str):

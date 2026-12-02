@@ -25,20 +25,45 @@ import numpy as np
 
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 
+# 当前绘制用的 UI 放大系数（C-194）。
+#
+# 预览窗口会把整幅画面按 `--debug-scale` 缩小（默认 0.55），而文字是**先画在大图上**
+# 再跟着缩的：0.45 的字号 × 0.55 只剩 ~7px，HUD 和画中画底条直接糊成一片。
+# 所以绘制前把字号/线宽/面板尺寸按 `1/scale` 预放大，缩回去才等于设计尺寸。
+# 只对"UI 元素"生效；游戏坐标（人物/怪物/围栏的像素位置）一律不缩放。
+_UI = [1.0]
+
+
+def _ui() -> float:
+    return _UI[0]
+
+
+def _uix(v: float, lo: int = 1) -> int:
+    """UI 尺寸取整（线宽/标记长度这类必须整数的参数）。"""
+    return max(lo, int(round(float(v) * _UI[0])))
+
 
 def _put(img, text: str, org, color=(255, 255, 255), scale=0.45, thick=1):
-    cv2.putText(img, text, org, _FONT, scale, (0, 0, 0), thick + 2, cv2.LINE_AA)
-    cv2.putText(img, text, org, _FONT, scale, color, thick, cv2.LINE_AA)
+    # Hershey 字体没有中文字形（会画成方框），先转成 ASCII 问号，别让人对着"???"猜
+    text = str(text).encode("ascii", "replace").decode("ascii")
+    ui = _UI[0]
+    cv2.putText(img, text, org, _FONT, scale * ui, (0, 0, 0),
+                max(1, int(round(thick * ui))) + 2, cv2.LINE_AA)
+    cv2.putText(img, text, org, _FONT, scale * ui, color,
+                _uix(thick), cv2.LINE_AA)
 
 
 def _hud_panel(img, lines: Sequence[str], x: int = 8, y: int = 8,
                w: int = 360, lh: int = 18):
-    h = 10 + lh * len(lines)
+    ui = _UI[0]
+    x, y = int(x * ui), int(y * ui)
+    w, lh = int(w * ui), max(8, int(lh * ui))
+    h = int(10 * ui) + lh * len(lines)
     overlay = img.copy()
     cv2.rectangle(overlay, (x, y), (x + w, y + h), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.45, img, 0.55, 0, img)
     for i, line in enumerate(lines):
-        _put(img, line, (x + 8, y + 16 + i * lh))
+        _put(img, line, (x + int(8 * ui), y + int(16 * ui) + i * lh))
 
 
 # ---------------- 虚线（OpenCV 没有现成的） ----------------
@@ -92,19 +117,23 @@ def _draw_minimap_pip(img, frame, mm: Dict[str, Any], scale: float = 2.0) -> Opt
             return None
 
         # 放大倍数：以 mm 里的 2x 为基准，但限制最大宽度（别盖住半个屏幕）
-        sc = max(1.0, float(scale or 2.0))
-        max_w = min(430, int(W * 0.40))
+        # ui：整幅画面随后会被缩到 `--debug-scale`，这里先按 1/scale 预放大，
+        #     小地图在预览窗口里才和全尺寸预览时一样大、一样看得清。
+        ui = _UI[0] or 1.0
+        sc = max(1.0, float(scale or 2.0)) * ui
+        max_w = min(_uix(430), int(W * 0.40))
         if bw * sc > max_w:
-            sc = max(1.0, max_w / float(bw))
+            sc = max(0.5, max_w / float(bw))
         pw, ph = int(bw * sc), int(bh * sc)
-        x0 = W - pw - _PIP_MARGIN
-        y0 = _PIP_MARGIN
+        margin = int(_PIP_MARGIN * ui)
+        x0 = W - pw - margin
+        y0 = margin
         if x0 < 8 or y0 < 8:
             return None
 
         pip = cv2.resize(crop, (pw, ph), interpolation=cv2.INTER_NEAREST)
         img[y0:y0 + ph, x0:x0 + pw] = pip
-        cv2.rectangle(img, (x0 - 1, y0 - 1), (x0 + pw, y0 + ph), (0, 255, 255), 1)
+        cv2.rectangle(img, (x0 - 1, y0 - 1), (x0 + pw, y0 + ph), (0, 255, 255), _uix(1))
 
         # ---- 黄点：实心圆 + 十字 + 归一化坐标 ----
         dot = mm.get("dot")
@@ -112,32 +141,37 @@ def _draw_minimap_pip(img, frame, mm: Dict[str, Any], scale: float = 2.0) -> Opt
             dx, dy = float(dot[0]), float(dot[1])
             px = int(x0 + dx * sc)
             py = int(y0 + dy * sc)
-            cv2.drawMarker(img, (px, py), (0, 255, 255), cv2.MARKER_CROSS, 16, 2)
-            cv2.circle(img, (px, py), 7, (0, 255, 255), 1, cv2.LINE_AA)
+            cv2.drawMarker(img, (px, py), (0, 255, 255), cv2.MARKER_CROSS, _uix(16), _uix(2))
+            cv2.circle(img, (px, py), _uix(7), (0, 255, 255), _uix(1), cv2.LINE_AA)
         nx, ny = mm.get("dot_norm") or (0.0, 0.0)
-        _put(img, f"dot nx={nx:.3f} ny={ny:.3f}", (x0 + 2, y0 + ph + 13), (0, 255, 255), 0.40)
 
-        # ---- 底部信息条：模式 / 分数 / 偏移 / 世界坐标 ----
+        # ---- 底部信息条：上行 dot 归一化坐标 / 降级原因，下行 模式/分数/偏移/世界坐标 ----
+        # 注意顺序：信息条必须在画完底条**之后**再写字。C-193 里 `dot nx=` 画在底条之前，
+        # 被黑色矩形整条盖住，实跑预览里根本看不到（C-194 抓图确认）。
         mode = str(mm.get("mode") or "?")
         score = float(mm.get("score") or 0.0)
         off = mm.get("offset") or (0.0, 0.0)
         world = mm.get("world") or (0.0, 0.0)
+        bar_h = int(_PIP_TEXT_H * ui)
         bar_y = y0 + ph
-        cv2.rectangle(img, (x0, bar_y), (x0 + pw, bar_y + _PIP_TEXT_H), (0, 0, 0), -1)
-        line2 = (f"{mode} s={score:.2f} off=({off[0]:.0f},{off[1]:.0f}) "
-                 f"wx={world[0]:.0f}")
-        _put(img, line2, (x0 + 2, bar_y + 26),
-             (0, 255, 0) if mode == "full_thumb" else (130, 220, 255), 0.40)
+        cv2.rectangle(img, (x0, bar_y), (x0 + pw, bar_y + bar_h), (0, 0, 0), -1)
         bad = str(mm.get("degraded") or "")
         if bad:
-            _put(img, bad[:34], (x0 + 2, bar_y + 12), (0, 160, 255), 0.36)
+            _put(img, bad[:34], (x0 + int(2 * ui), bar_y + int(12 * ui)), (0, 160, 255), 0.36)
+        else:
+            _put(img, f"dot nx={nx:.3f} ny={ny:.3f}",
+                 (x0 + int(2 * ui), bar_y + int(12 * ui)), (0, 255, 255), 0.36)
+        line2 = (f"{mode} s={score:.2f} off=({off[0]:.0f},{off[1]:.0f}) "
+                 f"wx={world[0]:.0f}")
+        _put(img, line2, (x0 + int(2 * ui), bar_y + int(26 * ui)),
+             (0, 255, 0) if mode == "full_thumb" else (130, 220, 255), 0.40)
 
         # ---- scrolled 模式：再叠一个 canvas 全图缩略 + 视口框 ----
         cw, ch = mm.get("canvas") or (0.0, 0.0)
         iw, ih = mm.get("inner") or (float(bw), float(bh))
         if mode == "scrolled" and cw > 1.0 and ch > 1.0 and (cw > iw * 1.05 or ch > ih * 1.05):
-            mw = 104
-            mh = max(24, int(mw * ch / cw))
+            mw = _uix(104)
+            mh = max(_uix(24), int(mw * ch / cw))
             if mh > ph * 0.85:              # 纵向超高的图（如魔法密林）按高度反算宽度
                 mh = int(ph * 0.85)
                 mw = max(24, int(mh * cw / ch))
@@ -145,7 +179,7 @@ def _draw_minimap_pip(img, frame, mm: Dict[str, Any], scale: float = 2.0) -> Opt
             my = y0 + ph - mh
             if mx > x0 and my > y0:
                 cv2.rectangle(img, (mx, my), (mx + mw, my + mh), (0, 0, 0), -1)
-                cv2.rectangle(img, (mx, my), (mx + mw, my + mh), (200, 200, 200), 1)
+                cv2.rectangle(img, (mx, my), (mx + mw, my + mh), (200, 200, 200), _uix(1))
                 s_scale = float(mm.get("scale") or 1.0) or 1.0
                 vx = float(off[0]) / s_scale
                 vy = float(off[1]) / s_scale
@@ -158,9 +192,9 @@ def _draw_minimap_pip(img, frame, mm: Dict[str, Any], scale: float = 2.0) -> Opt
                 rx2 = mx + int(max(0.0, min(cw, vx + vw)) * kx)
                 ry2 = my + int(max(0.0, min(ch, vy + vh)) * ky)
                 cv2.rectangle(img, (rx1, ry1), (max(rx1 + 1, rx2), max(ry1 + 1, ry2)),
-                              (0, 200, 255), 1)
-                _put(img, "view", (mx + 2, my + 10), (0, 200, 255), 0.34)
-        return (x0, y0, pw, _PIP_TEXT_H + ph)
+                              (0, 200, 255), _uix(1))
+                _put(img, "view", (mx + int(2 * ui), my + int(10 * ui)), (0, 200, 255), 0.34)
+        return (x0, y0, pw, bar_h + ph)
     except Exception:
         return None
 
@@ -180,17 +214,35 @@ def _draw_exclusion_regions(img, regions: Sequence[Dict[str, Any]]):
         is_p = bool(r.get("player"))
         is_m = bool(r.get("monster"))
         color = (255, 200, 0) if (is_p and not is_m) else ((0, 120, 255) if not is_p else (200, 0, 255))
-        _dashed_rect(img, p1, p2, color, 1, 7)
+        _dashed_rect(img, p1, p2, color, _uix(1), _uix(7))
         label = str(r.get("label") or "")
         if label:
             tag = ("P" if is_p else "") + ("M" if is_m else "")
-            _put(img, f"{tag} {label}"[:26], (x + 2, max(11, y + 11)), color, 0.34)
+            _put(img, f"{tag} {label}"[:26], (x + _uix(2), max(_uix(11), y + _uix(11))),
+                 color, 0.34)
 
 
 def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
                path_fsm: Any = None, held_keys: Sequence[str] = (),
                fps: float = 0.0, extra: Optional[Dict[str, Any]] = None) -> np.ndarray:
-    """在 frame 的**副本**上绘制全部调试信息并返回。"""
+    """在 frame 的**副本**上绘制全部调试信息并返回。
+
+    `extra["ui_scale"]`：预览按 scale 缩小时传 `1/scale`，让字号/线宽/面板
+    缩回去仍是设计尺寸（C-194）。缺省 1.0，绘制结果与旧版逐像素一致。
+    """
+    try:
+        _ui_want = float((extra or {}).get("ui_scale") or 1.0)
+    except (TypeError, ValueError):
+        _ui_want = 1.0
+    _prev_ui = _UI[0]
+    _UI[0] = min(3.0, max(0.6, _ui_want))
+    try:
+        return _draw_all(frame, snap, control_state, path_fsm, held_keys, fps, extra)
+    finally:
+        _UI[0] = _prev_ui
+
+
+def _draw_all(frame, snap, control_state, path_fsm, held_keys, fps, extra) -> np.ndarray:
     img = frame.copy()
 
     # ---------- 左上 HUD ----------
@@ -203,8 +255,11 @@ def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
         hp = getattr(snap, "hp_ratio", None)
         mp = getattr(snap, "mp_ratio", None)
         if hp is not None or mp is not None:
+            # 血蓝条几何是照旧端 UI 写死的：本端读数是伪值（D-140）时明确标出来
+            _bars_ok = (extra or {}).get("bars_trusted", True) is not False
             lines.append(f"hp: {'-' if hp is None else f'{hp*100:.0f}%'}   "
-                         f"mp: {'-' if mp is None else f'{mp*100:.0f}%'}")
+                         f"mp: {'-' if mp is None else f'{mp*100:.0f}%'}"
+                         + ("" if _bars_ok else "   (uncalibrated)"))
         # C-193：定位模式/匹配分/降级原因、锚点来源与分数 —— 降级与漂移一眼可见
         mm = getattr(snap, "minimap", None)
         if mm:
@@ -239,19 +294,19 @@ def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
     anchor = getattr(snap, "player_anchor", None)
     if anchor is not None:
         ax, ay = int(anchor[0]), int(anchor[1])
-        cv2.drawMarker(img, (ax, ay), (0, 255, 255), cv2.MARKER_CROSS, 18, 2)
+        cv2.drawMarker(img, (ax, ay), (0, 255, 255), cv2.MARKER_CROSS, _uix(18), _uix(2))
         # C-193：锚点旁直接标来源与分数（nametag_fast 0.96 / hat 0.81 / none 0.00）
         _src = str(getattr(snap, "anchor_source", "") or "anchor")
         _asc = float(getattr(snap, "anchor_score", 0.0) or 0.0)
-        _put(img, f"{_src} {_asc:.2f}", (ax + 10, ay + 14),
+        _put(img, f"{_src} {_asc:.2f}", (ax + _uix(10), ay + _uix(14)),
              (0, 255, 255) if _asc >= 0.70 else (0, 128, 255))
 
     bounds = getattr(snap, "platform_bounds", None)
     if bounds and len(bounds) >= 2:
         l, r = int(bounds[0]), int(bounds[1])
-        cv2.line(img, (l, 0), (l, img.shape[0]), (0, 200, 255), 1)
-        cv2.line(img, (r, 0), (r, img.shape[0]), (0, 200, 255), 1)
-        _put(img, "bounds", (l + 2, 20), (0, 200, 255))
+        cv2.line(img, (l, 0), (l, img.shape[0]), (0, 200, 255), _uix(1))
+        cv2.line(img, (r, 0), (r, img.shape[0]), (0, 200, 255), _uix(1))
+        _put(img, "bounds", (l + _uix(2), _uix(20)), (0, 200, 255))
 
     # 安全行走带：fence_lo / fence_hi 两条线 + 巡逻目标点（C-193 补齐 fence_hi）
     for key, color, label, thick in (("fence_lo", (255, 0, 255), "fence_lo", 2),
@@ -266,8 +321,8 @@ def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
             continue
         if x < -20000 or x > 20000:      # 脏值（inf/nan 转 int 后可能极大）
             continue
-        cv2.line(img, (x, 0), (x, img.shape[0]), color, thick)
-        _put(img, label, (x + 2, 40), color)
+        cv2.line(img, (x, 0), (x, img.shape[0]), color, _uix(thick))
+        _put(img, label, (x + _uix(2), _uix(40)), color)
 
 
     # ---------- 怪物 / 攻击盒 ----------
@@ -277,20 +332,22 @@ def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
         if not bb:
             continue
         x, y, w, h = [int(v) for v in bb[:4]]
-        cv2.rectangle(img, (x, y), (x + w, y + h), (0, 128, 255), 1)
+        cv2.rectangle(img, (x, y), (x + w, y + h), (0, 128, 255), _uix(1))
         cf = getattr(m, "conf", None)
         nm = getattr(m, "name", "")
-        _put(img, f"{nm} {'' if cf is None else f'{cf:.2f}'}", (x, max(12, y - 4)), (0, 128, 255), 0.4)
+        _put(img, f"{nm} {'' if cf is None else f'{cf:.2f}'}",
+             (x, max(_uix(12), y - _uix(4))), (0, 128, 255), 0.4)
 
     box = (extra or {}).get("attack_box")
     if box and len(box) == 4:
         x1, y1, x2, y2 = [int(v) for v in box]
-        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), 1)
-        _put(img, "attack_box", (x1 + 2, max(12, y1 - 4)), (0, 255, 0), 0.4)
+        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), _uix(1))
+        _put(img, "attack_box", (x1 + _uix(2), max(_uix(12), y1 - _uix(4))), (0, 255, 0), 0.4)
 
     tgt = (extra or {}).get("target_center")
     if tgt is not None and anchor is not None:
-        cv2.line(img, (int(anchor[0]), int(anchor[1])), (int(tgt[0]), int(tgt[1])), (255, 255, 0), 1)
+        cv2.line(img, (int(anchor[0]), int(anchor[1])), (int(tgt[0]), int(tgt[1])),
+                 (255, 255, 0), _uix(1))
 
     # ---------- 小地图画中画（最后画，压在最上层，避免被怪物框盖住）----------
     mm = getattr(snap, "minimap", None)
@@ -464,6 +521,9 @@ class DebugViewer:
             frame, snap, st, fsm, keys, fps, extra = item
             # C-193：把屏蔽区（已按本帧尺寸缩放）与画中画倍数塞进 extra，只做一次浅拷贝
             extra["minimap_scale"] = self.minimap_scale
+            # C-194：画面接下来要按 scale 缩小，UI 元素先按 1/scale 预放大
+            if self.scale and abs(self.scale - 1.0) > 1e-6:
+                extra["ui_scale"] = 1.0 / float(self.scale)
             try:
                 _ex = self._regions_for(frame.shape) if frame is not None else None
                 if _ex:
@@ -492,8 +552,13 @@ class DebugViewer:
             if self.preview:
                 try:
                     if not getattr(self, "_win_ready", False):
-                        cv2.namedWindow(self.WINDOW_TITLE, cv2.WINDOW_NORMAL)
+                        # 必须用 AUTOSIZE：WINDOW_NORMAL 会让 Win32 后端自己挑一个
+                        # 默认窗口尺寸（实测 304x281 去装 751x422 的画面），
+                        # 画面被非等比拉伸，HUD 文字直接糊掉（C-194 实测抓图确认）。
+                        cv2.namedWindow(self.WINDOW_TITLE, cv2.WINDOW_AUTOSIZE)
                         self._win_ready = True
+                        _h, _w = img.shape[:2]
+                        self.log(f"[debug] 预览窗口 {_w}x{_h}（图像 1:1；要更小就调 --debug-scale）")
                     cv2.imshow(self.WINDOW_TITLE, img)
                     cv2.waitKey(1)
                     # 窗口映射后才能改扩展样式：前 40 次循环里持续尝试，成功即停

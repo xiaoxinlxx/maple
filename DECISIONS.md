@@ -2986,6 +2986,58 @@
 
 ---
 
+## D-142　预览缩放只许缩**画面**，不许缩 UI；窗口一律 `WINDOW_AUTOSIZE`
+
+- **背景**：`--preview` 默认 `--debug-scale 0.55`。旧实现是「在 1366×768 上画完 → 整幅 `resize(0.55)`」，
+  于是 0.45 字号的文字被压到 ~7px，HUD 与画中画底条在真机预览里读不出来。
+  同时窗口用 `namedWindow(WINDOW_NORMAL)` 且不 `resizeWindow`，Win32 后端自己挑了 **304×281**
+  去装 **751×422** 的画面（横向 0.405 / 纵向 0.666 的**非等比**拉伸），文字糊成一片、物体还被拉变形。
+  这两个问题在 C-193 里都没被发现，因为当时只用**录像**（全尺寸、不经过窗口）验证过。
+- **决定 1（窗口）**：`WINDOW_AUTOSIZE`。窗口永远按图像 1:1 显示，画面绝不被拉伸；
+  想更小就调 `--debug-scale`。首帧打一行 `[debug] 预览窗口 WxH（图像 1:1…）`，以后尺寸不对一眼能看出来。
+- **决定 2（UI 反缩放）**：绘制前把"UI 元素"按 `1/scale` **预放大**，缩回去正好等于设计尺寸：
+  字号（`_put`）、线宽/标记（`_uix`）、HUD 面板（宽/行高/内边距）、画中画（底条高、边距、缩略图、黄点标记）。
+  **只放大 UI 元素，不放大游戏坐标**（人物/怪物/围栏/屏蔽区的像素位置一律原样），
+  否则叠加标记会跟画面错位。
+- **决定 3（缺省零影响）**：`ui_scale` 缺省 1.0 时绘制结果与旧版**逐像素一致**（C-193 的 53 项断言全过），
+  只有 `DebugViewer` 在 `scale != 1.0` 时传 `1/scale`。系数夹在 `[0.6, 3.0]`，并用 `try/finally` 复位
+  全局 `_UI`——不复位的话，下一次绘制会带着上一次的放大（组 H 有专门断言）。
+- **决定 4（文字必须 ASCII）**：`cv2.putText` 的 Hershey 字体**没有中文字形**，中文会画成方框。
+  `_put` 统一 `encode('ascii','replace')`：宁可显示 `???` 也不显示乱码字形。
+  这条代价是"标注不能写中文"，所以 `hp/mp` 的伪值标注用 `(uncalibrated)` 而不是 `(未标定)`。
+- **理由**：调试预览的唯一价值是"人一眼能读懂"。一个 0.55 缩放下读不出来的 HUD，比没有 HUD 更糟
+  ——它会让人以为"锚点没降级""定位没问题"，而实际上只是字看不见。
+- **影响**：`src/vision/debug_overlay.py`（`_UI/_uix/_put/_hud_panel/_draw_minimap_pip/draw_debug`、
+  `DebugViewer` 传 `ui_scale` 与 `WINDOW_AUTOSIZE`）、`tools/test_debug_overlay.py`（53→**69 项**，组 H）。
+- **待确认**：`--debug-scale 0.4` 以下时 UI 系数会顶到上限 3.0（0.4→2.5 未触及），
+  再小就会开始缩字；真要用极小窗建议改用 `--debug-scale 0.5` 并把窗口摆到副屏。
+
+---
+
+## D-143　客户端路径只留一个入口：`offline_maps.first_client_root()`，工具里禁止写死绝对路径
+
+- **背景**：`LXX\BeiDou-Client` 这个绝对路径在本机**根本不存在**（真客户端在
+  `LXX\BeiDou_Shapes_v4_Release\BeiDou-Client`，已写进 `config.json: client_root`）。
+  C-188 修掉了 `run_grind` / `map_pipeline`，但 `move_probe / check_locator / replay_grind /
+  walk_trace / live_static_test / export_mob_frames / analyze_minimap_period / audit_down_jump`
+  这 8 个诊断工具仍然写死，一跑就是 `FileNotFoundError`——**同一个 bug 第二次发生**。
+- **决定**：`src/vision/offline_maps.py` 增加两个解析入口，所有工具只能调它们：
+  * `first_client_root(cfg=None, extra=None)` —— 按 C-188 的候选顺序（CLI → `config.client_root`
+    → `../BeiDou-Client` → `../BeiDou_Shapes_v4_Release/BeiDou-Client`）返回第一个**真有 `Data/`** 的目录；
+  * `first_map_root(...)` —— 上面那个的 `Data/Map`。
+  `cfg=None` 时自己读 `config.json: client_root`，这样老工具不用改签名也能吃配置。
+  需要地图字典的地方（如 `move_probe`）直接用 `load_map_dict()` 的两级回退，不要自己拼 `Data/Map`。
+- **决定（护栏）**：`test_offline_map_load` 组 F 扫描 `tools/` 与 `src/` 的 `.py`，出现
+  `[盘符]:\\…BeiDou-Client` 形式的硬编码即失败；同时断言两个解析函数返回真实存在目录、且
+  `first_map_root() == map_root_of(first_client_root())`。这样第三个同类 bug 会在单测里被拦住。
+- **理由**：路径是**环境**，不是代码。写死路径的代价不是"跑不起来"这么简单——它会让人以为
+  "这个工具坏了"，从而不再用它，最后连"哪里坏了"都不知道。
+- **影响**：`src/vision/offline_maps.py`（新增 2 个函数）、上述 8 个工具、`tools/test_offline_map_load.py`（53→**59 项**）。
+- **待确认**：`wz_skill_reader.py` 里仍有 `E:\BeiDou-Client\Data\Skill`（技能表读取，本轮未涉及）；
+  等实际端技能数据要用时按同一模式收口。
+
+---
+
 ## 待决清单（尚未决定，禁止当作已定）
 
 | 编号 | 待决事项 | 需要的输入 |

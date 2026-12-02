@@ -392,6 +392,10 @@ def main():
                             "target_pid": getattr(control, "home_pid", None),
                             "patrol_target": _dbg.get("patrol_target"),
                             "target_center": _dbg.get("target_center"),
+                            # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
+                            # 否则全血时预览上写着 hp 16%，看的人会被带偏。
+                            "bars_trusted": bool(
+                                (getattr(control, "potions", {}) or {}).get("enabled", True)),
                         }
                         if _band:
                             _extra["fence_lo"], _extra["fence_hi"] = _band[0], _band[1]

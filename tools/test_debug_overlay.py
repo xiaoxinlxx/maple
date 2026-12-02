@@ -12,6 +12,9 @@
   组 F  线程侧：`DebugViewer._regions_for()` 缓存命中与换分辨率重算、
         `submit()` 未启用不入队、队列满只丢帧不阻塞。
   组 G  性能：1366×768 单帧绘制（含画中画+屏蔽区）< 30ms。
+  组 H  `ui_scale`：预览按 scale 缩小时 UI 元素按 1/scale 预放大（C-194）
+        —— 字高/画中画随系数线性放大、缩回去仍等于设计尺寸、越界值被夹紧、
+        绘制完必须把全局系数复位（否则下一次绘制会带着上一次的放大）。
 
 用法：.venv\\Scripts\\python.exe tools\\test_debug_overlay.py
 """
@@ -31,7 +34,8 @@ if ROOT not in sys.path:
 import cv2  # noqa: E402
 
 from src.engine.grind_bot import Snapshot  # noqa: E402
-from src.vision.debug_overlay import DebugViewer, _draw_minimap_pip, draw_debug  # noqa: E402
+from src.vision.debug_overlay import (DebugViewer, _draw_minimap_pip, _put,  # noqa: E402
+                                       draw_debug)
 from src.vision.yolo_detector import Detection  # noqa: E402
 
 PASS = 0
@@ -352,6 +356,141 @@ def group_g():
     check("绘制耗时与视觉线程解耦（只看本函数，不含抓图）", True)
 
 
+
+# ---------------- 组 H（C-194）----------------
+def _text_rows(img, rect):
+    """数某个矩形里"有亮像素的行数"——近似字高，比 getTextSize 更贴近实际渲染。"""
+    x, y, w, h = rect
+    sub = img[max(0, y):y + h, max(0, x):x + w]
+    if sub.size == 0:
+        return 0
+    bright = sub.min(axis=2) >= 170
+    return int(bright.any(axis=1).sum())
+
+
+def _hud_rect(ui: float = 1.0):
+    return (0, 0, int(380 * ui), int(200 * ui))
+
+
+def group_h():
+    print("\n[组 H] ui_scale：缩小时字号/面板/画中画按 1/scale 预放大")
+    import src.vision.debug_overlay as dov
+    f = _frame()
+    sn = _snap(player_anchor=(683, 430), anchor_source="nametag_fast", anchor_score=0.96)
+
+    # 1) 字高随系数线性放大（HUD 第一行）
+    out1 = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 1.0})
+    out2 = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 2.0})
+    r1 = _text_rows(out1, (8, 8, 360, 40))
+    r2 = _text_rows(out2, (8, 8, 720, 80))
+    check("ui=2.0 时字高≈2 倍", r2 >= r1 * 1.6 and r2 <= r1 * 2.4, f"{r1} → {r2}")
+
+    # 2) HUD 面板整体变大（黑色底条右边界外移）
+    def dark_end(img, y=30):
+        row = img[y].astype(np.int16)
+        xs = [i for i in range(min(900, img.shape[1]))
+              if abs(float(row[i].max()) - 0.0) < 34 and abs(float(row[i].min())) < 34]
+        return max(xs) if xs else 0
+    e1, e2 = dark_end(out1), dark_end(out2)
+    check("HUD 面板宽度随 ui 变宽", e2 > e1 * 1.5, f"右边界 {e1} → {e2}")
+
+    # 3) 画中画整体放大（返回矩形来自 PiP 自身，不改签名）
+    img_a, img_b = f.copy(), f.copy()
+    dov._UI[0] = 1.0
+    ra = _draw_minimap_pip(img_a, f, dict(PIP_MM), scale=2.0)
+    dov._UI[0] = 2.0
+    rb = _draw_minimap_pip(img_b, f, dict(PIP_MM), scale=2.0)
+    dov._UI[0] = 1.0
+    check("画中画宽度随 ui 放大（受 40% 屏宽上限约束）",
+          ra and rb and rb[2] > ra[2] * 1.5, f"{ra} → {rb}")
+    check("画中画不超过 40% 帧宽", rb is not None and rb[2] <= W * 0.40 + 1, str(rb))
+
+    # 4) 关键：先放大再按 scale 缩回去，整块 HUD 的"有字行数"回到全尺寸水平
+    #    区域固定为 (0,0,300,200)：ui=1 时 HUD 宽 360、6 行约 118px 高，全部包住；
+    #    放大后再缩小，HUD 的屏幕尺寸不变，仍在同一区域里。
+    out_ref = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {})
+    ref_rows = _text_rows(out_ref, (0, 0, 300, 200))
+    for sc in (0.55, 0.7):
+        big = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 1.0 / sc})
+        small = cv2.resize(big, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+        got = _text_rows(small, (0, 0, 300, 200))
+        check(f"scale={sc} 缩回后 HUD 有字行数≈全尺寸（{ref_rows}）",
+              abs(got - ref_rows) <= max(3, int(ref_rows * 0.20)),
+              f"参考 {ref_rows} → 实际 {got}")
+
+    # 5) 越界系数被夹紧：0.01 等同 0.6，99 等同 3.0
+    tiny = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 0.01})
+    floor = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 0.6})
+    huge = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 99})
+    ceil = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 3.0})
+    check("ui_scale 下限夹到 0.6", _diff(tiny, floor) == 0, f"diff={_diff(tiny, floor)}")
+    check("ui_scale 上限夹到 3.0", _diff(huge, ceil) == 0, f"diff={_diff(huge, ceil)}")
+
+    # 6) 绘制结束必须复位全局系数（否则下一次绘制的字号会被上一次带偏）
+    draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": 2.5})
+    check("绘制后 UI 系数复位为 1.0", abs(dov._UI[0] - 1.0) < 1e-9, str(dov._UI[0]))
+    bad = draw_debug(f, sn, "ATTACK", None, ("w",), 27.5, {"ui_scale": "abc"})
+    check("非法 ui_scale 退回 1.0 不崩", bad.shape == f.shape and abs(dov._UI[0] - 1.0) < 1e-9)
+
+    # 7) 信息条上行不能被黑色底条盖住（C-193 的 `dot nx=` 就是被整条覆盖掉的）
+    img_p = _frame()
+    rp = _draw_minimap_pip(img_p, img_p, dict(PIP_MM), scale=2.0)
+    x0p, y0p, pwp, totp = rp
+    ph_p = totp - 34
+    bar_top = y0p + ph_p
+    cyan = _count_color(img_p, (x0p, bar_top, pwp, 15), (0, 255, 255))
+    check("信息条上行画出 dot 归一化坐标（青字，未被底条盖住）", cyan > 20, f"青像素={cyan}")
+    mm_bad = dict(PIP_MM, degraded="masked 退化：文字 0.21")
+    img_q = _frame()
+    rq = _draw_minimap_pip(img_q, img_q, mm_bad, scale=2.0)
+    orange = _count_color(img_q, (rq[0], rq[1] + rq[3] - 34, rq[2], 15), (0, 160, 255))
+    check("有 degraded 时上行改显降级原因（橙字）", orange > 20, f"橙像素={orange}")
+
+    # 8) 血蓝条读数不可信时必须标出来（D-140 挂起后是全血却显示 16%）
+    sn_hp = _snap(player_anchor=(683, 430), hp_ratio=0.16, mp_ratio=0.38)
+    a0 = draw_debug(f, sn_hp, "ATTACK", None, (), 20.0, {})
+    a1 = draw_debug(f, sn_hp, "ATTACK", None, (), 20.0, {"bars_trusted": True})
+    a2 = draw_debug(f, sn_hp, "ATTACK", None, (), 20.0, {"bars_trusted": False})
+    check("缺 bars_trusted 视为可信（与 True 完全一致）", _diff(a0, a1) == 0, f"diff={_diff(a0, a1)}")
+    check("bars_trusted=False 时 HUD 多出 uncalibrated 提示",
+          _diff(a1, a2, (0, 0, 620, 200)) > 0, f"diff={_diff(a1, a2, (0, 0, 620, 200))}")
+
+    # 9) 非 ASCII 文字：Hershey 没有中文字形，必须降级成 ? 而不是画方框
+    ca, cb = np.zeros((30, 220, 3), np.uint8), np.zeros((30, 220, 3), np.uint8)
+    _put(ca, "hp a未标定b", (4, 22))
+    _put(cb, "hp a???b", (4, 22))
+    check("非 ASCII 字符降级成 ?（Hershey 无中文字形）", np.array_equal(ca, cb),
+          f"diff={int(np.abs(ca.astype(int) - cb.astype(int)).sum())}")
+
+    # 10) 预览线程确实把 1/scale 传进去（不是只靠调用方自觉）
+    #    用 video_path 触发绘制线程（preview=True 会真的弹窗，测试里不能开）
+    import tempfile
+    _tmp = os.path.join(tempfile.gettempdir(), "_dbg_uiscale_test.mp4")
+    v = DebugViewer(preview=False, video_path=_tmp, scale=0.5, log=lambda *_: None)
+    captured = {}
+    orig = dov.draw_debug
+
+    def _spy(frame, snap=None, st="", fsm=None, keys=(), fps=0.0, extra=None):
+        captured["ui"] = (extra or {}).get("ui_scale")
+        return orig(frame, snap, st, fsm, keys, fps, extra)
+    dov.draw_debug = _spy
+    try:
+        v.submit(_frame(640, 360), sn, "ATTACK", None, ("w",), 20.0, {})
+        v.start()
+        import time as _t
+        for _ in range(60):
+            if captured.get("ui") is not None:
+                break
+            _t.sleep(0.05)
+        v.stop()
+    finally:
+        dov.draw_debug = orig
+    check("scale=0.5 → 传入 ui_scale=2.0", captured.get("ui") == 2.0, str(captured))
+    try:
+        os.remove(_tmp)
+    except OSError:
+        pass
+
 def main():
     t0 = time.perf_counter()
     group_a()
@@ -361,6 +500,7 @@ def main():
     group_e()
     group_f()
     group_g()
+    group_h()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}（{time.perf_counter() - t0:.1f}s）")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))

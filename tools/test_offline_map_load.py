@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -36,7 +38,8 @@ import cv2  # noqa: E402
 from src.engine.platform_graph import PlatformGraphBuilder  # noqa: E402
 from src.vision.minimap_locator import MODE_FULL_THUMB, MinimapLocator  # noqa: E402
 from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,  # noqa: E402
-                                     candidate_client_roots, load_map_dict,
+                                     candidate_client_roots, first_client_root,
+                                     first_map_root, load_map_dict,
                                      load_offline_entry, map_root_of,
                                      offline_map_ids, write_offline_entry)
 
@@ -285,6 +288,35 @@ def group_e(tmpdir: str):
     check("导出记录来源 .img", str(entry.get("_offline_source", "")).endswith("104040000.img"))
 
 
+
+# ---------------------------------------------------------------- 组 F
+def group_f():
+    print("\n[F] 不再写死客户端绝对路径（C-194）")
+    bad = []
+    for sub in ("tools", "src"):
+        base = os.path.join(ROOT, sub)
+        for name in sorted(os.listdir(base)):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(base, name)
+            try:
+                text = io.open(path, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            for m in re.finditer(r'[A-Za-z]:\\\\[^"\n]*BeiDou-Client', text):
+                bad.append(f"{sub}/{name}:{text[:m.start()].count(chr(10)) + 1}")
+    check("tools/ 与 src/ 里没有写死的 BeiDou-Client 绝对路径", not bad, ", ".join(bad[:6]))
+    root = first_client_root()
+    check("first_client_root() 解析出真实客户端", bool(root) and os.path.isdir(os.path.join(root, "Data")), root or "<空>")
+    mr = first_map_root()
+    check("first_map_root() 指向存在的 Data/Map", bool(mr) and os.path.isdir(mr), mr or "<空>")
+    check("first_map_root() 与 map_root_of(first_client_root()) 一致",
+          mr == map_root_of(root), f"{mr} vs {map_root_of(root)}")
+    check("显式 client_root 优先（extra 覆盖配置）",
+          first_client_root(extra=[root]) == root, first_client_root(extra=[root]))
+    check("不存在的显式目录被跳过、退回可用目录",
+          first_client_root(extra=[os.path.join(ROOT, "_no_such_client")]) == root)
+
 # ---------------------------------------------------------------- main
 def main() -> int:
     print("=" * 66)
@@ -297,6 +329,7 @@ def main() -> int:
         group_c(tmpdir)
         group_d()
         group_e(tmpdir)
+        group_f()
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
     print("\n" + "=" * 66)

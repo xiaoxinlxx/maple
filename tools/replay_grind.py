@@ -16,6 +16,7 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 
 import cv2
 
@@ -26,7 +27,7 @@ from src.vision.wz_map_reader import WzMapReader
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 
 
 class FrameFeeder:
@@ -73,7 +74,7 @@ def main():
     grind = dict(cfg.get("grind") or {})
     grind["screen_center_x"] = 683
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    reader = WzMapReader(first_map_root(), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     graph = PlatformGraphBuilder.build_from_map_dict(
         reader.load_map(args.map), merge_short_platforms=True,
