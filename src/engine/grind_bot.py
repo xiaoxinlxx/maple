@@ -138,6 +138,7 @@ class VisionWorker(threading.Thread):
         self._loc_watchdog = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0)
         self._prefer_scrolled_until = 0.0     # 冻结后的一段时间内优先用"滚动视口匹配"
         self._scrolled_hits = 0
+        self._scrolled_y_logged = False       # C-189：纵向可滚动提示只打一次
         self._last_frame = None               # C-173：给 RopeSensor 复用的最新帧
         self._last_frame_ts = 0.0
         # C-177：快/慢路径一致性计数（连续 N 帧快路径已与滚动匹配一致 → 提前退出慢路径）
@@ -194,6 +195,104 @@ class VisionWorker(threading.Thread):
                and not self._bbox_in_region(d.bbox)]
         out.sort(key=lambda d: -float(d.score))
         return out
+
+    # ---------- C-189：滚动接管的横/纵轴取舍 ----------
+    def _scrolled_vertical_free(self, _rs, inner_box) -> bool:
+        """滚动匹配是否有**纵向自由度**（观测框比"缩放后的 canvas 高"矮）。
+
+        三个相互独立的证据，任一成立就允许采用 `_rs.world_y`：
+          · 几何：`canvas_h × scale > inner_h`（纵向还有可滑的余量）；
+          · 定标轴：`_scrolled_axis == "y"`（竖版/超高图按宽度定标，纵向滑窗）；
+          · 实测：本次匹配的 `offset[1]` 非 0（真的发生纵向滑动）。
+        都不成立时纵向位移恒为 0，`world_y` 只是横向匹配的副产品，
+        必须沿用当前读数（否则会被重复纹理带偏，平台直接判 None）。
+        """
+        try:
+            _bw, bh = int(inner_box[2]), int(inner_box[3])
+        except (TypeError, IndexError, ValueError):
+            return False
+        try:
+            _cw, ch = self.locator.canvas_size
+        except Exception:
+            ch = 0.0
+        sc = float(getattr(_rs, "scale", 0.0) or 0.0)
+        if ch > 0 and sc > 0 and (float(ch) * sc - float(bh)) > 2.0:
+            return True
+        if str(getattr(self.locator, "_scrolled_axis", "") or "") == "y":
+            return True
+        off = getattr(_rs, "offset", None)
+        try:
+            return off is not None and abs(float(off[1])) > 0.5
+        except (TypeError, IndexError, ValueError):
+            return False
+
+    def _adopt_scrolled(self, loc, _rs, inner_box, prev_scrolled=None, now=None) -> dict:
+        """把一次滚动匹配结果合进当前读数（C-189）。
+
+        旧实现无条件 `_rs.world_y = loc.world_y`，只在"纵向无自由度"时成立
+        （观测框比 canvas 高，sy 恒 0，y 是横向匹配的副产品）。超高地图
+        （inner 高 < canvas 高，如魔法密林）里 y 才是被真正匹配出来的量，
+        覆盖掉会让角色在层间移动时 y 永远停在上层 → 平台/围栏全错。
+
+        规则：
+          · 纵向可滑 → 采用 `_rs.world_y`（匹配观测值），并用 `_scrolled_prev`
+            校验连续性（1.5s 内跳 >600px 视为命中纵向重复纹理，只取横向）；
+          · 纵向不可滑 → 沿用 `loc.world_y`；
+          · 无论哪条路，都用最终 `(world_x, world_y)` 重新 `_resolve_platform_hit()`，
+            并带接管前 pid 做滞回。
+
+        返回 info dict（allow_y / y_source / y_rejected / prev_pid / new_pid / hit），
+        由调用方负责日志与后续赋值 —— 这样这段逻辑可以脱离 `run()` 单测。
+        """
+        info = {"allow_y": False, "y_source": "kept", "y_rejected": False,
+                "prev_pid": None, "new_pid": None, "hit": None, "error": ""}
+        allow_y = self._scrolled_vertical_free(_rs, inner_box)
+        if allow_y:
+            prev = prev_scrolled if prev_scrolled is not None else getattr(
+                self, "_scrolled_prev", None)
+            try:
+                ts = float(now if now is not None else time.perf_counter())
+            except (TypeError, ValueError):
+                ts = time.perf_counter()
+            prev_y = None
+            if isinstance(prev, (tuple, list)) and len(prev) >= 3:
+                try:
+                    if ts - float(prev[2]) < 1.5:
+                        prev_y = float(prev[1])
+                except (TypeError, ValueError):
+                    prev_y = None
+            if prev_y is not None and abs(float(_rs.world_y) - prev_y) > 600.0:
+                # 1.5s 内纵向跳 >600px：不可能是一段正常跑动（爬绳约 100px/s），
+                # 基本是命中了纵向重复纹理的另一个拷贝 → 本次只采纳横向。
+                info["y_rejected"] = True
+                allow_y = False
+        info["allow_y"] = bool(allow_y)
+        if allow_y:
+            info["y_source"] = "observed"
+        elif loc is not None and getattr(loc, "matched", False):
+            _rs.world_y = float(loc.world_y)
+
+        prev_pid = getattr(loc, "platform_id", None) if loc is not None else None
+        if prev_pid is None:
+            prev_pid = getattr(self._snapshot, "map_platform_id", None)
+        if prev_pid is None:
+            prev_pid = getattr(self._snapshot, "platform_id", None)
+        info["prev_pid"] = prev_pid
+        try:
+            hit = self.locator._resolve_platform_hit(
+                float(_rs.world_x), float(_rs.world_y), prefer_pid=prev_pid)
+        except Exception as exc:                  # 平台解析不可用：不清空原结果
+            info["error"] = str(exc)
+            hit = None
+        if hit is not None:
+            _rs.platform_id = int(hit.pid)
+            _rs.residual_px = float(hit.resid)
+        else:
+            _rs.platform_id = None
+            _rs.residual_px = None
+        info["hit"] = hit
+        info["new_pid"] = getattr(_rs, "platform_id", None)
+        return info
 
     def _sync_regions(self, shape) -> None:
         """按帧尺寸重算 `player=True` 屏蔽区（C-187）：只在首帧/换分辨率时算一次。"""
@@ -439,11 +538,22 @@ class VisionWorker(threading.Thread):
                             # 重复纹理场景下可以把最佳峰从歧义拷贝拉回真实位置。
                             _sp = getattr(self, "_scrolled_prev", None)
                             _now_ts = time.perf_counter()
-                            _hint = (_sp[0] if (_sp is not None and _now_ts - _sp[2] < 1.5)
-                                     else None)
+                            _fresh = (_sp if (_sp is not None and _now_ts - _sp[2] < 1.5)
+                                      else None)
+                            _hint = _fresh[0] if _fresh is not None else None
+                            # C-189：纵向先验。超高地图各层 X 几乎一样，只给 X 先验
+                            # 会把接管拉到"同一列的另一层"。
+                            _hint_y = _fresh[1] if _fresh is not None else None
+                            _prefer = None
+                            if loc is not None and getattr(loc, "matched", False):
+                                _prefer = getattr(loc, "platform_id", None)
+                            if _prefer is None:
+                                _prefer = self._snapshot.map_platform_id
                             try:
                                 _rs = self.locator.locate_scrolled(
-                                    frame, box, dot, min_score=0.45, hint_world_x=_hint)
+                                    frame, box, dot, min_score=0.45,
+                                    hint_world_x=_hint, hint_world_y=_hint_y,
+                                    prefer_pid=_prefer)
                             except Exception:
                                 _rs = None
                             # 试探日志（每 1s 一条，只在冻结后的 3s 窗口内）：把"没接管"的
@@ -490,45 +600,42 @@ class VisionWorker(threading.Thread):
                                 # 这里的读数本来就已判定"不可信"，只要滚动匹配分数/区分度
                                 # 过关就应当采用；Δ 只用于决定要不要记一次"接管"。
                                 if _score_ok and _confirmed:
-                                    # 只采纳**横向**修正：小地图纵向没有滑动自由度
-                                    # （观测框比 canvas 高，sy 恒 0），y 不受重复纹理影响；
-                                    # 而平台判定完全依赖 y。若连 y 一起换，会把平台判成 None
-                                    # （真机 19:18 已复现 `平台=None`）。
-                                    if loc is not None and getattr(loc, "matched", False):
-                                        _rs.world_y = float(loc.world_y)
-                                        try:
-                                            # C-168：带上"接管前"的平台做滞回，避免在
-                                            # #6/#7 这种层高差 64px、阈值 60px 的重叠区
-                                            # 一改 x 就翻层或判成 None（真机两轮 `平台=None`）。
-                                            _prev_pid = getattr(loc, "platform_id", None)
-                                            if _prev_pid is None:
-                                                _prev_pid = self._snapshot.map_platform_id
-                                            _hit = self.locator._resolve_platform_hit(
-                                                float(_rs.world_x), float(_rs.world_y),
-                                                prefer_pid=_prev_pid)
-                                            if _hit is not None:
-                                                _rs.platform_id = int(_hit.pid)
-                                                _rs.residual_px = float(_hit.resid)
-                                            else:
-                                                _rs.platform_id = None
-                                                _rs.residual_px = None
-                                            # 平台身份变了（或没判出来）才记一行，避免刷屏；
-                                            # 带上接管前后世界坐标 + 候选列表，现场可直接复盘。
-                                            _new_pid = getattr(_rs, "platform_id", None)
-                                            if _new_pid != _prev_pid or _new_pid is None:
-                                                _cand = (_hit.cand_text() if _hit is not None
-                                                         else "无候选（x 超出所有平台）")
-                                                self.log(
-                                                    f"[locate] 接管平台 pid {_prev_pid}→{_new_pid}"
-                                                    f"{'（held 沿用）' if (_hit is not None and _hit.held) else ''}"
-                                                    f" world=({float(loc.world_x):.0f},"
-                                                    f"{float(loc.world_y):.0f})→"
-                                                    f"({float(_rs.world_x):.0f},"
-                                                    f"{float(_rs.world_y):.0f}) "
-                                                    f"resid={(None if _hit is None else round(float(_hit.resid)))} "
-                                                    f"cands=[{_cand}]")
-                                        except Exception as _exc:
-                                            self.log(f"[locate] 接管平台判定异常：{_exc}")
+                                    # C-189：横/纵轴分开取舍 —— 纵向有自由度（超高地图）
+                                    # 才采用 `_rs.world_y`，否则沿用当前 y。平台判定与
+                                    # 连续性校验都在 `_adopt_scrolled()` 里统一做。
+                                    _info = self._adopt_scrolled(loc, _rs, box, _sp, _now_ts)
+                                    _prev_pid = _info.get("prev_pid")
+                                    _new_pid = _info.get("new_pid")
+                                    _hit = _info.get("hit")
+                                    if _info.get("error"):
+                                        self.log(f"[locate] 接管平台判定异常：{_info['error']}")
+                                    if _info.get("y_rejected"):
+                                        self.log(
+                                            f"[locate] 滚动匹配纵向跳变 >600px"
+                                            f"（疑似纵向重复纹理/刚传送）→ 本次只采纳横向修正，"
+                                            f"y 沿用 {float(_rs.world_y):.0f}")
+                                    elif (_info.get("allow_y")
+                                          and not getattr(self, "_scrolled_y_logged", False)):
+                                        self._scrolled_y_logged = True
+                                        _ch = float(self.locator.canvas_size[1])
+                                        self.log(
+                                            f"[locate] 小地图纵向可滚动（canvas {_ch:.0f}px"
+                                            f" × {float(getattr(_rs, 'scale', 1.0)):.2f}"
+                                            f" > 视口 {bh}px）→ 接管时采用匹配出来的 world_y")
+                                    # 平台身份变了（或没判出来）才记一行，避免刷屏；
+                                    # 带上接管前后世界坐标 + 候选列表，现场可直接复盘。
+                                    if _new_pid != _prev_pid or _new_pid is None:
+                                        _cand = (_hit.cand_text() if _hit is not None
+                                                 else "无候选（x 超出所有平台）")
+                                        self.log(
+                                            f"[locate] 接管平台 pid {_prev_pid}→{_new_pid}"
+                                            f"{'（held 沿用）' if (_hit is not None and _hit.held) else ''}"
+                                            f" world=({(float(loc.world_x) if loc is not None else 0):.0f},"
+                                            f"{(float(loc.world_y) if loc is not None else 0):.0f})→"
+                                            f"({float(_rs.world_x):.0f},"
+                                            f"{float(_rs.world_y):.0f}) "
+                                            f"resid={(None if _hit is None else round(float(_hit.resid)))} "
+                                            f"cands=[{_cand}]")
                                     loc = _rs
                                     # 只有"真的改了位置"（Δ>20px）才续期 1s：让冻结没解除前
                                     # 滚动匹配继续提供真值；单纯"两张读数一致"不续期，
@@ -708,7 +815,8 @@ class VisionWorker(threading.Thread):
                 if self._loc_watchdog.update(time.perf_counter(),
                                              float(_loc_now.world_x), float(anchor[0]),
                                              scene_diff=getattr(self, "_scene_diff", 0.0),
-                                             world_y=float(_loc_now.world_y)):
+                                             world_y=float(_loc_now.world_y),
+                                             anchor_y=float(anchor[1])):
                     self.locator.invalidate_offset_cache()
                     self._loc_cache = None
                     self._loc_cache_ts = 0.0          # 下一帧立刻重新定位（慢路径）

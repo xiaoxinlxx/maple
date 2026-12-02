@@ -51,6 +51,14 @@ PLATFORM_ACCEPT_PX = 60.0   # 与站立面允许的最大残差（超过视为�
 # 所以阈值只需"高于肩峰距离、低于真实拷贝距离"：141 → 240 有余量，同时比 480 更严，
 # 万一出现 240~480px 的真实拷贝也能被 margin 如实暴露（不虚高）。
 SAME_PLACE_PX = 240.0
+# 纵向"同一位置"容差（世界 px）。超高地图（canvas 高 > 观测框高）里各层 X 往往
+# 几乎相同，只比 X 会把"上下两层"当成同一个肩峰，于是 margin 虚高、接管被放行到
+# 错误楼层。240 世界 px ≈ 15 canvas px（2317 宽 / 144 px 那档约 16 px/canvas px），
+# 与横向口径同源：只合并"真正挨着"的峰，不合并独立的纵向拷贝。
+SAME_PLACE_Y_PX = 240.0
+# `hint_world_y` 的默认接受半径（世界 px）。实测小地图纵向 1 canvas px ≈ 16~20 世界 px，
+# 260 ≈ 13~16 canvas px：足够吸收"这一帧又滑了几格"，又不至于把相邻楼层算进来。
+HINT_Y_PX_DEFAULT = 260.0
 FOOT_OFFSET_PX = 45.0       # 黄点(身体中心) 与脚下站立面的固定高度差
                             # 注意：config `minimap_feet_offset_world`=38 是爬绳侧的口径，
                             # 两者相差 7px 远小于小地图 y 量化(16px)，判定时由
@@ -89,6 +97,7 @@ class LocateResult:
     margin: float = 0.0        # 区分度：比其它位置（世界 X 相距 >SAME_PLACE_PX）高多少分，
                                # 越小越歧义；没有其它候选时等于自身分数
     hint_used: bool = False    # 是否靠 hint_world_x 在歧义峰里挑出了这个
+    hint_axes: str = ""        # C-189：先验实际起作用的轴 "x" / "y" / "xy"
     scale: float = 1.0         # 滚动匹配命中的缩放倍率（与 offset 一起可回灌给 locate()）
     kf_state: str = ""         # C-179：Kalman 处理结果 meas / extrap / snap / stale
     mode: str = ""             # C-187：full_thumb（整图缩略图）/ scrolled（滚动视口）
@@ -162,8 +171,11 @@ class LocateFreezeWatchdog:
       - **世界 Y 变化 ≥ `move_y_px`：垂直移动（爬绳/起跳/下跳），本来就不该期待 X 变 → 不算冻结**
         （C-166 补：实机 120s 里 12 次触发有 5 次发生在攀绳与 DOWN_JUMP 过程中，
         角色正在上升、`world_x` 恒定完全正常，纯属误判）；
-      - 世界 X 不变：(锚点净位移 ≥ `move_px`) 或 (画面在滚动的帧数 ≥ `scene_hits`)
-        且持续 ≥ `hold_sec` → 返回 True（触发一次）。
+      - 世界 X 不变：(锚点净位移 ≥ `move_px`，横向或纵向) 或 (画面在滚动的帧数 ≥ `scene_hits`)
+        且 `(world_x, world_y)` 都在 `eps_px` 内持续 ≥ `hold_sec` → 返回 True（触发一次）。
+        纵向那一半是 C-189 补的：超高地图（小地图纵向滚动）里"人在爬绳/走台阶、世界 Y
+        却纹丝不动"同样是冻结，只盯 world_x 会一直抓不到；反过来若 world_y 真的在变
+        （≥ `move_y_px`）就走上面的豁免，不会误杀正常爬绳。
     触发后进入 `cooldown_sec` 冷却，避免每帧重匹配拖慢视觉线程。
     """
 
@@ -182,77 +194,121 @@ class LocateFreezeWatchdog:
 
     def reset(self) -> None:
         self._world_x: Optional[float] = None
+        self._world_y: Optional[float] = None      # 上一帧世界 Y（判"y 有没有在动"）
         self._anchor_x: Optional[float] = None
-        self._anchor0: Optional[float] = None      # 冻结起点锚点（算净位移，不用抖动累加）
+        self._anchor_y: Optional[float] = None
+        self._anchor0: Optional[float] = None      # 冻结起点锚点 X（算净位移，不用抖动累加）
+        self._anchor0_y: Optional[float] = None    # 冻结起点锚点 Y（纵向位移证据）
         self._y0: Optional[float] = None           # 冻结起点的世界 Y（垂直移动豁免用）
+        self._y_since: Optional[float] = None      # 世界 Y 最近一次真正变化的时刻
         self._frozen_since: Optional[float] = None
         self._moved_px = 0.0
+        self._moved_y_px = 0.0
         self._scene_n = 0
         self._cooldown_until = 0.0
         self.triggers = 0
         self.last_evidence = ""                    # 触发时的证据描述（写日志用）
 
-    def _clear_freeze(self, now: float, anchor_x: Optional[float]) -> None:
+    def _clear_freeze(self, now: float, anchor_x: Optional[float],
+                      anchor_y: Optional[float] = None) -> None:
         self._frozen_since = now
         self._anchor0 = None if anchor_x is None else float(anchor_x)
+        self._anchor0_y = None if anchor_y is None else float(anchor_y)
         self._moved_px = 0.0
+        self._moved_y_px = 0.0
         self._scene_n = 0
 
     def update(self, now: float, world_x: Optional[float],
                anchor_x: Optional[float] = None,
                scene_diff: Optional[float] = None,
-               world_y: Optional[float] = None) -> bool:
-        """喂一帧（时间戳 + 世界 X + 主视口锚点 X + 画面差分 + 世界 Y），返回是否检测到冻结。"""
+               world_y: Optional[float] = None,
+               anchor_y: Optional[float] = None) -> bool:
+        """喂一帧（时间戳 + 世界 X + 主视口锚点 + 画面差分 + 世界 Y），返回是否检测到冻结。
+
+        `anchor_y` 是 C-189 新增的**可选**参数（旧调用方不传也能跑）：超高地图上角色
+        可能是"竖着走、world_y 卡住"，此时锚点只在纵向移动，只看 `anchor_x` 永远凑不出
+        位移证据。两个轴取净位移的较大者。
+        """
         if world_x is None:
             # 世界读数缺失：不积累、不判定（下一帧重新起算）
             self._frozen_since = None
             self._anchor0 = None
+            self._anchor0_y = None
             self._y0 = None
+            self._world_y = None
+            self._y_since = None
             self._moved_px = 0.0
+            self._moved_y_px = 0.0
             self._scene_n = 0
             return False
 
-        if self._world_x is None or abs(float(world_x) - self._world_x) > self.eps_px:
-            self._world_x = float(world_x)
+        wx = float(world_x)
+        if self._world_x is None or abs(wx - self._world_x) > self.eps_px:
+            self._world_x = wx
             self._anchor_x = None if anchor_x is None else float(anchor_x)
-            self._y0 = None if world_y is None else float(world_y)
-            self._clear_freeze(now, anchor_x)
+            self._anchor_y = None if anchor_y is None else float(anchor_y)
+            self._world_y = None if world_y is None else float(world_y)
+            self._y0 = self._world_y
+            self._y_since = float(now) if world_y is not None else None
+            self._clear_freeze(now, anchor_x, anchor_y)
             return False
 
         # ---- 世界 X 没动：先排除"垂直移动"（爬绳 / 起跳 / 下跳）----
-        if world_y is None:
-            self._y0 = None
-        else:
+        y_frozen = True          # 没给 world_y 时无从判断，按"不额外阻拦"处理（兼容旧行为）
+        if world_y is not None:
             wy = float(world_y)
             if self._y0 is None:
                 self._y0 = wy
+                self._world_y = wy
+                self._y_since = float(now)
             elif abs(wy - self._y0) >= self.move_y_px:
-                # 人在上下走，X 不变是正常的 → 重置基线，不判冻结
+                # 人在上下走，且 Y 真的跟着变了 → X 不变是正常的，重置基线不判冻结。
+                # C-189：这里必须要求 **world_y 也变了**；旧实现只看 world_x，
+                # 超高地图上"锚点在动、X/Y 双双卡死"会一直判不出冻结。
                 self._y0 = wy
-                self._clear_freeze(now, anchor_x)
+                self._world_y = wy
+                self._y_since = float(now)
+                self._clear_freeze(now, anchor_x, anchor_y)
                 return False
+            if self._world_y is None or abs(wy - self._world_y) > self.eps_px:
+                self._world_y = wy
+                self._y_since = float(now)
+            # "世界 Y 也在 eps 内持续 hold_sec 不变"才算冻结；只要 Y 还在慢慢动
+            # （< move_y_px 的漂移/量化抖动）就一直续期，不给触发。
+            y_frozen = (self._y_since is not None
+                        and (now - self._y_since) >= self.hold_sec)
 
-        # ---- 世界 X 没动：收集"人在动"的证据 ----
+        # ---- 世界 X 没动：收集"人在动"的证据（横向或纵向）----
         if self._frozen_since is None:
             self._frozen_since = now
         if self._anchor0 is None and anchor_x is not None:
             self._anchor0 = float(anchor_x)
+        if self._anchor0_y is None and anchor_y is not None:
+            self._anchor0_y = float(anchor_y)
         if anchor_x is not None:
             self._anchor_x = float(anchor_x)
-            self._moved_px = abs(float(anchor_x) - self._anchor0) if self._anchor0 is not None else 0.0
+            self._moved_px = (abs(float(anchor_x) - self._anchor0)
+                              if self._anchor0 is not None else 0.0)
+        if anchor_y is not None:
+            self._anchor_y = float(anchor_y)
+            self._moved_y_px = (abs(float(anchor_y) - self._anchor0_y)
+                                if self._anchor0_y is not None else 0.0)
         if scene_diff is not None and scene_diff >= self.scene_move_diff:
             self._scene_n += 1
 
         if now < self._cooldown_until:
             return False
-        anchor_moved = self._moved_px >= self.move_px
+        anchor_moved = max(self._moved_px, self._moved_y_px) >= self.move_px
         scene_moved = self._scene_n >= self.scene_hits
-        if (now - self._frozen_since) >= self.hold_sec and (anchor_moved or scene_moved):
+        if (now - self._frozen_since) >= self.hold_sec and (anchor_moved or scene_moved) and y_frozen:
             self.triggers += 1
-            self.last_evidence = (f"锚点位移={self._moved_px:.0f}px 画面滚动帧={self._scene_n}"
-                                  f" 冻结={now - self._frozen_since:.1f}s")
+            _axis = "纵" if self._moved_y_px > self._moved_px else "横"
+            self.last_evidence = (f"锚点位移={max(self._moved_px, self._moved_y_px):.0f}px"
+                                  f"({_axis}向) 画面滚动帧={self._scene_n}"
+                                  f" 冻结={now - self._frozen_since:.1f}s"
+                                  f" y固={int(y_frozen)}")
             self._cooldown_until = now + self.cooldown_sec
-            self._clear_freeze(now, anchor_x)
+            self._clear_freeze(now, anchor_x, anchor_y)
             return True
         return False
 
@@ -269,6 +325,7 @@ class MinimapLocator:
         map_id: Optional[int] = None,
         size_tol_px: int = THUMB_SIZE_TOL_PX,
         calibration: Optional[Dict[str, Any]] = None,
+        same_place_y_px: float = SAME_PLACE_Y_PX,
     ) -> None:
         self.graph = graph
         self.pad_px = int(pad_px)
@@ -286,6 +343,9 @@ class MinimapLocator:
         self.map_id = int(map_id if map_id is not None
                           else (getattr(graph, "map_id", 0) or 0) or 0)
         self.size_tol_px = max(0, int(size_tol_px))
+        self.same_place_y_px = float(same_place_y_px)
+        self._scrolled_axis: str = "x"          # 最近一次滚动匹配的定标轴（x=横向滑，y=纵向滑）
+        self._scrolled_pad_px: int = 0          # 最近一次滚动匹配实际用的边缘填充
         self.calibration: Dict[str, Any] = dict(calibration or {})
         self._x_offset_by_map: Dict[str, float] = {}
         self._forced_mode: str = ""
@@ -535,7 +595,9 @@ class MinimapLocator:
                             degraded_reason="edge_clamped", mode=self.minimap_mode)
 
     def locate_scrolled(self, frame_bgr, inner_box, dot_xy=None, min_score=None,
-                        hint_world_x=None, hint_px=450.0):
+                        hint_world_x=None, hint_px=450.0,
+                        hint_world_y=None, hint_y_px=HINT_Y_PX_DEFAULT,
+                        prefer_pid=None):
         """**滚动视口匹配**：游戏内小地图只显示地图局部（实测 116×130），
         与整图 canvas（144×114）长宽比不同，统一缩放匹配必然低分。
 
@@ -557,6 +619,19 @@ class MinimapLocator:
            站立面上的（`_resolve_platform` 残差 ≤60px）。这一条专门治"周期纹理"：
            几个候选分数一样时，只有真实位置脚下有平台。
         5. 结果带 `margin`（选中峰比其它峰的分数优势）供上层做安全门控。
+
+        C-189（超高纵向滚动图，如魔法密林）：
+
+        6. **缩放后的 canvas 也做 `BORDER_REPLICATE` 填充**（与 `_scaled_padded()`
+           同口径的 `pad_px`）：角色贴地图最上/最下时视口会滚出 canvas 边界
+           （`sy < 0` 或 `sy + bh > th`），不填充就永远匹配不到那个位置
+           （表现为低分或候选被跳过）。算坐标时减回 `pad_px`，返回值 `offset`
+           仍是"未填充的缩放画布坐标"，上层回灌 `_last_offset` 不受影响。
+        7. **纵向先验与区分度同时看 Y**：纵向滚动图各层 X 常常几乎一样，只比
+           `hint_world_x` / `SAME_PLACE_PX` 无法区分上下层，margin 会虚高。
+           新增 `hint_world_y` / `hint_y_px` 与 `same_place_y_px`。
+        8. **平台复排带 `prefer_pid` 滞回**：先按残差、再按"是否保持当前平台"排序，
+           避免接管瞬间在相邻楼层之间来回翻层。
         """
         if frame_bgr is None or inner_box is None:
             return None
@@ -609,6 +684,11 @@ class MinimapLocator:
         # 某个方向上差 1px 就会把主倍率也 skip 掉。
         base = max(bh / float(ch), bw / float(cw)) * 1.005
         self._scrolled_axis = "y" if (bw / float(cw)) > (bh / float(ch)) else "x"
+        # C-189：缩放后画布也补一圈 `pad_px`（BORDER_REPLICATE）。超高地图上角色贴
+        # 最上/最下时视口会滚出 canvas 边界，不填充的话那个位置根本不在搜索域里，
+        # 表现就是"贴边低分 / 匹配不到"。填充后搜索域多出 2×pad，算坐标时再减回。
+        pad = max(0, int(getattr(self, "pad_px", 0)))
+        self._scrolled_pad_px = pad
         cands: List[Tuple[float, float, int, int, float]] = []   # score, scale, sx, sy, s_gray
         nms = max(10, int(bw * 0.10))     # 周期纹理的拷贝间距可能只有 ~40px，NMS 必须小；
                                           # 同峰肩峰由 margin 的 SAME_PLACE_PX 过滤掉
@@ -617,19 +697,27 @@ class MinimapLocator:
         for k in (1.0, 0.95, 1.05, 0.9, 1.1, 0.85, 1.15):
             sc = base * k
             tw, th = half_up(cw * sc), half_up(ch * sc)
-            if tw < bw or th < bh:
+            if tw + 2 * pad < bw or th + 2 * pad < bh:
                 continue
             interp = cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR
             big = cv2.resize(canvas, (tw, th), interpolation=interp)
+            if pad:
+                big = cv2.copyMakeBorder(big, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
             res_g = cv2.matchTemplate(big, obs_gray, cv2.TM_CCOEFF_NORMED)
             fused = res_g
             if edge is not None and obs_edge is not None:
                 big_e = cv2.resize(edge, (tw, th), interpolation=interp)
+                if pad:
+                    big_e = cv2.copyMakeBorder(big_e, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
                 if obs_edge.shape[0] <= big_e.shape[0] and obs_edge.shape[1] <= big_e.shape[1]:
                     res_e = cv2.matchTemplate(big_e, obs_edge, cv2.TM_CCOEFF_NORMED)
                     if res_e.shape == res_g.shape:
                         fused = np.maximum(res_g, 0.62 * res_g + 0.38 * res_e)
-            for s, (lx, ly) in _top_peaks(fused, 0.30, nms, 4):
+            # C-189：取 6 个峰（原 4 个）。加了边缘填充后，同一列会出现
+            # "y=0 / y=±pad"几个高分孪生峰（纵向重复纹理 + 复制边框），
+            # 4 个名额会被它们吃掉，真正的另一个拷贝反而进不了候选，
+            # hint 就永远挑不到正确位置（test_scrolled_match 回灌用例暴露）。
+            for s, (lx, ly) in _top_peaks(fused, 0.30, nms, 6):
                 sg = float(res_g[ly, lx]) if (0 <= ly < res_g.shape[0]
                                               and 0 <= lx < res_g.shape[1]) else float(s)
                 cands.append((float(s), float(sc), int(lx), int(ly), sg))
@@ -641,67 +729,109 @@ class MinimapLocator:
         best = cands[0][0]
 
         def _world(c):
+            """候选峰 → 世界坐标（`lx/ly` 是填充后坐标，先减回 pad 才是画布左上角）。"""
             _s, _sc, _lx, _ly, _sg = c
-            return ((_lx + dot_x) / _sc) * (w_wz / cw) - cx0 - x_off, \
-                   ((_ly + float(dot[1])) / _sc) * (h_wz / ch) - cy0
+            return (((_lx - pad) + dot_x) / _sc) * (w_wz / cw) - cx0 - x_off, \
+                   (((_ly - pad) + float(dot[1])) / _sc) * (h_wz / ch) - cy0
 
         # ---- ① hint 先验：在合理位移范围内挑"分数不掉队"的候选 ----
+        # C-189：X/Y 联合判定。先用两轴同时约束；约束不到再退回单轴（先 X 后 Y），
+        # 保证"先验过期/角色被传送"时不会因为多一个条件就完全失效。
         chosen = cands[0]
         hint_used = False
-        if hint_world_x is not None and w_wz > 0:
-            hx = float(hint_world_x)
-            best_h = None
-            for c in cands:
-                if c[0] < best - 0.03:
-                    continue
-                wx_h, _wy_h = _world(c)
-                if abs(wx_h - hx) <= float(hint_px) and (best_h is None or c[0] > best_h[0]):
-                    best_h = c
-            if best_h is not None:
-                chosen = best_h
+        hint_axes = ""
+        hx = None if hint_world_x is None else float(hint_world_x)
+        hy = None if hint_world_y is None else float(hint_world_y)
+        if hx is not None or hy is not None:
+            def _pick(use_x: bool, use_y: bool):
+                best_c = None
+                for c in cands:
+                    if c[0] < best - 0.03:
+                        continue
+                    wx_h, wy_h = _world(c)
+                    if use_x and abs(wx_h - hx) > float(hint_px):
+                        continue
+                    if use_y and abs(wy_h - hy) > float(hint_y_px):
+                        continue
+                    if best_c is None or c[0] > best_c[0]:
+                        best_c = c
+                return best_c
+
+            pick = None
+            if hx is not None and hy is not None:
+                pick, hint_axes = _pick(True, True), "xy"
+            if pick is None and hx is not None:
+                pick, hint_axes = _pick(True, False), "x"
+            if pick is None and hy is not None:
+                pick, hint_axes = _pick(False, True), "y"
+            if pick is not None:
+                chosen = pick
                 hint_used = True
+            else:
+                hint_axes = ""
 
         # ---- ② 平台合理性复排：分数并列时，只有真位置脚下有平台 ----
+        # C-189：不再"第一个合格的就 break"，而是按 (是否当前平台, 残差, 分数) 排序。
+        # 超高地图上相邻楼层残差都小，取第一个会造成接管瞬间翻层。
         if not hint_used and w_wz > 0:
             near = [c for c in cands if c[0] >= best - 0.06]
+            pick = None
+            pick_key = None
             for c in near:
                 try:
                     wx_c, wy_c = _world(c)
-                    pid, resid = self._resolve_platform(wx_c, wy_c)
+                    pid, resid = self._resolve_platform(wx_c, wy_c, prefer_pid=prefer_pid)
                 except Exception:
                     continue
-                if pid is not None and resid is not None and resid <= PLATFORM_ACCEPT_PX:
-                    chosen = c
-                    break
+                if pid is None or resid is None or resid > PLATFORM_ACCEPT_PX:
+                    continue
+                key = (0 if (prefer_pid is not None and int(pid) == int(prefer_pid)) else 1,
+                       float(resid), -float(c[0]))
+                if pick_key is None or key < pick_key:
+                    pick_key, pick = key, c
+            if pick is not None:
+                chosen = pick
 
         score, sc, sx, sy, s_gray = chosen
         thr = float(min_score if min_score is not None else getattr(self, "min_score", 0.55))
         wx, wy = _world(chosen)
 
-        # ---- ③ 区分度：选中的峰比"世界 X 相距 >SAME_PLACE_PX 的其它峰"高多少 ----
-        # 相距 ≤480px（≈30 canvas px）的算同一位置的"肩峰"，不算歧义；
-        # 没有其它候选时 margin = 自身分数（最干净的情形），有等价拷贝时 ≈0。
+        # ---- ③ 区分度：选中的峰比"另一个真实位置"高多少 ----
+        # 相距 ≤ SAME_PLACE_PX 且在 Y 上也 ≤ same_place_y_px 的算同位置的"肩峰"，
+        # 不算歧义；没有其它候选时 margin = 自身分数（最干净的情形），有等价拷贝时 ≈0。
+        same_y = float(getattr(self, "same_place_y_px", SAME_PLACE_Y_PX))
         margin = float(score)
         for c in cands:
             if c is chosen:
                 continue
             try:
-                wx_c, _wy_c = _world(c)
+                wx_c, wy_c = _world(c)
             except Exception:
                 continue
-            if abs(wx_c - wx) > SAME_PLACE_PX:
+            if abs(wx_c - wx) > SAME_PLACE_PX or abs(wy_c - wy) > same_y:
                 margin = min(margin, float(score - c[0]))
         margin = max(0.0, float(margin))
 
         ok = score >= thr
-        # offset 给的是"缩放后 canvas 坐标系里的左上角"（与 `_match_offset()` 同一口径），
-        # 上层可以直接回灌成 `_last_offset` + `_last_scale`，让快路径从正确位置继续，
-        # 不必每次冻结都重新走全局搜索（否则会反复落回同一个歧义拷贝）。
-        return LocateResult(matched=ok, world_x=wx, world_y=wy, platform_id=None,
-                            score=float(score), offset=(float(sx), float(sy)),
-                            inner_box=inner_box, residual_px=None,
+        # C-189：顺手把平台判出来（带滞回）。以前恒为 None，调用方拿到结果还得再问一次；
+        # 现在 `_adopt_scrolled()` 可以直接用它做"横向/纵向"两套合并。
+        pid = None
+        resid = None
+        try:
+            pid, resid = self._resolve_platform(wx, wy, prefer_pid=prefer_pid)
+        except Exception:
+            pid, resid = None, None
+        if pid is not None:
+            self._last_pid = int(pid)
+        # offset 给的是"缩放后 canvas 坐标系里的左上角"（与 `_match_offset()` 同一口径，
+        # 已扣掉填充量），上层可以直接回灌成 `_last_offset` + `_last_scale`，
+        # 让快路径从正确位置继续，不必每次冻结都重新走全局搜索。
+        return LocateResult(matched=ok, world_x=wx, world_y=wy, platform_id=pid,
+                            score=float(score), offset=(float(sx - pad), float(sy - pad)),
+                            inner_box=inner_box, residual_px=resid,
                             degraded_reason="" if ok else f"scroll score {score:.2f}",
-                            margin=margin, hint_used=hint_used, scale=float(sc))
+                            margin=margin, hint_used=hint_used, hint_axes=hint_axes,
+                            scale=float(sc))
 
     def locate(self, frame_bgr: np.ndarray, tracker_result: Any) -> Optional[LocateResult]:
         if frame_bgr is None or tracker_result is None:
