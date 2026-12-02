@@ -43,9 +43,9 @@ from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
 
-# C-188：默认客户端目录改成"仓库同级"，不再写死绝对路径；真正的候选列表
-# 由 offline_maps.candidate_client_roots() 汇总（config.client_root 优先）。
-CLIENT = os.path.abspath(os.path.join(ROOT, "..", "BeiDou-Client"))
+# C-188：不再写死客户端绝对路径。候选目录由 `offline_maps.candidate_client_roots()`
+# 统一给出（--client-root → config.client_root → 仓库同级 BeiDou-Client →
+# BeiDou_Shapes_v4_Release/BeiDou-Client），全落空则读 assets/maps_offline.json。
 
 LOG_DIR = os.path.join(ROOT, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
