@@ -575,12 +575,27 @@ class VisionWorker(threading.Thread):
 
         返回 True 表示调用方应清 `prev_dot` 并重建定位缓存。为什么必须看指令：
         角色真站着不动时黄点当然不动，那是正常静止，不是冻结。
+
+        C-204 两道护栏（真机 `logs/_run_101000000_c203.log` 暴露的问题）：
+          1. **候选数 < 2 一律不判**。整帧只有一个黄点时，拉黑它不可能"换到更好的
+             点"，只会让 `prev` 松手后又挑回同一个点、甚至白丢一帧定位；而"零位移"
+             此时更可能是角色真的没动（撞墙、爬绳抓空——实测 5 次判定全部发生在
+             `[climb] HOLD rise=0px` 与 `[pathfsm] 走位停滞` 期间），拉黑等于把
+             唯一正确的黄点踢掉，反而让 world_x 在 ~63 / ~100 两个像素位来回跳。
+          2. 判定理由里带上候选数，便于下次抓图复核。
         """
         cmd = (int(getattr(self, "cmd_dir", 0) or 0) != 0
                or bool(getattr(self, "climbing", False)))
         if not cmd or dot is None:
             self._dot_still_since = 0.0
             self._dot_still_ref = None
+            return False
+        _ncand = int(getattr(find_player_dot, "last_candidate_count", 0) or 0)
+        if _ncand < 2:
+            # 独苗：拉黑没有收益、只有风险。顺带把静止计时复位，避免下一个
+            # 多候选帧被上一帧的计时连坐。
+            self._dot_still_ref = None
+            self._dot_still_since = 0.0
             return False
         if self._dot_still_ref is None:
             self._dot_still_ref = (float(dot[0]), float(dot[1]))
@@ -604,7 +619,7 @@ class VisionWorker(threading.Thread):
         self._dot_still_since = 0.0
         if self._frozen_adds <= 5 or self._frozen_adds % 10 == 0:
             self.log(f"[locate] 黄点冻结判定：有移动指令但 1.0s 零位移 "
-                     f"dot=({cx:.1f},{cy:.1f}) → 加入排斥黑名单 TTL "
+                     f"dot=({cx:.1f},{cy:.1f}) 候选={_ncand} → 加入排斥黑名单 TTL "
                      f"{self._dot_frozen_ttl:.0f}s（累计 {self._frozen_adds} 次，"
                      f"当前黑名单 {len(self._frozen_dots)} 个）")
         return True
@@ -896,7 +911,14 @@ class VisionWorker(threading.Thread):
                                 self._same_world_n = 0
                             elif _wkey == getattr(self, "_world_key", None):
                                 self._same_world_n = getattr(self, "_same_world_n", 0) + 1
-                                if self._same_world_n >= 8:
+                                # C-204：加"画面确实在动"的前置条件。镜头跟随下角色横向
+                                # 移动时背景会滚（`_scene_diff` 15~23），撞墙/爬绳抓空时
+                                # 画面几乎静止（~4）。只在**画面在动**时把"世界坐标不动"
+                                # 当成匹配挂死；否则就是把"角色真的没动"误判成黄点冻死，
+                                # 清掉 prev 后反而跳到旁边的假点上（实测 nx 在 0.35↔0.56
+                                # 之间来回跳）。
+                                if self._same_world_n >= 8 and float(
+                                        getattr(self, "_scene_diff", 0.0) or 0.0) >= 8.0:
                                     self._same_world_n = 0
                                     self.locator._last_offset = None
                                     # C-202：只清 locator 的 offset 不够 —— 本图小地图
@@ -906,11 +928,20 @@ class VisionWorker(threading.Thread):
                                     # （真机 -152 卡了 40s+，角色屏幕上却在走）。
                                     # 所以这里连 `prev_dot` 一起清，逼下一帧走
                                     # "离画面中心最近"的全局挑选。
-                                    prev_dot = None
+                                    # C-204：独苗（只有 1 个黄点）时不清 `prev` ——
+                                    # 没有第二个点可换，清了只会丢掉连续性窗口
+                                    # 与 `max_jump` 约束，白让下一帧跳到别处。
+                                    if int(getattr(find_player_dot,
+                                                   "last_candidate_count", 0) or 0) >= 2:
+                                        prev_dot = None
                                     self._world_revalidate = getattr(self, "_world_revalidate", 0) + 1
                                     if self._world_revalidate <= 3:
                                         self.log("[vision] 世界坐标连续 8 次完全相同 → "
-                                                 "清偏移缓存 + 黄点先验，强制全局重匹配")
+                                                 "清偏移缓存 + 黄点先验，强制全局重匹配"
+                                                 f"（候选={getattr(find_player_dot, 'last_candidate_count', 0)} "
+                                                 f"全部={getattr(find_player_dot, 'last_candidates', [])} "
+                                                 f"当前点=({_dn[0] * bw:.1f},{_dn[1] * bh:.1f}) "
+                                                 f"scene_diff={float(getattr(self, '_scene_diff', 0.0) or 0.0):.1f}）")
                             else:
                                 self._world_key = _wkey
                                 self._same_world_n = 0

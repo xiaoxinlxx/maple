@@ -37,6 +37,19 @@ from src.engine.platform_graph import PlatformGraphBuilder
 CLIENT_FALLBACK = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
 
 
+def _imwrite_u(path: str, img) -> bool:
+    """`cv2.imwrite` 在含中文的路径（本项目根目录就有）下会静默失败，
+    必须走 imencode + tofile 才能落盘。"""
+    ok, buf = cv2.imencode(os.path.splitext(path)[1] or ".png", img)
+    if not ok:
+        return False
+    try:
+        buf.tofile(path)
+        return True
+    except Exception:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", type=int, default=101000000)
@@ -122,9 +135,12 @@ def main():
         for ex, ey in exc:
             cv2.circle(vis, (int(ex * 4), int(ey * 4)), int(radius * 4), (255, 0, 255), 1)
         path = os.path.join(outdir, f"_dot_diag_{i}.png")
-        cv2.imwrite(path, vis)
-        cv2.imwrite(os.path.join(outdir, f"_dot_raw_{i}.png"), inner)
-        print(f"     已保存 {path}（4x，红框=被排斥 / 绿框=保留 / 紫圈=NPC 排斥半径）")
+        ok1 = _imwrite_u(path, vis)
+        ok2 = _imwrite_u(os.path.join(outdir, f"_dot_raw_{i}.png"), inner)
+        if i == 0:
+            _imwrite_u(os.path.join(outdir, "_dot_full_0.png"), frame)
+        tag = "" if (ok1 and ok2) else "  [写盘失败]"
+        print(f"     已保存 {path}（4x，红框=被排斥 / 绿框=保留 / 紫圈=NPC 排斥半径）{tag}")
         time.sleep(0.12)
     cap.release()
     return 0

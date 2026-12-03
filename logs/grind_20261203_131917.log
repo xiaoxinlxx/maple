@@ -1,0 +1,238 @@
+[2026-12-03 13:19:17] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --seconds 70 --input-driver interception =====
+[13:19:17] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[13:19:17] [按键] 攻击=w 跳跃=alt
+[13:19:17] [窗口] hwnd=11666988 客户区=1366x768
+[13:19:19] 小地图标题: ['金银岛', '魔法密林']
+[13:19:19] [地图] 101000000
+[13:19:19] [地图数据] 来源=WZ img 101000000.img
+[13:19:19] [拓扑] 平台=87 梯绳=37
+[13:19:19] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[13:19:19] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[13:19:19] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[13:19:19] [输入] driver=interception mode=interception dry_run=False
+[13:19:19] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[13:19:19] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[13:19:19] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[13:19:19] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[13:19:19] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[13:19:19] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[13:19:19] [state] WAIT 快照过期 172827.75s(>0.75)
+[13:19:19] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[13:19:19] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[13:19:19] [bounds] 当帧无边界 → #1 投影 2762px 超屏 → 裁到 [0,1366]（world_x=-313 anchor_x=661）
+[13:19:19] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[13:19:20] [state] POSITION 走向 1256（当前 661）
+[13:19:20] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(-313,164) locate_ok=True）
+[13:19:20] [human] 长距离走动中短跳一次
+[13:19:21] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-275,2486]）
+[13:19:23] [human] 长距离走动中短跳一次
+[13:19:23] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-401,2360]）
+[13:19:25] [vision] 均值/P95 capture=3.8/6.6ms  tracker=5.2/7.5ms  bars=0.3/0.4ms  anchor=7.2/19.0ms  loop=8.5/22.6ms  platform=8.1/12.0ms  probe=7.8/11.2ms  fast=25 slow=1 慢路径占比=4%  锚点源=nametag_fast:61,nametag:11,hat:2,none:1 小地图=scrolled
+[13:19:25] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-393,2368]）
+[13:19:27] [control] tick 均值=4.48ms P95=4.47ms 最大=415.13ms >30ms=1/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:19:27] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-379,2382]）
+[13:19:27] [human] 长距离走动中短跳一次
+[13:19:29] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-570,2191]）
+[13:19:30] [vision] 均值/P95 bars=0.4/0.4ms  probe=6.9/8.9ms  platform=8.0/12.0ms  loop=8.3/21.8ms  capture=3.8/6.6ms  anchor=5.4/17.8ms  tracker=7.3/16.5ms  fast=43 slow=9 慢路径占比=17%  锚点源=nametag_fast:60,nametag:15 小地图=scrolled
+[13:19:30] [human] 长距离走动中短跳一次
+[13:19:31] [platform] pid 1→5 held=N world=(-103,100) resid=44 cands=[#5(y=94,r=44) #1(y=231,r=93) #11(y=-122,r=261) #14(y=-306,r=444)]
+[13:19:31] [platform] pid 5→1 held=N world=(-97,180) resid=15 cands=[#1(y=234,r=15) #5(y=96,r=122) #11(y=-124,r=343) #14(y=-306,r=524)]
+[13:19:31] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-468,2293]）
+[13:19:33] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-494,2267]）
+[13:19:34] [human] 长距离走动中短跳一次
+[13:19:35] [platform] pid 1→5 held=N world=(-72,116) resid=53 cands=[#5(y=101,r=53) #1(y=243,r=89) #11(y=-134,r=288) #14(y=-305,r=460)]
+[13:19:35] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(-72,116) path=True cands=[#5(y=101,r=53) #1(y=243,r=89) #11(y=-134,r=288) #14(y=-305,r=460)]
+[13:19:35] [state] RECOVER PathFSM 回 #1
+[13:19:35] [pathfsm] 启动 → 目标平台 #1
+[13:19:35] [control] tick 均值=3.30ms P95=4.52ms 最大=5.43ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:19:35] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:19:35] [vision] 均值/P95 bars=0.4/0.5ms  probe=7.5/9.1ms  platform=8.3/12.4ms  loop=8.1/22.1ms  capture=3.7/6.4ms  anchor=2.2/3.1ms  tracker=14.4/17.9ms  fast=43 slow=34 慢路径占比=44%  锚点源=nametag_fast:75 小地图=scrolled
+[13:19:35] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=-65 目标=159，连续第 1 次）→ 立即重规划
+[13:19:35] [pathfsm] 已在目标平台 #1
+[13:19:35] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.50ms
+[13:19:35] [pathfsm] 结束 ok=True
+[13:19:35] [platform] pid 5→1 held=N world=(-65,180) resid=27 cands=[#1(y=245,r=27) #5(y=102,r=116) #11(y=-137,r=355) #14(y=-305,r=524)]
+[13:19:35] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-474,2287]）
+[13:19:35] [recover] 已回到原平台 #1，恢复巡逻
+[13:19:35] [state] POSITION 走向 1256（当前 692）
+[13:19:37] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-500,2261]）
+[13:19:39] [human] 长距离走动中短跳一次
+[13:19:39] [platform] pid 1→5 held=N world=(-24,116) resid=46 cands=[#5(y=109,r=46) #1(y=249,r=94) #9(y=-28,r=183) #11(y=-162,r=317)]
+[13:19:39] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(-24,132) path=True cands=[#5(y=109,r=62) #1(y=249,r=78) #9(y=-28,r=199) #11(y=-162,r=333)]
+[13:19:39] [state] RECOVER PathFSM 回 #1
+[13:19:39] [pathfsm] 启动 → 目标平台 #1
+[13:19:39] [pathfsm] 已在目标平台 #1
+[13:19:39] [pathfsm] 结束 ok=True 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.82ms
+[13:19:39] [pathfsm] 结束 ok=True
+[13:19:39] [platform] pid 5→1 held=N world=(-24,180) resid=31 cands=[#1(y=249,r=31) #5(y=109,r=110) #9(y=-28,r=247) #11(y=-162,r=381)]
+[13:19:39] [recover] 已回到原平台 #1，恢复巡逻
+[13:19:39] [state] POSITION 走向 1019（当前 705）
+[13:19:40] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-492,2269]）
+[13:19:41] [vision] 均值/P95 bars=0.3/0.4ms  probe=7.5/10.7ms  platform=7.6/10.1ms  loop=11.2/23.8ms  capture=3.7/6.6ms  anchor=14.6/19.4ms  tracker=15.9/18.1ms  fast=43 slow=61 慢路径占比=59%  锚点源=nametag:69,nametag_fast:6 小地图=scrolled
+[13:19:42] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-493,2268]）
+[13:19:42] [human] 长距离走动中短跳一次
+[13:19:42] [control] tick 均值=3.07ms P95=4.52ms 最大=5.83ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:19:42] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=51px(纵向) 画面滚动帧=0 冻结=2.9s y固=1，第 1 次）
+[13:19:42] [locate] 滚动匹配试探 matched=1 score=0.57 margin=0.57 hint=0 wx=-30 Δ=6px
+[13:19:42] [locate] 小地图纵向可滚动（canvas 322px × 1.00 > 视口 112px）→ 接管时采用匹配出来的 world_y
+[13:19:42] [platform] pid 1→5 held=N world=(-26,125) resid=54 cands=[#5(y=108,r=54) #1(y=249,r=86) #9(y=-27,r=190) #11(y=-161,r=324)]
+[13:19:43] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(-28,109) path=True cands=[#5(y=107,r=39) #1(y=248,r=102) #9(y=-26,r=172) #11(y=-160,r=306)]
+[13:19:43] [state] RECOVER PathFSM 回 #1
+[13:19:43] [pathfsm] 启动 → 目标平台 #1
+[13:19:43] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:19:43] [locate] 快/慢路径连续 3 次一致（Δ=6px≤20）→ 提前退出滚动匹配窗口（第 1 次）
+[13:19:43] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=-14 目标=159，连续第 1 次）→ 立即重规划
+[13:19:43] [pathfsm] 已在目标平台 #1
+[13:19:43] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.64ms
+[13:19:43] [pathfsm] 结束 ok=True
+[13:19:43] [platform] pid 5→1 held=N world=(-14,196) resid=16 cands=[#1(y=251,r=16) #5(y=112,r=122) #9(y=-29,r=263) #11(y=-171,r=405)]
+[13:19:43] [recover] 已回到原平台 #1，恢复巡逻
+[13:19:43] [state] POSITION 走向 1256（当前 741）
+[13:19:44] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-500,2261]）
+[13:19:45] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(81.5, 95.5, 24)] 当前点=(81.5,95.5) scene_diff=11.6）
+[13:19:46] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-537,2224]）
+[13:19:46] [vision] 均值/P95 bars=0.3/0.4ms  probe=6.4/9.4ms  platform=7.0/9.9ms  loop=9.3/23.1ms  capture=3.6/6.5ms  anchor=7.9/18.8ms  tracker=16.8/29.2ms  fast=43 slow=88 慢路径占比=67% 提前退窗=1  锚点源=nametag_fast:54,nametag:20,none:1 小地图=scrolled
+[13:19:47] [human] 长距离走动中短跳一次
+[13:19:47] [platform] pid 1→5 held=N world=(24,132) resid=52 cands=[#5(y=118,r=52) #1(y=268,r=98) #9(y=-33,r=203) #11(y=-203,r=373)]
+[13:19:47] [platform] pid 5→1 held=N world=(24,180) resid=50 cands=[#1(y=268,r=50) #5(y=118,r=100) #9(y=-33,r=251) #11(y=-203,r=421)]
+[13:19:48] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-529,2232]）
+[13:19:48] [path] 世界坐标不可用 → 平台回退视觉值 #1
+[13:19:48] [state] RECOVER 世界坐标丢失，等待恢复（不计失败）
+[13:19:49] [state] POSITION 走向 752（当前 714）
+[13:19:50] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-555,2206]）
+[13:19:50] [control] tick 均值=2.87ms P95=4.59ms 最大=5.80ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:19:51] [state] DWELL 到达 x=791，停留 5.9s
+[13:19:52] [vision] 均值/P95 bars=0.3/0.4ms  probe=5.7/8.0ms  platform=6.5/9.7ms  loop=7.4/19.1ms  capture=3.7/6.9ms  anchor=2.2/3.1ms  tracker=12.3/18.6ms  fast=49 slow=107 慢路径占比=69% 提前退窗=1  锚点源=nametag_fast:75 小地图=scrolled
+[13:19:53] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(99.5, 95.5, 24)] 当前点=(99.5,95.5) scene_diff=15.4）
+[13:19:53] [human] 停留中转身观望（left）
+[13:19:54] [human] 停留中转身观望（left）
+[13:19:57] [human] 停留中转身观望（left）
+[13:19:57] [vision] 均值/P95 bars=0.3/0.4ms  probe=5.4/7.3ms  platform=6.5/10.1ms  loop=6.8/15.1ms  capture=3.9/6.9ms  anchor=2.2/3.2ms  tracker=3.8/4.5ms  fast=73 slow=108 慢路径占比=60% 提前退窗=1  锚点源=nametag_fast:75 小地图=scrolled
+[13:19:57] [state] POSITION 走向 15（当前 709）
+[13:19:57] [state] IDLE 反应延迟 0.07s
+[13:19:57] [state] POSITION 走向 15（当前 708）
+[13:19:57] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-860,1901]）
+[13:19:57] [human] 长距离走动中短跳一次
+[13:19:57] [control] tick 均值=3.73ms P95=5.07ms 最大=6.47ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:19:58] [platform] pid 1→5 held=N world=(262,164) resid=17 cands=[#5(y=219,r=17) #1(y=291,r=89) #9(y=-40,r=242) #11(y=-305,r=507)]
+[13:19:58] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(262,164) path=True cands=[#5(y=219,r=17) #1(y=291,r=89) #9(y=-40,r=242) #11(y=-305,r=507)]
+[13:19:58] [state] RECOVER PathFSM 回 #1
+[13:19:58] [pathfsm] 启动 → 目标平台 #1
+[13:19:58] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:19:58] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=141 目标=159，连续第 1 次）→ 立即重规划
+[13:19:58] [pathfsm] 已在目标平台 #1
+[13:19:58] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.40ms
+[13:19:58] [pathfsm] 结束 ok=True
+[13:19:58] [platform] pid 5→1 held=N world=(141,220) resid=39 cands=[#1(y=298,r=39) #5(y=175,r=83) #9(y=-36,r=294) #11(y=-223,r=481)]
+[13:19:58] [recover] 已回到原平台 #1，恢复巡逻
+[13:19:58] [state] POSITION 走向 153（当前 584）
+[13:19:59] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-678,2083]）
+[13:20:00] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(86.5, 96.5, 24)] 当前点=(86.5,96.5) scene_diff=14.7）
+[13:20:01] [human] 长距离走动中短跳一次
+[13:20:01] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-671,2090]）
+[13:20:02] [platform] pid 1→5 held=N world=(105,148) resid=38 cands=[#5(y=148,r=38) #1(y=290,r=104) #9(y=-36,r=222) #11(y=-213,r=399)]
+[13:20:02] [vision] 均值/P95 bars=0.4/0.5ms  probe=5.7/7.3ms  platform=6.2/9.7ms  loop=7.1/19.2ms  capture=3.6/6.4ms  anchor=3.1/7.9ms  tracker=7.8/17.3ms  fast=90 slow=116 慢路径占比=56% 提前退窗=1  锚点源=nametag_fast:71,nametag:3,hat:1 小地图=scrolled
+[13:20:02] [platform] pid 5→1 held=N world=(105,228) resid=24 cands=[#1(y=290,r=24) #5(y=148,r=118) #9(y=-36,r=302) #11(y=-213,r=479)]
+[13:20:03] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-690,2071]）
+[13:20:05] [control] tick 均值=3.08ms P95=4.64ms 最大=6.20ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:20:05] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-687,2074]）
+[13:20:07] [vision] 均值/P95 bars=0.3/0.4ms  probe=4.4/5.7ms  platform=5.3/7.1ms  loop=7.2/18.3ms  capture=3.8/6.4ms  anchor=2.3/4.7ms  tracker=12.2/17.5ms  fast=97 slow=134 慢路径占比=58% 提前退窗=1  锚点源=nametag_fast:75 小地图=scrolled
+[13:20:07] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-687,2074]）
+[13:20:08] [human] 长距离走动中短跳一次
+[13:20:08] [platform] pid 1→5 held=N world=(122,148) resid=24 cands=[#5(y=162,r=24) #1(y=295,r=109) #9(y=-36,r=222) #11(y=-217,r=403)]
+[13:20:08] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(122,148) path=True cands=[#5(y=162,r=24) #1(y=295,r=109) #9(y=-36,r=222) #11(y=-217,r=403)]
+[13:20:08] [state] RECOVER PathFSM 回 #1
+[13:20:08] [pathfsm] 启动 → 目标平台 #1
+[13:20:08] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:20:09] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=137 目标=159，连续第 1 次）→ 立即重规划
+[13:20:09] [pathfsm] 已在目标平台 #1
+[13:20:09] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.41ms
+[13:20:09] [pathfsm] 结束 ok=True
+[13:20:09] [platform] pid 5→1 held=N world=(137,220) resid=39 cands=[#1(y=297,r=39) #5(y=172,r=86) #9(y=-36,r=294) #11(y=-222,r=480)]
+[13:20:09] [recover] 已回到原平台 #1，恢复巡逻
+[13:20:09] [state] POSITION 走向 153（当前 711）
+[13:20:09] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-671,2090]）
+[13:20:11] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-680,2081]）
+[13:20:12] [human] 长距离走动中短跳一次
+[13:20:12] [platform] pid 1→5 held=N world=(168,148) resid=4 cands=[#5(y=190,r=4) #1(y=299,r=112) #9(y=-39,r=226) #11(y=-233,r=420)]
+[13:20:12] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(168,180) path=True cands=[#5(y=190,r=28) #1(y=299,r=80) #9(y=-39,r=257) #11(y=-233,r=451)]
+[13:20:12] [state] RECOVER PathFSM 回 #1
+[13:20:12] [pathfsm] 启动 → 目标平台 #1
+[13:20:12] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:20:12] [vision] 均值/P95 bars=0.3/0.4ms  probe=5.2/7.1ms  platform=6.4/9.6ms  loop=9.0/21.7ms  capture=3.6/6.2ms  anchor=10.6/18.3ms  tracker=7.4/16.2ms  fast=115 slow=142 慢路径占比=55% 提前退窗=1  锚点源=nametag:46,nametag_fast:29 小地图=scrolled
+[13:20:13] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=168 目标=159，连续第 1 次）→ 立即重规划
+[13:20:13] [pathfsm] 已在目标平台 #1
+[13:20:13] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.45ms
+[13:20:13] [pathfsm] 结束 ok=True
+[13:20:13] [platform] pid 5→1 held=N world=(168,228) resid=32 cands=[#1(y=299,r=32) #5(y=190,r=76) #9(y=-39,r=305) #11(y=-233,r=499)]
+[13:20:13] [recover] 已回到原平台 #1，恢复巡逻
+[13:20:13] [state] POSITION 走向 153（当前 685）
+[13:20:13] [control] tick 均值=2.96ms P95=4.47ms 最大=5.21ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:20:13] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-676,2085]）
+[13:20:15] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-679,2082]）
+[13:20:16] [human] 长距离走动中短跳一次
+[13:20:17] [platform] pid 1→5 held=N world=(135,164) resid=31 cands=[#5(y=171,r=31) #1(y=297,r=95) #9(y=-36,r=238) #11(y=-221,r=424)]
+[13:20:17] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(136,148) path=True cands=[#5(y=172,r=15) #1(y=297,r=111) #9(y=-36,r=222) #11(y=-222,r=408)]
+[13:20:17] [state] RECOVER PathFSM 回 #1
+[13:20:17] [pathfsm] 启动 → 目标平台 #1
+[13:20:17] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:20:17] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=150 目标=159，连续第 1 次）→ 立即重规划
+[13:20:17] [pathfsm] 已在目标平台 #1
+[13:20:17] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.47ms
+[13:20:17] [pathfsm] 结束 ok=True
+[13:20:17] [platform] pid 5→1 held=N world=(150,228) resid=32 cands=[#1(y=298,r=32) #5(y=181,r=85) #9(y=-36,r=302) #11(y=-226,r=492)]
+[13:20:17] [recover] 已回到原平台 #1，恢复巡逻
+[13:20:17] [state] POSITION 走向 153（当前 702）
+[13:20:17] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-659,2102]）
+[13:20:18] [vision] 均值/P95 bars=0.4/0.4ms  probe=5.3/8.4ms  platform=5.8/8.6ms  loop=6.9/16.7ms  capture=3.8/6.7ms  anchor=3.7/15.3ms  tracker=3.6/5.6ms  fast=140 slow=142 慢路径占比=50% 提前退窗=1  锚点源=nametag_fast:66,nametag:9 小地图=scrolled
+[13:20:19] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-698,2063]）
+[13:20:20] [control] tick 均值=3.23ms P95=4.55ms 最大=5.26ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:20:20] [human] 长距离走动中短跳一次
+[13:20:21] [platform] pid 1→5 held=N world=(184,164) resid=5 cands=[#5(y=197,r=5) #1(y=297,r=95) #9(y=-40,r=242) #11(y=-241,r=443)]
+[13:20:21] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(184,164) path=True cands=[#5(y=197,r=5) #1(y=297,r=95) #9(y=-40,r=242) #11(y=-241,r=443)]
+[13:20:21] [state] RECOVER PathFSM 回 #1
+[13:20:21] [pathfsm] 启动 → 目标平台 #1
+[13:20:21] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:20:21] [pathfsm] DOWN_JUMP 起手（y0=228.30745341614875 落差=210px 松down间隔=0ms）
+[13:20:23] [pathfsm] DOWN_JUMP 未下落（y0=228.30745341614875 y=228.30745341614875）→ 补跳第 1 次（全松 80ms 后重发）
+[13:20:23] [pathfsm] DOWN_JUMP 起手（y0=220.31677018633582 落差=210px 松down间隔=0ms）
+[13:20:23] [vision] 均值/P95 bars=0.3/0.5ms  probe=5.9/8.7ms  platform=5.9/9.4ms  loop=9.3/22.0ms  capture=3.6/6.2ms  anchor=13.8/19.9ms  tracker=3.6/5.7ms  fast=166 slow=142 慢路径占比=46% 提前退窗=1  锚点源=nametag:43,nametag_fast:30,none:2 小地图=scrolled
+[13:20:24] [pathfsm] DOWN_JUMP 确认窗到期但已下移 8px → 交 VERIFY
+[13:20:24] [pathfsm] 边完成 5→1 (DOWN_JUMP)
+[13:20:24] [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.11ms
+[13:20:24] [pathfsm] 结束 ok=True
+[13:20:24] [platform] pid 5→1 held=N world=(131,220) resid=39 cands=[#1(y=297,r=39) #5(y=169,r=90) #9(y=-36,r=294) #11(y=-220,r=478)]
+[13:20:24] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-684,2077]）
+[13:20:24] [recover] 已回到原平台 #1，恢复巡逻
+[13:20:24] [state] POSITION 走向 153（当前 670）
+[13:20:26] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-685,2076]）
+[13:20:26] [human] 长距离走动中短跳一次
+[13:20:26] [platform] pid 1→5 held=N world=(135,164) resid=31 cands=[#5(y=171,r=31) #1(y=297,r=95) #9(y=-36,r=238) #11(y=-221,r=424)]
+[13:20:27] [recover] 平台 #5 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=1 world=(136,148) path=True cands=[#5(y=172,r=15) #1(y=297,r=111) #9(y=-36,r=222) #11(y=-221,r=408)]
+[13:20:27] [state] RECOVER PathFSM 回 #1
+[13:20:27] [pathfsm] 启动 → 目标平台 #1
+[13:20:27] [pathfsm] 规划 #5→#1：1 步 DOWN_JUMP
+[13:20:27] [pathfsm] WALK 偏离原平台 #5 -> #1（持续 0.20s，x=144 目标=159，连续第 1 次）→ 立即重规划
+[13:20:27] [pathfsm] 已在目标平台 #1
+[13:20:27] [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=1 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.13ms
+[13:20:27] [pathfsm] 结束 ok=True
+[13:20:27] [platform] pid 5→1 held=N world=(156,228) resid=32 cands=[#1(y=298,r=32) #5(y=184,r=82) #9(y=-36,r=302) #11(y=-228,r=494)]
+[13:20:27] [recover] 已回到原平台 #1，恢复巡逻
+[13:20:27] [state] POSITION 走向 153（当前 711）
+[13:20:28] [control] tick 均值=2.05ms P95=4.60ms 最大=6.00ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:20:28] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-692,2069]）
+[13:20:28] [vision] 均值/P95 bars=0.3/0.4ms  probe=5.1/6.4ms  platform=6.2/9.7ms  loop=7.6/19.3ms  capture=3.7/6.7ms  tracker=7.3/15.1ms  anchor=5.3/16.8ms  fast=183 slow=150 慢路径占比=45% 提前退窗=1  锚点源=nametag_fast:57,nametag:18 小地图=scrolled
+[13:20:29] [control] tick 均值=3.30ms P95=4.18ms 最大=4.40ms >30ms=0/49  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:20:29] [轨迹] 黄点 nx 采样 1383 次  min=0.3380 max=0.5559 跨度=0.2179
+[13:20:29]    t= 0.1s nx=0.3380 目标=0 状态=WAIT
+[13:20:29]    t= 8.8s nx=0.4274 目标=0 状态=POSITION
+[13:20:29]    t=17.5s nx=0.4385 目标=0 状态=POSITION
+[13:20:29]    t=26.2s nx=0.4553 目标=0 状态=POSITION
+[13:20:29]    t=34.9s nx=0.5559 目标=0 状态=DWELL
+[13:20:29]    t=43.6s nx=0.4888 目标=0 状态=POSITION
+[13:20:29]    t=52.3s nx=0.5056 目标=0 状态=POSITION
+[13:20:29]    t=61.0s nx=0.5112 目标=0 状态=POSITION
+[13:20:29]    t=69.7s nx=0.5168 目标=0 状态=POSITION
+[13:20:29] [结束] 视觉帧=3941 定位失败=0 动作=22 最后状态=POSITION
+[13:20:29] [结束] 位置=(208,228) 平台=1 目标=0 推理=0.0ms
+[13:20:29] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261203_131917.log

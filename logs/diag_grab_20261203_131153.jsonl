@@ -1,0 +1,5 @@
+{"t": 26.297, "event": "diag_grab", "i": 1, "ok": false, "skipped": true, "world_resid": -92.1}
+{"t": 45.376, "event": "diag_grab", "i": 2, "ok": false, "skipped": true, "world_resid": -79.1}
+{"t": 64.735, "event": "diag_grab", "i": 3, "ok": false, "skipped": true, "world_resid": -92.1}
+{"t": 84.125, "event": "diag_grab", "i": 4, "ok": false, "skipped": true, "world_resid": -79.1}
+{"t": 103.45, "event": "diag_grab", "i": 5, "ok": false, "skipped": true, "world_resid": -105.0}

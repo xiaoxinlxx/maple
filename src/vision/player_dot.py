@@ -187,9 +187,17 @@ def find_player_dot(
     if inner_bgr is None or inner_bgr.size == 0:
         return None
     find_player_dot.last_all_excluded = False      # type: ignore[attr-defined]
+    find_player_dot.last_candidate_count = 0       # type: ignore[attr-defined]
+    find_player_dot.last_candidates = []           # type: ignore[attr-defined]
     for cands in (_yellow_candidates(inner_bgr),):
         if not cands:
             continue
+        # C-204：把候选数暴露给上层。**只有一个候选时绝不能拉黑它** ——
+        # 拉黑只会让 `prev` 松手后还是挑回同一个点（甚至返回 None 白丢一帧），
+        # 而永远不可能挑到"更好的点"。
+        find_player_dot.last_candidate_count = len(cands)   # type: ignore[attr-defined]
+        find_player_dot.last_candidates = [(float(c[0]), float(c[1]), int(c[2]))
+                                           for c in cands]
         keep, _drop = filter_excluded(cands, exclude_pts, exclude_radius,
                                       frozen_pts, frozen_radius)
         if not keep:
@@ -222,3 +230,5 @@ def find_player_dot(
 
 
 find_player_dot.last_all_excluded = False      # type: ignore[attr-defined]
+find_player_dot.last_candidate_count = 0       # type: ignore[attr-defined]
+find_player_dot.last_candidates = []           # type: ignore[attr-defined]

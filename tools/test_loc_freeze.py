@@ -25,6 +25,7 @@ if ROOT not in sys.path:
 
 from src.engine.grind_bot import VisionWorker      # noqa: E402
 from src.engine.path_fsm import PathFSM            # noqa: E402
+from src.vision.player_dot import find_player_dot  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -64,8 +65,11 @@ class _LocatorStub:
         self.invalidated += 1
 
 
-def make_worker(logs, npc_pts=None):
-    """不跑 `__init__`（会去读模板/开采集），只装测试需要的那几个字段。"""
+def make_worker(logs, npc_pts=None, ncand=2):
+    """不跑 `__init__`（会去读模板/开采集），只装测试需要的那几个字段。
+
+    `ncand` 写进 `find_player_dot.last_candidate_count`（C-204 的独苗护栏依赖它）。
+    """
     v = object.__new__(VisionWorker)
     v.log = logs.append
     v._frozen_dots = []
@@ -84,6 +88,7 @@ def make_worker(logs, npc_pts=None):
     v.cmd_dir = 0
     v.climbing = False
     v.locator = _LocatorStub(npc_pts)
+    find_player_dot.last_candidate_count = int(ncand)
     return v
 
 
@@ -138,6 +143,29 @@ def group_a():
     v2._track_dot_freeze(21.0, (34.0, 30.0))
     check("指令消失 → 状态复位（静止不误判）",
           v2._dot_still_ref is None and v2._dot_still_since == 0.0)
+
+    # C-204：整帧只有一个黄点 → 拉黑没有收益，只会白丢一帧定位
+    v3 = make_worker([], ncand=1)
+    v3.cmd_dir = 1
+    v3._track_dot_freeze(30.0, (60.0, 90.0))
+    check("独苗候选：1.1s 零位移也不判冻结",
+          v3._track_dot_freeze(31.1, (60.0, 90.0)) is False)
+    check("独苗候选不写黑名单", v3._frozen_dots == [], str(v3._frozen_dots))
+    check("独苗候选也不积累起点（避免连坐下一帧）",
+          v3._dot_still_ref is None and v3._dot_still_since == 0.0)
+
+    v4 = make_worker([], ncand=0)
+    v4.cmd_dir = 1
+    v4._track_dot_freeze(40.0, (60.0, 90.0))
+    check("候选数为 0（没检测到黄点）也不判冻结",
+          v4._track_dot_freeze(41.1, (60.0, 90.0)) is False and v4._frozen_dots == [])
+
+    # 多候选（2 个及以上）才允许拉黑
+    v5 = make_worker([], ncand=3)
+    v5.cmd_dir = -1
+    v5._track_dot_freeze(50.0, (70.0, 90.0))
+    check("多候选：1.1s 零位移 → 判冻结并拉黑",
+          v5._track_dot_freeze(51.1, (70.0, 90.0)) is True and len(v5._frozen_dots) == 1)
 
     # 爬绳也算"有指令"
     v3 = make_worker([])
