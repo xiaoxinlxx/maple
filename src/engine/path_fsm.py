@@ -480,8 +480,12 @@ class PathFSM:
             try:
                 route = planner(cur, cur_x, self.target_pid,
                                 edge_penalty_fn=self.edge_penalty) or []
-                self.stats.position_plans += 1
-                return route
+                if route:
+                    self.stats.position_plans += 1
+                    return route
+                # 位置寻路无解不代表无路：它按 (平台, x) 建状态空间，理论上是
+                # 超集，但防御性回退一次，避免图实现的边界 bug 让整条链路失败。
+                self.log("[pathfsm] 位置寻路无解 → 回退 find_path 复核")
             except Exception as exc:      # 图实现不支持位置寻路 → 退回旧接口
                 self.log(f"[pathfsm] find_path_from_position 不可用（{exc}）→ 回退 find_path")
         return self.graph.find_path(cur, self.target_pid,

@@ -3156,8 +3156,8 @@
      `PlatformEdge.landing_x / landing_x_range` 做落点核对。
 - **决定**：
   1. **规划层带位置**：`_tick_plan` → `find_path_from_position(from_id, wp[0], to_id,
-     edge_penalty_fn=...)`；`wp` 不可用或图没有该方法时回退 `find_path`（保持兼容，
-     测试桩不用改）。新增 `stats.position_plans` 便于真机确认走的是新接口。
+     edge_penalty_fn=...)`；`wp` 不可用、图没有该方法、或位置寻路返回空时回退 `find_path`（保持兼容，
+     测试桩不用改；空结果回退是防御性的，避免图实现边界 bug 让整条链路失败）。新增 `stats.position_plans` 便于真机确认走的是新接口。
   2. **切层惩罚**（`_layer_switch_penalty`，叠加在 `edge.cost` 上，单位秒）：
      - 跳跃类动作基础 **0.25s**（`JUMP_*_DROP` 也算，`JUMP_CLIMB` 除外——它是绳梯主线）；
      - **逆目标方向切层**额外 **0.6s + 高差/125**（目标明显在下方却往上跳 / 反之），
