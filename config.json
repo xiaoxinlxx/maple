@@ -210,5 +210,9 @@
   },
   "player_on_demand": true,
   "nametag_miss_threshold": 2,
-  "infer_intra_threads": 0
+  "infer_intra_threads": 0,
+  "path_layer_switch_penalty": 0.25,
+  "path_walk_off_sec": 0.18,
+  "path_verify_wrong_sec": 0.28,
+  "path_landing_x_tol": 22.0
 }

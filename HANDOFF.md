@@ -1,18 +1,29 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-02 ｜ 交接状态：正常（最新为 C-197 / D-146；§2.7 §2.9 §2.10 §2.11 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-198 / D-147；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
 > （全部 session `allow_spinning=0`），fusion 顺序 = 窗口→YOLO 引导→全图重建（节流 1s）→bbox 兜底。
 > 真机 120s：31.3FPS、anchor 4~9ms、定位失败 0、0 围栏；铭牌仍是主锚点源，YOLO 只在遮挡时接管。
 > 模型换版：改 `player_model_path` 即可；实机视频 `evaluate_video` 闭环仍欠（等视频）。
+**C-198 速览（寻路 Hop 分段闭环）**：`path_fsm.py` 不再"开环"执行边——
+规划改 `find_path_from_position(cur, 当前 x, ...)`（跳跃动作带切层惩罚），WALK 每 tick 校验
+`pid == edge.from_id`（偏离 ≥0.18s 立刻重规划、**不计边失败**；`prefer_pid` 粘性锁只挡量化抖动），
+停滞第 1 次只"松键短停+轻退"、连续第 2 次才小跳，JUMP 落地后**提前**进 VERIFY（不死等 0.55s），
+VERIFY 在错误平台上站稳 0.28s 就重规划（旧 1.2s），落到目标时按 `landing_x_range` 记落点偏差。
+离线 31 项新单测 + 全套离线套件全绿；**真机跨层跑图验收待做**（命令见 §3 本轮验收）。
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
 
-## 0. 最近结论（2026-12-02）
+## 0. 最近结论（2026-12-03）
 
+0. **跨层寻路已改"Hop 分段闭环"（C-198 / D-147）**：`PathFSM` 四条边不再盲走——
+   位置寻路 + 切层惩罚（规划）、WALK 平台偏离 0.18s 重规划 + 分级脱困（走位）、
+   JUMP 提前 VERIFY + 落错平台 0.28s 快速失败 + `landing_x_range` 落点核对（跳跃）。
+   真机跨层跑图验收尚未执行，命令与要盯的日志见 §3「本轮验收（C-198）」；
+   若看到 `WALK 偏离原平台` 刷屏，先调大 `path_walk_off_sec` 再查该图 `foot_offset`。
 1. **小地图颜色语义**：**黄色 = 本角色**，**红色 = 其他玩家**，青色 = 传送点图标。
    定位只认黄色（`player_dot.py`）；判平台要把黄点 y **+38px 下移到脚底**。
    详见 `DECISIONS.md` D-094（D-093 已被更正）。
@@ -568,6 +579,46 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
   确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
+### 本轮验收（C-198 / D-147）：跨层跑图 —— 位置寻路 + 落点核对是否真的闭环
+
+**先跑离线（不需要游戏，30 秒）**：
+```
+.venv\Scripts\python.exe tools\test_path_fsm_hop.py        # 31 项：位置寻路/切层惩罚/偏离重规划/分级脱困/护栏/提前 VERIFY/快速失败/落点偏差
+.venv\Scripts\python.exe tools\test_path_fsm_sim.py        # 旧仿真（含失败拉黑）
+.venv\Scripts\python.exe tools\test_path_fsm_downjump.py   # 下跳闭环
+```
+
+**真机（游戏窗口可见，约 4 分钟）**：
+```
+# 1) 先确认"我在哪层 / 目标层几条边"
+.venv\Scripts\python.exe tools\whereami.py --home-pid 1
+# 2) 跨层跑图：任意目标平台（示例 #12，按 whereami 给出的可达目标换成实际值）
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 12 --grind-mode map --seconds 180 --preview --debug-video
+# 3) 观察跨层往返（同一段路走两遍，第二遍应更快、无重复失败）
+.venv\Scripts\python.exe tools\run_grind.py --home-pid 1  --grind-mode map --seconds 180
+```
+
+**要盯的日志（每行都对应一个新增的闭环规则）**：
+- `[pathfsm] 规划 #a→#b：N 步 ...`：**边序列里不该出现"先上跳再下跳回同一层"**。
+  出现 → 切层惩罚不够（`path_layer_switch_penalty` 调大 0.1~0.2 再看），或该图 `x_min/x_max` 有错。
+- `[pathfsm] WALK 偏离原平台 #a -> #b（持续 0.1~0.3s）→ 立即重规划`：**正常偶发**（被打飞/真掉层）。
+  同一段路刷屏 → ① 调大 `path_walk_off_sec`；② 查 `[platform] pid a→b` 是否也在抖（标定/滞回问题）。
+- `[pathfsm] 走位停滞第 1 次 ... → 松键短停重对齐（不盲跳）`：可以出现；
+  紧跟 `连续停滞 2 次 → 方向+小跳` 说明确实有障碍（箱子/台阶），**不该再出现"跳上箱子后继续走"**。
+- `[pathfsm] 已落到目标平台 #x（0.xxs）→ 提前 VERIFY` / `已落到实体平台 #x 且 Y 站稳`：正常；
+  期望 `JUMP_VERIFY` 的 0.55s 很少被等满。
+- `[pathfsm] 边失败 ... 落点不符（期望 #a，实际 #b，Y 已站稳 0.2~0.3s）`：这条就是新的快速失败，
+  **相邻两次之间应 <1s**（旧实现 ≥2.2s）。若频繁出现同一个 `#a→#b`，是边几何错
+  （用 `tools\audit_down_jump.py --only <from>` / `tools\whereami.py` 核 x/y），不是阈值问题。
+- `[pathfsm] 落点偏差 <act> #a→#b 预期 [lo,hi] 实际 wx=... 偏差=+Npx（仅诊断）`：
+  **不判失败**，只说明 `landing_x` 估得偏；把 `logs/pathfsm_*.jsonl` 里的 `pathfsm_landing_dev`
+  汇总后回填 `platform_graph` 的落点模型。
+- 结束行 `[pathfsm] 结束 ok=... 偏离=.. 脱困=.. 快速失败=.. 落点偏差=..`：**这四项就是本轮的四条闭环指标**，
+  跨层一次成功应为 `偏离 0~1 / 脱困 0~1 / 快速失败 0 / 落点偏差 = 跨层边数`。
+
+**判据**：180s 内到达目标层 ≥1 次、`ok=True`；`tick 最大 < 25ms`（PathFSM 自身只有 0.1ms 级）；
+返程不重复踩同一个失败边（`失败计数` 里没有 `>=2` 的同一条边）。
 
 ### 本轮验收（C-178~C-180 / D-129）：战斗防抖 + Kalman + Half-Up
 

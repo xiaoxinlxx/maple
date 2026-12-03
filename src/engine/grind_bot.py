@@ -2203,6 +2203,18 @@ class ControlWorker(threading.Thread):
                                 log=self.log, run_log=getattr(self, "run_log", None),
                                 map_probe=getattr(self, "_map_probe", None),
                                 blocked_edges=set(self.cfg.get("blocked_ladder_ids", []) or []))
+        # C-198：现场可调的四个阈值（不配则用 PathFSM 的默认值）
+        for key, attr, cast in (
+            ("path_layer_switch_penalty", "LAYER_SWITCH_PENALTY", float),
+            ("path_walk_off_sec", "WALK_OFF_SEC", float),
+            ("path_verify_wrong_sec", "VERIFY_WRONG_SEC", float),
+            ("path_landing_x_tol", "LANDING_X_TOL", float),
+        ):
+            try:
+                if self.cfg.get(key) is not None:
+                    setattr(self.path_fsm, attr, cast(self.cfg.get(key)))
+            except Exception:
+                pass
         self.path_fsm.start(int(target_pid))
         return True
 
