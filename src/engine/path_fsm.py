@@ -106,7 +106,8 @@ class PathFSM:
     def __init__(self, graph, climber, world_fn: Callable, log: Callable[[str], None] = print,
                  run_log=None, map_probe: Optional[Callable] = None,
                  blocked_edges: Optional[set] = None,
-                 allow_portal: bool = False):
+                 allow_portal: bool = False,
+                 on_loc_freeze: Optional[Callable] = None):
         self.graph = graph
         self.rc = climber
         # C-200：本状态机只执行物理动作（走 / 跳 / 爬绳），没有"走到传送点再按上"
@@ -134,6 +135,13 @@ class PathFSM:
         self.stats = PathStats()
         self._blocked = set(blocked_edges or ())     # {(from,to,action)} 或 ladder id
         self._fails: Dict[Tuple, int] = {}
+        # C-203：定位冻结护栏 —— 连续多条**不同**的边都在同一个世界坐标上失败，
+        # 说明"人根本没动"（小地图锁死在 NPC 黄点上），不是这些边不可行。
+        # 旧行为会把 3~4 条好边逐一拉黑，最后连正确路线都规划不出来。
+        self.on_loc_freeze = on_loc_freeze
+        self._fail_pos: List[Tuple[float, float, Tuple]] = []   # [(x, y, key), ...]
+        self._freeze_streak = 0          # 连续被判"定位冻结"的次数
+        self.loc_freeze_hits = 0         # 统计
 
         # 走位内部字段
         self._walk_target = 0.0
@@ -987,6 +995,8 @@ class PathFSM:
             self._check_landing_x(wp, want)
             self.stats.edges_done += 1
             self._walk_dev_streak = 0
+            self._fail_pos = []          # C-203：成功一条边 → 冻结证据清零
+            self._freeze_streak = 0
             self.path.pop(0)
             self.log(f"[pathfsm] 边完成 {getattr(self.edge,'from_id',None)}→{want} "
                      f"({getattr(self.edge,'action','')})")
@@ -1083,8 +1093,73 @@ class PathFSM:
                         wx=round(wx, 1), lo=round(lo, 1), hi=round(hi, 1),
                         dev=round(dev, 1), landing_x=lx_txt or None)
 
+    # ---------------- 定位冻结护栏（C-203） ----------------
+    FREEZE_POS_TOL_PX = 2.0          # 判定"同一个世界坐标"的容差
+    FREEZE_MIN_DISTINCT = 3          # 连续这么多条**不同**边在同一位置失败 → 判冻结
+
+    def _note_fail_pos(self, key: Tuple) -> bool:
+        """记录一次失败时的世界坐标；返回 True 表示应判为"定位冻结"。"""
+        try:
+            pos = self.world_fn() if callable(self.world_fn) else None
+        except Exception:
+            pos = None
+        if not pos or pos[0] is None:
+            return False
+        x, y = float(pos[0]), float(pos[1] if len(pos) > 1 else 0.0)
+        tol = self.FREEZE_POS_TOL_PX
+        # 只保留"同一位置"的连续失败；一换位置就整段重来
+        if self._fail_pos:
+            px, py, _pk = self._fail_pos[-1]
+            if abs(px - x) > tol or abs(py - y) > tol:
+                self._fail_pos = []
+        self._fail_pos.append((x, y, key))
+        if len(self._fail_pos) > 8:
+            self._fail_pos = self._fail_pos[-8:]
+        keys = {k for _x, _y, k in self._fail_pos}
+        return len(keys) >= self.FREEZE_MIN_DISTINCT
+
+    def _handle_loc_freeze(self, now: float, why: str) -> None:
+        """定位冻结：回滚这些"假失败"、不拉黑，改叫上层重置定位并原地重试。"""
+        x, y, _ = self._fail_pos[-1]
+        n_keys = len({k for _a, _b, k in self._fail_pos})
+        self.loc_freeze_hits += 1
+        self._freeze_streak += 1
+        self.stats.failures["loc_freeze"] = self.loc_freeze_hits
+        # 关键：同一位置上记下的失败都是"人没动"造成的假失败，必须回滚，
+        # 否则 3 条边各背 1 次、再来一轮就都被拉黑了（旧行为正是这样把好边清空的）。
+        for _fx, _fy, k in self._fail_pos:
+            cur = self._fails.get(k, 0)
+            if cur > 1:
+                self._fails[k] = cur - 1
+            elif cur == 1:
+                self._fails.pop(k, None)
+            if str(k) in self.stats.failures:
+                if self._fails.get(k):
+                    self.stats.failures[str(k)] = self._fails[k]
+                else:
+                    self.stats.failures.pop(str(k), None)
+        self.log(f"[pathfsm] 连续 {n_keys} 条不同边都在 world=({x:.0f},{y:.0f}) "
+                 f"零位移失败（{why}）→ 判为**定位冻结**，回滚这些假失败、不拉黑边，"
+                 f"重置定位后原地重试（第 {self.loc_freeze_hits} 次）")
+        self._fail_pos = []
+        if callable(self.on_loc_freeze):
+            try:
+                self.on_loc_freeze(f"pathfsm 连续失败@{x:.0f},{y:.0f}")
+            except Exception as exc:
+                self.log(f"[pathfsm] 定位重置回调异常（忽略）：{exc}")
+        self._release_all()
+        self.climb = None
+        # 冻结时不重规划（同一位置重规划还是同一条路），改成回到当前边起点重试
+        self.state = "PLAN"
+        self.t_state = now
+
     def _fail_edge(self, now: float, why: str):
         key = self._edge_key(self.edge) if self.edge is not None else ("?",)
+        # C-203：先看是不是"人没动"（定位冻结）。爬绳失败要排除：那是真物理失败，
+        # 世界坐标本来就可能不动（抓着绳原地滑）。
+        if "爬升" not in why and self._note_fail_pos(key):
+            self._handle_loc_freeze(now, why)
+            return
         self._fails[key] = self._fails.get(key, 0) + 1
         self.stats.failures[str(key)] = self._fails[key]
         self.log(f"[pathfsm] 边失败 {key}：{why}（累计 {self._fails[key]} 次）→ 重规划")

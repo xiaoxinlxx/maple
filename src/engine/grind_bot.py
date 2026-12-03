@@ -19,7 +19,7 @@ import random
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 
@@ -141,6 +141,22 @@ class VisionWorker(threading.Thread):
         self.map_x_range = None
         # 移动-坐标一致性看门狗（C-163）：锚点在动但 world_x 不动 ≥1.5s → 重置小地图缓存
         self._loc_watchdog = LocateFreezeWatchdog(hold_sec=1.5, move_px=40.0)
+        # C-203：动态"黄点冻结"黑名单。城镇里 NPC 黄点与玩家黄点同色同尺寸，
+        # 黄点检测一旦咬上去，`prev` 连续性会让它永远"成立"（world_x 卡死）。
+        # 判据：**发了移动/跳跃指令**却连续多帧黄点零位移 → 该坐标是假点。
+        # 记录 (x, y, expire_ts)，TTL 到点自动清（角色走出该区域后仍可能回来）。
+        self._frozen_dots: List[Tuple[float, float, float]] = []
+        self._dot_frozen_ttl = 8.0
+        self._dot_still_since = 0.0
+        self._dot_still_ref: Optional[Tuple[float, float]] = None
+        self._frozen_adds = 0
+        self._cmd_active_ts = 0.0             # 最近一次"有移动/跳跃指令"的时刻
+        # C-203：外部（PathFSM）请求"重置定位" —— 控制线程与视觉线程之间只传一个
+        # 递增计数，run() 在定位分支里消费一次：拉黑当前咬住的点 + 清先验 + 清偏移。
+        self._relocate_req = 0
+        self._relocate_seen = 0
+        self._relocate_reason = ""
+        self._relocate_log_n = 0
         self._prefer_scrolled_until = 0.0     # 冻结后的一段时间内优先用"滚动视口匹配"
         self._scrolled_hits = 0
         self._scrolled_y_logged = False       # C-189：纵向可滚动提示只打一次
@@ -498,6 +514,101 @@ class VisionWorker(threading.Thread):
                 self.log("[vision] 均值/P95 " + "  ".join(parts) + extra)
                 buf.clear()
 
+    # ---------------- C-203：黄点排斥（静态 NPC + 动态冻结） ----------------
+    def request_relocate(self, reason: str = "") -> None:
+        """外部（PathFSM / 上层恢复逻辑）请求"重置定位"。只递增计数，线程安全。"""
+        self._relocate_req = int(getattr(self, "_relocate_req", 0)) + 1
+        self._relocate_reason = str(reason or "")
+
+    def _consume_relocate(self, now: float, prev_dot):
+        """在定位分支里消费一次重置请求：拉黑当前点 + 清先验/偏移缓存。
+
+        返回新的 `prev_dot`（重置后恒为 None）。
+        """
+        if int(getattr(self, "_relocate_req", 0)) == int(getattr(self, "_relocate_seen", 0)):
+            return prev_dot, False
+        self._relocate_seen = int(self._relocate_req)
+        if prev_dot is not None:
+            self._frozen_dots = [(x, y, e) for x, y, e in self._frozen_dots
+                                 if abs(x - prev_dot[0]) > 3.0 or abs(y - prev_dot[1]) > 3.0]
+            self._frozen_dots.append((float(prev_dot[0]), float(prev_dot[1]),
+                                      now + self._dot_frozen_ttl))
+        self._frozen_adds += 1
+        try:
+            self.locator.invalidate_offset_cache()
+        except Exception:
+            pass
+        self._loc_cache = None
+        self._prefer_scrolled_until = now + 2.0
+        self._dot_still_ref = None
+        self._dot_still_since = 0.0
+        self._relocate_log_n += 1
+        if self._relocate_log_n <= 8 or self._relocate_log_n % 20 == 0:
+            self.log(f"[locate] 收到重置定位请求（{getattr(self, '_relocate_reason', '')}）"
+                     f"→ 拉黑当前黄点 {prev_dot} 并强制全局重匹配"
+                     f"（第 {self._relocate_log_n} 次）")
+        return None, True
+
+    def _dot_exclude_pts(self, now: float, box) -> Tuple[List[tuple], List[tuple]]:
+        """返回 `(静态NPC点, 动态冻结点)`，坐标都在**当前观测框**像素系里。
+
+        静态点由 `MinimapLocator.npc_exclude_points()` 从地图 `life` 节点投影；
+        冻结点的 TTL 在这里顺带回收（调用频率 = 定位频率 5Hz，够用）。
+        """
+        statics: List[tuple] = []
+        try:
+            statics = list(self.locator.npc_exclude_points(box) or [])
+        except Exception:
+            statics = []
+        frozens: List[tuple] = []
+        if self._frozen_dots:
+            alive = []
+            for x, y, exp in self._frozen_dots:
+                if exp > now:
+                    alive.append((x, y, exp))
+                    frozens.append((x, y))
+            self._frozen_dots = alive
+        return statics, frozens
+
+    def _track_dot_freeze(self, now: float, dot: Optional[tuple]) -> bool:
+        """黄点冻结检测：**发了移动/跳跃指令**却连续 ~1.0s 零位移 → 判为假点。
+
+        返回 True 表示调用方应清 `prev_dot` 并重建定位缓存。为什么必须看指令：
+        角色真站着不动时黄点当然不动，那是正常静止，不是冻结。
+        """
+        cmd = (int(getattr(self, "cmd_dir", 0) or 0) != 0
+               or bool(getattr(self, "climbing", False)))
+        if not cmd or dot is None:
+            self._dot_still_since = 0.0
+            self._dot_still_ref = None
+            return False
+        if self._dot_still_ref is None:
+            self._dot_still_ref = (float(dot[0]), float(dot[1]))
+            self._dot_still_since = now
+            return False
+        dx = float(dot[0]) - self._dot_still_ref[0]
+        dy = float(dot[1]) - self._dot_still_ref[1]
+        if dx * dx + dy * dy > 1.5 * 1.5:
+            self._dot_still_ref = (float(dot[0]), float(dot[1]))
+            self._dot_still_since = now
+            return False
+        if (now - self._dot_still_since) < 1.0:
+            return False
+        # 命中：这是 NPC/静态斑点的假黄点。登记进 TTL 黑名单（同点 3px 内不重复加）。
+        cx, cy = float(dot[0]), float(dot[1])
+        self._frozen_dots = [(x, y, e) for x, y, e in self._frozen_dots
+                             if abs(x - cx) > 3.0 or abs(y - cy) > 3.0]
+        self._frozen_dots.append((cx, cy, now + self._dot_frozen_ttl))
+        self._frozen_adds += 1
+        self._dot_still_ref = None
+        self._dot_still_since = 0.0
+        if self._frozen_adds <= 5 or self._frozen_adds % 10 == 0:
+            self.log(f"[locate] 黄点冻结判定：有移动指令但 1.0s 零位移 "
+                     f"dot=({cx:.1f},{cy:.1f}) → 加入排斥黑名单 TTL "
+                     f"{self._dot_frozen_ttl:.0f}s（累计 {self._frozen_adds} 次，"
+                     f"当前黑名单 {len(self._frozen_dots)} 个）")
+        return True
+
     def run(self):
         if self.frame_source is None:
             self.cap = ScreenCapture(self.window, use_async_thread=False, prefer_wgc=True, max_fps=60)
@@ -523,6 +634,11 @@ class VisionWorker(threading.Thread):
             # 小地图定位限频（canvas 匹配很贵）：最多 5Hz，其余帧复用
             _now = time.perf_counter()
             _do_locate = (_now - getattr(self, "_loc_cache_ts", 0.0)) >= 0.20
+            # C-203：PathFSM 判出"定位冻结"时会请求重置 —— 让它当帧生效（不等 5Hz）。
+            _reloc_pending = (int(getattr(self, "_relocate_req", 0))
+                              != int(getattr(self, "_relocate_seen", 0)))
+            if _reloc_pending:
+                _do_locate = True
             dot_norm = (self._snapshot.dot_norm[0], self._snapshot.dot_norm[1])
             if _do_locate or getattr(self, "_loc_cache", None) is None:
                 self._loc_cache_ts = _now
@@ -538,14 +654,36 @@ class VisionWorker(threading.Thread):
                     self._scene_fresh = True          # 本帧的差分是新算的（5Hz）
                 except Exception:
                     self._scene_diff = 0.0
+                # C-203：消费 PathFSM 的重置请求（拉黑当前点 + 清先验 + 清偏移缓存），
+                # 保证本帧就走"无先验 + 无偏移缓存"的全局重匹配。
+                prev_dot, _did_relocate = self._consume_relocate(_now, prev_dot)
                 res = self.tracker.detect(frame)
                 box = getattr(res, "inner_box", None)
                 loc = None
                 if box:
                     bx, by, bw, bh = box
                     inner = frame[by:by + bh, bx:bx + bw]
-                    dot = find_player_dot(inner, prev=prev_dot) if inner.size else None
-                    if dot is None and getattr(res, "is_detected", False) and res.pixel_pos:
+                    # C-203：把"静态 NPC 点 + 动态冻结点"喂给黄点检测器，
+                    # 从源头挡掉城镇里与玩家同色的 NPC 图标。
+                    _exc, _frz = self._dot_exclude_pts(_now, box)
+                    dot = (find_player_dot(
+                        inner, prev=prev_dot,
+                        exclude_pts=_exc,
+                        exclude_radius=float(getattr(self.locator,
+                                                     "npc_exclude_radius", 4.0) or 0.0),
+                        frozen_pts=_frz) if inner.size else None)
+                    _froze = self._track_dot_freeze(_now, dot)
+                    if _froze:
+                        # 咬住的假点已被拉黑 → 松掉先验，逼下一帧重新做全局挑选。
+                        # 注意：本帧**不能**再走 `res.pixel_pos` 兜底 —— 那正是刚被
+                        # 判死的同一个点，兜底会把结论原地推翻（黑名单就白加了）。
+                        prev_dot = None
+                        dot = None
+                        self.locator.invalidate_offset_cache()
+                        self._loc_cache = None
+                        self._prefer_scrolled_until = _now + 2.0
+                    if (not _froze and dot is None
+                            and getattr(res, "is_detected", False) and res.pixel_pos):
                         dot = (float(res.pixel_pos[0]), float(res.pixel_pos[1]))
                     if dot is not None:
                         prev_dot = dot
@@ -897,13 +1035,20 @@ class VisionWorker(threading.Thread):
             # 重复计数，3 帧就能凑够 scene_hits，造成误触发（实机 17:54 已复现）。
             _fresh_now = bool(getattr(self, "_scene_fresh", False))
             self._scene_fresh = False
-            if (_fresh_now and anchor is not None
+            # C-203：不再强依赖 `anchor is not None` —— 城镇里锚点很容易锁到 NPC/UI
+            # 上而整段 miss，可"世界坐标冻结"依然成立（黄点咬住 NPC）。看门狗内部
+            # 对 `anchor_x=None` 有降级路径（改看画面滚动帧数），不会误判。
+            _has_evidence = (anchor is not None
+                             or float(getattr(self, "_scene_diff", 0.0) or 0.0) > 0.0)
+            if (_fresh_now and _has_evidence
                     and _loc_now is not None and getattr(_loc_now, "matched", False)):
                 if self._loc_watchdog.update(time.perf_counter(),
-                                             float(_loc_now.world_x), float(anchor[0]),
+                                             float(_loc_now.world_x),
+                                             (float(anchor[0]) if anchor is not None else None),
                                              scene_diff=getattr(self, "_scene_diff", 0.0),
                                              world_y=float(_loc_now.world_y),
-                                             anchor_y=float(anchor[1])):
+                                             anchor_y=(float(anchor[1]) if anchor is not None
+                                                       else None)):
                     self.locator.invalidate_offset_cache()
                     self._loc_cache = None
                     self._loc_cache_ts = 0.0          # 下一帧立刻重新定位（慢路径）
@@ -2248,6 +2393,16 @@ class ControlWorker(threading.Thread):
         return (float(snap.world_x), float(snap.world_y))
 
 
+    def _on_path_loc_freeze(self, reason: str = "") -> None:
+        """PathFSM 判出"定位冻结"时的回调：让视觉线程换一个黄点，别拉黑好边。"""
+        v = getattr(self, "vision", None)
+        if v is None:
+            return
+        try:
+            v.request_relocate(reason)
+        except Exception as exc:
+            self.log(f"[locate] 请求重置定位失败（忽略）：{exc}")
+
     def start_path(self, target_pid: int):
         """由上层触发：启动非阻塞跨层路径（不会阻塞控制循环）。"""
         rc = self._ensure_climber()
@@ -2259,7 +2414,11 @@ class ControlWorker(threading.Thread):
                                 map_probe=getattr(self, "_map_probe", None),
                                 blocked_edges=set(self.cfg.get("blocked_ladder_ids", []) or []),
                                 # C-200：PathFSM 不实现"走进传送点按上"，默认排掉 PORTAL 边
-                                allow_portal=bool(self.cfg.get("path_allow_portal", False)))
+                                allow_portal=bool(self.cfg.get("path_allow_portal", False)),
+                                # C-203：同一世界坐标上多条边连续失败 → 是定位冻结
+                                # 而不是拓扑不可行，这里让视觉线程换一个黄点。
+                                on_loc_freeze=self._on_path_loc_freeze)
+
         # C-198：现场可调的四个阈值（不配则用 PathFSM 的默认值）
         for key, attr, cast in (
             ("path_layer_switch_penalty", "LAYER_SWITCH_PENALTY", float),

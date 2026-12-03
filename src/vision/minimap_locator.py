@@ -358,6 +358,15 @@ class MinimapLocator:
         self.mode_changes = 0
         self.scrolled_skipped = 0              # 缩略图模式下被跳过的慢匹配次数
         self.thumb_hits = 0
+        # ---- C-203：城镇静态 NPC 黄点排斥 ----
+        # 城镇小地图把 NPC 也画成黄点（与玩家同色同尺寸），`find_player_dot` 一旦
+        # 咬上去就会靠 `prev` 一路"连续"跟死（真机 world_x 卡 -152 达 40s+）。
+        # 这里保存 NPC 的**世界坐标**（由地图 `life` 节点提取），按需投影成当前
+        # 观测框内的像素坐标交给黄点检测器做排斥。
+        self.npc_world_pts: List[Tuple[float, float]] = []
+        self._npc_canvas_pts: List[Tuple[float, float]] = []
+        self.npc_exclude_radius: float = 4.0
+        self.npc_proj_miss = 0                 # 无 offset 可用、无法投影的帧数（诊断用）
         # ---- C-179：1D 输入感知 Kalman（world_x）----
         # 只做"横向平滑 + 短时外推 + 爬绳吸附"，不参与平台判定（y 不动）。
         self.kf_enabled = bool(kf_enabled)
@@ -518,6 +527,96 @@ class MinimapLocator:
         self.x_offset = self.resolve_x_offset()
         self.y_offset = self.resolve_y_offset()
         self._mode_key = None            # 标定变了 → 下次重新判定
+
+    # ---------- C-203：静态 NPC 黄点排斥 ----------
+    def set_static_npcs(self, npcs: Optional[Any],
+                        radius: Optional[float] = None) -> int:
+        """登记地图 `life` 里的 NPC 世界坐标，返回登记数量。
+
+        接受 `[{"x":..,"y":..}, ...]`、`[(x, y), ...]` 两种形式（离线 JSON 与
+        `WzMapReader` 都产第一种；单测里为省事常用第二种）。坐标会被立刻换算成
+        canvas 像素并缓存 —— 换算只依赖 `miniMap` 元数据，与观测框无关。
+        """
+        pts: List[Tuple[float, float]] = []
+        for item in (npcs or []):
+            try:
+                if isinstance(item, dict):
+                    x, y = item.get("x"), item.get("y")
+                else:
+                    x, y = item[0], item[1]
+                if x is None or y is None:
+                    continue
+                pts.append((float(x), float(y)))
+            except (TypeError, IndexError, ValueError, KeyError):
+                continue
+        self.npc_world_pts = pts
+        if radius is not None:
+            try:
+                self.npc_exclude_radius = max(0.0, float(radius))
+            except (TypeError, ValueError):
+                pass
+        self._npc_canvas_pts = [c for c in (self._world_to_canvas(x, y) for x, y in pts)
+                                if c is not None]
+        self.npc_proj_miss = 0
+        return len(self._npc_canvas_pts)
+
+    def _world_to_canvas(self, wx: float, wy: float) -> Optional[Tuple[float, float]]:
+        """世界坐标 → canvas 像素（`_canvas_to_world` 的逆变换）。"""
+        meta = self._meta or {}
+        w_wz = float(meta.get("width", 0) or 0)
+        h_wz = float(meta.get("height", 0) or 0)
+        cw, ch = self._canvas_size
+        if w_wz <= 0 or h_wz <= 0 or cw <= 0 or ch <= 0:
+            return None
+        cx0 = float(meta.get("centerX", 0) or 0)
+        cy0 = float(meta.get("centerY", 0) or 0)
+        try:
+            x_off = self.resolve_x_offset()
+            y_off = self.resolve_y_offset()
+        except Exception:
+            x_off = y_off = 0.0
+        return ((float(wx) + cx0 + x_off) * cw / w_wz,
+                (float(wy) + cy0 + y_off) * ch / h_wz)
+
+    def npc_exclude_points(self, inner_box: Optional[Tuple[int, int, int, int]] = None
+                           ) -> List[Tuple[float, float]]:
+        """把静态 NPC 投影成**当前观测框坐标系**下的像素点（供 `find_player_dot`）。
+
+        - `full_thumb`：inner 就是整张 canvas，线性缩放即可（`bw/cw, bh/ch`）；
+        - `scrolled`：inner 是 canvas 的滚动视口。滑动匹配的返回值满足
+          `inner = canvas*scale - offset`（见 `locate_scrolled` 的 `_world()` 与
+          `offset=(sx-pad, sy-pad)`），所以用上一次的 `_last_scale/_last_offset`
+          反投影；**没有 offset 时返回空表**（首帧、尚未定位），宁可少排斥一次，
+          也不要拿错误的投影把真实玩家点排掉。
+        """
+        if not self._npc_canvas_pts or inner_box is None:
+            return []
+        try:
+            bw, bh = int(inner_box[2]), int(inner_box[3])
+        except (TypeError, IndexError, ValueError):
+            return []
+        cw, ch = self._canvas_size
+        if cw <= 0 or ch <= 0 or bw <= 0 or bh <= 0:
+            return []
+        mode = self.classify(inner_box)
+        if mode == MODE_FULL_THUMB:
+            sx, sy = bw / float(cw), bh / float(ch)
+            return [(x * sx, y * sy) for x, y in self._npc_canvas_pts]
+        if mode == MODE_SCROLLED:
+            off = self._last_offset
+            sc = float(self._last_scale or 1.0)
+            if off is None or sc <= 0:
+                self.npc_proj_miss += 1
+                return []
+            ox, oy = float(off[0]), float(off[1])
+            out: List[Tuple[float, float]] = []
+            for x, y in self._npc_canvas_pts:
+                ix, iy = x * sc - ox, y * sc - oy
+                # 视口外的不返回（否则会白占排斥预算，也和"看不见的黄点"语义不符）
+                if -2.0 <= ix <= bw + 2.0 and -2.0 <= iy <= bh + 2.0:
+                    out.append((ix, iy))
+            return out
+        return []
 
     def classify(self, inner_box: Optional[Tuple[int, int, int, int]]) -> str:
         """按 `inner_box` 与 WZ canvas 的尺寸关系判定小地图形态。

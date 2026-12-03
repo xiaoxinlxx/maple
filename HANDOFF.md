@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-199 / D-148；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-203 / D-152；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
@@ -631,6 +631,41 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
   确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
+### 本轮验收（C-203 / D-152）：城镇 NPC 黄点导致的"定位锁死"——三层护栏
+
+**背景**：`#5→#87` 卡住的真因不是拓扑，而是**世界 x 冻结**（真机 `-152` 卡 40s+，
+屏幕锚点 674→754 正常移动）。城镇小地图把 NPC 也画成黄点（同色同尺寸），
+`find_player_dot` 的 `prev` 连续性一旦粘上去就帧帧"成立"。
+
+**先跑离线（不需要游戏，约 8 秒）**：
+```text
+.venv\Scripts\python.exe tools\test_minimap_modes.py    # 96 项（新增组 I/J：多黄点模拟 + NPC 投影）
+.venv\Scripts\python.exe tools\test_loc_freeze.py       # 37 项（冻结检测 / 重置请求 / PathFSM 护栏 / life 坐标）
+```
+
+**实机（游戏窗口必须在前台、非最小化）**：
+```text
+.venv\Scripts\python.exe tools\diag_player_dot.py --map 101000000 --frames 3
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --map 101000000 --home-pid 87 --seconds 80
+```
+
+**看什么**：
+1. `[小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）` —— 启动即确认源头接上了；
+2. `[locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(x,y) → 加入排斥黑名单 TTL 8s`
+   —— 这条出现的次数就是"假点被抓住"的次数，**理想是 0~2 次**（说明静态排斥已经挡掉大部分）；
+3. `[pathfsm] 连续 N 条不同边都在 world=(x,y) 零位移失败 → 判为**定位冻结**，回滚这些假失败`
+   —— 出现说明第 3 层兜底生效，**此时不应再有 `边 ... 拉黑`**；
+4. `[locate] 收到重置定位请求（pathfsm 连续失败@x,y）→ 拉黑当前黄点` —— 与第 3 条成对出现；
+5. `diag_player_dot.py` 输出的候选表：若"真玩家点"和"NPC 假点"的 H/S/V 差得明显
+   （比如 NPC 是 H≈30/S≈255/V≈255，玩家偏绿或偏暗），直接收紧 `player_dot.py` 的
+   `LOWER/UPPER` 比排斥更稳 —— 这是用户提示的优化方向，**待实测数据决定**。
+
+**已确认的坑**：
+- `_extract_life` 原来只返回 `{"id"}`，把 `life` 的 `x/y` 丢了 → 已修为 `{"id","x","y"}`；
+  旧 `assets/maps_offline.json`（104040000 / 105040304）里仍是旧格式，**这两张图走离线 JSON
+  时 NPC 排斥为空**（动态黑名单照常工作）；需要时重跑 `tools/map_pipeline.py` 重新导出。
+- `scrolled` 投影依赖 `_last_offset`，首帧（尚未定位）不排斥，暴露窗口 ≤0.2s。
 
 ### 本轮验收（C-202 / D-151）：魔法密林底层爬升 —— 已通 `#1→#5`，卡在 `#5→#4`
 

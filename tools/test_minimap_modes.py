@@ -416,6 +416,132 @@ def group_h():
     del wm
 
 
+# ---------------------------------------------------------------- 组 I
+def _yellow_dot(img: np.ndarray, cx: int, cy: int, size: int = 4) -> None:
+    """在 img 上画一个合法尺寸的黄色方块（面积/长宽比都落在 player_dot 的门限内）。"""
+    hsv = np.uint8([[[30, 255, 255]]])
+    bgr = tuple(int(v) for v in cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0])
+    x0, y0 = int(cx - size // 2), int(cy - size // 2)
+    img[y0:y0 + size, x0:x0 + size] = bgr
+
+
+def group_i():
+    print("\n[组 I] 城镇多黄点：静态 NPC 假点 vs 移动中的真实玩家点（C-203）")
+    from src.vision.player_dot import (DEFAULT_EXCLUDE_RADIUS, candidate_details,
+                                       filter_excluded, find_player_dot)
+
+    inner = np.zeros((114, 144, 3), np.uint8)
+
+    # ① 只靠"离中心最近"会选中 NPC：把 NPC 放在画面中心、玩家放在左下角
+    npc = (72, 57)
+    player = (24, 100)
+    _yellow_dot(inner, *npc)
+    _yellow_dot(inner, *player)
+
+    naive = find_player_dot(inner)
+    check("不排斥时会被最靠近中心的 NPC 假点骗走",
+          naive is not None and abs(naive[0] - npc[0]) <= 2 and abs(naive[1] - npc[1]) <= 2,
+          f"naive={naive}")
+
+    got = find_player_dot(inner, exclude_pts=[npc],
+                          exclude_radius=DEFAULT_EXCLUDE_RADIUS)
+    check("给静态 NPC 排斥点后选中真实玩家点",
+          got is not None and abs(got[0] - player[0]) <= 2 and abs(got[1] - player[1]) <= 2,
+          f"got={got}")
+
+    # ② prev 咬在 NPC 上（"锁死"现场）→ 必须返回 None 让上层松手，
+    #    而不是继续"连续性成立"地跟死
+    locked = find_player_dot(inner, prev=npc, exclude_pts=[npc])
+    check("prev 已咬住被排斥点 → 返回 None（迫使重新全局挑选）", locked is None,
+          f"locked={locked}")
+
+    # ③ 动态冻结黑名单（frozen_pts）走同一套排斥
+    got2 = find_player_dot(inner, frozen_pts=[npc])
+    check("frozen_pts（动态黑名单）同样能排掉假点",
+          got2 is not None and abs(got2[0] - player[0]) <= 2, f"got2={got2}")
+
+    # ④ 玩家真的就站在 NPC 旁边（<4px）时，排斥不能把唯一候选也排光
+    tight = np.zeros((114, 144, 3), np.uint8)
+    _yellow_dot(tight, 60, 60)
+    only = find_player_dot(tight, exclude_pts=[(60, 60)])
+    check("候选全被排斥时保底保留（默认 keep_best_if_all_excluded=True）",
+          only is not None, f"only={only}")
+    none_ok = find_player_dot(tight, exclude_pts=[(60, 60)],
+                              keep_best_if_all_excluded=False)
+    check("可关掉保底：全被排斥时返回 None（不死锁在上层）", none_ok is None,
+          f"none={none_ok}")
+
+    # ⑤ 半径语义：3px 外的点不该被 2px 半径排掉
+    keep, drop = filter_excluded([(10.0, 10.0, 16), (14.0, 10.0, 16)],
+                                 exclude_pts=[(10.0, 10.0)], exclude_radius=2.0)
+    check("半径 2px 只排掉命中点、留下 4px 外的点",
+          len(keep) == 1 and len(drop) == 1 and abs(keep[0][0] - 14.0) < 1e-6,
+          f"keep={keep} drop={drop}")
+
+    # ⑥ 诊断输出要能给出 HSV/面积/是否被排斥（供收紧阈值用）
+    details = candidate_details(inner, exclude_pts=[npc])
+    check("candidate_details 覆盖全部黄点候选", len(details) == 2, f"n={len(details)}")
+    check("candidate_details 标出被排斥的那个",
+          sum(1 for d in details if d["excluded"]) == 1,
+          str([(d["xy"], d["excluded"]) for d in details]))
+    check("candidate_details 给出面积与 HSV 均值",
+          all(d["area"] > 0 and d["hsv"][1] > 90 for d in details),
+          str([(d["area"], [round(v, 1) for v in d["hsv"]]) for d in details]))
+
+
+def group_j():
+    print("\n[组 J] 静态 NPC 世界坐标 → 观测框像素的投影（C-203）")
+    # canvas 144x114 / 世界 2317x1200 / center(500,400)：1 canvas px = 16.09 世界 px
+    loc = make_loc((114, 144))
+    n = loc.set_static_npcs([{"x": 0.0, "y": 0.0}, {"x": 2317.0, "y": 1200.0}],
+                            radius=4.0)
+    check("两条 NPC 世界坐标都投影成功", n == 2, f"n={n}")
+    check("排斥半径写进定位器", abs(loc.npc_exclude_radius - 4.0) < 1e-9,
+          f"{loc.npc_exclude_radius}")
+
+    # 世界原点 → canvas 像素 = centerX * cw / w_wz
+    exp0 = (CENTER_X * 144.0 / MAP_W, CENTER_Y * 114.0 / MAP_H)
+    check("世界(0,0) 落在 canvas 的预期像素上",
+          abs(loc._npc_canvas_pts[0][0] - exp0[0]) < 1e-6
+          and abs(loc._npc_canvas_pts[0][1] - exp0[1]) < 1e-6,
+          f"{loc._npc_canvas_pts[0]} vs {exp0}")
+
+    # full_thumb：inner == canvas → 投影不缩放
+    thumb = loc.npc_exclude_points((6, 72, 144, 114))
+    check("full_thumb 下投影 = canvas 坐标",
+          len(thumb) == 2 and abs(thumb[0][0] - exp0[0]) < 1e-6, f"{thumb[:1]}")
+
+    # scrolled：inner = canvas*scale - offset，且视口外的点要被丢掉
+    # 造一条 canvas y 落在视口内的 NPC：canvas_y = (wy + centerY) * ch / MAP_H
+    loc3 = make_loc((114, 144))
+    wy_in = 90.0 * MAP_H / 114.0 - CENTER_Y            # canvas y=90 → 视口内
+    wy_out = -CENTER_Y + 5.0                            # canvas y≈0.5 → 滚出视口
+    loc3.set_static_npcs([{"x": 0.0, "y": wy_in}, {"x": 0.0, "y": wy_out}], radius=4.0)
+    loc3._last_scale = 1.0
+    loc3._last_offset = (0.0, 60.0)          # 视口向下滚了 60px
+    sc = loc3.npc_exclude_points((6, 72, 144, 60))
+    check("scrolled 下按 inner=canvas*scale-offset 反投影",
+          any(abs(y - 30.0) < 1e-6 for _x, y in sc),
+          f"{[(round(x, 1), round(y, 1)) for x, y in sc]}")
+    check("视口外的 NPC 点被剔除（不再占排斥预算）",
+          all(-2 <= y <= 62 for _x, y in sc), f"{[(round(y, 1)) for _x, y in sc]}")
+
+    # 没有 offset 时（首帧）不投影，避免用错误坐标把真实玩家点排掉
+    loc2 = make_loc((114, 144))
+    loc2.set_static_npcs([{"x": 0.0, "y": 0.0}])
+    loc2._last_offset = None
+    miss0 = loc2.npc_proj_miss
+    empty = loc2.npc_exclude_points((6, 72, 144, 60))
+    check("scrolled 且无 offset → 返回空表（宁可少排一次）",
+          empty == [] and loc2.npc_proj_miss == miss0 + 1,
+          f"empty={empty} miss={loc2.npc_proj_miss}")
+
+    # 空输入 / 畸形输入不能抛
+    check("set_static_npcs 能吃脏数据不抛异常",
+          loc2.set_static_npcs([{"x": None}, "bad", (1.0,)]) == 0,
+          f"{loc2.npc_world_pts}")
+
+
 # ---------------------------------------------------------------- main
 def main() -> int:
     print("=" * 66)
@@ -429,6 +555,8 @@ def main() -> int:
     group_f()
     group_g()
     group_h()
+    group_i()
+    group_j()
     print("\n" + "=" * 66)
     print(f"结果：PASS={PASS}  FAIL={FAIL}")
     return 0 if FAIL == 0 else 1

@@ -312,10 +312,22 @@ class WzMapReader:
             except (TypeError, ValueError):
                 continue
             target, seen = (mobs, seen_mobs) if life_type == "m" else (npcs, seen_npcs)
-            if life_type not in ("m", "n") or life_id in seen:
+            if life_type not in ("m", "n"):
                 continue
-            seen.add(life_id)
-            target.append({"id": life_id})
+            # C-203：`life` 的 x/y 是**世界坐标**，城镇小地图上 NPC 会画成黄点，
+            # 与玩家黄点同色同尺寸 —— 这是"定位锁死在 NPC 上"的源头。旧实现只留
+            # `id`，把坐标丢了，下游没有任何办法知道哪颗黄点是 NPC。这里一并保留
+            # （去重键也改成 (id, x, y)：同一个 NPC 模板可能在地图里摆多个）。
+            try:
+                lx = int(round(float(values.get("x", 0) or 0)))
+                ly = int(round(float(values.get("y", 0) or 0)))
+            except (TypeError, ValueError):
+                lx = ly = 0
+            key = (life_id, lx, ly)
+            if key in seen:
+                continue
+            seen.add(key)
+            target.append({"id": life_id, "x": lx, "y": ly})
         return mobs, npcs
 
     @classmethod

@@ -55,12 +55,20 @@ def main():
     print(f"[客户端] {client_root}")
     reader = WzMapReader(os.path.join(client_root, "Data", "Map"), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
+    _map_dict = reader.load_map(args.map)
     graph = PlatformGraphBuilder.build_from_map_dict(
-        reader.load_map(args.map), merge_short_platforms=True,
+        _map_dict, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)))
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    # C-203：与主链路同口径 —— 把 NPC 黄点排掉，否则这里的 world 读数会和
+    # run_grind 的表现不一致（一个锁死在 NPC、一个没有）。
+    _npc_n = locator.set_static_npcs(
+        _map_dict.get("npcs") or [],
+        radius=float(cfg.get("minimap_npc_exclude_radius", 4.0) or 4.0))
+    if _npc_n:
+        print(f"[小地图] 静态 NPC 排斥点={_npc_n} 个")
     # C-202：让按图标定（x_offset / y_offset）生效 —— 否则这里报的 world_y 是
     # 未修正值，跟主链路的结论对不上，`--calib-y` 的建议值也会差一个当前标定。
     try:

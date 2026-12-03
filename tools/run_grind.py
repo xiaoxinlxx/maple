@@ -262,6 +262,15 @@ def main():
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
     # C-187：按图标定（minimap_calibration / 按图 minimap_x_offset）与形态覆盖
     locator.configure_from_config(cfg, map_id=int(map_id))
+    # C-203：城镇小地图把 NPC 也画成黄点（与玩家同色同尺寸），黄点检测咬上去就会
+    # 靠 `prev` 连续性锁死（真机 world_x 卡 -152 达 40s+）。这里把地图 `life` 里的
+    # NPC 世界坐标登记给定位器，投影成观测框像素后作为静态排斥点。
+    _npc_n = locator.set_static_npcs(
+        map_dict.get("npcs") or [],
+        radius=float(cfg.get("minimap_npc_exclude_radius", 4.0) or 4.0))
+    if _npc_n:
+        log(f"[小地图] 静态 NPC 排斥点={_npc_n} 个"
+            f"（半径 {locator.npc_exclude_radius:.1f}px，来自地图 life 节点）")
     log(f"[小地图] 形态={locator.minimap_mode or '待判定'} "
         f"canvas={locator.canvas_size[0]:.0f}x{locator.canvas_size[1]:.0f} "
         f"x_offset={locator.x_offset:.1f}")

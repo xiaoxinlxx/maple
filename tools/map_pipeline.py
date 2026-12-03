@@ -146,10 +146,13 @@ def export_offline_map(map_id, client_root, out_path=DEFAULT_OFFLINE_PATH):
     summary["maps"] = merged.get("maps") or []
     summary["bytes"] = merged.get("bytes")
     summary["footholds"] = len(payload.get("footholds") or [])
+    # C-203：NPC 坐标（`life` 的 x/y）现在是定位器的"静态排斥点"来源，
+    # 导出时把数量打出来，方便确认城镇图确实带上了 NPC。
+    summary["npcs"] = len(payload.get("npcs") or [])
     summary["source"] = reader.map_path(map_id)
     print(f"[离线地图] 已同步 {map_id} → {merged['path']} "
-          f"（平台线 {summary['footholds']} 条，共 {len(summary['maps'])} 张图，"
-          f"{summary['bytes'] / 1024:.0f}KB）")
+          f"（平台线 {summary['footholds']} 条，NPC {summary['npcs']} 个，"
+          f"共 {len(summary['maps'])} 张图，{summary['bytes'] / 1024:.0f}KB）")
     return summary
 
 
