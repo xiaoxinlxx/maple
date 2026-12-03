@@ -24,6 +24,29 @@ try {
 # 去掉 cmd 传参可能带进来的空串/null
 $runArgs = @($GrindArgs | Where-Object { $_ -and "$_".Trim() -ne "" })
 
+# ------------------------------------------------------------
+#  C-206：预览开关只看 run_grind.py 的解析结果 —— 这里只做"提示"，
+#  不自己决定开/关，避免两处各有一套逻辑。
+#  传了 --preview / --no-preview 时以 CLI 为准并原样透传；
+#  都没传时跟随 config.json 的 "preview"（测试阶段默认 true）。
+# ------------------------------------------------------------
+$cfgPreview = $true
+try {
+    $cfgPath = Join-Path $root "config.json"
+    if (Test-Path $cfgPath) {
+        $cfgObj = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $cfgObj.preview) { $cfgPreview = [bool]$cfgObj.preview }
+    }
+} catch { }
+
+function Get-PreviewText {
+    param([string[]]$A)
+    if ($A -contains "--preview") { return "开（来源：CLI --preview）" }
+    if ($A -contains "--no-preview") { return "关（来源：CLI --no-preview）" }
+    $state = if ($cfgPreview) { "开" } else { "关" }
+    return "$state（来源：config.json preview=$($cfgPreview.ToString().ToLower())）"
+}
+
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     $p = New-Object Security.Principal.WindowsPrincipal($id)
@@ -58,8 +81,10 @@ if (-not (Test-Path $py)) {
 if ($runArgs.Count -eq 0) {
     Write-Host ""
     Write-Host "===== 自动打怪 =====" -ForegroundColor Cyan
+    Write-Host ("  实时预览：" + (Get-PreviewText $runArgs)) -ForegroundColor DarkGray
     Write-Host "  1) 干跑 20 秒（不发按键，只看决策）"
     Write-Host "  2) 实跑 10 分钟（需要管理员，F12 急停）"
+    Write-Host "  提示：想临时关掉预览就带 --no-preview 启动本脚本（会原样透传）" -ForegroundColor DarkGray
     $choice = Read-Host "请选择 1/2（默认 1）"
     if ($choice -eq "2") {
         $runArgs = @("--seconds", "600")
@@ -74,5 +99,6 @@ if (-not $isDryRun -and -not (Test-Admin)) {
 }
 
 Write-Host ("[启动] " + ($runArgs -join " ")) -ForegroundColor Green
+Write-Host ("[预览] " + (Get-PreviewText $runArgs)) -ForegroundColor DarkGray
 & $py (Join-Path $root "tools\run_grind.py") @runArgs
 exit $LASTEXITCODE

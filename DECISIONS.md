@@ -3479,3 +3479,27 @@
 - **未解决（下一轮）**：上层窄台 `#1/#2/#3` 之间走位连续偏离（`x=1151 目标=1100` 一类
   反复横跳 4 次）；`19→25` 与 `11→21` 爬绳各失败 1 次。这两项与"落地确认 / 起跳可达"
   无关，属走位阻尼与抓绳吸附的独立问题。
+
+## D-156　预览开关必须「配置是唯一默认值、CLI 只是临时覆盖」—— 且 `false` 不能被 `or` 吞掉（C-206）
+
+**背景**：测试阶段每次都要手敲 `--preview` 才弹调试双窗，忘了就黑屏跑完一轮才发现没画面；但正式挂机（以及以后接 UI）又必须能一键关掉——多窗口渲染会抢帧、也挡视线。所以要一个**有默认值、可被命令行临时覆盖**的开关。
+
+**决定**：
+
+1. **默认值只放一处**：`config.json` 顶层 `"preview": true`。CLI 不传就完全跟随它；以后做 UI 界面，界面直接读写这一项即可，**不要再引入第二套默认值**（否则"配置文件说关、代码说开"这类问题极难排查）。
+2. **CLI 用 `argparse` 互斥组表达三态**，不要用两个独立的 `store_true`：
+   ```python
+   _pg = ap.add_mutually_exclusive_group()
+   _pg.add_argument("--preview", dest="preview", action="store_true",  default=None)
+   _pg.add_argument("--no-preview", dest="preview", action="store_false", default=None)
+   ```
+   `default=None` 是"三态"的关键——它把"没传"和"传了 false"区分开；互斥组则由 argparse 负责报错（`not allowed with`，退出码 2），不用自己写 `if a and b: sys.exit()`。
+3. **解析抽成纯函数** `resolve_preview(cli_preview, cfg) -> (enabled, 来源)`，返回的"来源"直接打进启动日志（`[预览] … 开/关（来源：config.json / CLI --preview）`）。这样"为什么没弹窗"变成一行日志就能回答的问题，不需要读代码。
+4. **禁止 `cfg.get("preview") or True` 这种写法**：Python 里 `False or True == True`，显式关掉会被静默吞成开。必须 `bool(cfg.get("preview", True))`。单测里专门有一条盯它。
+5. **日志位置前移**：预览状态在"读配置之后、任何窗口/地图初始化之前"打印。C-205 那轮的经验——初始化失败（如 `没找到游戏窗口`）会在几百毫秒内 `return 2`，日志放在末尾等于永远看不到。
+6. **`--debug-video` 与预览解耦**：闸门是 `if preview_enabled or args.debug_video:`，但传给 `DebugViewer` 的 `preview=` 仍是 `preview_enabled` —— 于是"只录不弹"成为可用组合（正式挂机想留证据时用）。
+7. **参数表抽出 `build_parser()`**：`main()` 只剩 `args = build_parser().parse_args()`。这不是为了好看，而是让离线单测能直接对**真实的**参数表做断言，而不是复制一份"测试专用 parser"（复制品会漂移，测了等于没测）。
+
+**后果**：
+- 现在 `tools\start_grind.ps1` 菜单选 1/2（不传预览参数）会自动弹双窗；带 `--no-preview` 启动则静默。脚本侧只做"提示"，不自己判断开关，避免两处逻辑打架。
+- 单测 `test_preview_switch`(25) 覆盖配置默认值、`--preview`、`--no-preview`、互斥报错、与既有参数共存、viewer 闸门四组合。

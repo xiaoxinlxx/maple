@@ -632,6 +632,57 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
 
+### 本轮验收（C-206 / D-156）：实时预览改成「配置驱动 + CLI 三态覆盖」
+
+**背景**：测试阶段每轮都要手敲 `--preview` 才弹调试双窗，忘了就整轮无画面；而正式挂机 / 以后接 UI
+又必须能一键关掉（多窗渲染抢帧、挡视线）。要求：默认弹、可被命令行临时覆盖、以后 UI 只改一项配置。
+
+**改了什么**：
+1. `config.json` 顶层新增 `"preview": true`（**唯一的默认值**；UI / 正式挂机改这一项即可）。
+2. `run_grind.py`：`--preview` / `--no-preview` 进同一个 `argparse` 互斥组，
+   `dest="preview"` + `store_true`/`store_false` + `default=None`（`None` = 两个都没传）；
+   同传直接 `error: argument --no-preview: not allowed with argument --preview`（退出码 2）。
+3. 新增 `resolve_preview(cli_preview, cfg) -> (enabled, 来源)`：`None` 走
+   `bool(cfg.get("preview", True))`，否则 `CLI --preview` / `CLI --no-preview`。
+   **不能写 `cfg.get(...) or True`** —— 显式 `false` 会被吞成 `true`。
+4. 闸门 `if preview_enabled or args.debug_video:`，但 `DebugViewer(preview=bool(preview_enabled))`
+   —— 「只录不弹」（`--no-preview --debug-video`）成为可用组合。
+5. `[预览] 实时双窗预览=开/关（来源：…）` 前移到**读配置之后、任何初始化之前**：
+   客户端没开时也会先打这一行（C-205 那轮 `没找到游戏窗口` 一退出，末尾日志根本看不到）。
+6. 参数表从 `main()` 抽成 `build_parser()`，`main()` 只剩 `args = build_parser().parse_args()`
+   —— 让单测断言**真实**参数表，而不是复制一份会漂移的 test parser。
+7. `tools/start_grind.ps1`：`$GrindArgs`（`ValueFromRemainingArguments`）本就原样透传
+   （已实测 `--no-preview` 不会被 PowerShell 当命名参数吃掉），补 `Get-PreviewText()` 在菜单和
+   `[启动]` 后打印当前预览状态与来源，菜单加一行「想临时关掉预览就带 `--no-preview`」。
+
+**离线（不需要游戏，约 3 秒）**：
+```text
+.venv\Scripts\python.exe tools\test_preview_switch.py    # 25 项 配置默认 / CLI 覆盖 / 互斥报错 / 闸门
+```
+
+**干跑（不需要按键；客户端窗口要开着才会走到建窗那一步）**：
+```text
+:: 1) 什么都不传 → 跟随 config.json（当前 true）→ 弹双预览窗
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --dry-run --seconds 10
+
+:: 2) 强制关 → 静默不弹窗（日志「关（来源：CLI --no-preview）」）
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --dry-run --seconds 10 --no-preview
+
+:: 3) 强制开（哪怕 config.json 改成 false）
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --dry-run --seconds 10 --preview
+
+:: 4) 同传 → 直接报错退出 2
+.venv\Scripts\python.exe tools\run_grind.py --preview --no-preview --dry-run
+```
+启动日志第一行应分别是：`[预览] 实时双窗预览=开（来源：config.json）` /
+`关（来源：CLI --no-preview）` / `开（来源：CLI --preview）`。
+
+**已验证（不需要游戏窗口的部分）**：上述 4 条在 `--no-yolo --dry-run` 下实测日志与退出码符合预期
+（互斥用例 `run_grind.py: error: argument --no-preview: not allowed with argument --preview`）。
+
+**未验收（需游戏窗口）**：「真的弹出两个窗（主界面 + 拓扑）」这一步——本轮客户端未开窗，
+`run_grind` 在 `[失败] 没找到游戏窗口` 处 `return 2`。窗口恢复后跑上面第 1 条，肉眼看双窗即可。
+
 ### 本轮验收（C-205 / D-154 / D-155）：魔法密林底层循环已破 —— `边完成 0~1→4`，从 `#1` 爬到 `#11`（**已验收**）
 
 **背景**：C-204 之后底层仍有两个死结。① 爬绳 `绳底差 34px ≤45 → 站立抓` 抓空后连抓 6 次

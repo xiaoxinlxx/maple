@@ -124,7 +124,20 @@ def detect_map_id(frame) -> int:
     return 0
 
 
-def main():
+def resolve_preview(cli_preview, cfg: dict):
+    """C-206：预览三态解析 —— CLI 显式值优先，否则跟随 config.json["preview"]。
+
+    `cli_preview` 是 argparse 互斥组（`--preview` / `--no-preview`）的结果：
+        True  → 传了 `--preview`；False → 传了 `--no-preview`；None → 两个都没传。
+    返回 (是否开启, 来源说明)；来源会打进启动日志，排查"为什么没弹窗"时一眼看到。
+    """
+    if cli_preview is None:
+        return bool(cfg.get("preview", True)), "config.json"
+    return bool(cli_preview), ("CLI --preview" if cli_preview else "CLI --no-preview")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """C-206：把参数表独立出来，方便离线单测直接验证预览三态解析。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", type=int, default=0)
     ap.add_argument("--model", default="")
@@ -134,7 +147,12 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
                     help="foreground=SendInput（推荐，需要窗口可聚焦）；background=PostMessage")
-    ap.add_argument("--preview", action="store_true", help="弹出实时调试小窗（旁观，不抢焦点）")
+    _pg = ap.add_mutually_exclusive_group()
+    # C-206：三态预览开关 —— 传了就是 CLI 覆盖，没传就跟随 config.json["preview"]
+    _pg.add_argument("--preview", dest="preview", action="store_true", default=None,
+                       help="强制开启实时预览（覆盖 config.json 的 preview）")
+    _pg.add_argument("--no-preview", dest="preview", action="store_false", default=None,
+                       help="强制关闭实时预览（覆盖 config.json 的 preview）")
     ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
     ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
     ap.add_argument("--debug-minimap-scale", type=float, default=2.0,
@@ -161,12 +179,21 @@ def main():
                          "客户端/.img 缺失时自动用它建图，C-188")
     ap.add_argument("--offline-only", action="store_true",
                     help="只用离线缓存建图（跳过 WZ 解析，用于验证无客户端场景）")
-    args = ap.parse_args()
+    return ap
+
+
+def main():
+    args = build_parser().parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
     if args.player_mode:
         cfg["player_detector_mode"] = args.player_mode
+    # C-206：预览开关 = CLI 三态覆盖 config.json（默认 true）。测试期默认弹双窗，
+    # 后续接 UI 只需改配置项；正式挂机一键 `--no-preview` 或把 preview 置 false。
+    # 放在最前面打印：窗口/地图之类的初始化失败时，也能一眼看到预览是开还是关。
+    preview_enabled, preview_src = resolve_preview(getattr(args, "preview", None), cfg)
+    log(f"[预览] 实时双窗预览={'开' if preview_enabled else '关'}（来源：{preview_src}）")
     log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
     grind = dict(cfg.get("grind") or {})
     if getattr(args, "grind_mode", ""):
@@ -415,7 +442,7 @@ def main():
             f"（y={_n.y:.0f} x=[{_n.x_min:.0f},{_n.x_max:.0f}] len={_n.length:.0f}）；"
             f"走不到就先 PathFSM 过去")
     _viewer = None
-    if args.preview or args.debug_video:
+    if preview_enabled or args.debug_video:
         from src.vision.debug_overlay import DebugViewer
         from src.core.run_logger import RunLogger  # noqa: F401  (仅确保依赖可用)
         import time as _t
@@ -426,7 +453,7 @@ def main():
         elif vpath and not vpath.endswith(".mp4"):
             vpath = vpath + ".mp4"
         # C-199：主界面窗 + 独立小地图/拓扑窗（graph 决定拓扑窗画台阶/绳梯还是退化小地图）
-        _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
+        _viewer = DebugViewer(preview=bool(preview_enabled), video_path=vpath or None,
                               scale=float(args.debug_scale), log=log,
                               exclusion_regions=cfg.get("recognition_exclusion_regions"),
                               regions_base_size=cfg.get("recognition_exclusion_base_size"),
