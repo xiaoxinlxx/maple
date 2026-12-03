@@ -15,6 +15,10 @@
   组 H  `ui_scale`：预览按 scale 缩小时 UI 元素按 1/scale 预放大（C-194）
         —— 字高/画中画随系数线性放大、缩回去仍等于设计尺寸、越界值被夹紧、
         绘制完必须把全局系数复位（否则下一次绘制会带着上一次的放大）。
+  组 I  双窗口（C-199）：主界面默认不再叠右上角画中画；`draw_minimap_topo()` 在
+        真 `PlatformGraph` / `snap=None` / `graph=None` / `scrolled` 下都返回有效
+        BGR；静态底图预渲染只做一次；`DebugViewer(graph=...)` 同线程刷新两窗、
+        共用一次 waitKey、stop 时两窗都销毁（用打桩的 cv2 验证，不弹 GUI）。
 
 用法：.venv\\Scripts\\python.exe tools\\test_debug_overlay.py
 """
@@ -34,8 +38,12 @@ if ROOT not in sys.path:
 import cv2  # noqa: E402
 
 from src.engine.grind_bot import Snapshot  # noqa: E402
-from src.vision.debug_overlay import (DebugViewer, _draw_minimap_pip, _put,  # noqa: E402
-                                       draw_debug)
+from src.engine.platform_graph import (LadderRopeNode, PlatformEdge,  # noqa: E402
+                                       PlatformGraph, PlatformNode)
+from src.vision.debug_overlay import (TOPO_TITLE, DebugViewer,  # noqa: E402
+                                       _draw_minimap_pip, _put, _render_topo_base,
+                                       _topo_geometry, _topo_px, draw_debug,
+                                       draw_minimap_topo)
 from src.vision.yolo_detector import Detection  # noqa: E402
 
 PASS = 0
@@ -491,6 +499,210 @@ def group_h():
     except OSError:
         pass
 
+def _topo_graph() -> PlatformGraph:
+    """手搓最小 PlatformGraph：3 平台（含 1 个无 raw_lines 的）+ 1 梯 1 绳 + 1 条边。"""
+    g = PlatformGraph(map_id=990001, map_name="unit-topo")
+    g.add_node(PlatformNode(id=1, x_min=-400, x_max=400, y=300, length=800,
+                            raw_lines=[{"x1": -400, "y1": 300, "x2": 400, "y2": 300}]))
+    g.add_node(PlatformNode(id=2, x_min=-200, x_max=200, y=100, length=400,
+                            raw_lines=[{"x1": -200, "y1": 100, "x2": 200, "y2": 100}]))
+    g.add_node(PlatformNode(id=3, x_min=250, x_max=420, y=180, length=170))
+    g.add_ladder_rope(LadderRopeNode(id=7, x=-100, y1=100, y2=300, is_ladder=True))
+    g.add_ladder_rope(LadderRopeNode(id=8, x=150, y1=100, y2=300, is_ladder=False))
+    g.add_edge(PlatformEdge(from_id=2, to_id=1, action="DOWN_JUMP", cost=0.9,
+                            trigger_x=0, landing_x=40.0))
+    return g
+
+
+class _FakeEdge:
+    from_id = 2
+    to_id = 1
+    action = "DOWN_JUMP"
+    trigger_x = 0
+    landing_x = 40.0
+    landing_x_range = None
+
+
+class _FakeFSM:
+    state = "WALK"
+    edge = _FakeEdge()
+
+
+def _n_color(img, bgr, tol: int = 30, rect=None) -> int:
+    if rect is not None:
+        x, y, w, h = rect
+        sub = img[max(0, y):y + h, max(0, x):x + w]
+    else:
+        sub = img
+    if sub.size == 0:
+        return 0
+    d = np.abs(sub.astype(np.int16) - np.array(bgr, np.int16)).max(axis=2)
+    return int((d <= tol).sum())
+
+
+def group_i():
+    print("\n[组 I] 双窗口：主界面去画中画 + 独立拓扑窗")
+    f = _frame()
+    sn = _snap(player_anchor=(700, 400), minimap=dict(PIP_MM))
+
+    # ---- 1) 主界面默认不再叠右上角画中画 ----
+    roi = (W - 470, 0, 470, 170)
+    out = draw_debug(f, sn, "ATTACK", None, (), 20.0, {})
+    check("默认不画右上角画中画（区域与底图完全一致）", _diff(out, f, roi) == 0,
+          f"diff={_diff(out, f, roi)}")
+    out_pip = draw_debug(f, sn, "ATTACK", None, (), 20.0, {"draw_pip": True})
+    check("显式 draw_pip=True 仍可画（旧能力保留）", _diff(out_pip, f, roi) > 500,
+          f"diff={_diff(out_pip, f, roi)}")
+
+    # ---- 2) 静态底图预渲染 ----
+    g = _topo_graph()
+    base = _render_topo_base(g)
+    check("拓扑底图宽 520、含信息条", base.shape[1] == 520 and base.shape[0] >= 250,
+          str(base.shape))
+    check("底图是 BGR uint8", base.ndim == 3 and base.dtype == np.uint8)
+    n_foot = _n_color(base, (110, 170, 110))
+    n_lad = _n_color(base, (0, 165, 255))
+    n_rope = _n_color(base, (200, 230, 60))
+    check("底图画出台阶 foothold 线段", n_foot > 400, f"{n_foot}px")
+    check("梯子用橙色单独区分", n_lad > 20, f"{n_lad}px")
+    check("绳索用黄绿色单独区分", n_rope > 20, f"{n_rope}px")
+    check("无 raw_lines 的平台用 [x_min,x_max] 兜底画出",
+          _n_color(base, (110, 170, 110), rect=(400, 0, 120, base.shape[0])) > 0,
+          f"右侧 {_n_color(base, (110, 170, 110), rect=(400, 0, 120, base.shape[0]))}px")
+
+    # ---- 3) 单帧拓扑绘制（底图 copy + 动态层） ----
+    base_copy = base.copy()
+    snap1 = _snap(world_x=0.0, world_y=300.0, map_platform_id=1)
+    img = draw_minimap_topo(base, g, snap1)
+    check("拓扑帧与底图同尺寸", img.shape == base.shape, f"{img.shape} vs {base.shape}")
+    check("每帧只在 copy 上叠（底图不被改写）", np.array_equal(base, base_copy))
+    check("信息条有内容（与底图不同）",
+          _diff(img, base, (0, base.shape[0] - 50, 520, 50)) > 100,
+          f"diff={_diff(img, base, (0, base.shape[0] - 50, 520, 50))}")
+
+    geom = _topo_geometry(g, img.shape[1], img.shape[0])
+    px, py = _topo_px(geom, 0.0, 300.0)
+    check("玩家世界坐标画成白十字+圆点",
+          _n_color(img, (255, 255, 255), rect=(px - 8, py - 8, 16, 16)) > 6,
+          f"n={_n_color(img, (255, 255, 255), rect=(px - 8, py - 8, 16, 16))}")
+    check("当前平台高亮成黄色",
+          _n_color(img, (0, 255, 255), rect=(max(0, px - 80), py - 2, 160, 5)) > 40,
+          f"n={_n_color(img, (0, 255, 255), rect=(max(0, px - 80), py - 2, 160, 5))}")
+
+    tx, ty = _topo_px(geom, 0.0, 100.0)
+    img_t = draw_minimap_topo(base, g, snap1, None, {"target_pid": 2})
+    check("目标平台高亮成品红",
+          _n_color(img_t, (255, 0, 255), rect=(max(0, tx - 80), ty - 2, 160, 5)) > 40,
+          f"n={_n_color(img_t, (255, 0, 255), rect=(max(0, tx - 80), ty - 2, 160, 5))}")
+    check("无 target_pid 时不画品红",
+          _n_color(img, (255, 0, 255), rect=(max(0, tx - 80), ty - 2, 160, 5)) < 5,
+          f"n={_n_color(img, (255, 0, 255), rect=(max(0, tx - 80), ty - 2, 160, 5))}")
+
+    # ---- 4) PathFSM 当前动作边 ----
+    img_e = draw_minimap_topo(base, g, snap1, _FakeFSM(), {})
+    lx, ly = _topo_px(geom, 40.0, 100.0)
+    box = (min(px, lx) - 14, min(py, ly) - 14, abs(px - lx) + 28, abs(py - ly) + 28)
+    # tol=20：梯子是 (0,165,255)，与动作边 (0,200,255) 在 G 通道差 35，必须排除掉
+    check("当前动作边画出虚线+箭头（橙黄）",
+          _n_color(img_e, (0, 200, 255), tol=20, rect=box) > 25,
+          f"n={_n_color(img_e, (0, 200, 255), tol=20, rect=box)}")
+    check("无 path_fsm 时不画动作边（梯/绳颜色不算）",
+          _n_color(img, (0, 200, 255), tol=20, rect=box) < 5,
+          f"n={_n_color(img, (0, 200, 255), tol=20, rect=box)}")
+
+    # ---- 5) scrolled 视口角标 ----
+    mm_v = dict(PIP_MM, mode="scrolled", canvas=(160.0, 320.0), inner=(160.0, 120.0),
+                offset=(0.0, 80.0), scale=1.0)
+    img_s = draw_minimap_topo(base, g, _snap(world_x=0.0, world_y=300.0, minimap=mm_v))
+    corner = (img_s.shape[1] - 100, 0, 100, 130)
+    check("scrolled 模式叠出视口角标（青框）",
+          _n_color(img_s, (255, 255, 0), tol=45, rect=corner) > 10,
+          f"n={_n_color(img_s, (255, 255, 0), tol=45, rect=corner)}")
+    img_ns = draw_minimap_topo(base, g, _snap(minimap=dict(PIP_MM)))
+    check("非 scrolled 不画视口角标",
+          _n_color(img_ns, (255, 255, 0), tol=45, rect=corner) < 5,
+          f"n={_n_color(img_ns, (255, 255, 0), tol=45, rect=corner)}")
+
+    # ---- 6) 降级路径 ----
+    fb = draw_minimap_topo(None, None, _snap(world_x=10.0, world_y=20.0,
+                                             minimap=dict(PIP_MM)), None, {}, _frame())
+    check("graph=None 降级仍返回有效 BGR 图",
+          isinstance(fb, np.ndarray) and fb.ndim == 3 and fb.shape[2] == 3
+          and fb.shape[0] >= 240, str(getattr(fb, "shape", None)))
+    check("降级图里确实贴了小地图裁剪（不是纯色）",
+          float(fb[8:120, 8:200].std()) > 0.0, f"std={float(fb[8:120, 8:200].std()):.2f}")
+    fb2 = draw_minimap_topo(None, None, None, None, None, None)
+    check("graph=None + snap=None + 无底图 不抛异常", fb2.shape[2] == 3, str(fb2.shape))
+    img6 = draw_minimap_topo(base, g, None, None, None)
+    check("snap=None 时拓扑图仍有效", img6.shape == base.shape)
+    img7 = draw_minimap_topo(np.zeros((0, 0, 3), np.uint8), g, _snap())
+    check("底图损坏（0 尺寸）自动重渲染", img7.shape[1] == 520 and img7.shape[0] > 250,
+          str(img7.shape))
+
+    # ---- 7) 每帧开销（底图已缓存） ----
+    sn_p = _snap(world_x=0.0, world_y=300.0, map_platform_id=1, minimap=dict(PIP_MM))
+    for _ in range(3):
+        draw_minimap_topo(base, g, sn_p, _FakeFSM(), {})
+    ts = []
+    for _ in range(10):
+        t0 = time.perf_counter()
+        draw_minimap_topo(base, g, sn_p, _FakeFSM(), {})
+        ts.append((time.perf_counter() - t0) * 1000.0)
+    med = sorted(ts)[len(ts) // 2]
+    check("拓扑单帧中位 < 8ms（静态底图已缓存）", med < 8.0,
+          f"中位={med:.2f}ms 最大={max(ts):.2f}ms")
+
+    # ---- 8) DebugViewer(graph=...) ----
+    v = DebugViewer(graph=g, log=lambda *_: None)
+    b1 = v._topo_canvas()
+    b2 = v._topo_canvas()
+    check("DebugViewer 预渲染底图且只做一次（同一对象）",
+          b1 is b2 and isinstance(b1, np.ndarray), str(type(b1)))
+    v.submit(_frame(320, 240), _snap())
+    check("未开预览/录像时 submit 仍不入队（语义不变）", v._q.qsize() == 0,
+          f"qsize={v._q.qsize()}")
+
+    # 双窗线程：打桩 cv2 的窗口函数，验证"同线程两窗 + 共用 waitKey + stop 全销毁"
+    dov = sys.modules["src.vision.debug_overlay"]
+    calls = {"named": [], "shown": [], "wait": 0, "destroyed": []}
+    orig = (dov.cv2.namedWindow, dov.cv2.imshow, dov.cv2.waitKey,
+            dov.cv2.destroyWindow, dov.cv2.destroyAllWindows)
+    try:
+        dov.cv2.namedWindow = lambda t, *a, **k: calls["named"].append(t)
+        dov.cv2.imshow = lambda t, im: calls["shown"].append(t)
+
+        def _wk(*a, **k):
+            calls["wait"] += 1
+            return -1
+        dov.cv2.waitKey = _wk
+        dov.cv2.destroyWindow = lambda t: calls["destroyed"].append(t)
+        dov.cv2.destroyAllWindows = lambda *a, **k: None
+
+        v2 = DebugViewer(preview=True, graph=g, scale=1.0, log=lambda *_: None)
+        v2.submit(_frame(480, 320),
+                  _snap(world_x=0.0, world_y=300.0, map_platform_id=1),
+                  "ATTACK", _FakeFSM(), (), 20.0, {"target_pid": 2})
+        v2.start()
+        for _ in range(100):
+            if v2.topo_frames >= 1 and v2.frames >= 1:
+                break
+            time.sleep(0.02)
+        check("同一线程创建两个窗口（AUTOSIZE 标题正确）",
+              set(calls["named"]) == {v2.WINDOW_TITLE, TOPO_TITLE}, str(calls["named"]))
+        check("两个窗口都刷新过画面",
+              v2.WINDOW_TITLE in calls["shown"] and TOPO_TITLE in calls["shown"])
+        check("拓扑窗帧数递增（画面真的在更新）", v2.topo_frames >= 1,
+              f"topo_frames={v2.topo_frames}")
+        v2.stop()
+        check("waitKey 每帧只调一次（两窗共用，不翻倍）",
+              calls["wait"] == v2.frames, f"wait={calls['wait']} frames={v2.frames}")
+        check("stop 时两个窗口都被显式销毁",
+              set(calls["destroyed"]) == {v2.WINDOW_TITLE, TOPO_TITLE}, str(calls["destroyed"]))
+    finally:
+        (dov.cv2.namedWindow, dov.cv2.imshow, dov.cv2.waitKey,
+         dov.cv2.destroyWindow, dov.cv2.destroyAllWindows) = orig
+
+
 def main():
     t0 = time.perf_counter()
     group_a()
@@ -501,6 +713,7 @@ def main():
     group_f()
     group_g()
     group_h()
+    group_i()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}（{time.perf_counter() - t0:.1f}s）")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))

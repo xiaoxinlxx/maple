@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-198 / D-147；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-199 / D-148；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
@@ -13,27 +13,41 @@
 停滞第 1 次只"松键短停+轻退"、连续第 2 次才小跳，JUMP 落地后**提前**进 VERIFY（不死等 0.55s），
 VERIFY 在错误平台上站稳 0.28s 就重规划（旧 1.2s），落到目标时按 `landing_x_range` 记落点偏差。
 离线 31 项新单测 + 全套离线套件全绿；**真机跨层跑图验收待做**（命令见 §3 本轮验收）。
+
+**C-199 速览（调试预览拆双窗口）**：`DebugViewer` 不再往右上角叠画中画——主窗只画屏幕空间
+（HUD/屏蔽区/锚点/围栏/怪物框/attack_box，`draw_pip=False` 默认），物理拓扑另开
+`topo [旁观] - q/esc 关闭` 窗：台阶真实线段 + 梯绳（橙/黄绿）+ `#id` + 当前/目标平台高亮 +
+玩家世界坐标 + `PathFSM` 当前动作边 + `scrolled` 视口角标，静态底图只预渲染一次（动态层 0.35ms/帧）。
+两窗同线程刷新、共用一次 `waitKey`、`_find_own_preview_windows()` 批量打 `WS_EX_NOACTIVATE|TOOLWINDOW`
+（`need=2`，60 帧内等第二个窗口）。`graph=None` 时拓扑窗降级为小地图裁剪放大图。
+离线 101 项全绿；**真机双窗验收待做**（命令见 §3「本轮验收（C-199）」）。
 > 读完本文件 + 按第 1 节顺序读文档，你就能在 20 分钟内接手本项目。
 
 ---
 
 ## 0. 最近结论（2026-12-03）
 
-0. **跨层寻路已改"Hop 分段闭环"（C-198 / D-147）**：`PathFSM` 四条边不再盲走——
+0. **调试预览已拆双窗口（C-199 / D-148）**：主窗（`debug [旁观]`）**不再画右上角画中画**，
+   专心做屏幕空间标注；物理拓扑另开 `topo [旁观]` 窗（台阶/梯绳/`#id`/当前与目标平台/
+   玩家世界坐标/`PathFSM` 当前动作边/`scrolled` 视口）。两窗同线程、共用一次 `waitKey`、
+   批量 `WS_EX_NOACTIVATE|TOOLWINDOW`（`need=2`）。**主窗没东西可看 ≠ 坏了**：先确认
+   `--preview` 且 `[debug] 2 个预览窗口已设为不抢焦点` 有打印；拓扑窗空则查 `graph` 是否传进
+   `DebugViewer`。真机双窗验收尚未执行，命令见 §3「本轮验收（C-199）」。
+1. **跨层寻路已改"Hop 分段闭环"（C-198 / D-147）**：`PathFSM` 四条边不再盲走——
    位置寻路 + 切层惩罚（规划）、WALK 平台偏离 0.18s 重规划 + 分级脱困（走位）、
    JUMP 提前 VERIFY + 落错平台 0.28s 快速失败 + `landing_x_range` 落点核对（跳跃）。
    真机跨层跑图验收尚未执行，命令与要盯的日志见 §3「本轮验收（C-198）」；
    若看到 `WALK 偏离原平台` 刷屏，先调大 `path_walk_off_sec` 再查该图 `foot_offset`。
-1. **小地图颜色语义**：**黄色 = 本角色**，**红色 = 其他玩家**，青色 = 传送点图标。
+2. **小地图颜色语义**：**黄色 = 本角色**，**红色 = 其他玩家**，青色 = 传送点图标。
    定位只认黄色（`player_dot.py`）；判平台要把黄点 y **+38px 下移到脚底**。
    详见 `DECISIONS.md` D-094（D-093 已被更正）。
-2. **104040000 的世界坐标已闭环（C-191 / D-139）**：`x_offset=-7.8`、`foot_offset_px=55`，
+3. **104040000 的世界坐标已闭环（C-191 / D-139）**：`x_offset=-7.8`、`foot_offset_px=55`，
    777 样本回归、斜率差 1.2%、残差 P95 12.4px。**D-133 的 `x_offset=-360` 是错的，别再引用**。
    只有新图/新分辨率才会看到"该图未标定"的告警，按 §2.7 三步重标。
-3. **120s 带模型实跑通过（C-192）**：视觉帧 3257 / **定位失败 0**、`[wfence]` **0 条**、
+4. **120s 带模型实跑通过（C-192）**：视觉帧 3257 / **定位失败 0**、`[wfence]` **0 条**、
    无掉层；`[control] tick` 均值 4.6~7.9ms、`>30ms` 4.7~6%。帧率瓶颈是 **YOLO 34.2ms**
    （≈27.5 FPS），`capture` 20.4ms 次之。
-4. **血蓝/经验读数已挂起（D-140）**：测试端（北斗）与实际运行端底部 UI 不同，
+5. **血蓝/经验读数已挂起（D-140）**：测试端（北斗）与实际运行端底部 UI 不同，
    `status_bars` 的固定矩形读出**恒 16% 伪值**，122s 里盲按了 196 次 `1` 键。
    换端后必须重新标定矩形（并加"读数不变自动挂起"护栏）才允许再开 `potions.enabled`。
 5. **上行路线**：`#1 --绳1--> #6 --绳4--> #12 --绳6--> #18 --跳--> #20 --绳8--> #23`，
@@ -465,7 +479,7 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 真机对照探针：`python tools\probe_nametag_motion.py --seconds 30 --hz 20 --save-jpeg 25`。
 
 
-## 2.11 `--preview` 看什么、怎么开（C-193 / D-141）
+## 2.11 `--preview` 看什么、怎么开（C-193 / D-141；C-199 起是**两个窗口**）
 
 ```bat
 :: 边跑边看（旁观窗口，不抢游戏焦点）
@@ -474,13 +488,26 @@ python tools\_elevated_run.py <PID> <HWND> 5 mem-only        # 需管理员，�
 :: 只在没人的时候录一段（不弹窗）
 .venv\Scripts\python.exe tools\run_grind.py --seconds 60 --debug-video logs\dbg.mp4
 
-:: 画中画倍数（默认 2.0；太大会盖住角色活动区）
+::
+:: 画中画倍数（只影响 draw_pip=True 的老路径；默认已关）
 ... --preview --debug-minimap-scale 1.6
 ```
 
-窗口标题是 `debug [旁观] - q/esc 关闭`，启动 1~2 帧内会把 `WS_EX_NOACTIVATE` 打上去，
-日志会打印 `[debug] 预览窗口已设为不抢焦点` —— **如果没这行，说明这时序没生效**，
+**C-199 起是两个窗口**（同线程刷新、共用一次 `cv2.waitKey(1)`）：
+
+| 标题 | 画什么 | 什么时候看 |
+| :--- | :--- | :--- |
+| `debug [旁观] - q/esc 关闭` | 屏幕空间：HUD、屏蔽区虚线、锚点、`bounds`/`fence`/`patrol`、怪物框、`attack_box`、`anchor→target` 连线 | 核对**判定框位置**是否贴合画面（右上角现在完全空出来了，正好看怪物框/屏蔽区上沿） |
+| `topo [旁观] - q/esc 关闭` | 物理拓扑：台阶真实线段、梯（橙）/绳（黄绿）、`#id`、当前平台（黄）/目标平台（品红）、玩家世界坐标（白十字+圆点）、`PathFSM` 当前动作边（`T`/`L` + 动作名）、`scrolled` 视口角标、底部三行状态 | 核对**世界坐标/平台判定/寻路边**是否正确；`wx/wy` 黄点与台阶是否对齐 |
+
+两个窗口都会在启动 1~3s 内批量打上 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`，日志打印
+`[debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）` —— **如果没这行，说明时序没生效**
+（第二个窗晚一两帧才映射出来，见 `_make_nonfocus(need=2)` 的 60 帧重试）。
 跑之前先确认游戏窗口仍是前台（Interception 前台发键依赖焦点）。
+
+画面左上角是 HUD，右上角**不再有小地图**。要看小地图就传 `DebugViewer(draw_pip=True)`
+（`tools/run_grind.py` 没开这个开关）；拓扑窗的职责已经覆盖"看清拓扑"，画中画只留作
+`graph` 缺失时的临时手段。
 
 ### 预览窗口的尺寸与字号（C-194 / D-142）
 
@@ -529,8 +556,12 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 | :--- | :--- | :--- |
 | 左上 HUD | `state / fps`、`platform`、`world + locate_ok`、`hp/mp`、`minimap: <mode> score=… matched=… kf=…`、`anchor: <source> <score>`、`PATH`、`keys` | 一眼判断链路是否降级：`score` 掉到 0.6、`matched=0`、`kf=extrap` 三个都是坏信号 |
 | 锚点旁 | `nametag_fast 0.96`（≥0.70 黄）／`hat 0.62`（<0.70 橙） | 橙色说明在使用帽子兜底或贴边兜底，不是正常铭牌 |
-| 右上画中画 | 小地图 `inner` 放大 2x，黄点十字+圆 + `dot nx/ny`；底部 `mode s=… off=(…) wx=…` | 黄点是否贴着边框（角色到边界）、`off` 是否在跳（偏移缓存抖动） |
-| 画中画右下（仅 `scrolled`） | canvas 全图缩略 + 橙色视口框 | 超高地图（魔法密林 140×320）看视口是否跟着纵向滚动走 |
+| 拓扑窗主体 | 绿色台阶线段（真实坡度）、橙色梯 / 黄绿绳 + `L#`/`R#`、中点 `#id` | 平台被合并/拆错、梯绳上下端连错，一眼可见 |
+| 拓扑窗高亮 | 当前平台**黄**、目标平台**品红**、玩家**白十字+圆点**（旁边写 `wx,wy`） | 黄点不在黄线上的平台 = 平台判定/`foot_offset` 有问题 |
+| 拓扑窗动作边 | 橙黄虚线箭头 `T`(trigger_x) → `L`(landing_x)，中点写 `JUMP_RIGHT` 等 | 判断"这条边是不是往反方向跳"、"落点是否在目标平台内" |
+| 拓扑窗右上（仅 `scrolled`） | canvas 缩略 + 青色 `view` 视口框 | 超高地图（魔法密林 140×320）看视口是否跟着纵向滚动走 |
+| 拓扑窗底部 | `mode/score/kf/deg`、`wx/wy/plat/target`、`PATH <state> <action> #a->#b T=… L=…` | 定位降级、世界坐标是否跳、`PathFSM` 卡在哪个动作 |
+| 老画中画（`draw_pip=True`） | 小地图放大 + 黄点 + `dot nx/ny` + 视口框 | 只在没传 `graph` 时用；拓扑窗已覆盖它的大部分信息 |
 | 全屏 | 灰色 `bounds` 竖线、品红 `fence_lo`/`fence_hi`、绿色 `patrol`、绿框 `attack_box`、青色 `锚点→目标` 连线 | 走位是否被围栏卡住、巡逻目标是否在安全带内 |
 | 虚线框 | `P` 青 = 只屏蔽人物，`M` 橙红 = 只屏蔽怪物，`P M` 紫 = 都屏蔽 | 换分辨率后看屏蔽区有没有挪错位置 |
 
@@ -539,9 +570,18 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 无 viewer **135 帧** / 带 `--debug-video` **133 帧（-1.5%）**；
 绘制本身 1366×768 中位 **4.5ms**（在独立 18FPS 线程里，不占视觉/控制线程）。
 
-**排查"画中画不出现"**：先看 HUD 有没有 `minimap:` 行。没有就是
-`Snapshot.minimap is None` —— 说明 5Hz 定位分支没走到（`find_player_dot` 没找到点、
-或 `inner_box` 判定失败），与叠加层无关。
+**排查"拓扑窗空/不出现"**：
+
+| 现象 | 先查什么 |
+| :--- | :--- |
+| 根本没有 `topo` 窗 | `DebugViewer(topo=True)`（默认）且 `preview=True`；`stop()` 日志应有 `topo_frames>0` |
+| 窗在但只有一行 `no PlatformGraph` | `DebugViewer(graph=...)` 没传（`tools/run_grind.py` 已传 `graph=graph`） |
+| 窗在但台阶很少 / 位置错 | 该图 `maps_offline.json` 缺 `foothold` → 用 `tools/whereami.py` 对照 `#id` |
+| 玩家点不画 | `snap.world_x/world_y` 为 None（`locate_ok=False`）或落在 `world_bounds` 外 |
+| 底部 `mode=- score=0.00` | `Snapshot.minimap is None`：5Hz 定位分支没走到（`find_player_dot` 没找到点 / `inner_box` 判定失败），与叠加层无关 |
+
+**排查"主窗右上角没有小地图了"**：这是 C-199 的**预期行为**（`draw_pip` 默认 False）。
+需要时用 `DebugViewer(draw_pip=True)` 或 `extra={"draw_pip": True}` 显式打开。
 
 ## 3. 接手后的第一步
 
@@ -579,6 +619,34 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
   确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
+### 本轮验收（C-199 / D-148）：双窗口 —— 不抢焦点 + 拓扑对齐 + 不拖帧
+
+**先跑离线（不需要游戏，2 秒）**：
+```text
+.venv\Scripts\python.exe tools\test_debug_overlay.py   # 101 项：组 I 覆盖双窗/拓扑/降级/不抢焦点时序
+```
+
+**真机（游戏窗口可见，约 30 秒）**：
+```text
+# 1) 双窗同开：主窗看屏幕空间，topo 窗看拓扑
+.venv\Scripts\python.exe tools\run_grind.py --preview --dry-run --seconds 20
+# 2) 只录主窗（确认录像里没有 topo 窗、也没有右上角画中画）
+.venv\Scripts\python.exe tools\run_grind.py --debug-video logs\dbg_dual.mp4 --seconds 20
+```
+
+**要盯的日志与画面**：
+- `[debug] 拓扑底图预渲染 520xNNN（23 平台 / 8 梯绳，X.Xms）`：只应出现 **1 次**（换图/换 `graph` 才会再出现）。
+  每帧重印 → `_topo_canvas()` 的失效键没命中。
+- `[debug] 预览窗口 WxH ... + 拓扑窗 520xNNN`：两个窗都建出来了。
+- `[debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）`：**这条必须出现**；
+  只有 1 个 → 第二个窗没被枚举到（看是否有别的可见窗抢了 hint 匹配）。
+- `[debug] 可视化线程结束 frames=… topo_frames=…`：`topo_frames` 应与 `frames` 同量级（差 1~2 帧正常）。
+- 画面：主窗右上角**无画中画**，`attack_box`/怪物框/屏蔽区上沿完整；topo 窗里白十字压在当前平台（黄）线上，
+  浅色 `#id` 与游戏里 `whereami` 报的平台一致；`PATH ... T=`/`L=` 与箭头落点对得上。
+- 焦点：运行中鼠标点一下 topo 窗，游戏**不应**失去前台（`[control]` 仍在发键、角色仍在动）；
+  Alt+Tab 列表里**不应**出现这两个窗（`WS_EX_TOOLWINDOW`）。
+- 帧率：`--preview` 与不带预览各跑 20s，视觉 FPS 差应 < 3%（拓扑绘制在独立线程，实测 0.35ms/帧）。
 
 ### 本轮验收（C-198 / D-147）：跨层跑图 —— 位置寻路 + 落点核对是否真的闭环
 

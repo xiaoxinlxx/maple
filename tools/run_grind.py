@@ -120,7 +120,8 @@ def main():
     ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
     ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
     ap.add_argument("--debug-minimap-scale", type=float, default=2.0,
-                    help="预览里小地图画中画的放大倍数（默认 2.0；太大会盖住半个屏幕）")
+                    help="老画中画放大倍数（默认 2.0）。C-199 起画中画默认关闭，"
+                         "只有 DebugViewer(draw_pip=True) 时才生效；拓扑看独立的 topo 窗")
     ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
                     help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
@@ -397,11 +398,13 @@ def main():
                                  _t.strftime("debug_%Y%m%d_%H%M%S.mp4"))
         elif vpath and not vpath.endswith(".mp4"):
             vpath = vpath + ".mp4"
+        # C-199：主界面窗 + 独立小地图/拓扑窗（graph 决定拓扑窗画台阶/绳梯还是退化小地图）
         _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
                               scale=float(args.debug_scale), log=log,
                               exclusion_regions=cfg.get("recognition_exclusion_regions"),
                               regions_base_size=cfg.get("recognition_exclusion_base_size"),
-                              minimap_scale=float(args.debug_minimap_scale))
+                              minimap_scale=float(args.debug_minimap_scale),
+                              graph=graph)
         _viewer.start()
 
     vision.start()
