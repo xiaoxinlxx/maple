@@ -1,0 +1,797 @@
+[08:53:15] [按键] 攻击=w 跳跃=space
+[08:53:15] [窗口] hwnd=394798 客户区=1366x768
+[08:53:17] 小地图标题: ['金银岛', '射手训练场！']
+[08:53:17] [地图] 104040000
+[08:53:18] [拓扑] 平台=23 梯绳=8
+[08:53:18] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[08:53:18] [输入] driver=interception mode=interception dry_run=False
+[08:53:18] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[08:53:18] [state] WAIT 快照过期/无黄点
+[08:53:18] [state] PATROL dir=right
+[08:53:18] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[08:53:18] [state] ATTACK 蘑菇仔 dx=-96
+[08:53:19] [recover] 巡逻平台锁定 = #1
+[08:53:19] [state] WAIT 快照过期/无黄点
+[08:53:21] [state] ATTACK 蓝蜗牛 dx=14
+[08:53:22] [state] WAIT 快照过期/无黄点
+[08:53:23] [state] ATTACK 蓝蜗牛 dx=88
+[08:53:23] [state] APPROACH dx=390
+[08:53:25] [state] WAIT 快照过期/无黄点
+[08:53:25] [state] APPROACH dx=322
+[08:53:25] [state] ATTACK 蓝蜗牛 dx=206
+[08:53:27] [state] WAIT 快照过期/无黄点
+[08:53:28] [state] ATTACK 猪猪 dx=220
+[08:53:29] [state] WAIT 快照过期/无黄点
+[08:53:30] [state] ATTACK 蓝蜗牛 dx=-46
+[08:53:32] [state] WAIT 快照过期/无黄点
+[08:53:32] [state] ATTACK 蓝蜗牛 dx=-208
+[08:53:34] [state] APPROACH dx=-238
+[08:53:34] [state] WAIT 快照过期/无黄点
+[08:53:35] [state] APPROACH dx=-238
+[08:53:35] [state] ATTACK 红蜗牛 dx=-171
+[08:53:37] [state] WAIT 快照过期/无黄点
+[08:53:37] [state] ATTACK 红蜗牛 dx=-164
+[08:53:37] [state] APPROACH dx=250
+[08:53:38] [state] ATTACK 蓝蜗牛 dx=158
+[08:53:39] [state] WAIT 快照过期/无黄点
+[08:53:39] [state] ATTACK 蓝蜗牛 dx=170
+[08:53:40] [state] APPROACH dx=412
+[08:53:41] [state] WAIT 快照过期/无黄点
+[08:53:42] [state] APPROACH dx=74
+[08:53:42] [state] ATTACK 蓝蜗牛 dx=106
+[08:53:44] [state] WAIT 快照过期/无黄点
+[08:53:44] [state] ATTACK 蓝蜗牛 dx=-26
+[08:53:46] [state] WAIT 快照过期/无黄点
+[08:53:46] [state] ATTACK 蓝蜗牛 dx=-26
+[08:53:48] [state] WAIT 快照过期/无黄点
+[08:53:48] [state] ATTACK 蓝蜗牛 dx=-27
+[08:53:50] [state] WAIT 快照过期/无黄点
+[08:53:51] [state] ATTACK 蓝蜗牛 dx=17
+[08:53:53] [state] WAIT 快照过期/无黄点
+[08:53:53] [state] ATTACK 蓝蜗牛 dx=-26
+[08:53:55] [state] WAIT 快照过期/无黄点
+[08:53:55] [state] ATTACK 蓝蜗牛 dx=-112
+[08:53:56] [state] APPROACH dx=114
+[08:53:56] [state] ATTACK 蓝蜗牛 dx=-162
+[08:53:57] [state] APPROACH dx=279
+[08:53:57] [stuck] 1.2s 内黄点只移动 0.0034，处理 #1
+[08:53:57] [stuck] 尝试下移（脱绳/落到下层）
+[08:53:57] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:53:58] [state] ATTACK 蓝蜗牛 dx=-163
+[08:53:58] [state] APPROACH dx=-238
+[08:53:59] [state] WAIT 快照过期/无黄点
+[08:54:00] [state] ATTACK 蓝蜗牛 dx=-122
+[08:54:00] [state] APPROACH dx=-74
+[08:54:01] [state] WAIT 快照过期/无黄点
+[08:54:02] [state] APPROACH dx=-38
+[08:54:02] [state] ATTACK 红蜗牛 dx=-169
+[08:54:03] [state] APPROACH dx=48
+[08:54:03] [state] ATTACK 蓝蜗牛 dx=-74
+[08:54:04] [state] WAIT 快照过期/无黄点
+[08:54:04] [state] ATTACK 蓝蜗牛 dx=64
+[08:54:06] [state] WAIT 快照过期/无黄点
+[08:54:06] [state] ATTACK 红蜗牛 dx=-134
+[08:54:07] [state] APPROACH dx=48
+[08:54:08] [state] ATTACK 红蜗牛 dx=82
+[08:54:08] [state] WAIT 快照过期/无黄点
+[08:54:09] [state] ATTACK 红蜗牛 dx=100
+[08:54:09] [state] APPROACH dx=-10
+[08:54:10] [state] POSITION 走向 613（当前 439）
+[08:54:11] [state] WAIT 快照过期/无黄点
+[08:54:11] [state] POSITION 走向 613（当前 483）
+[08:54:11] [state] ATTACK 蓝蜗牛 dx=-44
+[08:54:13] [state] WAIT 快照过期/无黄点
+[08:54:13] [state] ATTACK 蓝蜗牛 dx=68
+[08:54:15] [state] APPROACH dx=80
+[08:54:15] [state] WAIT 快照过期/无黄点
+[08:54:15] [state] APPROACH dx=80
+[08:54:16] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:54:16] [stuck] 尝试下移（脱绳/落到下层）
+[08:54:16] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:54:16] [state] ATTACK 蓝蜗牛 dx=-32
+[08:54:17] [state] WAIT 快照过期/无黄点
+[08:54:18] [state] ATTACK 蓝蜗牛 dx=-69
+[08:54:18] [state] APPROACH dx=-220
+[08:54:19] [state] ATTACK 蓝蜗牛 dx=-170
+[08:54:19] [state] APPROACH dx=-234
+[08:54:20] [state] WAIT 快照过期/无黄点
+[08:54:20] [state] ATTACK 红蜗牛 dx=-218
+[08:54:21] [state] APPROACH dx=90
+[08:54:22] [state] WAIT 快照过期/无黄点
+[08:54:22] [state] APPROACH dx=72
+[08:54:23] [state] ATTACK 蓝蜗牛 dx=-36
+[08:54:23] [state] APPROACH dx=44
+[08:54:24] [state] WAIT 快照过期/无黄点
+[08:54:25] [state] APPROACH dx=24
+[08:54:25] [state] ATTACK 红蜗牛 dx=-58
+[08:54:26] [state] WAIT 快照过期/无黄点
+[08:54:27] [state] ATTACK 蓝蜗牛 dx=-103
+[08:54:29] [state] WAIT 快照过期/无黄点
+[08:54:29] [state] ATTACK 红蜗牛 dx=-24
+[08:54:31] [state] WAIT 快照过期/无黄点
+[08:54:32] [state] ATTACK 红蜗牛 dx=-28
+[08:54:33] [state] WAIT 快照过期/无黄点
+[08:54:34] [state] ATTACK 蓝蜗牛 dx=-104
+[08:54:36] [state] WAIT 快照过期/无黄点
+[08:54:36] [state] ATTACK 红蜗牛 dx=-30
+[08:54:38] [state] WAIT 快照过期/无黄点
+[08:54:39] [state] ATTACK 红蜗牛 dx=1
+[08:54:40] [state] WAIT 快照过期/无黄点
+[08:54:41] [state] ATTACK 红蜗牛 dx=-73
+[08:54:41] [state] APPROACH dx=-336
+[08:54:42] [state] ATTACK 蘑菇仔 dx=-8
+[08:54:43] [state] WAIT 快照过期/无黄点
+[08:54:43] [state] ATTACK 蘑菇仔 dx=34
+[08:54:45] [state] WAIT 快照过期/无黄点
+[08:54:46] [state] ATTACK 红蜗牛 dx=69
+[08:54:48] [state] WAIT 快照过期/无黄点
+[08:54:48] [state] ATTACK 红蜗牛 dx=210
+[08:54:50] [state] WAIT 快照过期/无黄点
+[08:54:50] [state] ATTACK 红蜗牛 dx=-119
+[08:54:51] [state] APPROACH dx=224
+[08:54:52] [state] ATTACK 红蜗牛 dx=182
+[08:54:52] [state] WAIT 快照过期/无黄点
+[08:54:53] [state] ATTACK 红蜗牛 dx=135
+[08:54:53] [state] APPROACH dx=232
+[08:54:53] [state] ATTACK 蘑菇仔 dx=214
+[08:54:55] [state] WAIT 快照过期/无黄点
+[08:54:55] [state] ATTACK 红蜗牛 dx=155
+[08:54:55] [state] APPROACH dx=-36
+[08:54:55] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:54:56] [stuck] 尝试下移（脱绳/落到下层）
+[08:54:56] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:54:56] [state] ATTACK 红蜗牛 dx=62
+[08:54:57] [state] WAIT 快照过期/无黄点
+[08:54:57] [state] ATTACK 红蜗牛 dx=82
+[08:54:58] [state] APPROACH dx=-218
+[08:54:59] [state] WAIT 快照过期/无黄点
+[08:55:00] [state] APPROACH dx=44
+[08:55:00] [state] ATTACK 红蜗牛 dx=-88
+[08:55:00] [state] APPROACH dx=-248
+[08:55:01] [state] ATTACK 红蜗牛 dx=-56
+[08:55:01] [state] WAIT 快照过期/无黄点
+[08:55:02] [state] ATTACK 猪猪 dx=-64
+[08:55:02] [state] APPROACH dx=132
+[08:55:02] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:55:03] [stuck] 尝试下移（脱绳/落到下层）
+[08:55:03] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:55:03] [state] ATTACK 红蜗牛 dx=-211
+[08:55:04] [state] WAIT 快照过期/无黄点
+[08:55:04] [state] APPROACH dx=55
+[08:55:05] [state] ATTACK 蓝蜗牛 dx=-190
+[08:55:06] [state] WAIT 快照过期/无黄点
+[08:55:06] [state] ATTACK 蓝蜗牛 dx=-126
+[08:55:08] [state] WAIT 快照过期/无黄点
+[08:55:09] [state] ATTACK 蓝蜗牛 dx=208
+[08:55:09] [state] APPROACH dx=-104
+[08:55:10] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:55:11] [stuck] 尝试下移（脱绳/落到下层）
+[08:55:11] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:55:11] [state] ATTACK 红蜗牛 dx=-212
+[08:55:11] [state] APPROACH dx=-250
+[08:55:13] [state] WAIT 快照过期/无黄点
+[08:55:13] [state] APPROACH dx=110
+[08:55:13] [state] ATTACK 红蜗牛 dx=-0
+[08:55:15] [state] WAIT 快照过期/无黄点
+[08:55:15] [state] ATTACK 红蜗牛 dx=-74
+[08:55:17] [state] WAIT 快照过期/无黄点
+[08:55:18] [state] ATTACK 红蜗牛 dx=-74
+[08:55:19] [state] WAIT 快照过期/无黄点
+[08:55:20] [state] ATTACK 红蜗牛 dx=-60
+[08:55:22] [state] WAIT 快照过期/无黄点
+[08:55:22] [state] ATTACK 红蜗牛 dx=-118
+[08:55:23] [state] APPROACH dx=277
+[08:55:24] [state] WAIT 快照过期/无黄点
+[08:55:25] [state] ATTACK 红蜗牛 dx=204
+[08:55:25] [state] APPROACH dx=-334
+[08:55:26] [state] ATTACK 猪猪 dx=148
+[08:55:27] [state] WAIT 快照过期/无黄点
+[08:55:27] [state] APPROACH dx=243
+[08:55:28] [state] ATTACK 红蜗牛 dx=-168
+[08:55:29] [state] WAIT 快照过期/无黄点
+[08:55:29] [state] ATTACK 蓝蜗牛 dx=-219
+[08:55:30] [state] APPROACH dx=227
+[08:55:31] [state] ATTACK 蓝蜗牛 dx=190
+[08:55:31] [state] WAIT 快照过期/无黄点
+[08:55:32] [state] ATTACK 蓝蜗牛 dx=156
+[08:55:33] [state] APPROACH dx=-539
+[08:55:33] [state] ATTACK 蘑菇仔 dx=138
+[08:55:34] [state] WAIT 快照过期/无黄点
+[08:55:34] [state] ATTACK 蘑菇仔 dx=182
+[08:55:36] [state] WAIT 快照过期/无黄点
+[08:55:37] [state] ATTACK 蘑菇仔 dx=128
+[08:55:38] [state] WAIT 快照过期/无黄点
+[08:55:39] [state] ATTACK 蓝蜗牛 dx=-78
+[08:55:41] [state] WAIT 快照过期/无黄点
+[08:55:41] [state] ATTACK 蓝蜗牛 dx=-32
+[08:55:43] [state] WAIT 快照过期/无黄点
+[08:55:44] [state] ATTACK 蓝蜗牛 dx=-32
+[08:55:45] [state] WAIT 快照过期/无黄点
+[08:55:46] [state] ATTACK 蓝蜗牛 dx=-26
+[08:55:46] [state] APPROACH dx=-285
+[08:55:47] [state] ATTACK 蓝蜗牛 dx=128
+[08:55:48] [state] WAIT 快照过期/无黄点
+[08:55:48] [state] ATTACK 蓝蜗牛 dx=34
+[08:55:48] [state] APPROACH dx=-10
+[08:55:49] [state] ATTACK 红蜗牛 dx=50
+[08:55:50] [state] WAIT 快照过期/无黄点
+[08:55:50] [state] ATTACK 蓝蜗牛 dx=101
+[08:55:52] [state] WAIT 快照过期/无黄点
+[08:55:53] [state] ATTACK 蘑菇仔 dx=152
+[08:55:54] [state] APPROACH dx=-248
+[08:55:54] [state] WAIT 快照过期/无黄点
+[08:55:55] [state] APPROACH dx=-248
+[08:55:56] [state] ATTACK 蓝蜗牛 dx=-183
+[08:55:57] [state] WAIT 快照过期/无黄点
+[08:55:57] [state] ATTACK 红蜗牛 dx=-53
+[08:55:57] [state] APPROACH dx=-248
+[08:55:58] [state] ATTACK 红蜗牛 dx=-58
+[08:55:58] [state] APPROACH dx=-225
+[08:55:59] [state] WAIT 快照过期/无黄点
+[08:55:59] [state] ATTACK 红蜗牛 dx=-215
+[08:56:00] [state] APPROACH dx=-239
+[08:56:00] [state] ATTACK 红蜗牛 dx=-216
+[08:56:01] [state] APPROACH dx=374
+[08:56:01] [state] WAIT 快照过期/无黄点
+[08:56:02] [state] APPROACH dx=324
+[08:56:02] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:56:02] [stuck] 尝试下移（脱绳/落到下层）
+[08:56:02] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:56:03] [state] ATTACK 红蜗牛 dx=16
+[08:56:03] [state] WAIT 快照过期/无黄点
+[08:56:04] [state] ATTACK 红蜗牛 dx=-102
+[08:56:05] [state] APPROACH dx=-232
+[08:56:06] [state] WAIT 快照过期/无黄点
+[08:56:06] [state] APPROACH dx=-232
+[08:56:07] [state] ATTACK 红蜗牛 dx=-187
+[08:56:08] [state] WAIT 快照过期/无黄点
+[08:56:08] [state] ATTACK 红蜗牛 dx=-194
+[08:56:09] [state] APPROACH dx=-372
+[08:56:09] [state] ATTACK 红蜗牛 dx=-52
+[08:56:09] [state] APPROACH dx=-402
+[08:56:10] [state] WAIT 快照过期/无黄点
+[08:56:11] [state] ATTACK 蓝蜗牛 dx=-160
+[08:56:11] [state] APPROACH dx=-294
+[08:56:12] [state] ATTACK 蓝蜗牛 dx=-77
+[08:56:13] [state] WAIT 快照过期/无黄点
+[08:56:13] [state] ATTACK 蓝蜗牛 dx=-40
+[08:56:14] [state] APPROACH dx=393
+[08:56:14] [state] ATTACK 猪猪 dx=-50
+[08:56:15] [state] WAIT 快照过期/无黄点
+[08:56:15] [state] ATTACK 猪猪 dx=-144
+[08:56:15] [state] APPROACH dx=314
+[08:56:17] [state] WAIT 快照过期/无黄点
+[08:56:18] [state] ATTACK 蓝蜗牛 dx=-82
+[08:56:19] [state] WAIT 快照过期/无黄点
+[08:56:20] [state] ATTACK 红蜗牛 dx=-146
+[08:56:22] [state] WAIT 快照过期/无黄点
+[08:56:22] [state] ATTACK 红蜗牛 dx=-154
+[08:56:24] [state] WAIT 快照过期/无黄点
+[08:56:24] [state] ATTACK 红蜗牛 dx=-22
+[08:56:25] [state] APPROACH dx=-296
+[08:56:26] [state] WAIT 快照过期/无黄点
+[08:56:27] [state] APPROACH dx=250
+[08:56:28] [state] WAIT 快照过期/无黄点
+[08:56:29] [state] APPROACH dx=-256
+[08:56:30] [state] ATTACK 蓝蜗牛 dx=-206
+[08:56:31] [state] WAIT 快照过期/无黄点
+[08:56:31] [state] ATTACK 红蜗牛 dx=-8
+[08:56:33] [state] WAIT 快照过期/无黄点
+[08:56:33] [state] ATTACK 蓝蜗牛 dx=-122
+[08:56:35] [state] WAIT 快照过期/无黄点
+[08:56:36] [state] ATTACK 猪猪 dx=139
+[08:56:36] [state] APPROACH dx=394
+[08:56:38] [state] WAIT 快照过期/无黄点
+[08:56:38] [state] APPROACH dx=-333
+[08:56:38] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:56:38] [stuck] 尝试下移（脱绳/落到下层）
+[08:56:39] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:56:39] [state] ATTACK 蓝蜗牛 dx=-72
+[08:56:40] [state] WAIT 快照过期/无黄点
+[08:56:40] [state] ATTACK 红蜗牛 dx=122
+[08:56:42] [state] WAIT 快照过期/无黄点
+[08:56:43] [state] ATTACK 红蜗牛 dx=164
+[08:56:44] [state] WAIT 快照过期/无黄点
+[08:56:45] [state] ATTACK 红蜗牛 dx=144
+[08:56:47] [state] WAIT 快照过期/无黄点
+[08:56:47] [state] ATTACK 红蜗牛 dx=142
+[08:56:49] [state] WAIT 快照过期/无黄点
+[08:56:49] [state] ATTACK 蓝蜗牛 dx=106
+[08:56:51] [state] WAIT 快照过期/无黄点
+[08:56:52] [state] ATTACK 蓝蜗牛 dx=94
+[08:56:52] [potion] MP 30% -> 按 2
+[08:56:53] [state] WAIT 快照过期/无黄点
+[08:56:54] [state] ATTACK 猪猪 dx=-44
+[08:56:56] [state] WAIT 快照过期/无黄点
+[08:56:56] [state] ATTACK 红蜗牛 dx=142
+[08:56:56] [state] APPROACH dx=229
+[08:56:58] [state] WAIT 快照过期/无黄点
+[08:56:58] [state] ATTACK 红蜗牛 dx=191
+[08:57:00] [state] WAIT 快照过期/无黄点
+[08:57:01] [state] ATTACK 蓝蜗牛 dx=166
+[08:57:02] [state] WAIT 快照过期/无黄点
+[08:57:03] [state] ATTACK 蓝蜗牛 dx=129
+[08:57:04] [state] APPROACH dx=276
+[08:57:05] [state] WAIT 快照过期/无黄点
+[08:57:05] [state] ATTACK 蓝蜗牛 dx=202
+[08:57:07] [state] WAIT 快照过期/无黄点
+[08:57:08] [state] ATTACK 蘑菇仔 dx=36
+[08:57:10] [state] WAIT 快照过期/无黄点
+[08:57:10] [state] ATTACK 蘑菇仔 dx=74
+[08:57:10] [potion] MP 30% -> 按 2
+[08:57:12] [state] WAIT 快照过期/无黄点
+[08:57:12] [state] ATTACK 蘑菇仔 dx=-62
+[08:57:14] [state] WAIT 快照过期/无黄点
+[08:57:15] [state] ATTACK 红蜗牛 dx=96
+[08:57:16] [state] APPROACH dx=232
+[08:57:16] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:57:17] [stuck] 尝试下移（脱绳/落到下层）
+[08:57:17] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:57:17] [state] WAIT 快照过期/无黄点
+[08:57:17] [state] ATTACK 红蜗牛 dx=189
+[08:57:17] [state] APPROACH dx=247
+[08:57:17] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[08:57:18] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[08:57:18] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:57:19] [state] WAIT 快照过期/无黄点
+[08:57:20] [state] ATTACK 红蜗牛 dx=174
+[08:57:21] [state] WAIT 快照过期/无黄点
+[08:57:22] [state] ATTACK 蓝蜗牛 dx=-106
+[08:57:22] [potion] MP 30% -> 按 2
+[08:57:24] [state] WAIT 快照过期/无黄点
+[08:57:24] [state] ATTACK 蓝蜗牛 dx=-121
+[08:57:26] [state] WAIT 快照过期/无黄点
+[08:57:27] [state] ATTACK 红蜗牛 dx=204
+[08:57:29] [state] WAIT 快照过期/无黄点
+[08:57:29] [state] ATTACK 蘑菇仔 dx=32
+[08:57:31] [state] WAIT 快照过期/无黄点
+[08:57:31] [state] ATTACK 红蜗牛 dx=94
+[08:57:33] [state] WAIT 快照过期/无黄点
+[08:57:34] [state] APPROACH dx=333
+[08:57:34] [state] ATTACK 红蜗牛 dx=186
+[08:57:35] [state] APPROACH dx=317
+[08:57:36] [state] WAIT 快照过期/无黄点
+[08:57:36] [state] APPROACH dx=-312
+[08:57:37] [state] ATTACK 蓝蜗牛 dx=127
+[08:57:38] [state] WAIT 快照过期/无黄点
+[08:57:39] [state] ATTACK 红蜗牛 dx=92
+[08:57:39] [state] APPROACH dx=-276
+[08:57:39] [state] ATTACK 红蜗牛 dx=135
+[08:57:40] [state] APPROACH dx=239
+[08:57:40] [potion] MP 30% -> 按 2
+[08:57:40] [state] WAIT 快照过期/无黄点
+[08:57:41] [potion] MP 30% -> 按 2
+[08:57:41] [state] ATTACK 蘑菇仔 dx=6
+[08:57:43] [state] WAIT 快照过期/无黄点
+[08:57:43] [state] ATTACK 蓝蜗牛 dx=-94
+[08:57:45] [state] WAIT 快照过期/无黄点
+[08:57:45] [state] ATTACK 蓝蜗牛 dx=-190
+[08:57:47] [state] WAIT 快照过期/无黄点
+[08:57:48] [state] ATTACK 蓝蜗牛 dx=-190
+[08:57:50] [state] WAIT 快照过期/无黄点
+[08:57:50] [state] ATTACK 蓝蜗牛 dx=-130
+[08:57:52] [state] WAIT 快照过期/无黄点
+[08:57:52] [state] ATTACK 蓝蜗牛 dx=-58
+[08:57:54] [state] WAIT 快照过期/无黄点
+[08:57:55] [state] ATTACK 蓝蜗牛 dx=-62
+[08:57:56] [state] WAIT 快照过期/无黄点
+[08:57:57] [state] ATTACK 蘑菇仔 dx=-17
+[08:57:59] [state] WAIT 快照过期/无黄点
+[08:57:59] [state] ATTACK 猪猪 dx=-12
+[08:58:00] [state] APPROACH dx=58
+[08:58:01] [state] WAIT 快照过期/无黄点
+[08:58:02] [state] APPROACH dx=308
+[08:58:03] [state] ATTACK 红蜗牛 dx=-84
+[08:58:03] [state] WAIT 快照过期/无黄点
+[08:58:04] [state] ATTACK 红蜗牛 dx=-38
+[08:58:06] [state] WAIT 快照过期/无黄点
+[08:58:06] [state] ATTACK 蘑菇仔 dx=-20
+[08:58:06] [state] APPROACH dx=-300
+[08:58:07] [state] ATTACK 蘑菇仔 dx=28
+[08:58:07] [state] APPROACH dx=-272
+[08:58:08] [state] WAIT 快照过期/无黄点
+[08:58:08] [state] ATTACK 蘑菇仔 dx=83
+[08:58:09] [potion] HP 61% -> 按 1
+[08:58:10] [state] WAIT 快照过期/无黄点
+[08:58:11] [state] ATTACK 红蜗牛 dx=26
+[08:58:13] [state] WAIT 快照过期/无黄点
+[08:58:13] [state] ATTACK 红蜗牛 dx=-112
+[08:58:13] [potion] MP 30% -> 按 2
+[08:58:15] [state] WAIT 快照过期/无黄点
+[08:58:15] [state] ATTACK 蓝蜗牛 dx=-94
+[08:58:17] [state] WAIT 快照过期/无黄点
+[08:58:18] [state] ATTACK 蓝蜗牛 dx=-96
+[08:58:20] [state] WAIT 快照过期/无黄点
+[08:58:20] [state] ATTACK 猪猪 dx=2
+[08:58:22] [state] WAIT 快照过期/无黄点
+[08:58:22] [state] ATTACK 红蜗牛 dx=53
+[08:58:24] [state] WAIT 快照过期/无黄点
+[08:58:25] [state] ATTACK 红蜗牛 dx=64
+[08:58:27] [state] WAIT 快照过期/无黄点
+[08:58:27] [state] ATTACK 红蜗牛 dx=-82
+[08:58:29] [state] WAIT 快照过期/无黄点
+[08:58:29] [state] ATTACK 红蜗牛 dx=-184
+[08:58:29] [potion] MP 30% -> 按 2
+[08:58:31] [state] WAIT 快照过期/无黄点
+[08:58:32] [state] ATTACK 蓝蜗牛 dx=87
+[08:58:33] [state] WAIT 快照过期/无黄点
+[08:58:34] [state] ATTACK 蓝蜗牛 dx=217
+[08:58:36] [state] WAIT 快照过期/无黄点
+[08:58:36] [state] ATTACK 蘑菇仔 dx=164
+[08:58:38] [state] WAIT 快照过期/无黄点
+[08:58:38] [state] ATTACK 蓝蜗牛 dx=142
+[08:58:40] [state] WAIT 快照过期/无黄点
+[08:58:41] [state] ATTACK 蓝蜗牛 dx=111
+[08:58:41] [potion] MP 30% -> 按 2
+[08:58:42] [state] WAIT 快照过期/无黄点
+[08:58:43] [state] ATTACK 蓝蜗牛 dx=160
+[08:58:45] [state] WAIT 快照过期/无黄点
+[08:58:45] [state] ATTACK 蓝蜗牛 dx=69
+[08:58:47] [state] WAIT 快照过期/无黄点
+[08:58:47] [state] ATTACK 蓝蜗牛 dx=41
+[08:58:49] [state] WAIT 快照过期/无黄点
+[08:58:50] [state] ATTACK 蓝蜗牛 dx=54
+[08:58:52] [state] WAIT 快照过期/无黄点
+[08:58:52] [state] ATTACK 蓝蜗牛 dx=83
+[08:58:52] [potion] MP 30% -> 按 2
+[08:58:54] [state] WAIT 快照过期/无黄点
+[08:58:54] [state] ATTACK 蓝蜗牛 dx=116
+[08:58:56] [state] WAIT 快照过期/无黄点
+[08:58:57] [state] ATTACK 蓝蜗牛 dx=10
+[08:58:58] [state] APPROACH dx=534
+[08:58:58] [state] ATTACK 蓝蜗牛 dx=126
+[08:58:58] [state] WAIT 快照过期/无黄点
+[08:58:59] [state] ATTACK 蓝蜗牛 dx=40
+[08:59:01] [state] WAIT 快照过期/无黄点
+[08:59:01] [state] ATTACK 蓝蜗牛 dx=-94
+[08:59:02] [potion] MP 30% -> 按 2
+[08:59:03] [state] WAIT 快照过期/无黄点
+[08:59:03] [state] APPROACH dx=440
+[08:59:04] [state] ATTACK 蓝蜗牛 dx=-103
+[08:59:05] [state] WAIT 快照过期/无黄点
+[08:59:06] [state] ATTACK 蓝蜗牛 dx=-166
+[08:59:07] [state] APPROACH dx=-238
+[08:59:07] [state] ATTACK 红蜗牛 dx=115
+[08:59:07] [state] WAIT 快照过期/无黄点
+[08:59:08] [state] ATTACK 红蜗牛 dx=115
+[08:59:10] [state] WAIT 快照过期/无黄点
+[08:59:10] [state] ATTACK 蓝蜗牛 dx=-89
+[08:59:12] [state] WAIT 快照过期/无黄点
+[08:59:13] [state] ATTACK 蓝蜗牛 dx=-115
+[08:59:13] [potion] MP 30% -> 按 2
+[08:59:14] [state] WAIT 快照过期/无黄点
+[08:59:15] [state] ATTACK 猪猪 dx=18
+[08:59:16] [state] APPROACH dx=-418
+[08:59:16] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:59:16] [stuck] 尝试下移（脱绳/落到下层）
+[08:59:16] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:59:17] [state] WAIT 快照过期/无黄点
+[08:59:17] [state] ATTACK 猪猪 dx=-18
+[08:59:18] [state] APPROACH dx=450
+[08:59:18] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[08:59:18] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[08:59:18] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:59:19] [state] WAIT 快照过期/无黄点
+[08:59:20] [state] APPROACH dx=304
+[08:59:20] [state] ATTACK 蘑菇仔 dx=144
+[08:59:21] [state] WAIT 快照过期/无黄点
+[08:59:22] [state] ATTACK 红蜗牛 dx=-72
+[08:59:24] [state] WAIT 快照过期/无黄点
+[08:59:24] [state] APPROACH dx=154
+[08:59:24] [state] ATTACK 红蜗牛 dx=200
+[08:59:25] [state] APPROACH dx=104
+[08:59:26] [state] WAIT 快照过期/无黄点
+[08:59:27] [state] APPROACH dx=84
+[08:59:27] [state] ATTACK 蓝蜗牛 dx=-115
+[08:59:28] [state] WAIT 快照过期/无黄点
+[08:59:29] [state] ATTACK 蓝蜗牛 dx=-118
+[08:59:30] [state] APPROACH dx=346
+[08:59:30] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:59:30] [stuck] 尝试下移（脱绳/落到下层）
+[08:59:30] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:59:31] [state] WAIT 快照过期/无黄点
+[08:59:31] [state] ATTACK 蘑菇仔 dx=26
+[08:59:32] [state] APPROACH dx=-260
+[08:59:32] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[08:59:33] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[08:59:33] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:59:34] [state] ATTACK 红蜗牛 dx=110
+[08:59:35] [state] WAIT 快照过期/无黄点
+[08:59:36] [state] ATTACK 红蜗牛 dx=184
+[08:59:38] [state] WAIT 快照过期/无黄点
+[08:59:38] [state] APPROACH dx=-346
+[08:59:40] [state] WAIT 快照过期/无黄点
+[08:59:40] [state] APPROACH dx=-419
+[08:59:41] [state] ATTACK 红蜗牛 dx=-44
+[08:59:42] [state] WAIT 快照过期/无黄点
+[08:59:43] [state] ATTACK 蓝蜗牛 dx=-200
+[08:59:44] [state] APPROACH dx=266
+[08:59:44] [state] WAIT 快照过期/无黄点
+[08:59:45] [state] ATTACK 蓝蜗牛 dx=218
+[08:59:46] [state] APPROACH dx=77
+[08:59:47] [state] WAIT 快照过期/无黄点
+[08:59:47] [state] APPROACH dx=6
+[08:59:48] [state] ATTACK 蘑菇仔 dx=112
+[08:59:49] [state] WAIT 快照过期/无黄点
+[08:59:50] [state] ATTACK 猪猪 dx=-68
+[08:59:50] [state] APPROACH dx=272
+[08:59:50] [state] ATTACK 蓝蜗牛 dx=144
+[08:59:51] [state] WAIT 快照过期/无黄点
+[08:59:52] [state] ATTACK 蘑菇仔 dx=202
+[08:59:52] [state] APPROACH dx=6
+[08:59:52] [stuck] 1.2s 内黄点只移动 0.0018，处理 #1
+[08:59:53] [stuck] 尝试下移（脱绳/落到下层）
+[08:59:53] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:59:53] [state] ATTACK 蓝蜗牛 dx=-40
+[08:59:54] [state] WAIT 快照过期/无黄点
+[08:59:54] [state] ATTACK 蓝蜗牛 dx=-54
+[08:59:54] [state] APPROACH dx=7
+[08:59:55] [state] ATTACK 蓝蜗牛 dx=-38
+[08:59:56] [state] WAIT 快照过期/无黄点
+[08:59:56] [state] ATTACK 蘑菇仔 dx=46
+[08:59:58] [state] WAIT 快照过期/无黄点
+[08:59:59] [state] ATTACK 蓝蜗牛 dx=-51
+[08:59:59] [potion] MP 30% -> 按 2
+[08:59:59] [state] APPROACH dx=-110
+[08:59:59] [stuck] 1.2s 内黄点只移动 0.0013，处理 #1
+[08:59:59] [stuck] 尝试下移（脱绳/落到下层）
+[08:59:59] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:00:00] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[09:00:01] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[09:00:01] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:00:03] [state] WAIT 快照过期/无黄点
+[09:00:03] [state] ATTACK 红蜗牛 dx=-156
+[09:00:05] [state] WAIT 快照过期/无黄点
+[09:00:05] [state] APPROACH dx=299
+[09:00:07] [state] WAIT 快照过期/无黄点
+[09:00:08] [state] APPROACH dx=-72
+[09:00:09] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[09:00:09] [stuck] 尝试下移（脱绳/落到下层）
+[09:00:10] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:00:10] [state] WAIT 快照过期/无黄点
+[09:00:10] [state] APPROACH dx=38
+[09:00:10] [state] ATTACK 红蜗牛 dx=16
+[09:00:12] [state] WAIT 快照过期/无黄点
+[09:00:12] [state] ATTACK 红蜗牛 dx=-44
+[09:00:13] [state] APPROACH dx=-546
+[09:00:13] [state] ATTACK 猪猪 dx=-84
+[09:00:14] [state] WAIT 快照过期/无黄点
+[09:00:14] [state] ATTACK 猪猪 dx=-50
+[09:00:15] [state] APPROACH dx=126
+[09:00:15] [state] POSITION 走向 613（当前 672）
+[09:00:16] [state] APPROACH dx=116
+[09:00:16] [state] WAIT 快照过期/无黄点
+[09:00:17] [state] APPROACH dx=212
+[09:00:17] [state] ATTACK 蓝蜗牛 dx=102
+[09:00:18] [state] WAIT 快照过期/无黄点
+[09:00:19] [state] ATTACK 红蜗牛 dx=-210
+[09:00:21] [state] WAIT 快照过期/无黄点
+[09:00:21] [state] ATTACK 猪猪 dx=-44
+[09:00:21] [state] APPROACH dx=-230
+[09:00:21] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[09:00:22] [stuck] 尝试下移（脱绳/落到下层）
+[09:00:22] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:00:23] [state] WAIT 快照过期/无黄点
+[09:00:23] [state] APPROACH dx=-85
+[09:00:23] [state] ATTACK 蓝蜗牛 dx=-137
+[09:00:25] [state] WAIT 快照过期/无黄点
+[09:00:26] [state] ATTACK 红蜗牛 dx=109
+[09:00:28] [state] WAIT 快照过期/无黄点
+[09:00:28] [state] ATTACK 红蜗牛 dx=105
+[09:00:28] [state] APPROACH dx=346
+[09:00:29] [state] ATTACK 蓝蜗牛 dx=-53
+[09:00:30] [state] WAIT 快照过期/无黄点
+[09:00:30] [state] ATTACK 蓝蜗牛 dx=-57
+[09:00:30] [potion] MP 30% -> 按 2
+[09:00:32] [state] WAIT 快照过期/无黄点
+[09:00:33] [state] APPROACH dx=-264
+[09:00:34] [state] WAIT 快照过期/无黄点
+[09:00:35] [state] APPROACH dx=220
+[09:00:35] [state] ATTACK 蓝蜗牛 dx=180
+[09:00:37] [state] WAIT 快照过期/无黄点
+[09:00:37] [state] ATTACK 蓝蜗牛 dx=126
+[09:00:39] [state] WAIT 快照过期/无黄点
+[09:00:39] [state] ATTACK 蓝蜗牛 dx=76
+[09:00:41] [state] WAIT 快照过期/无黄点
+[09:00:41] [state] ATTACK 蓝蜗牛 dx=-101
+[09:00:42] [state] APPROACH dx=-550
+[09:00:43] [state] WAIT 快照过期/无黄点
+[09:00:44] [state] APPROACH dx=53
+[09:00:44] [state] ATTACK 蓝蜗牛 dx=-95
+[09:00:46] [state] WAIT 快照过期/无黄点
+[09:00:46] [state] ATTACK 蘑菇仔 dx=174
+[09:00:46] [state] APPROACH dx=229
+[09:00:47] [state] ATTACK 红蜗牛 dx=215
+[09:00:47] [state] APPROACH dx=400
+[09:00:48] [state] WAIT 快照过期/无黄点
+[09:00:48] [state] ATTACK 猪猪 dx=214
+[09:00:49] [state] APPROACH dx=344
+[09:00:50] [state] WAIT 快照过期/无黄点
+[09:00:51] [state] APPROACH dx=88
+[09:00:52] [state] ATTACK 蘑菇仔 dx=46
+[09:00:52] [state] WAIT 快照过期/无黄点
+[09:00:53] [state] ATTACK 蘑菇仔 dx=68
+[09:00:55] [state] WAIT 快照过期/无黄点
+[09:00:55] [state] ATTACK 蘑菇仔 dx=-44
+[09:00:55] [state] APPROACH dx=440
+[09:00:57] [state] WAIT 快照过期/无黄点
+[09:00:57] [state] APPROACH dx=263
+[09:00:57] [state] ATTACK 红蜗牛 dx=126
+[09:00:59] [state] WAIT 快照过期/无黄点
+[09:01:00] [state] ATTACK 蘑菇仔 dx=50
+[09:01:01] [state] APPROACH dx=210
+[09:01:01] [state] WAIT 快照过期/无黄点
+[09:01:02] [state] APPROACH dx=210
+[09:01:04] [state] WAIT 快照过期/无黄点
+[09:01:04] [state] APPROACH dx=329
+[09:01:04] [state] ATTACK 红蜗牛 dx=166
+[09:01:05] [state] APPROACH dx=16
+[09:01:05] [state] ATTACK 红蜗牛 dx=139
+[09:01:06] [state] WAIT 快照过期/无黄点
+[09:01:07] [state] ATTACK 红蜗牛 dx=26
+[09:01:07] [state] APPROACH dx=259
+[09:01:07] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[09:01:07] [stuck] 尝试下移（脱绳/落到下层）
+[09:01:07] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:01:08] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[09:01:09] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[09:01:09] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:01:09] [state] ATTACK 猪猪 dx=10
+[09:01:10] [state] APPROACH dx=-77
+[09:01:11] [state] WAIT 快照过期/无黄点
+[09:01:11] [state] APPROACH dx=-0
+[09:01:12] [state] ATTACK 蓝蜗牛 dx=142
+[09:01:13] [potion] MP 30% -> 按 2
+[09:01:13] [state] WAIT 快照过期/无黄点
+[09:01:13] [potion] MP 30% -> 按 2
+[09:01:14] [state] ATTACK 蓝蜗牛 dx=108
+[09:01:15] [state] APPROACH dx=283
+[09:01:15] [state] ATTACK 蓝蜗牛 dx=206
+[09:01:15] [state] WAIT 快照过期/无黄点
+[09:01:16] [state] ATTACK 红蜗牛 dx=-31
+[09:01:17] [state] APPROACH dx=-50
+[09:01:18] [state] WAIT 快照过期/无黄点
+[09:01:18] [state] APPROACH dx=-41
+[09:01:19] [state] ATTACK 蓝蜗牛 dx=-74
+[09:01:20] [state] WAIT 快照过期/无黄点
+[09:01:21] [state] ATTACK 红蜗牛 dx=78
+[09:01:23] [state] WAIT 快照过期/无黄点
+[09:01:24] [state] ATTACK 蓝蜗牛 dx=-83
+[09:01:25] [state] WAIT 快照过期/无黄点
+[09:01:26] [state] ATTACK 蓝蜗牛 dx=-108
+[09:01:28] [state] WAIT 快照过期/无黄点
+[09:01:29] [state] ATTACK 红蜗牛 dx=-147
+[09:01:31] [state] WAIT 快照过期/无黄点
+[09:01:32] [state] ATTACK 红蜗牛 dx=-57
+[09:01:34] [state] WAIT 快照过期/无黄点
+[09:01:34] [state] ATTACK 红蜗牛 dx=-100
+[09:01:36] [state] WAIT 快照过期/无黄点
+[09:01:36] [state] ATTACK 红蜗牛 dx=-183
+[09:01:38] [state] WAIT 快照过期/无黄点
+[09:01:39] [state] ATTACK 蓝蜗牛 dx=-86
+[09:01:39] [state] APPROACH dx=268
+[09:01:41] [state] WAIT 快照过期/无黄点
+[09:01:42] [state] ATTACK 蓝蜗牛 dx=217
+[09:01:43] [state] WAIT 快照过期/无黄点
+[09:01:44] [state] ATTACK 红蜗牛 dx=-94
+[09:01:46] [state] WAIT 快照过期/无黄点
+[09:01:46] [state] ATTACK 蓝蜗牛 dx=-82
+[09:01:48] [state] WAIT 快照过期/无黄点
+[09:01:49] [state] ATTACK 红蜗牛 dx=-56
+[09:01:50] [state] WAIT 快照过期/无黄点
+[09:01:51] [state] ATTACK 蓝蜗牛 dx=-190
+[09:01:52] [potion] MP 30% -> 按 2
+[09:01:52] [state] APPROACH dx=-276
+[09:01:53] [state] WAIT 快照过期/无黄点
+[09:01:53] [state] APPROACH dx=-255
+[09:01:54] [state] ATTACK 蓝蜗牛 dx=-140
+[09:01:54] [state] APPROACH dx=-475
+[09:01:55] [state] WAIT 快照过期/无黄点
+[09:01:56] [state] APPROACH dx=-448
+[09:01:56] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[09:01:56] [stuck] 尝试下移（脱绳/落到下层）
+[09:01:56] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:01:56] [state] ATTACK 蓝蜗牛 dx=-147
+[09:01:57] [state] APPROACH dx=250
+[09:01:57] [state] WAIT 快照过期/无黄点
+[09:01:58] [state] ATTACK 红蜗牛 dx=13
+[09:02:00] [state] WAIT 快照过期/无黄点
+[09:02:00] [state] ATTACK 红蜗牛 dx=-74
+[09:02:02] [state] WAIT 快照过期/无黄点
+[09:02:03] [state] ATTACK 红蜗牛 dx=188
+[09:02:05] [state] WAIT 快照过期/无黄点
+[09:02:05] [state] ATTACK 红蜗牛 dx=65
+[09:02:07] [state] WAIT 快照过期/无黄点
+[09:02:08] [state] ATTACK 红蜗牛 dx=76
+[09:02:10] [state] WAIT 快照过期/无黄点
+[09:02:11] [state] ATTACK 红蜗牛 dx=38
+[09:02:11] [potion] MP 30% -> 按 2
+[09:02:13] [state] WAIT 快照过期/无黄点
+[09:02:13] [state] ATTACK 蘑菇仔 dx=-163
+[09:02:15] [state] WAIT 快照过期/无黄点
+[09:02:16] [state] ATTACK 蓝蜗牛 dx=100
+[09:02:18] [state] WAIT 快照过期/无黄点
+[09:02:18] [state] ATTACK 红蜗牛 dx=196
+[09:02:19] [state] APPROACH dx=376
+[09:02:20] [state] WAIT 快照过期/无黄点
+[09:02:21] [state] APPROACH dx=262
+[09:02:21] [state] ATTACK 蓝蜗牛 dx=196
+[09:02:22] [state] APPROACH dx=282
+[09:02:22] [state] ATTACK 猪猪 dx=128
+[09:02:22] [state] WAIT 快照过期/无黄点
+[09:02:23] [state] ATTACK 猪猪 dx=122
+[09:02:25] [state] WAIT 快照过期/无黄点
+[09:02:25] [state] ATTACK 红蜗牛 dx=-125
+[09:02:25] [state] APPROACH dx=285
+[09:02:27] [state] WAIT 快照过期/无黄点
+[09:02:28] [state] APPROACH dx=270
+[09:02:28] [state] ATTACK 红蜗牛 dx=164
+[09:02:30] [state] WAIT 快照过期/无黄点
+[09:02:30] [state] ATTACK 蓝蜗牛 dx=116
+[09:02:32] [state] WAIT 快照过期/无黄点
+[09:02:33] [state] ATTACK 蓝蜗牛 dx=-98
+[09:02:34] [potion] MP 30% -> 按 2
+[09:02:34] [state] WAIT 快照过期/无黄点
+[09:02:35] [potion] MP 30% -> 按 2
+[09:02:35] [potion] MP 30% -> 按 2
+[09:02:35] [state] ATTACK 红蜗牛 dx=-40
+[09:02:37] [state] WAIT 快照过期/无黄点
+[09:02:38] [state] ATTACK 红蜗牛 dx=-131
+[09:02:39] [state] WAIT 快照过期/无黄点
+[09:02:40] [state] ATTACK 红蜗牛 dx=-189
+[09:02:40] [state] APPROACH dx=-252
+[09:02:42] [state] WAIT 快照过期/无黄点
+[09:02:42] [state] APPROACH dx=-254
+[09:02:43] [state] ATTACK 红蜗牛 dx=-181
+[09:02:44] [state] WAIT 快照过期/无黄点
+[09:02:45] [state] ATTACK 猪猪 dx=-54
+[09:02:47] [state] WAIT 快照过期/无黄点
+[09:02:47] [state] ATTACK 蓝蜗牛 dx=28
+[09:02:48] [state] APPROACH dx=-317
+[09:02:49] [state] WAIT 快照过期/无黄点
+[09:02:50] [state] ATTACK 蓝蜗牛 dx=39
+[09:02:51] [state] APPROACH dx=316
+[09:02:51] [state] ATTACK 蓝蜗牛 dx=-182
+[09:02:51] [state] WAIT 快照过期/无黄点
+[09:02:52] [state] ATTACK 蓝蜗牛 dx=151
+[09:02:54] [state] WAIT 快照过期/无黄点
+[09:02:55] [state] ATTACK 猪猪 dx=82
+[09:02:57] [state] WAIT 快照过期/无黄点
+[09:02:57] [state] ATTACK 红蜗牛 dx=-82
+[09:02:59] [state] WAIT 快照过期/无黄点
+[09:03:00] [state] ATTACK 红蜗牛 dx=-20
+[09:03:01] [state] WAIT 快照过期/无黄点
+[09:03:02] [state] ATTACK 红蜗牛 dx=-40
+[09:03:02] [state] APPROACH dx=364
+[09:03:04] [state] WAIT 快照过期/无黄点
+[09:03:04] [state] ATTACK 蓝蜗牛 dx=112
+[09:03:05] [state] APPROACH dx=239
+[09:03:05] [state] ATTACK 红蜗牛 dx=-130
+[09:03:06] [state] APPROACH dx=223
+[09:03:06] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[09:03:06] [stuck] 尝试下移（脱绳/落到下层）
+[09:03:06] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[09:03:07] [state] WAIT 快照过期/无黄点
+[09:03:07] [state] APPROACH dx=232
+[09:03:09] [state] WAIT 快照过期/无黄点
+[09:03:09] [state] APPROACH dx=-246
+[09:03:10] [state] ATTACK 红蜗牛 dx=-211
+[09:03:11] [state] WAIT 快照过期/无黄点
+[09:03:11] [state] ATTACK 蘑菇仔 dx=-124
+[09:03:13] [state] WAIT 快照过期/无黄点
+[09:03:14] [state] ATTACK 红蜗牛 dx=52
+[09:03:16] [state] WAIT 快照过期/无黄点
+[09:03:16] [state] ATTACK 红蜗牛 dx=-62
+[09:03:18] [state] WAIT 快照过期/无黄点
+[09:03:19] [轨迹] 黄点 nx 采样 1200 次  min=0.0719 max=0.8164 跨度=0.7445
+[09:03:19]    t= 0.5s nx=0.1111 目标=9 状态=ATTACK
+[09:03:19]    t=75.6s nx=0.2759 目标=8 状态=ATTACK
+[09:03:19]    t=150.6s nx=0.3299 目标=7 状态=APPROACH
+[09:03:19]    t=225.7s nx=0.3144 目标=6 状态=ATTACK
+[09:03:19]    t=300.7s nx=0.3646 目标=6 状态=ATTACK
+[09:03:19]    t=375.8s nx=0.3924 目标=7 状态=APPROACH
+[09:03:19]    t=450.9s nx=0.3144 目标=4 状态=ATTACK
+[09:03:19]    t=525.9s nx=0.6365 目标=4 状态=ATTACK
+[09:03:19] [结束] 视觉帧=2580 定位失败=0 动作=1131 最后状态=WAIT
+[09:03:19] [结束] 位置=(1087,176) 平台=1 目标=4 推理=38.2ms
+[09:03:19] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_085315.log

@@ -1,0 +1,31 @@
+[2026-12-02 11:50:52] ===== 启动 tools/run_grind.py --seconds 25 --preview =====
+[11:50:52] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[11:50:52] [按键] 攻击=w 跳跃=space
+[11:50:52] [窗口] hwnd=11666988 客户区=1366x768
+[11:50:54] 小地图标题: ['金银岛', '射手训练场1']
+[11:50:54] [地图] 104040000
+[11:50:54] [地图数据] 来源=WZ img 104040000.img
+[11:50:54] [拓扑] 平台=23 梯绳=8
+[11:50:54] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[11:50:54] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[11:50:54] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[11:50:54] [输入] driver=interception mode=interception dry_run=False
+[11:50:54] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[11:50:54] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[11:50:54] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[11:50:54] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[11:50:54] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[11:50:54] [debug] 可视化线程启动 preview=True video=None
+[11:50:54] [state] WAIT 快照过期 81121.34s(>0.75)
+[11:50:54] [locate] 小地图形态=full_thumb inner=144x114 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[11:50:54] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale）
+[11:50:54] [debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[11:50:54] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[11:50:54] [bounds] 当帧无边界 → #1 投影 2238px 超屏 → 裁到 [0,1366]（world_x=-466 anchor_x=20）
+[11:50:54] [wfence] world x=-466 越过平台 #1 硬边界 [-489,1749] → 朝中心 630 走
+[11:50:54] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[11:50:55] [state] FENCE 世界围栏 #1 -466→630
+[11:50:55] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(-466,160) locate_ok=True）
+[11:50:56] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-3,2234]）
+[11:50:58] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-3,2234]）
+[11:51:00] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-3,2234]）

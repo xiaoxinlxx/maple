@@ -14,6 +14,10 @@
       --data <data.yaml> --video datasets/videos/forest4_xxx.mp4
 
 产物：控制台日志 + `pipeline/<map>_<时间戳>.json`（数据集路径 / 权重 / 指标 / 评估报告路径）
+
+副产物（C-188）：只要 `--client-root/Data/Map` 里有这张图，启动时就会把地图字典
+合并进 `assets/maps_offline.json`（保留其它地图），这样 `run_grind.py` 在没有
+客户端或 `.img` 缺失时也能离线建图。`--no-offline-export` 可关闭。
 """
 from __future__ import annotations
 
@@ -24,8 +28,12 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "_probe"))
 from mcp_probe import McpClient, EXE, SUITE, MCP_CWD  # noqa: E402
+from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH,  # noqa: E402
+                                     candidate_client_roots, map_root_of,
+                                     write_offline_entry)
 
 CLIENT = os.path.join(ROOT, "..", "BeiDou-Client")  # 默认同目录布局，可 --client-root 覆盖
 CLIENT = os.path.abspath(CLIENT)
@@ -70,6 +78,79 @@ class Pipeline:
 
     def close(self):
         self.c.close()
+
+
+def resolve_client_root(explicit: str = "") -> str:
+    """`--client-root` 未显式给出时，按 config.client_root → 仓库同级顺序找第一个含 Data/Map 的目录。
+
+    历史默认值是仓库同级 `../BeiDou-Client`，但本机真实客户端在
+    `../BeiDou_Shapes_v4_Release/BeiDou-Client`（`config.client_root` 里写对了）。
+    不解析一下，生成器会拿一个不存在的目录、离线导出也会静默跳过。
+    **显式指定时原样返回**：用户说用哪个客户端就用哪个，找不到就让它自己报错，
+    不要悄悄换成另一个客户端（本机就同时存在两个布局，换错了很难发现）。
+    """
+    if explicit:
+        return explicit
+    cfg = {}
+    cfg_path = os.path.join(ROOT, "config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    for root in candidate_client_roots(cfg):
+        if map_root_of(root):
+            return root
+    return CLIENT
+
+
+def export_offline_map(map_id, client_root, out_path=DEFAULT_OFFLINE_PATH):
+    """把 `--map` 对应的 WZ 地图同步进 `assets/maps_offline.json`（C-188）。
+
+    每次流水线运行都会做一次，因为数据集/训练之后紧接着就是真机验收，而真机
+    阶段常常是"另一台机器只有一个客户端目录"或"客户端被临时移走"；先把地图
+    字典落到仓库资产里，`run_grind.py` 就能在完全没有客户端时照样建图。
+
+    刻意做成**永不抛异常**：导出失败只是一条降级告警，不该让花了几小时的
+    数据生成 + 训练白跑。返回摘要 dict（失败时带 `error`），由调用方写进记录。
+    """
+    map_id = int(map_id)
+    summary = {"map_id": map_id, "path": os.path.abspath(out_path)}
+    if not client_root:
+        summary["skipped"] = "未指定 --client-root"
+        print("[离线地图] 跳过：未指定客户端目录")
+        return summary
+    map_root = map_root_of(client_root)
+    if not map_root:
+        summary["skipped"] = f"缺少 {os.path.join(client_root, 'Data', 'Map')}"
+        print(f"[离线地图] 跳过：{summary['skipped']} 不存在（客户端未解包或路径不对）")
+        return summary
+
+    try:
+        from src.vision.offline_maps import WZ_IV_HEX
+        from src.vision.wz_map_reader import WzMapReader
+
+        reader = WzMapReader(map_root, iv_hex=WZ_IV_HEX,
+                             parser_root=os.path.join(ROOT, "wz_python_tool"))
+        if not reader.has_map(map_id):
+            summary["skipped"] = f"缺 {reader.map_path(map_id)}"
+            print(f"[离线地图] 跳过：{summary['skipped']}")
+            return summary
+        payload = reader.load_map(map_id)
+        merged = write_offline_entry(map_id, payload, out_path, source=reader.map_path(map_id))
+    except Exception as exc:                      # 解析器缺失 / .img 损坏 / 磁盘只读
+        summary["error"] = f"{type(exc).__name__}: {exc}"
+        print(f"[离线地图] 导出失败（不影响流水线）：{summary['error']}")
+        return summary
+
+    summary["maps"] = merged.get("maps") or []
+    summary["bytes"] = merged.get("bytes")
+    summary["footholds"] = len(payload.get("footholds") or [])
+    summary["source"] = reader.map_path(map_id)
+    print(f"[离线地图] 已同步 {map_id} → {merged['path']} "
+          f"（平台线 {summary['footholds']} 条，共 {len(summary['maps'])} 张图，"
+          f"{summary['bytes'] / 1024:.0f}KB）")
+    return summary
 
 
 def ensure_ultralytics_font():
@@ -151,7 +232,8 @@ def main():
     ap.add_argument("--images", type=int, default=900)
     ap.add_argument("--val-ratio", type=float, default=0.15)
     ap.add_argument("--base-config", default="", help="生成器 job config（沿用主角/掉落/特效设置）")
-    ap.add_argument("--client-root", default=CLIENT)
+    ap.add_argument("--client-root", default="",
+                    help="客户端根目录（含 Data/Map）。不填则按 config.client_root → 仓库同级兜底")
     ap.add_argument("--stage", default="all",
                     choices=("generate", "train", "train_eval", "all"))
     ap.add_argument("--data", default="", help="已有 data.yaml（stage=train/train_eval 时用）")
@@ -169,6 +251,10 @@ def main():
                     help="训练用的解释器（默认用套件自带的 2_YOLO_Trainer_Lab\\.venv）")
     ap.add_argument("--trainer-mode", default="cli", choices=("cli", "mcp"),
                     help="训练走训练器 CLI（默认，稳定）还是 MCP start_training")
+    ap.add_argument("--offline-out", default=DEFAULT_OFFLINE_PATH,
+                    help="离线地图缓存（默认 assets/maps_offline.json，按 map_id 合并）")
+    ap.add_argument("--no-offline-export", action="store_true",
+                    help="不把 --map 的 WZ 地图同步进离线缓存（默认每次都同步）")
     args = ap.parse_args()
 
     trainer_root = os.path.join(SUITE, "2_YOLO_Trainer_Lab")
@@ -189,6 +275,17 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     record = {"map_id": args.map, "started_at": stamp, "stages": {}}
+
+    if not args.client_root:
+        args.client_root = resolve_client_root()
+        print(f"[客户端] 未指定 --client-root，解析为 {args.client_root}")
+
+    # C-188：先做离线地图同步 —— 哪怕后面 MCP 连不上/训练炸了，
+    # 这张图的 foothold 也已经进仓库，真机可以直接离线建图。
+    record["offline_map"] = ({"skipped": "--no-offline-export"}
+                             if args.no_offline_export
+                             else export_offline_map(args.map, args.client_root,
+                                                     args.offline_out))
 
     p = Pipeline()
     try:

@@ -1,0 +1,281 @@
+[2026-12-02 20:19:39] ===== 启动 tools/run_grind.py --map 104040000 --seconds 120 =====
+[20:19:39] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[20:19:39] [按键] 攻击=w 跳跃=space
+[20:19:39] [窗口] hwnd=11666988 客户区=1366x768
+[20:19:39] [地图] 104040000
+[20:19:39] [地图数据] 来源=WZ img 104040000.img
+[20:19:39] [拓扑] 平台=23 梯绳=8
+[20:19:39] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[20:19:39] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[20:19:39] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[20:19:39] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 every_n=2（错帧推理）
+[20:19:39] [输入] driver=interception mode=interception dry_run=False
+[20:19:39] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[20:19:39] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[20:19:39] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[20:19:39] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[20:19:39] [state] WAIT 快照过期 111646.87s(>0.75)
+[20:19:39] [locate] 小地图形态=full_thumb inner=144x114 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[20:19:39] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[20:19:39] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:19:39] [state] PATROL dir=right
+[20:19:39] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[20:19:40] [state] ATTACK 红蜗牛 dx=75
+[20:19:40] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=None world=(1638,163) locate_ok=True）
+[20:19:41] [state] APPROACH dx=176
+[20:19:41] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:19:42] [state] ATTACK 红蜗牛 dx=142
+[20:19:43] [state] APPROACH dx=-346
+[20:19:43] [state] ATTACK 蘑菇仔 dx=-3
+[20:19:43] [state] APPROACH dx=-312
+[20:19:43] [human] 换向 left（间隙 35ms）
+[20:19:43] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1361]（原 [-876,1361]）
+[20:19:45] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1359]（原 [-878,1359]）
+[20:19:45] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:19:45] [state] ATTACK 蘑菇仔 dx=-267
+[20:19:45] [state] APPROACH dx=-126
+[20:19:45] [state] ATTACK 蘑菇仔 dx=-254
+[20:19:47] [control] tick 均值=2.24ms P95=0.93ms 最大=413.76ms >30ms=2/300  换向被挡=2  lock=6 switch=0 abort=0 cd=0 cast=2 reach=104
+[20:19:47] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-845,1392]）
+[20:19:49] [state] APPROACH dx=-243
+[20:19:49] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-857,1380]）
+[20:19:50] [vision] 均值/P95 capture=5.6/8.3ms  tracker=2.6/3.1ms  bars=0.3/0.4ms  anchor=33.2/141.8ms  loop=32.3/119.8ms  yolo=47.8/53.6ms  platform=7.8/9.9ms  probe=7.5/9.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:53,none:15,nametag:4,yolo:3 人物框=60 小地图=full_thumb
+[20:19:51] [state] ATTACK 蘑菇仔 dx=-258
+[20:19:51] [state] APPROACH dx=-158
+[20:19:51] [state] ATTACK 蘑菇仔 dx=-266
+[20:19:51] [state] APPROACH dx=-155
+[20:19:51] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-855,1382]）
+[20:19:51] [state] ATTACK 蘑菇仔 dx=-24
+[20:19:52] [state] APPROACH dx=-155
+[20:19:53] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=2px）
+[20:19:53] [human] 换向 right（间隙 54ms）
+[20:19:53] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1355]（原 [-882,1355]）
+[20:19:53] [human] 换向 left（间隙 50ms）
+[20:19:54] [state] ATTACK 红蜗牛 dx=16
+[20:19:54] [state] APPROACH dx=-10
+[20:19:54] [state] ATTACK 蓝蜗牛 dx=34
+[20:19:55] [control] tick 均值=1.18ms P95=1.59ms 最大=71.64ms >30ms=1/300  换向被挡=2  lock=18 switch=1 abort=0 cd=0 cast=2 reach=202
+[20:19:55] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:19:55] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-861,1376]）
+[20:19:57] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-845,1392]）
+[20:19:57] [state] APPROACH dx=31
+[20:19:57] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=7px(横向) 画面滚动帧=3 冻结=1.5s y固=1，第 1 次）
+[20:19:58] [human] 换向 left（间隙 34ms）
+[20:19:59] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=26px）
+[20:19:59] [human] 换向 right（间隙 41ms）
+[20:19:59] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1317]（原 [-920,1317]）
+[20:19:59] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:19:59] [state] ATTACK 蓝蜗牛 dx=77
+[20:19:59] [state] APPROACH dx=72
+[20:20:00] [vision] 均值/P95 tracker=2.3/3.2ms  yolo=46.4/50.2ms  bars=0.3/0.4ms  probe=7.7/8.9ms  platform=7.7/9.3ms  loop=24.1/67.5ms  capture=4.7/7.3ms  anchor=4.9/18.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:62,nametag:11,hat:2 人物框=80 小地图=full_thumb
+[20:20:01] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-833,1404]）
+[20:20:02] [control] tick 均值=1.60ms P95=1.54ms 最大=104.44ms >30ms=2/300  换向被挡=2  lock=22 switch=2 abort=0 cd=0 cast=2 reach=206
+[20:20:03] [human] 换向 left（间隙 45ms）
+[20:20:03] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-846,1391]）
+[20:20:04] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:20:04] [state] ATTACK 蘑菇仔 dx=-264
+[20:20:05] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-857,1380]）
+[20:20:07] [state] APPROACH dx=96
+[20:20:07] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1355]（原 [-882,1355]）
+[20:20:08] [state] ATTACK 蘑菇仔 dx=-10
+[20:20:08] [state] APPROACH dx=-86
+[20:20:09] [vision] 均值/P95 yolo=45.9/50.5ms  bars=0.3/0.4ms  probe=8.3/9.6ms  platform=7.6/9.2ms  loop=23.6/66.9ms  capture=4.6/7.1ms  anchor=4.0/16.3ms  tracker=2.3/3.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:66,nametag:8,hat:1 人物框=90 小地图=full_thumb
+[20:20:09] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-848,1389]）
+[20:20:10] [control] tick 均值=1.32ms P95=1.47ms 最大=116.54ms >30ms=1/300  换向被挡=9  lock=48 switch=2 abort=0 cd=0 cast=9 reach=301
+[20:20:11] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=2px）
+[20:20:11] [human] 换向 right（间隙 69ms）
+[20:20:11] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-710,1527]）
+[20:20:12] [state] ATTACK 蘑菇仔 dx=9
+[20:20:12] [state] APPROACH dx=-14
+[20:20:13] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-20px）
+[20:20:13] [human] 换向 left（间隙 43ms）
+[20:20:13] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-792,1445]）
+[20:20:14] [human] 换向 right（间隙 25ms）
+[20:20:15] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-812,1425]）
+[20:20:17] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-9px）
+[20:20:17] [human] 换向 left（间隙 59ms）
+[20:20:17] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1335]（原 [-902,1335]）
+[20:20:18] [control] tick 均值=1.65ms P95=1.52ms 最大=106.00ms >30ms=2/300  换向被挡=9  lock=81 switch=6 abort=0 cd=0 cast=9 reach=303
+[20:20:18] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:20:18] [state] ATTACK 蓝蜗牛 dx=78
+[20:20:18] [state] APPROACH dx=-40
+[20:20:18] [vision] 均值/P95 yolo=46.0/49.3ms  bars=0.3/0.4ms  probe=7.3/8.7ms  platform=7.1/9.2ms  loop=24.1/66.5ms  capture=4.7/7.0ms  anchor=5.8/19.0ms  tracker=2.2/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:58,nametag:14,hat:3 人物框=100 小地图=full_thumb
+[20:20:19] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-849,1388]）
+[20:20:19] [chase] 换边 left→right（TTL 1.0s 已过，目标 红蜗牛 dx=28px）
+[20:20:19] [human] 换向 right（间隙 49ms）
+[20:20:20] [human] 换向 left（间隙 43ms）
+[20:20:21] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1319]（原 [-918,1319]）
+[20:20:23] [state] ATTACK 蓝蜗牛 dx=82
+[20:20:23] [state] APPROACH dx=-8
+[20:20:23] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-791,1446]）
+[20:20:24] [chase] 换边 left→right（TTL 1.0s 已过，目标 蓝蜗牛 dx=0px）
+[20:20:24] [human] 换向 right（间隙 52ms）
+[20:20:25] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-654,1583]）
+[20:20:26] [control] tick 均值=1.32ms P95=1.64ms 最大=82.72ms >30ms=1/300  换向被挡=9  lock=103 switch=9 abort=0 cd=0 cast=9 reach=312
+[20:20:27] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-793,1444]）
+[20:20:28] [vision] 均值/P95 yolo=45.6/48.9ms  bars=0.3/0.4ms  probe=7.9/9.2ms  platform=7.6/9.4ms  loop=24.0/67.6ms  capture=4.8/7.6ms  anchor=4.8/16.9ms  tracker=2.3/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:62,nametag:11,hat:2 人物框=92 小地图=full_thumb
+[20:20:29] [chase] 换边 right→left（TTL 1.0s 已过，目标 红蜗牛 dx=-16px）
+[20:20:29] [human] 换向 left（间隙 44ms）
+[20:20:29] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1356]（原 [-881,1356]）
+[20:20:31] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1364]（原 [-873,1364]）
+[20:20:32] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=0px）
+[20:20:32] [human] 换向 right（间隙 40ms）
+[20:20:32] [state] ATTACK 红蜗牛 dx=6
+[20:20:32] [state] APPROACH dx=-66
+[20:20:33] [control] tick 均值=0.97ms P95=1.32ms 最大=2.14ms >30ms=0/300  换向被挡=15  lock=157 switch=11 abort=0 cd=0 cast=15 reach=318
+[20:20:33] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-856,1381]）
+[20:20:35] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=14px）
+[20:20:35] [human] 换向 right（间隙 28ms）
+[20:20:35] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-753,1484]）
+[20:20:36] [human] 换向 left（间隙 62ms）
+[20:20:37] [vision] 均值/P95 yolo=45.6/47.9ms  bars=0.3/0.4ms  probe=7.3/8.6ms  platform=7.2/9.2ms  loop=24.6/66.3ms  capture=4.6/6.9ms  anchor=8.7/19.1ms  tracker=2.2/3.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:52,nametag:20,yolo:1,hat:1 人物框=98 小地图=full_thumb
+[20:20:37] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-731,1506]）
+[20:20:39] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=4px）
+[20:20:39] [human] 换向 right（间隙 37ms）
+[20:20:39] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-491,1746]）
+[20:20:41] [control] tick 均值=1.01ms P95=1.40ms 最大=2.45ms >30ms=0/300  换向被挡=15  lock=182 switch=14 abort=0 cd=0 cast=15 reach=318
+[20:20:41] [state] ATTACK 蘑菇仔 dx=9
+[20:20:41] [state] APPROACH dx=84
+[20:20:41] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-462,1775]）
+[20:20:43] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-7px）
+[20:20:43] [human] 换向 left（间隙 35ms）
+[20:20:43] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-628,1609]）
+[20:20:45] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=4px）
+[20:20:45] [human] 换向 right（间隙 54ms）
+[20:20:45] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-518,1719]）
+[20:20:46] [vision] 均值/P95 tracker=2.4/2.9ms  yolo=46.7/50.4ms  bars=0.3/0.4ms  probe=7.8/9.5ms  platform=7.3/9.2ms  loop=24.6/66.9ms  capture=5.0/7.9ms  anchor=4.8/17.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:62,nametag:11,hat:2 人物框=98 小地图=full_thumb
+[20:20:47] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-680,1557]）
+[20:20:47] [chase] 换边 right→left（TTL 1.0s 已过，目标 蓝蜗牛 dx=-6px）
+[20:20:47] [human] 换向 left（间隙 40ms）
+[20:20:48] [control] tick 均值=0.97ms P95=1.45ms 最大=2.18ms >30ms=0/300  换向被挡=15  lock=194 switch=17 abort=0 cd=0 cast=15 reach=325
+[20:20:49] [state] ATTACK 红蜗牛 dx=80
+[20:20:49] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-719,1518]）
+[20:20:49] [state] APPROACH dx=2
+[20:20:51] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-28px）
+[20:20:51] [human] 换向 left（间隙 30ms）
+[20:20:51] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-653,1584]）
+[20:20:52] [human] 换向 right（间隙 58ms）
+[20:20:53] [chase] 换边 right→left（TTL 1.0s 已过，目标 蓝蜗牛 dx=-4px）
+[20:20:53] [human] 换向 left（间隙 36ms）
+[20:20:53] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-571,1666]）
+[20:20:55] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-633,1604]）
+[20:20:56] [vision] 均值/P95 tracker=2.2/2.9ms  yolo=45.4/49.5ms  bars=0.3/0.5ms  probe=7.7/9.3ms  platform=7.4/9.4ms  loop=24.2/66.8ms  capture=4.6/7.3ms  anchor=7.2/19.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:59,nametag:14,yolo_guided:1,yolo:1 人物框=96 小地图=full_thumb
+[20:20:56] [control] tick 均值=0.98ms P95=1.54ms 最大=2.34ms >30ms=0/300  换向被挡=15  lock=217 switch=20 abort=0 cd=0 cast=15 reach=329
+[20:20:56] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=10px）
+[20:20:56] [human] 换向 right（间隙 52ms）
+[20:20:57] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-400,1837]）
+[20:20:58] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-75px）
+[20:20:58] [human] 换向 left（间隙 26ms）
+[20:20:59] [human] 换向 right（间隙 59ms）
+[20:20:59] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-476,1761]）
+[20:21:00] [chase] 换边 right→left（TTL 1.0s 已过，目标 蘑菇仔 dx=-118px）
+[20:21:00] [human] 换向 left（间隙 42ms）
+[20:21:01] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-522,1715]）
+[20:21:02] [state] ATTACK 蓝蜗牛 dx=80
+[20:21:02] [state] APPROACH dx=-8
+[20:21:03] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=4px）
+[20:21:03] [human] 换向 right（间隙 43ms）
+[20:21:03] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-350,1887]）
+[20:21:04] [control] tick 均值=0.93ms P95=1.41ms 最大=2.52ms >30ms=0/300  换向被挡=15  lock=263 switch=25 abort=0 cd=0 cast=15 reach=333
+[20:21:04] [human] 换向 left（间隙 42ms）
+[20:21:05] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=50px）
+[20:21:05] [human] 换向 right（间隙 25ms）
+[20:21:05] [vision] 均值/P95 yolo=45.1/47.9ms  bars=0.3/0.4ms  probe=7.9/9.8ms  platform=7.7/9.5ms  loop=24.8/68.0ms  capture=4.7/7.7ms  anchor=8.9/19.0ms  tracker=2.3/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:49,nametag:21,yolo_guided:3,hat:1 人物框=98 小地图=full_thumb
+[20:21:05] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-333,1904]）
+[20:21:06] [human] 换向 left（间隙 29ms）
+[20:21:07] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-347,1890]）
+[20:21:09] [state] ATTACK 蓝蜗牛 dx=81
+[20:21:09] [state] APPROACH dx=13
+[20:21:09] [state] ATTACK 蓝蜗牛 dx=67
+[20:21:09] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-116,2121]）
+[20:21:09] [state] APPROACH dx=12
+[20:21:11] [control] tick 均值=1.22ms P95=1.36ms 最大=94.52ms >30ms=1/300  换向被挡=21  lock=299 switch=28 abort=0 cd=0 cast=21 reach=348
+[20:21:11] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-131,2106]）
+[20:21:13] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[20:21:13] [state] PATROL chase_budget_exceeded
+[20:21:13] [state] CHASE_CD right 冷却中
+[20:21:13] [state] APPROACH dx=22
+[20:21:13] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-398,1839]）
+[20:21:14] [chase] 换边 right→left（TTL 1.0s 已过，目标 蓝蜗牛 dx=-20px）
+[20:21:14] [human] 换向 left（间隙 25ms）
+[20:21:15] [vision] 均值/P95 yolo=46.2/49.3ms  bars=0.3/0.5ms  probe=7.5/8.8ms  platform=7.5/9.6ms  loop=25.5/67.9ms  capture=5.0/8.0ms  anchor=9.3/21.0ms  tracker=2.3/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:59,nametag:12,yolo:3,hat:1 人物框=82 小地图=full_thumb
+[20:21:15] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-407,1830]）
+[20:21:16] [state] ATTACK 蘑菇仔 dx=-248
+[20:21:17] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-239,1998]）
+[20:21:18] [state] APPROACH dx=-158
+[20:21:19] [control] tick 均值=0.91ms P95=1.35ms 最大=2.73ms >30ms=0/300  换向被挡=21  lock=302 switch=29 abort=1 cd=31 cast=21 reach=438
+[20:21:19] [state] ATTACK 红蜗牛 dx=-6
+[20:21:19] [state] APPROACH dx=-112
+[20:21:19] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-232,2005]）
+[20:21:20] [state] ATTACK 蓝蜗牛 dx=-24
+[20:21:20] [state] APPROACH dx=-148
+[20:21:20] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:21:20] [state] ATTACK 蓝蜗牛 dx=86
+[20:21:20] [state] APPROACH dx=-84
+[20:21:21] [state] ATTACK 蓝蜗牛 dx=75
+[20:21:21] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-70,2167]）
+[20:21:22] [state] APPROACH dx=42
+[20:21:22] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:21:22] [state] ATTACK 蓝蜗牛 dx=59
+[20:21:22] [state] APPROACH dx=51
+[20:21:23] [state] ATTACK 红蜗牛 dx=4
+[20:21:23] [state] APPROACH dx=-52
+[20:21:23] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-71,2166]）
+[20:21:24] [state] ATTACK 蓝蜗牛 dx=-49
+[20:21:25] [vision] 均值/P95 yolo=48.1/52.4ms  bars=0.3/0.4ms  probe=8.0/9.6ms  platform=7.5/9.4ms  loop=26.9/71.4ms  capture=5.9/8.8ms  anchor=8.2/19.0ms  tracker=2.3/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:66,nametag:7,none:2 人物框=60 小地图=full_thumb
+[20:21:25] [state] APPROACH dx=-178
+[20:21:25] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-80,2157]）
+[20:21:26] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:21:26] [state] ATTACK 蓝蜗牛 dx=62
+[20:21:26] [state] APPROACH dx=14
+[20:21:26] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:26] [state] ATTACK 蘑菇仔 dx=-258
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [control] tick 均值=2.93ms P95=1.67ms 最大=104.59ms >30ms=7/300  换向被挡=34  lock=317 switch=29 abort=1 cd=31 cast=34 reach=532
+[20:21:27] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:27] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-5,2232]）
+[20:21:28] [state] APPROACH dx=-147
+[20:21:28] [state] ATTACK 蘑菇仔 dx=-20
+[20:21:28] [state] APPROACH dx=-116
+[20:21:29] [chase] 换边 left→right（TTL 1.0s 已过，目标 红蜗牛 dx=22px）
+[20:21:29] [human] 换向 right（间隙 40ms）
+[20:21:29] [state] ATTACK 蘑菇仔 dx=-267
+[20:21:29] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-49,2188]）
+[20:21:30] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[20:21:31] [bounds] 长平台 2238px 超屏 → 裁到可见范围 [1,1366]（原 [1,2239]）
+[20:21:31] [state] APPROACH dx=15
+[20:21:32] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:21:32] [state] ATTACK 蓝蜗牛 dx=150
+[20:21:33] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-23,2214]）
+[20:21:33] [state] APPROACH dx=44
+[20:21:34] [vision] 均值/P95 yolo=45.1/47.8ms  bars=0.3/0.4ms  probe=7.7/9.4ms  platform=7.2/9.1ms  loop=23.4/64.8ms  capture=4.6/7.3ms  anchor=4.2/17.4ms  tracker=2.2/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:65,nametag:9,yolo_guided:1 人物框=82 小地图=full_thumb
+[20:21:35] [control] tick 均值=2.06ms P95=1.57ms 最大=104.57ms >30ms=4/300  换向被挡=39  lock=331 switch=30 abort=1 cd=31 cast=39 reach=600
+[20:21:35] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-49,2188]）
+[20:21:36] [human] 换向 left（间隙 38ms）
+[20:21:37] [state] ATTACK 蓝蜗牛 dx=78
+[20:21:37] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-143,2094]）
+[20:21:38] [state] APPROACH dx=28
+[20:21:38] [state] ATTACK 蘑菇仔 dx=-23
+[20:21:38] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[20:21:38] [state] APPROACH dx=-8
+[20:21:39] [state] ATTACK 蘑菇仔 dx=-21
+[20:21:39] [state] APPROACH dx=-27
+[20:21:39] [control] tick 均值=2.51ms P95=1.44ms 最大=103.50ms >30ms=3/164  换向被挡=39  lock=349 switch=30 abort=1 cd=31 cast=39 reach=612
+[20:21:39] [轨迹] 黄点 nx 采样 2378 次  min=0.2326 max=0.9549 跨度=0.7223
+[20:21:39]    t= 0.2s nx=0.9324 目标=0 状态=WAIT
+[20:21:39]    t=15.1s nx=0.6700 目标=5 状态=APPROACH
+[20:21:39]    t=30.1s nx=0.6910 目标=5 状态=APPROACH
+[20:21:39]    t=45.1s nx=0.6007 目标=5 状态=APPROACH
+[20:21:39]    t=60.1s nx=0.4896 目标=6 状态=APPROACH
+[20:21:39]    t=75.0s nx=0.6007 目标=6 状态=APPROACH
+[20:21:39]    t=90.0s nx=0.3424 目标=7 状态=APPROACH
+[20:21:39]    t=105.0s nx=0.3567 目标=10 状态=ATTACK
+[20:21:39]    t=120.0s nx=0.3368 目标=8 状态=APPROACH
+[20:21:39] [结束] 视觉帧=3762 定位失败=0 动作=155 最后状态=APPROACH
+[20:21:39] [结束] 位置=(245,160) 平台=1 目标=8 推理=47.2ms
+[20:21:39] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261202_201939.log

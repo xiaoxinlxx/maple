@@ -24,28 +24,55 @@ sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
 
 import cv2
 
+# C-180：OpenCV 默认按 CPU 核数开线程（matchTemplate / resize 内部并行），
+# 会与 ONNX Runtime 的 YOLO CPU 推理抢核 —— 真机实测视觉线程 P95 从 40ms 涨到 60ms+。
+# 本项目靠"多帧流水"提吞吐，单帧不需要并行，入口统一压到 1 线程。
+try:
+    cv2.setNumThreads(1)
+    _CV_THREADS = cv2.getNumThreads()
+except Exception:
+    _CV_THREADS = -1
+
 from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
-from src.vision.yolo_detector import YoloDetector
-from src.vision.wz_map_reader import WzMapReader
+from src.vision.yolo_detector import YoloDetector, DualDetector
+from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
+                                     candidate_client_roots, load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+# C-188：不再写死客户端绝对路径。候选目录由 `offline_maps.candidate_client_roots()`
+# 统一给出（--client-root → config.client_root → 仓库同级 BeiDou-Client →
+# BeiDou_Shapes_v4_Release/BeiDou-Client），全落空则读 assets/maps_offline.json。
 
 LOG_DIR = os.path.join(ROOT, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_PATH = os.path.join(LOG_DIR, time.strftime("grind_%Y%m%d_%H%M%S.log"))
-_log_fp = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+_log_fp = None            # 懒打开：参数错误 / 导入后立即退出时不再留下 0 字节日志（C-167）
+
+
+def _log_file():
+    """首次写日志时才真正建文件，并先写一行启动横幅。
+
+    旧实现是在模块导入时就 `open()`，于是 `argparse` 报错（例如把 `--grind-mode`
+    写成 `--grind-mode p`）或进程在进入 `main()` 前就退出时，`logs/` 里会留下一串
+    0 字节 `grind_*.log`——历史上有 5 个这样的空文件被误以为是"同步失败"。
+    """
+    global _log_fp
+    if _log_fp is None:
+        _log_fp = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+        _log_fp.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + "===== 启动 "
+                      + " ".join(sys.argv) + " =====\n")
+    return _log_fp
 
 
 def log(msg: str):
     line = time.strftime("[%H:%M:%S] ") + msg
     print(line, flush=True)
     try:
-        _log_fp.write(line + "\n")
+        _log_file().write(line + "\n")
     except Exception:
         pass
 
@@ -76,6 +103,24 @@ def detect_map_id(frame) -> int:
         for name, mid in index_norm.items():
             if len(t) >= 3 and (t in name or name in t):
                 return int(mid)
+    # C-200：OCR 认错一个字很常见（实测把「魔法密林」认成「宽法密林」，于是
+    # 精确/包含两轮全落空，整条链路只能靠人肉 --map）。这里对**长度接近**的
+    # 名字做一次相似度兜底：3~5 字的地图名错一个字 ≈ 0.6~0.75，阈值 0.72
+    # 只接受"基本就是它"的情况，宁可不认也不要认成隔壁地图。
+    import difflib
+    best = (0.0, 0)
+    for t in texts:
+        if len(t) < 2:
+            continue
+        for name, mid in index_norm.items():
+            if abs(len(name) - len(t)) > 2:
+                continue
+            ratio = difflib.SequenceMatcher(None, t, name).ratio()
+            if ratio > best[0]:
+                best = (ratio, int(mid), name)
+    if best[0] >= 0.72:
+        log(f"小地图标题模糊匹配：{texts} ≈ 「{best[2]}」 ratio={best[0]:.2f}")
+        return int(best[1])
     return 0
 
 
@@ -83,21 +128,50 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", type=int, default=0)
     ap.add_argument("--model", default="")
+    ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
+                    help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
                     help="foreground=SendInput（推荐，需要窗口可聚焦）；background=PostMessage")
+    ap.add_argument("--preview", action="store_true", help="弹出实时调试小窗（旁观，不抢焦点）")
+    ap.add_argument("--debug-video", default="", help="把带标注的画面录成 mp4（默认 logs/）")
+    ap.add_argument("--debug-scale", type=float, default=0.55, help="调试画面缩放")
+    ap.add_argument("--debug-minimap-scale", type=float, default=2.0,
+                    help="老画中画放大倍数（默认 2.0）。C-199 起画中画默认关闭，"
+                         "只有 DebugViewer(draw_pip=True) 时才生效；拓扑看独立的 topo 窗")
     ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
                     help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
     ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
     ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
     ap.add_argument("--no-yolo", action="store_true", help="只跑定位+巡逻，不做怪物检测")
+    ap.add_argument("--home-pid", type=int, default=0,
+                    help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
+                         "与出生平台不同时，先用 PathFSM 走过去再巡逻")
+    ap.add_argument("--player-mode", default="",
+                    choices=("", "fusion", "opencv", "yolo"),
+                    help="人物识别模式覆盖（不填=读 config.player_detector_mode）；"
+                         "用于 A/B 对比与单路验收，C-186")
+    ap.add_argument("--client-root", default="",
+                    help="客户端根目录（含 Data/Map）。不填则依次试 config.client_root "
+                         "与仓库同级 BeiDou-Client；都不行就回退离线地图缓存，C-188")
+    ap.add_argument("--offline-maps", default=DEFAULT_OFFLINE_PATH,
+                    help="离线地图缓存（默认 assets/maps_offline.json）；"
+                         "客户端/.img 缺失时自动用它建图，C-188")
+    ap.add_argument("--offline-only", action="store_true",
+                    help="只用离线缓存建图（跳过 WZ 解析，用于验证无客户端场景）")
     args = ap.parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+    if args.player_mode:
+        cfg["player_detector_mode"] = args.player_mode
+    log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
     grind = dict(cfg.get("grind") or {})
+    if getattr(args, "grind_mode", ""):
+        grind["mode"] = args.grind_mode
+        cfg["mode"] = args.grind_mode
     if args.attack_key:
         grind["attack_key"] = args.attack_key.strip().lower()
     if args.jump_key:
@@ -132,6 +206,15 @@ def main():
         return 2
     rect = wm.get_client_rect()
     log(f"[窗口] hwnd={hwnd} 客户区={rect['width']}x{rect['height']}")
+    # C-187：config 里的 client_size 只是记录值，以实际客户区为准；不一致要说出来，
+    # 因为屏蔽区/模板裁剪都是按分辨率标的（屏蔽区另有自动缩放兜底）。
+    _cs = cfg.get("client_size") or []
+    if len(_cs) >= 2 and (int(_cs[0]) != int(rect["width"])
+                          or int(_cs[1]) != int(rect["height"])):
+        log(f"[分辨率] config.client_size={list(_cs)[:2]} 与实际客户区 "
+            f"{rect['width']}x{rect['height']} 不一致 → 屏蔽区按 "
+            f"{cfg.get('recognition_exclusion_base_size') or [1366, 768]} 自动缩放；"
+            f"建议同步改 client_size（模板裁剪仍按实际画面复核）")
     grind.setdefault("screen_center_x", rect["width"] / 2.0)
 
     cap = __import__("src.vision.capture", fromlist=["ScreenCapture"]).ScreenCapture(
@@ -148,34 +231,104 @@ def main():
         return 2
     log(f"[地图] {map_id}")
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
-                         parser_root=os.path.join(ROOT, "wz_python_tool"))
+    # C-188：地图数据「本地 WZ .img → assets/maps_offline.json」两级回退。
+    # 以前这里写死 `LXX\BeiDou-Client` + 直接 load_map()，客户端不在（或多机/换目录/
+    # .img 未解包）就抛 FileNotFoundError，连"只跑巡逻"都起不来。现在候选根目录来自
+    # `--client-root` 与 config.client_root；都没有就读 map_pipeline 导出的离线 JSON，
+    # 两者都没有才报错，且错误消息里列清每个候选的具体状态。
+    roots = candidate_client_roots(cfg, extra=[args.client_root])
+    try:
+        map_dict, map_source = load_map_dict(map_id, roots,
+                                             offline_path=args.offline_maps,
+                                             allow_wz=not args.offline_only)
+    except MapSourceError as exc:
+        log("[失败] 地图数据不可用：")
+        for line in str(exc).splitlines():
+            log("   " + line.strip())
+        return 2
     graph = PlatformGraphBuilder.build_from_map_dict(
-        reader.load_map(map_id), merge_short_platforms=True,
+        map_dict, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
+    _kind = "离线JSON" if map_source.startswith("offline:") else "WZ img"
+    log(f"[地图数据] 来源={_kind} {map_source.split(':', 1)[1]}")
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
+    if _kind == "离线JSON":
+        log("[地图数据] 当前无客户端/该 .img：用的是离线缓存（canvas 与 foothold 同源，"
+            "定位不受影响）；新图请先跑 tools/map_pipeline.py --map <id> 同步")
 
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
-                             min_score=float(cfg.get("minimap_match_min_score", 0.55)))
+                             min_score=float(cfg.get("minimap_match_min_score", 0.55)),
+                             map_id=int(map_id))
     locator.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    # C-187：按图标定（minimap_calibration / 按图 minimap_x_offset）与形态覆盖
+    locator.configure_from_config(cfg, map_id=int(map_id))
+    log(f"[小地图] 形态={locator.minimap_mode or '待判定'} "
+        f"canvas={locator.canvas_size[0]:.0f}x{locator.canvas_size[1]:.0f} "
+        f"x_offset={locator.x_offset:.1f}")
     tracker = MinimapTracker()
 
     model_path = args.model or (cfg.get("monster_models") or {}).get(str(map_id)) or ""
     if model_path and not os.path.isabs(model_path):
         model_path = os.path.join(ROOT, model_path)
     detector = None
+    _intra = int(cfg.get("infer_intra_threads", 0) or 0)   # 0=自动 min(8, cpu)
     if not args.no_yolo and model_path and os.path.isfile(model_path):
         detector = YoloDetector(
             model_path,
             imgsz=int(cfg.get("monster_infer_imgsz", 640)),
             conf=float(cfg.get("monster_confidence", 0.35)),
             device=str(cfg.get("compute_device", "cpu")),
+            intra_threads=_intra,
             exclusion_regions=cfg.get("recognition_exclusion_regions"),
+            player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+            player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+            regions_base_size=cfg.get("recognition_exclusion_base_size"),
         )
         log(f"[检测] {os.path.basename(model_path)} classes={detector.names} provider={detector.provider}")
+        if detector.has_player_class:
+            log(f"[检测] 人物类别命中 → ids={sorted(detector.player_ids)} "
+                f"conf={detector.player_conf:.2f}")
+        else:
+            log(f"[检测] 模型不含人物类别 {cfg.get('player_class_names')} → "
+                f"人物识别走 opencv 链路（fusion/yolo 自动降级）")
     else:
         log("[检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻")
         detector = None
+
+    # C-196：独立跨地图 player 模型（models/player/best.onnx）。怪物模型不含
+    # player 类时接入 DualDetector；player 框只来自专用模型，错帧推理控耗时。
+    if detector is not None and not detector.has_player_class:
+        _pm = str(cfg.get("player_model_path") or "")
+        if _pm and not os.path.isabs(_pm):
+            _pm = os.path.join(ROOT, _pm)
+        if _pm and os.path.isfile(_pm):
+            _pdet = YoloDetector(
+                _pm,
+                imgsz=int(cfg.get("player_infer_imgsz", 640)),
+                conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                device=str(cfg.get("compute_device", "cpu")),
+                intra_threads=_intra,
+                exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                regions_base_size=cfg.get("recognition_exclusion_base_size"),
+            )
+            if _pdet.has_player_class:
+                _every = max(1, int(cfg.get("player_model_every", 2)))
+                _on_demand = bool(cfg.get("player_on_demand", False))
+                _miss_thr = max(1, int(cfg.get("nametag_miss_threshold", 2)))
+                detector = DualDetector(detector, _pdet, player_every=_every,
+                                        on_demand=_on_demand,
+                                        nametag_miss_threshold=_miss_thr)
+                _od_txt = (f"按需触发(miss>={_miss_thr})" if _on_demand
+                           else f"错帧 every_n={_every}")
+                log(f"[检测] player 模型接入：{os.path.basename(_pm)} "
+                    f"names={_pdet.names} conf={_pdet.player_conf:.2f} "
+                    f"imgsz={_pdet.imgsz}"
+                    + (f"（钳制自 {_pdet.imgsz_clamped[0]}）" if _pdet.imgsz_clamped else "")
+                    + f" {_od_txt}")
+            else:
+                log(f"[检测] player 模型 {_pm} 不含人物类别，忽略")
 
     driver = None
     driver_kind = "win32"
@@ -215,8 +368,62 @@ def main():
 
     vision = VisionWorker(wm, locator, detector, tracker,
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
-                          log=log, graph=graph)
+                          log=log, graph=graph,
+                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0),
+                          player_mode=str(cfg.get("player_detector_mode", "fusion")),
+                          player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                          player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                          exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                          regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                          nametag_masked=bool(cfg.get("player_nametag_masked", True)),
+                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
+    log(f"[人物] 模式={vision.player_mode}（生效={vision.effective_player_mode()}）"
+        f" 类别={vision.player_class_names} conf={vision.player_conf:.2f}")
+    _al = getattr(vision, "_anchor_locator", None)
+    _nt = getattr(_al, "_nt", None) if _al is not None else None
+    if _nt is not None and getattr(_al, "nametag_masked", False):
+        log(f"[人物] 铭牌文字验证=开（文字像素 {_nt['coverage']:.0%}，阈值 "
+            f"{_al.nametag_masked_thr:.2f}；背景换了不降分，别人的名字会被挡）")
+    else:
+        log("[人物] 铭牌文字验证=关（回退整块灰度匹配）")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    _pot = getattr(control, "potions", {}) or {}
+    if not _pot.get("enabled", True):
+        log("[药水] 自动加血/加蓝=挂起（potions.enabled=false）："
+            "当前测试端血蓝条几何与实际端不同，读数为伪值；"
+            "状态栏仍采样但不按键，实际端适配后再开")
+    else:
+        log(f"[药水] 自动加血/加蓝=开（HP<{_pot.get('hp_threshold', 0)*100:.0f}% → {_pot.get('hp_key')}，"
+            f"MP<{_pot.get('mp_threshold', 0)*100:.0f}% → {_pot.get('mp_key')}）")
+    if args.home_pid:
+        if args.home_pid not in graph.nodes:
+            log(f"[失败] --home-pid {args.home_pid} 不在地图 {map_id} 的平台表里"
+                f"（可选：{sorted(graph.nodes)[:40]}）")
+            return 2
+        control.home_pid = int(args.home_pid)
+        _n = graph.nodes[control.home_pid]
+        log(f"[巡逻] 平台固定为 #{control.home_pid}"
+            f"（y={_n.y:.0f} x=[{_n.x_min:.0f},{_n.x_max:.0f}] len={_n.length:.0f}）；"
+            f"走不到就先 PathFSM 过去")
+    _viewer = None
+    if args.preview or args.debug_video:
+        from src.vision.debug_overlay import DebugViewer
+        from src.core.run_logger import RunLogger  # noqa: F401  (仅确保依赖可用)
+        import time as _t
+        vpath = args.debug_video
+        if vpath and not os.path.isabs(vpath) and not vpath.endswith(".mp4"):
+            vpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logs",
+                                 _t.strftime("debug_%Y%m%d_%H%M%S.mp4"))
+        elif vpath and not vpath.endswith(".mp4"):
+            vpath = vpath + ".mp4"
+        # C-199：主界面窗 + 独立小地图/拓扑窗（graph 决定拓扑窗画台阶/绳梯还是退化小地图）
+        _viewer = DebugViewer(preview=bool(args.preview), video_path=vpath or None,
+                              scale=float(args.debug_scale), log=log,
+                              exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                              regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                              minimap_scale=float(args.debug_minimap_scale),
+                              graph=graph)
+        _viewer.start()
 
     vision.start()
     control.start()
@@ -224,7 +431,36 @@ def main():
     samples = []
     try:
         while time.time() - t0 < args.seconds and control.is_alive():
-            time.sleep(0.5)
+            time.sleep(0.05)
+            if _viewer is not None:
+                try:
+                    _snap = vision.snapshot()
+                    # C-193：**复用视觉线程已经抓过的那一帧**（`VisionWorker._last_frame`，
+                    # C-173 就有），不再在主循环里二次 `capture_frame()` —— 原来那一发
+                    # 会额外跑一次 WGC 抓屏（实测 20ms 级），直接把视觉 FPS 打下来。
+                    _frame = vision.latest_frame()
+                    _age = vision.latest_frame_age()
+                    if _frame is not None and _age <= 0.5:
+                        _held = list(getattr(driver, "active_keys", {}) or {})
+                        _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
+                        _dbg = getattr(control, "dbg", None) or {}
+                        _band = _dbg.get("band")
+                        _extra = {
+                            "attack_box": getattr(control, "last_box", None),
+                            "target_pid": getattr(control, "home_pid", None),
+                            "patrol_target": _dbg.get("patrol_target"),
+                            "target_center": _dbg.get("target_center"),
+                            # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
+                            # 否则全血时预览上写着 hp 16%，看的人会被带偏。
+                            "bars_trusted": bool(
+                                (getattr(control, "potions", {}) or {}).get("enabled", True)),
+                        }
+                        if _band:
+                            _extra["fence_lo"], _extra["fence_hi"] = _band[0], _band[1]
+                        _viewer.submit(_frame, _snap, getattr(control, "state", ""),
+                                       getattr(control, "path_fsm", None), _held, _fps, _extra)
+                except Exception:
+                    pass
             s = vision.snapshot()
             if s.dot_norm != (0.0, 0.0):
                 samples.append((round(time.time() - t0, 1), round(s.dot_norm[0], 4),
@@ -232,12 +468,28 @@ def main():
     except KeyboardInterrupt:
         log("[停止] Ctrl+C")
     finally:
-        control.stop()
-        vision.stop()
-        control.join(timeout=2)
-        vision.join(timeout=2)
+        # C-172：每一段都单独兜住异常 —— 以前 _viewer.stop() 抛错会直接截断
+        # finally，导致 driver.release_all_keys() 不执行 → 粘键。
+        for _step in (
+            (lambda: _viewer.stop()) if _viewer is not None else None,
+            control.stop,
+            vision.stop,
+            lambda: control.join(timeout=2),
+            lambda: vision.join(timeout=2),
+            driver.release_all_keys,
+        ):
+            if _step is None:
+                continue
+            try:
+                _step()
+            except Exception:
+                pass
+        # C-172：Interception 上下文必须显式销毁，否则退出瞬间仍在 KEY_DOWN 的键
+        # 会被系统自动重复（游戏里表现为"某个键一直按着"）。
         try:
-            driver.release_all_keys()
+            _closer = getattr(driver, "close", None)
+            if callable(_closer):
+                _closer()
         except Exception:
             pass
 

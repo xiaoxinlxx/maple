@@ -1,0 +1,267 @@
+[17:51:10] [按键] 攻击=w 跳跃=space
+[17:51:10] [窗口] hwnd=394798 客户区=1366x768
+[17:51:13] 小地图标题: ['金银岛', '射手训练场！']
+[17:51:13] [地图] 104040000
+[17:51:13] [拓扑] 平台=23 梯绳=8
+[17:51:13] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[17:51:13] [输入] driver=interception mode=interception dry_run=False
+[17:51:13] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[17:51:13] [巡逻] 平台固定为 #6（y=-85 x=[-129,1389] len=1518）；走不到就先 PathFSM 过去
+[17:51:13] [debug] 可视化线程启动 preview=True video=None
+[17:51:13] [state] WAIT 快照过期 183675.63s(>0.75)
+[17:51:14] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[17:51:14] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[17:51:14] [state] IDLE 平台边界不可信 → 原地停稳
+[17:51:14] [state] ATTACK 红蜗牛 dx=123
+[17:51:14] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[17:51:14] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=6 world=(717,176) path=True
+[17:51:14] [state] RECOVER PathFSM 回 #6
+[17:51:14] [pathfsm] 启动 → 目标平台 #6
+[17:51:14] [pathfsm] 规划 #1→#6：2 步 JUMP_UP | JUMP_CLIMB_LADDER_UP
+[17:51:23] [vision] 均值/P95 capture=6.2/11.2ms  tracker=5.6/4.3ms  bars=0.3/0.5ms  anchor=9.6/43.4ms  loop=27.2/72.5ms  yolo=45.0/51.9ms  platform=10.4/12.8ms  probe=10.5/12.6ms  fast=45 slow=1
+[17:51:25] [pathfsm] 边完成 1→3 (JUMP_UP)
+[17:51:25] [climb] 开始 → 目标绳 world x=-70
+[17:51:25] [climb] WALK t=0s 残差=-21 wx=-55 目标=-76
+[17:51:26] [climb] 横移到位 残差=11 → ALIGN
+[17:51:26] [climb] 精对齐完成 世界残差=+1 屏幕差=2 → JUMP
+[17:51:26] [climb] 起跳前修正 #1 left 71ms（Δ=-10px > 6）
+[17:51:27] [climb] 起跳完成（y0_world=112.07017543859638）→ HOLD
+[17:51:27] [climb] HOLD t=0s rise=64px anchor=(443,372) rope_above=True Δx=14.7 wy=47.8
+[17:51:28] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=4px 画面滚动帧=16 冻结=1.5s，第 1 次）
+[17:51:28] [climb] HOLD t=1s rise=80px anchor=(436,434) rope_above=True Δx=14.7 wy=112.1
+[17:51:29] [climb] 爬到顶：世界上升 80px → TOP_HOLD（继续按住↑踏上平台）
+[17:51:29] [climb] TOP_HOLD 首段 1.04s（保持按住 ↑）
+[17:51:29] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[17:51:30] [climb] 还没站上平台（平台 #3, 稳定=True）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.34s）
+[17:51:30] [climb] 还没站上平台（平台 #3, 稳定=True）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.64s）
+[17:51:30] [climb] 还没站上平台（平台 #3, 稳定=True）→ 再按住 ↑ 0.30s （第 3 次延长，总需 1.94s）
+[17:51:31] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[17:51:33] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[17:51:33] [climb] TOP_HOLD 超长结束 3.95s → VERIFY 判定
+[17:51:33] [climb] 结束 ok=False rise=80.35087719298235 platform=3
+[17:51:33] [pathfsm] 边失败 (3, 6, 'JUMP_CLIMB_LADDER_UP', 2)：爬升失败（累计 1 次）→ 重规划
+[17:51:33] [pathfsm] 规划 #3→#6：2 步 DOWN_JUMP | JUMP_CLIMB_ROPE_UP
+[17:51:33] [pathfsm] DOWN_JUMP 起手（y0=112.07017543859638 落差=65px 松down间隔=15ms）
+[17:51:34] [pathfsm] DOWN_JUMP 未下落（y0=112.07017543859638 y=112.07017543859638）→ 补跳第 1 次（全松 80ms 后重发）
+[17:51:34] [pathfsm] DOWN_JUMP 起手（y0=176.35087719298235 落差=65px 松down间隔=15ms）
+[17:51:34] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=5px 画面滚动帧=3 冻结=6.0s，第 2 次）
+[17:51:34] [vision] 均值/P95 yolo=45.2/51.3ms  bars=0.3/0.4ms  probe=10.8/13.2ms  platform=10.4/13.1ms  loop=31.1/82.4ms  capture=5.9/10.6ms  anchor=25.2/42.2ms  tracker=4.8/8.6ms  fast=90 slow=6
+[17:51:35] [pathfsm] DOWN_JUMP 未下落（y0=176.35087719298235 y=176.35087719298235）→ 补跳第 2 次（全松 80ms 后重发）
+[17:51:35] [pathfsm] DOWN_JUMP 起手（y0=176.35087719298235 落差=65px 松down间隔=15ms）
+[17:51:36] [pathfsm] DOWN_JUMP 连续 2 次未下落 → 判失败
+[17:51:36] [pathfsm] 边失败 (3, 1, 'DOWN_JUMP', None)：DOWN_JUMP 连续未下落（累计 1 次）→ 重规划
+[17:51:36] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[17:51:36] [locate] 滚动视口匹配接管 world=(40,149) score=0.46
+[17:51:37] [locate] 滚动视口匹配接管 world=(114,149) score=0.48
+[17:51:43] [climb] 开始 → 目标绳 world x=675
+[17:51:43] [climb] WALK t=0s 残差=-21 wx=689 目标=668
+[17:51:44] [vision] 均值/P95 yolo=44.2/50.3ms  bars=0.3/0.4ms  probe=10.9/13.1ms  platform=10.4/13.4ms  loop=25.9/72.0ms  capture=6.0/9.7ms  anchor=6.4/37.2ms  tracker=3.9/6.0ms  fast=133 slow=6
+[17:51:44] [climb] WALK t=1s 残差=+13 wx=656 目标=668
+[17:51:45] [climb] 横移到位 残差=-0 → ALIGN
+[17:51:45] [climb] 精对齐完成 世界残差=-10 屏幕差=-15 → JUMP
+[17:51:45] [climb] 起跳前修正 #1 left 180ms（Δ=-28px > 6）
+[17:51:45] [climb] 起跳完成（y0_world=160.28070175438597）→ HOLD
+[17:51:46] [climb] HOLD t=0s rise=0px anchor=(692,418) rope_above=True Δx=-6.3 wy=160.3
+[17:51:47] [climb] HOLD t=1s rise=35px anchor=(647,463) rope_above=False Δx=-66.4 wy=176.7
+[17:51:47] [climb] 绳索消失（上升 35px）→ TOP_HOLD
+[17:51:47] [climb] TOP_HOLD 首段 0.70s（保持按住 ↑）
+[17:51:47] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=27px 画面滚动帧=44 冻结=1.5s，第 3 次）
+[17:51:48] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.00s）
+[17:51:48] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.30s）
+[17:51:48] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 3 次延长，总需 1.60s）
+[17:51:51] [climb] TOP_HOLD 超长结束 3.61s → VERIFY 判定
+[17:51:51] [climb] 结束 ok=False rise=35.062200956937886 platform=1
+[17:51:51] [pathfsm] 边失败 (1, 6, 'JUMP_CLIMB_ROPE_UP', 1)：爬升失败（累计 1 次）→ 重规划
+[17:51:51] [pathfsm] 规划 #1→#6：4 步 JUMP_UP | JUMP_UP | JUMP_LEFT | CLIMB_LADDER_UP
+[17:51:54] [vision] 均值/P95 yolo=45.0/50.9ms  bars=0.3/0.5ms  probe=10.4/12.0ms  platform=10.6/13.3ms  loop=27.6/73.9ms  capture=6.2/10.7ms  anchor=10.7/38.2ms  tracker=4.5/8.6ms  fast=175 slow=9
+[17:51:57] [pathfsm] 边完成 1→2 (JUMP_UP)
+[17:51:59] [pathfsm] 边完成 2→4 (JUMP_UP)
+[17:52:01] [pathfsm] 边完成 4→5 (JUMP_LEFT)
+[17:52:03] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=0px 画面滚动帧=8 冻结=1.5s，第 4 次）
+[17:52:04] [vision] 均值/P95 yolo=43.8/48.5ms  bars=0.3/0.4ms  probe=10.2/11.1ms  platform=10.1/12.4ms  loop=26.7/71.6ms  capture=6.0/10.6ms  anchor=10.7/37.6ms  tracker=3.8/5.0ms  fast=217 slow=10
+[17:52:04] [pathfsm] 边失败 (5, 6, 'CLIMB_LADDER_UP', 3)：落点不符（期望 #6，实际 #4）（累计 1 次）→ 重规划
+[17:52:04] [pathfsm] 规划 #4→#6：2 步 JUMP_LEFT | CLIMB_LADDER_UP
+[17:52:08] [pathfsm] 边失败 (4, 5, 'JUMP_LEFT', None)：落点不符（期望 #5，实际 #2）（累计 1 次）→ 重规划
+[17:52:08] [pathfsm] 规划 #2→#6：3 步 DOWN_JUMP | JUMP_UP | JUMP_CLIMB_LADDER_UP
+[17:52:08] [pathfsm] DOWN_JUMP 起手（y0=110.46315789473692 落差=65px 松down间隔=15ms）
+[17:52:09] [pathfsm] DOWN_JUMP 未下落（y0=110.46315789473692 y=112.07017543859638）→ 补跳第 1 次（全松 80ms 后重发）
+[17:52:09] [pathfsm] DOWN_JUMP 起手（y0=177.95789473684204 落差=65px 松down间隔=15ms）
+[17:52:10] [pathfsm] DOWN_JUMP 未下落（y0=177.95789473684204 y=177.95789473684204）→ 补跳第 2 次（全松 80ms 后重发）
+[17:52:10] [pathfsm] DOWN_JUMP 起手（y0=177.95789473684204 落差=65px 松down间隔=15ms）
+[17:52:11] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=10px 画面滚动帧=47 冻结=1.5s，第 5 次）
+[17:52:11] [pathfsm] DOWN_JUMP 连续 2 次未下落 → 判失败
+[17:52:11] [pathfsm] 边失败 (2, 1, 'DOWN_JUMP', None)：DOWN_JUMP 连续未下落（累计 1 次）→ 重规划
+[17:52:11] [pathfsm] 规划 #1→#6：2 步 JUMP_UP | JUMP_CLIMB_LADDER_UP
+[17:52:14] [vision] 均值/P95 yolo=45.9/51.5ms  bars=0.3/0.4ms  probe=10.4/12.1ms  platform=10.5/13.4ms  loop=27.6/74.2ms  capture=5.9/10.3ms  anchor=10.7/36.8ms  tracker=4.7/6.1ms  fast=261 slow=12
+[17:52:23] [pathfsm] 边失败 (1, 3, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[17:52:23] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[17:52:24] [vision] 均值/P95 yolo=43.6/49.2ms  bars=0.3/0.5ms  probe=10.5/12.0ms  platform=10.4/13.7ms  loop=30.0/84.4ms  capture=5.9/10.2ms  tracker=3.8/4.8ms  anchor=24.0/40.2ms  fast=309 slow=12
+[17:52:30] [climb] 开始 → 目标绳 world x=675
+[17:52:30] [climb] WALK t=0s 残差=-0 wx=669 目标=668
+[17:52:30] [climb] 横移到位 残差=-0 → ALIGN
+[17:52:31] [climb] 精对齐完成 世界残差=-10 屏幕差=-24 → JUMP
+[17:52:31] [climb] 起跳前修正 #1 left 171ms（Δ=-24px > 6）
+[17:52:31] [climb] 起跳完成（y0_world=160.28070175438597）→ HOLD
+[17:52:31] [climb] HOLD t=0s rise=64px anchor=(715,421) rope_above=True Δx=-22.4 wy=96.0
+[17:52:33] [climb] HOLD t=1s rise=64px anchor=(677,463) rope_above=False Δx=-54.5 wy=176.4
+[17:52:33] [climb] 爬到顶：世界上升 64px → TOP_HOLD（继续按住↑踏上平台）
+[17:52:33] [climb] TOP_HOLD 首段 0.95s（保持按住 ↑）
+[17:52:33] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=55px 画面滚动帧=17 冻结=1.5s，第 6 次）
+[17:52:33] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.25s）
+[17:52:34] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.55s）
+[17:52:34] [climb] 还没站上平台（平台 #1, 稳定=True）→ 再按住 ↑ 0.30s （第 3 次延长，总需 1.85s）
+[17:52:34] [vision] 均值/P95 yolo=45.2/51.0ms  bars=0.3/0.4ms  probe=10.5/12.6ms  platform=10.4/13.2ms  loop=27.2/73.8ms  capture=6.0/10.3ms  anchor=10.4/39.0ms  tracker=4.1/5.8ms  fast=351 slow=14
+[17:52:36] [climb] TOP_HOLD 超长结束 3.86s → VERIFY 判定
+[17:52:37] [climb] 结束 ok=False rise=64.28070175438597 platform=1
+[17:52:37] [pathfsm] 边失败 (1, 6, 'JUMP_CLIMB_ROPE_UP', 1)：爬升失败（累计 2 次）→ 重规划
+[17:52:37] [pathfsm] 规划 #1→#6：2 步 JUMP_RIGHT | JUMP_CLIMB_LADDER_UP
+[17:52:44] [vision] 均值/P95 yolo=43.6/47.2ms  bars=0.3/0.5ms  probe=10.2/12.0ms  platform=10.1/12.1ms  loop=25.0/68.8ms  capture=5.9/10.2ms  tracker=4.0/5.6ms  anchor=4.7/5.0ms  fast=392 slow=15
+[17:52:45] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=24px 画面滚动帧=28 冻结=1.5s，第 7 次）
+[17:52:45] [pathfsm] 边完成 1→3 (JUMP_RIGHT)
+[17:52:46] [climb] 开始 → 目标绳 world x=-70
+[17:52:46] [climb] WALK t=0s 残差=-5 wx=-71 目标=-76
+[17:52:46] [climb] 横移到位 残差=-5 → ALIGN
+[17:52:47] [climb] 精对齐完成 世界残差=+1 屏幕差=-14 → JUMP
+[17:52:48] [climb] 起跳完成（y0_world=112.07017543859638）→ HOLD
+[17:52:48] [climb] HOLD t=0s rise=80px anchor=(410,370) rope_above=True Δx=-17.5 wy=31.7
+[17:52:49] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=11px 画面滚动帧=27 冻结=1.5s，第 8 次）
+[17:52:49] [climb] HOLD t=1s rise=185px anchor=(409,339) rope_above=False Δx=80.4 wy=-72.9
+[17:52:50] [locate] 滚动视口匹配接管 world=(25,-132) score=0.46
+[17:52:50] [climb] HOLD t=2s rise=244px anchor=(403,391) rope_above=False Δx=80.4 wy=-132.1
+[17:52:50] [climb] 绳索消失（上升 244px）→ TOP_HOLD
+[17:52:50] [climb] TOP_HOLD 首段 1.04s（保持按住 ↑）
+[17:52:51] [climb] TOP_HOLD 1.05s 到位（平台 #6，y 稳定）→ VERIFY
+[17:52:51] [climb] 到平台后踏出：按住 right 0.22s
+[17:52:51] [climb] 静置检查：平台 3→6 ok=True
+[17:52:51] [climb] 结束 ok=True
+[17:52:51] [pathfsm] 边完成 3→6 (JUMP_CLIMB_LADDER_UP)
+[17:52:51] [pathfsm] 结束 ok=True 步数=6 重规划=9 tick 最大=467.05ms
+[17:52:51] [pathfsm] 结束 ok=True
+[17:52:51] [recover] 已回到原平台 #6，恢复巡逻
+[17:52:51] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[17:52:51] [state] ATTACK 红蜗牛 dx=-116
+[17:52:52] [fence] x=347 越过围栏[369,1807] -> 撤向 1137
+[17:52:52] [state] FENCE 回撤中 347 -> 1137
+[17:52:52] [locate] 滚动视口匹配接管 world=(10,-132) score=0.46
+[17:52:52] [state] ATTACK 红蜗牛 dx=12
+[17:52:52] [state] POSITION 走向 984（当前 345）
+[17:52:52] [state] IDLE 反应延迟 0.05s
+[17:52:52] [state] POSITION 走向 984（当前 345）
+[17:52:52] [wfence] world x=-104 越过平台 #6 硬边界 [-129,1389] → 朝中心 630 走
+[17:52:52] [state] FENCE 世界围栏 #6 -104→630
+[17:52:53] [state] ATTACK 蓝蜗牛 dx=139
+[17:52:53] [state] FENCE 回撤中 445 -> 1137
+[17:52:53] [state] ATTACK 蓝蜗牛 dx=178
+[17:52:53] [state] APPROACH dx=504
+[17:52:54] [human] 换向 left（间隙 36ms）
+[17:52:54] [state] ATTACK 猪猪 dx=114
+[17:52:55] [vision] 均值/P95 yolo=45.5/53.0ms  bars=0.3/0.5ms  probe=11.1/12.9ms  platform=10.6/13.3ms  loop=31.7/88.1ms  capture=6.4/10.6ms  anchor=24.8/42.8ms  tracker=5.2/6.8ms  fast=438 slow=17
+[17:52:56] [state] APPROACH dx=271
+[17:52:56] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[17:52:56] [state] IDLE 平台边界不可信 → 原地停稳
+[17:52:56] [wfence] world x=-120 越过平台 #6 硬边界 [-129,1389] → 朝中心 630 走
+[17:52:56] [state] FENCE 世界围栏 #6 -120→630
+[17:52:57] [state] APPROACH dx=520
+[17:52:58] [state] POSITION 走向 971（当前 545）
+[17:52:58] [state] IDLE 反应延迟 0.07s
+[17:52:58] [state] APPROACH dx=791
+[17:52:58] [state] ATTACK 猪猪 dx=8
+[17:52:58] [state] APPROACH dx=777
+[17:52:58] [state] POSITION 走向 956（当前 583）
+[17:52:58] [human] 长距离走动中短跳一次
+[17:52:59] [state] APPROACH dx=486
+[17:52:59] [state] ATTACK 蓝蜗牛 dx=-48
+[17:53:00] [state] APPROACH dx=138
+[17:53:00] [state] ATTACK 蓝蜗牛 dx=-65
+[17:53:01] [state] APPROACH dx=92
+[17:53:01] [state] ATTACK 蓝蜗牛 dx=-63
+[17:53:01] [state] APPROACH dx=94
+[17:53:02] [state] ATTACK 蓝蜗牛 dx=-49
+[17:53:02] [state] APPROACH dx=10
+[17:53:02] [rear] 身后有 2 只 → 转身攻击 猪猪
+[17:53:02] [state] ATTACK 猪猪 dx=77
+[17:53:02] [state] APPROACH dx=62
+[17:53:03] [state] ATTACK 猪猪 dx=167
+[17:53:03] [state] APPROACH dx=332
+[17:53:03] [state] ATTACK 猪猪 dx=172
+[17:53:03] [state] APPROACH dx=-11
+[17:53:03] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=72px 画面滚动帧=0 冻结=1.5s，第 9 次）
+[17:53:04] [state] ATTACK 红蜗牛 dx=46
+[17:53:04] [state] APPROACH dx=26
+[17:53:04] [human] 换向 left（间隙 50ms）
+[17:53:04] [human] 换向 right（间隙 52ms）
+[17:53:04] [human] 换向 left（间隙 44ms）
+[17:53:05] [human] 换向 right（间隙 24ms）
+[17:53:05] [vision] 均值/P95 yolo=44.6/49.6ms  bars=0.3/0.5ms  probe=10.9/11.8ms  platform=11.5/14.6ms  loop=28.5/74.6ms  capture=6.3/10.9ms  tracker=4.5/7.1ms  anchor=14.0/39.3ms  fast=482 slow=20
+[17:53:05] [human] 换向 left（间隙 47ms）
+[17:53:06] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[17:53:06] [stuck] 尝试下移（脱绳/落到下层）
+[17:53:06] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[17:53:06] [rear] 身后有 2 只 → 转身攻击 蓝蜗牛
+[17:53:06] [state] ATTACK 蓝蜗牛 dx=-70
+[17:53:07] [state] APPROACH dx=430
+[17:53:07] [state] ATTACK 猪猪 dx=-74
+[17:53:07] [state] APPROACH dx=111
+[17:53:08] [state] ATTACK 红蜗牛 dx=-50
+[17:53:11] [state] APPROACH dx=221
+[17:53:11] [state] POSITION 走向 920（当前 692）
+[17:53:11] [human] 长距离走动中短跳一次
+[17:53:11] [state] ATTACK 蓝蜗牛 dx=-56
+[17:53:12] [state] POSITION 走向 931（当前 715）
+[17:53:12] [state] ATTACK 蓝蜗牛 dx=-28
+[17:53:13] [state] APPROACH dx=13
+[17:53:13] [state] ATTACK 蓝蜗牛 dx=-82
+[17:53:13] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[17:53:14] [state] APPROACH dx=39
+[17:53:14] [state] ATTACK 蓝蜗牛 dx=160
+[17:53:14] [state] APPROACH dx=9
+[17:53:15] [state] ATTACK 蓝蜗牛 dx=236
+[17:53:15] [vision] 均值/P95 yolo=45.2/51.4ms  bars=0.3/0.5ms  probe=10.9/13.6ms  platform=11.1/13.6ms  loop=29.3/77.7ms  capture=5.8/9.8ms  anchor=19.0/40.4ms  tracker=4.2/6.0ms  fast=526 slow=22
+[17:53:15] [state] APPROACH dx=68
+[17:53:15] [state] ATTACK 红蜗牛 dx=40
+[17:53:15] [state] APPROACH dx=86
+[17:53:16] [state] ATTACK 猪猪 dx=233
+[17:53:16] [state] APPROACH dx=58
+[17:53:16] [state] ATTACK 猪猪 dx=184
+[17:53:17] [state] APPROACH dx=-30
+[17:53:17] [state] ATTACK 蓝蜗牛 dx=106
+[17:53:17] [state] APPROACH dx=-18
+[17:53:18] [state] ATTACK 蓝蜗牛 dx=58
+[17:53:18] [state] APPROACH dx=-190
+[17:53:18] [human] 换向 right（间隙 36ms）
+[17:53:19] [human] 换向 left（间隙 46ms）
+[17:53:19] [state] POSITION 走向 631（当前 777）
+[17:53:19] [state] APPROACH dx=316
+[17:53:19] [human] 换向 right（间隙 37ms）
+[17:53:20] [human] 换向 left（间隙 42ms）
+[17:53:20] [state] POSITION 走向 514（当前 839）
+[17:53:20] [state] ATTACK 猪猪 dx=8
+[17:53:20] [state] APPROACH dx=-557
+[17:53:20] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[17:53:20] [state] ATTACK 蓝蜗牛 dx=-72
+[17:53:21] [state] APPROACH dx=242
+[17:53:21] [state] ATTACK 猪猪 dx=-34
+[17:53:21] [state] APPROACH dx=209
+[17:53:21] [state] ATTACK 猪猪 dx=-63
+[17:53:22] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=106px 画面滚动帧=38 冻结=1.6s，第 10 次）
+[17:53:22] [state] APPROACH dx=-533
+[17:53:23] [state] ATTACK 猪猪 dx=-34
+[17:53:23] [state] APPROACH dx=-382
+[17:53:23] [state] ATTACK 猪猪 dx=-54
+[17:53:23] [state] APPROACH dx=-398
+[17:53:23] [state] ATTACK 猪猪 dx=-112
+[17:53:23] [state] APPROACH dx=98
+[17:53:23] [debug] 可视化线程结束 frames=1631 dropped=0
+[17:53:23] [轨迹] 黄点 nx 采样 2278 次  min=0.1458 max=0.8021 跨度=0.6563
+[17:53:23]    t= 0.2s nx=0.5382 目标=0 状态=IDLE
+[17:53:23]    t=16.4s nx=0.2049 目标=15 状态=RECOVER
+[17:53:23]    t=32.6s nx=0.4914 目标=8 状态=RECOVER
+[17:53:23]    t=48.8s nx=0.7882 目标=4 状态=RECOVER
+[17:53:23]    t=65.0s nx=0.4333 目标=11 状态=RECOVER
+[17:53:23]    t=81.2s nx=0.4965 目标=10 状态=RECOVER
+[17:53:23]    t=97.4s nx=0.1910 目标=5 状态=RECOVER
+[17:53:23]    t=113.6s nx=0.3160 目标=2 状态=APPROACH
+[17:53:23]    t=129.7s nx=0.5174 目标=2 状态=APPROACH
+[17:53:23] [结束] 视觉帧=3832 定位失败=0 动作=157 最后状态=APPROACH
+[17:53:23] [结束] 位置=(669,-129) 平台=6 目标=2 推理=42.9ms
+[17:53:23] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_175110.log

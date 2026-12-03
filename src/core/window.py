@@ -32,13 +32,46 @@ class WindowManager:
         self._ensure_desktop_access()
 
     def _ensure_desktop_access(self):
-        """确保在各种会话环境下具备交互式桌面的访问权限"""
+        """确保具备交互式桌面访问权限（**不轻易切换线程桌面**）。
+
+        C-187 真机踩坑：旧实现无条件
+        `SetThreadDesktop(OpenInputDesktop())`。当系统输入桌面是屏保/锁屏
+        （`Screen-saver`）时，这会把当前线程绑到**另一个桌面**上，之后本进程
+        对游戏窗口的 GDI 抓图（`PrintWindow`/`BitBlt`）**一律返回空帧** ——
+        实测同一进程里 `capture_hwnd()` 调用前后由正常变 None，`run_grind.py`
+        开局那次同步抓帧（识别地图用）也会因此失败。
+
+        现在只在「当前线程桌面明显不是 Default」时才切（跨会话/winlogon 场景），
+        并且把打开的桌面句柄关掉，避免每次调用泄漏一个句柄。
+        """
         try:
-            h_input_desk = user32.OpenInputDesktop(0, False, 0x01FF)
-            if h_input_desk:
-                user32.SetThreadDesktop(h_input_desk)
+            h_input = user32.OpenInputDesktop(0, False, 0x01FF)
+            if not h_input:
+                return
+            try:
+                cur = user32.GetThreadDesktop(kernel32.GetCurrentThreadId())
+                if not cur:
+                    return
+                cur_name = self._desktop_name(cur)
+                if cur_name and cur_name.lower() == "default":
+                    return                      # 正常互动桌面：保持不动
+                user32.SetThreadDesktop(h_input)
+            finally:
+                user32.CloseDesktop(h_input)
         except Exception:
             pass
+
+    @staticmethod
+    def _desktop_name(hdesk) -> str:
+        """取桌面名（UOI_NAME=2）；失败返回空串。"""
+        try:
+            buf = ctypes.create_unicode_buffer(256)
+            need = ctypes.c_ulong(0)
+            if user32.GetUserObjectInformationW(hdesk, 2, buf, 512, ctypes.byref(need)):
+                return buf.value
+        except Exception:
+            pass
+        return ""
 
     def find_game_window(self) -> Optional[int]:
         """

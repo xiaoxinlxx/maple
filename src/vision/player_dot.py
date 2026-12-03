@@ -79,9 +79,19 @@ def _candidates(inner_bgr: np.ndarray) -> List[Tuple[float, float, int]]:
 def find_player_dot(
     inner_bgr: np.ndarray,
     prev: Optional[Tuple[float, float]] = None,
-    max_jump: float = 60.0,
+    max_jump: float = 10.0,
 ) -> Optional[Tuple[float, float]]:
-    """返回内画布坐标系下的 (x, y)；优先红色角色标记。"""
+    """返回内画布坐标系下的 (x, y)；优先红色角色标记。
+
+    `max_jump`（C-202）：连续性窗口，单位是**小地图上的像素**。
+    原来是 60 —— 在本图（宽 179 / 高 322 的 canvas）上等于 60px，即 18% 的画布，
+    换算成世界坐标是 60×16 = **960px**，等于没有任何约束。真机后果
+    （`logs/_live_to87a.txt`）：角色在屏幕上从 x=674 走到 754，小地图黄点却
+    冻在旧位置，world_x 恒定 -152 达数十秒，PathFSM 一直判"走位停滞"。
+    本图小地图只在**纵向**滚动（inner 宽 179 == canvas 宽 179），横向位置全靠
+    黄点表达，所以横向的连续性必须收紧。角色走速 240px/s、视觉 15~25Hz
+    → 每帧位移 10~16 世界像素 = 0.6~1 个小地图像素，10px 已非常宽松。
+    """
     if inner_bgr is None or inner_bgr.size == 0:
         return None
     for cands in (_yellow_candidates(inner_bgr),):

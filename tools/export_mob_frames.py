@@ -17,6 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 
 import numpy as np
 from PIL import Image
@@ -25,7 +26,7 @@ from wzpy.crypto import WzKey
 from wzpy.wz_image import WzImage
 from wzpy.canvas import decode_canvas
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 IV = bytes.fromhex("4D23C72B")
 DEFAULT_ACTIONS = ("stand", "move", "hit1", "die1")
 

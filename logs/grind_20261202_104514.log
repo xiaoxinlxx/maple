@@ -1,0 +1,606 @@
+[2026-12-02 10:45:14] ===== 启动 tools\run_grind.py --seconds 120 =====
+[10:45:14] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[10:45:14] [按键] 攻击=w 跳跃=space
+[10:45:14] [窗口] hwnd=11666988 客户区=1366x768
+[10:45:16] 小地图标题: ['金银岛', '射手训练场1']
+[10:45:16] [地图] 104040000
+[10:45:16] [地图数据] 来源=WZ img 104040000.img
+[10:45:16] [拓扑] 平台=23 梯绳=8
+[10:45:16] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[10:45:16] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[10:45:16] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[10:45:16] [输入] driver=interception mode=interception dry_run=False
+[10:45:16] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[10:45:16] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[10:45:16] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[10:45:16] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[10:45:16] [state] WAIT 快照过期 77183.39s(>0.75)
+[10:45:16] [locate] 小地图形态=full_thumb inner=144x114 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[10:45:16] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[10:45:17] [potion] HP 16% -> 按 1
+[10:45:17] [potion] MP 38% -> 按 2
+[10:45:17] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[10:45:17] [bounds] 当帧无边界 → #1 投影 2238px 超屏 → 裁到 [0,1366]（world_x=820 anchor_x=732）
+[10:45:17] [state] POSITION 走向 625（当前 732）
+[10:45:17] [potion] HP 16% -> 按 1
+[10:45:17] [potion] MP 38% -> 按 2
+[10:45:17] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[10:45:17] [state] ATTACK 蓝蜗牛 dx=-120
+[10:45:17] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(814,165) locate_ok=True）
+[10:45:17] [potion] HP 16% -> 按 1
+[10:45:18] [potion] MP 38% -> 按 2
+[10:45:18] [state] APPROACH dx=2
+[10:45:18] [potion] HP 16% -> 按 1
+[10:45:18] [potion] MP 38% -> 按 2
+[10:45:19] [potion] HP 16% -> 按 1
+[10:45:19] [potion] MP 38% -> 按 2
+[10:45:19] [potion] HP 16% -> 按 1
+[10:45:19] [potion] MP 38% -> 按 2
+[10:45:20] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:45:20] [stuck] 尝试下移（脱绳/落到下层）
+[10:45:20] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:20] [potion] HP 16% -> 按 1
+[10:45:20] [potion] MP 38% -> 按 2
+[10:45:21] [chase] 换边 right→left（TTL 1.0s 已过，目标 蓝蜗牛 dx=0px）
+[10:45:21] [human] 换向 left（间隙 21ms）
+[10:45:21] [potion] HP 16% -> 按 1
+[10:45:21] [potion] MP 38% -> 按 2
+[10:45:21] [potion] HP 16% -> 按 1
+[10:45:21] [potion] MP 38% -> 按 2
+[10:45:22] [potion] HP 16% -> 按 1
+[10:45:22] [potion] MP 38% -> 按 2
+[10:45:22] [state] ATTACK 蘑菇仔 dx=-261
+[10:45:23] [potion] HP 16% -> 按 1
+[10:45:23] [potion] MP 38% -> 按 2
+[10:45:23] [potion] HP 16% -> 按 1
+[10:45:23] [potion] MP 38% -> 按 2
+[10:45:24] [potion] HP 16% -> 按 1
+[10:45:24] [potion] MP 38% -> 按 2
+[10:45:24] [potion] HP 16% -> 按 1
+[10:45:25] [potion] MP 38% -> 按 2
+[10:45:25] [state] APPROACH dx=-111
+[10:45:25] [potion] HP 16% -> 按 1
+[10:45:25] [potion] MP 38% -> 按 2
+[10:45:26] [potion] HP 16% -> 按 1
+[10:45:26] [potion] MP 38% -> 按 2
+[10:45:26] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:45:26] [stuck] 尝试下移（脱绳/落到下层）
+[10:45:26] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:27] [potion] HP 16% -> 按 1
+[10:45:27] [potion] MP 38% -> 按 2
+[10:45:27] [potion] HP 16% -> 按 1
+[10:45:27] [potion] MP 38% -> 按 2
+[10:45:27] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[10:45:27] [state] PATROL chase_budget_exceeded
+[10:45:27] [state] CHASE_CD left 冷却中
+[10:45:28] [vision] 均值/P95 capture=20.5/31.2ms  tracker=2.3/2.5ms  bars=0.3/0.4ms  anchor=16.1/22.8ms  loop=38.9/72.8ms  yolo=34.6/37.6ms  platform=8.5/10.1ms  probe=8.8/9.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:37,hat:33,nametag:3,none:2 小地图=full_thumb
+[10:45:28] [control] tick 均值=16.49ms P95=174.20ms 最大=726.18ms >30ms=20/300  换向被挡=0  lock=4 switch=1 abort=1 cd=14 cast=0 reach=71
+[10:45:28] [potion] HP 16% -> 按 1
+[10:45:28] [potion] MP 38% -> 按 2
+[10:45:28] [state] APPROACH dx=-162
+[10:45:29] [potion] HP 16% -> 按 1
+[10:45:29] [potion] MP 38% -> 按 2
+[10:45:29] [potion] HP 16% -> 按 1
+[10:45:29] [potion] MP 38% -> 按 2
+[10:45:29] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:45:29] [stuck] 尝试下移（脱绳/落到下层）
+[10:45:30] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:30] [potion] HP 16% -> 按 1
+[10:45:30] [potion] MP 38% -> 按 2
+[10:45:30] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 2 次）
+[10:45:30] [state] PATROL chase_budget_exceeded
+[10:45:30] [state] APPROACH dx=116
+[10:45:30] [potion] HP 16% -> 按 1
+[10:45:31] [potion] MP 38% -> 按 2
+[10:45:31] [potion] HP 16% -> 按 1
+[10:45:31] [potion] MP 38% -> 按 2
+[10:45:31] [chase] 换边 right→left（TTL 1.0s 已过，目标 蓝蜗牛 dx=-6px）
+[10:45:31] [human] 换向 left（间隙 47ms）
+[10:45:32] [potion] HP 16% -> 按 1
+[10:45:32] [potion] MP 38% -> 按 2
+[10:45:32] [potion] HP 16% -> 按 1
+[10:45:32] [potion] MP 38% -> 按 2
+[10:45:32] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:45:32] [stuck] 尝试下移（脱绳/落到下层）
+[10:45:33] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:33] [potion] HP 16% -> 按 1
+[10:45:33] [potion] MP 38% -> 按 2
+[10:45:34] [potion] HP 16% -> 按 1
+[10:45:34] [potion] MP 38% -> 按 2
+[10:45:34] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[10:45:34] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[10:45:34] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:34] [human] 换向 left（间隙 45ms）
+[10:45:34] [potion] HP 16% -> 按 1
+[10:45:34] [potion] MP 38% -> 按 2
+[10:45:35] [potion] HP 16% -> 按 1
+[10:45:35] [potion] MP 38% -> 按 2
+[10:45:35] [potion] HP 16% -> 按 1
+[10:45:35] [potion] MP 38% -> 按 2
+[10:45:36] [potion] HP 16% -> 按 1
+[10:45:36] [potion] MP 38% -> 按 2
+[10:45:37] [potion] HP 16% -> 按 1
+[10:45:37] [potion] MP 38% -> 按 2
+[10:45:37] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:45:37] [stuck] 尝试下移（脱绳/落到下层）
+[10:45:37] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:45:37] [chase] 换边 left→right（TTL 1.0s 已过，目标 蓝蜗牛 dx=31px）
+[10:45:37] [potion] HP 16% -> 按 1
+[10:45:37] [potion] MP 38% -> 按 2
+[10:45:38] [potion] HP 16% -> 按 1
+[10:45:38] [potion] MP 38% -> 按 2
+[10:45:38] [human] 换向 left（间隙 49ms）
+[10:45:38] [state] ATTACK 蘑菇仔 dx=-264
+[10:45:38] [potion] HP 16% -> 按 1
+[10:45:39] [potion] MP 38% -> 按 2
+[10:45:39] [potion] HP 16% -> 按 1
+[10:45:39] [vision] 均值/P95 yolo=34.5/37.5ms  bars=0.3/0.4ms  probe=8.7/10.3ms  platform=8.7/10.1ms  loop=37.6/74.4ms  capture=19.6/30.4ms  anchor=13.9/19.0ms  tracker=2.0/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag:52,nametag_fast:20,hat:2,none:1 小地图=full_thumb
+[10:45:39] [potion] MP 38% -> 按 2
+[10:45:40] [potion] HP 16% -> 按 1
+[10:45:40] [potion] MP 38% -> 按 2
+[10:45:40] [control] tick 均值=17.91ms P95=158.78ms 最大=613.53ms >30ms=22/300  换向被挡=0  lock=10 switch=4 abort=2 cd=25 cast=0 reach=120
+[10:45:40] [potion] HP 16% -> 按 1
+[10:45:40] [potion] MP 38% -> 按 2
+[10:45:41] [potion] HP 16% -> 按 1
+[10:45:41] [potion] MP 38% -> 按 2
+[10:45:41] [potion] HP 16% -> 按 1
+[10:45:42] [potion] MP 38% -> 按 2
+[10:45:42] [state] APPROACH dx=-18
+[10:45:42] [potion] HP 16% -> 按 1
+[10:45:42] [potion] MP 38% -> 按 2
+[10:45:42] [state] ATTACK 蘑菇仔 dx=-52
+[10:45:43] [potion] HP 16% -> 按 1
+[10:45:43] [potion] MP 38% -> 按 2
+[10:45:43] [state] APPROACH dx=-40
+[10:45:43] [state] ATTACK 蘑菇仔 dx=-72
+[10:45:43] [potion] HP 16% -> 按 1
+[10:45:43] [potion] MP 38% -> 按 2
+[10:45:43] [state] APPROACH dx=-78
+[10:45:43] [state] ATTACK 蘑菇仔 dx=-52
+[10:45:44] [potion] HP 16% -> 按 1
+[10:45:44] [potion] MP 38% -> 按 2
+[10:45:44] [state] APPROACH dx=-58
+[10:45:44] [state] ATTACK 蘑菇仔 dx=24
+[10:45:45] [potion] HP 16% -> 按 1
+[10:45:45] [potion] MP 38% -> 按 2
+[10:45:45] [state] APPROACH dx=-54
+[10:45:45] [potion] HP 16% -> 按 1
+[10:45:45] [potion] MP 38% -> 按 2
+[10:45:45] [state] ATTACK 蘑菇仔 dx=2
+[10:45:45] [state] APPROACH dx=-40
+[10:45:46] [potion] HP 16% -> 按 1
+[10:45:46] [potion] MP 38% -> 按 2
+[10:45:46] [state] ATTACK 蘑菇仔 dx=1
+[10:45:46] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[10:45:46] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[10:45:46] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[10:45:46] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[10:45:46] [state] APPROACH dx=-124
+[10:45:46] [potion] HP 16% -> 按 1
+[10:45:47] [potion] MP 38% -> 按 2
+[10:45:47] [state] ATTACK 蘑菇仔 dx=-84
+[10:45:47] [potion] HP 16% -> 按 1
+[10:45:47] [potion] MP 38% -> 按 2
+[10:45:47] [state] APPROACH dx=-70
+[10:45:47] [state] ATTACK 蘑菇仔 dx=-87
+[10:45:47] [state] APPROACH dx=-44
+[10:45:48] [potion] HP 16% -> 按 1
+[10:45:48] [potion] MP 38% -> 按 2
+[10:45:48] [state] ATTACK 蘑菇仔 dx=-33
+[10:45:48] [potion] HP 16% -> 按 1
+[10:45:48] [potion] MP 38% -> 按 2
+[10:45:49] [potion] HP 16% -> 按 1
+[10:45:49] [potion] MP 38% -> 按 2
+[10:45:49] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[10:45:49] [potion] HP 16% -> 按 1
+[10:45:50] [potion] MP 38% -> 按 2
+[10:45:50] [vision] 均值/P95 yolo=34.3/37.4ms  bars=0.3/0.4ms  probe=8.4/9.6ms  platform=8.5/10.0ms  loop=35.9/72.6ms  capture=20.0/31.7ms  anchor=6.7/18.1ms  tracker=2.1/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:50,nametag:25 小地图=full_thumb
+[10:45:50] [potion] HP 16% -> 按 1
+[10:45:50] [potion] MP 38% -> 按 2
+[10:45:50] [control] tick 均值=12.15ms P95=144.72ms 最大=220.05ms >30ms=22/300  换向被挡=9  lock=15 switch=4 abort=2 cd=25 cast=9 reach=320
+[10:45:51] [potion] HP 16% -> 按 1
+[10:45:51] [potion] MP 38% -> 按 2
+[10:45:51] [potion] HP 16% -> 按 1
+[10:45:51] [potion] MP 38% -> 按 2
+[10:45:52] [potion] HP 16% -> 按 1
+[10:45:52] [potion] MP 38% -> 按 2
+[10:45:53] [potion] HP 16% -> 按 1
+[10:45:53] [potion] MP 38% -> 按 2
+[10:45:53] [potion] HP 16% -> 按 1
+[10:45:53] [potion] MP 38% -> 按 2
+[10:45:54] [potion] HP 16% -> 按 1
+[10:45:54] [potion] MP 38% -> 按 2
+[10:45:54] [potion] HP 16% -> 按 1
+[10:45:54] [potion] MP 38% -> 按 2
+[10:45:55] [potion] HP 16% -> 按 1
+[10:45:55] [potion] MP 38% -> 按 2
+[10:45:56] [potion] HP 16% -> 按 1
+[10:45:56] [potion] MP 38% -> 按 2
+[10:45:56] [potion] HP 16% -> 按 1
+[10:45:56] [potion] MP 38% -> 按 2
+[10:45:57] [potion] HP 16% -> 按 1
+[10:45:57] [potion] MP 38% -> 按 2
+[10:45:57] [state] APPROACH dx=95
+[10:45:57] [potion] HP 16% -> 按 1
+[10:45:58] [potion] MP 38% -> 按 2
+[10:45:58] [potion] HP 16% -> 按 1
+[10:45:58] [potion] MP 38% -> 按 2
+[10:45:59] [potion] HP 16% -> 按 1
+[10:45:59] [potion] MP 38% -> 按 2
+[10:45:59] [potion] HP 16% -> 按 1
+[10:45:59] [potion] MP 38% -> 按 2
+[10:45:59] [state] ATTACK 蓝蜗牛 dx=260
+[10:46:00] [potion] HP 16% -> 按 1
+[10:46:00] [potion] MP 38% -> 按 2
+[10:46:00] [control] tick 均值=10.32ms P95=141.26ms 最大=211.68ms >30ms=16/300  换向被挡=9  lock=15 switch=4 abort=2 cd=25 cast=9 reach=351
+[10:46:01] [potion] HP 16% -> 按 1
+[10:46:01] [potion] MP 38% -> 按 2
+[10:46:01] [vision] 均值/P95 yolo=34.5/36.9ms  bars=0.3/0.4ms  probe=8.8/10.0ms  platform=8.8/10.2ms  loop=35.3/70.6ms  capture=18.6/31.0ms  anchor=8.5/18.4ms  tracker=2.2/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:41,nametag:33,hat:1 小地图=full_thumb
+[10:46:01] [potion] HP 16% -> 按 1
+[10:46:01] [potion] MP 38% -> 按 2
+[10:46:02] [potion] HP 16% -> 按 1
+[10:46:02] [potion] MP 38% -> 按 2
+[10:46:02] [potion] HP 16% -> 按 1
+[10:46:02] [potion] MP 38% -> 按 2
+[10:46:03] [potion] HP 16% -> 按 1
+[10:46:03] [potion] MP 38% -> 按 2
+[10:46:04] [potion] HP 16% -> 按 1
+[10:46:04] [potion] MP 38% -> 按 2
+[10:46:04] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[10:46:04] [potion] HP 16% -> 按 1
+[10:46:04] [potion] MP 38% -> 按 2
+[10:46:05] [potion] HP 16% -> 按 1
+[10:46:05] [potion] MP 38% -> 按 2
+[10:46:05] [potion] HP 16% -> 按 1
+[10:46:06] [potion] MP 38% -> 按 2
+[10:46:06] [potion] HP 16% -> 按 1
+[10:46:06] [potion] MP 38% -> 按 2
+[10:46:06] [state] APPROACH dx=18
+[10:46:06] [state] ATTACK 蓝蜗牛 dx=58
+[10:46:07] [potion] HP 16% -> 按 1
+[10:46:07] [potion] MP 38% -> 按 2
+[10:46:07] [state] APPROACH dx=64
+[10:46:07] [state] ATTACK 蓝蜗牛 dx=50
+[10:46:07] [state] APPROACH dx=82
+[10:46:07] [state] ATTACK 红蜗牛 dx=53
+[10:46:07] [potion] HP 16% -> 按 1
+[10:46:07] [potion] MP 38% -> 按 2
+[10:46:07] [state] APPROACH dx=122
+[10:46:08] [state] ATTACK 红蜗牛 dx=58
+[10:46:08] [potion] HP 16% -> 按 1
+[10:46:08] [potion] MP 38% -> 按 2
+[10:46:08] [state] APPROACH dx=219
+[10:46:08] [potion] HP 16% -> 按 1
+[10:46:09] [potion] MP 38% -> 按 2
+[10:46:09] [state] ATTACK 红蜗牛 dx=54
+[10:46:09] [potion] HP 16% -> 按 1
+[10:46:09] [potion] MP 38% -> 按 2
+[10:46:09] [state] APPROACH dx=278
+[10:46:09] [state] ATTACK 蓝蜗牛 dx=89
+[10:46:10] [potion] HP 16% -> 按 1
+[10:46:10] [potion] MP 38% -> 按 2
+[10:46:10] [potion] HP 16% -> 按 1
+[10:46:10] [potion] MP 38% -> 按 2
+[10:46:10] [control] tick 均值=10.92ms P95=146.19ms 最大=204.43ms >30ms=19/300  换向被挡=11  lock=15 switch=4 abort=2 cd=25 cast=11 reach=605
+[10:46:11] [potion] HP 16% -> 按 1
+[10:46:11] [potion] MP 38% -> 按 2
+[10:46:12] [potion] HP 16% -> 按 1
+[10:46:12] [potion] MP 38% -> 按 2
+[10:46:12] [vision] 均值/P95 yolo=34.2/36.4ms  bars=0.3/0.4ms  probe=8.8/9.9ms  platform=9.0/10.5ms  loop=36.3/71.7ms  capture=20.0/30.4ms  tracker=2.3/2.8ms  anchor=7.1/17.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:56,nametag:18,none:1 小地图=full_thumb
+[10:46:12] [state] APPROACH dx=120
+[10:46:12] [potion] HP 16% -> 按 1
+[10:46:12] [potion] MP 38% -> 按 2
+[10:46:12] [state] ATTACK 蓝蜗牛 dx=46
+[10:46:13] [potion] HP 16% -> 按 1
+[10:46:13] [potion] MP 38% -> 按 2
+[10:46:13] [state] APPROACH dx=207
+[10:46:13] [state] ATTACK 蘑菇仔 dx=4
+[10:46:13] [potion] HP 16% -> 按 1
+[10:46:13] [potion] MP 38% -> 按 2
+[10:46:14] [state] APPROACH dx=262
+[10:46:14] [state] ATTACK 蓝蜗牛 dx=45
+[10:46:14] [potion] HP 16% -> 按 1
+[10:46:14] [potion] MP 38% -> 按 2
+[10:46:14] [state] APPROACH dx=283
+[10:46:14] [state] ATTACK 蘑菇仔 dx=4
+[10:46:15] [potion] HP 16% -> 按 1
+[10:46:15] [potion] MP 38% -> 按 2
+[10:46:15] [potion] HP 16% -> 按 1
+[10:46:15] [potion] MP 38% -> 按 2
+[10:46:16] [potion] HP 16% -> 按 1
+[10:46:16] [potion] MP 38% -> 按 2
+[10:46:16] [state] APPROACH dx=-142
+[10:46:16] [state] ATTACK 蓝蜗牛 dx=4
+[10:46:16] [state] APPROACH dx=-35
+[10:46:16] [potion] HP 16% -> 按 1
+[10:46:17] [potion] MP 38% -> 按 2
+[10:46:17] [potion] HP 16% -> 按 1
+[10:46:17] [potion] MP 38% -> 按 2
+[10:46:17] [state] ATTACK 蓝蜗牛 dx=18
+[10:46:17] [state] APPROACH dx=-41
+[10:46:18] [potion] HP 16% -> 按 1
+[10:46:18] [potion] MP 38% -> 按 2
+[10:46:18] [state] ATTACK 蓝蜗牛 dx=26
+[10:46:18] [potion] HP 16% -> 按 1
+[10:46:18] [potion] MP 38% -> 按 2
+[10:46:19] [potion] HP 16% -> 按 1
+[10:46:19] [potion] MP 38% -> 按 2
+[10:46:19] [state] APPROACH dx=94
+[10:46:19] [state] ATTACK 蓝蜗牛 dx=4
+[10:46:19] [potion] HP 16% -> 按 1
+[10:46:20] [potion] MP 38% -> 按 2
+[10:46:20] [state] APPROACH dx=-80
+[10:46:20] [state] ATTACK 蓝蜗牛 dx=32
+[10:46:20] [potion] HP 16% -> 按 1
+[10:46:20] [potion] MP 38% -> 按 2
+[10:46:20] [state] APPROACH dx=-120
+[10:46:20] [control] tick 均值=10.15ms P95=148.37ms 最大=217.32ms >30ms=16/300  换向被挡=11  lock=76 switch=4 abort=2 cd=25 cast=11 reach=819
+[10:46:21] [potion] HP 16% -> 按 1
+[10:46:21] [potion] MP 38% -> 按 2
+[10:46:21] [state] ATTACK 蓝蜗牛 dx=-20
+[10:46:21] [potion] HP 16% -> 按 1
+[10:46:21] [potion] MP 38% -> 按 2
+[10:46:22] [state] APPROACH dx=190
+[10:46:22] [state] ATTACK 蓝蜗牛 dx=36
+[10:46:22] [potion] HP 16% -> 按 1
+[10:46:22] [potion] MP 38% -> 按 2
+[10:46:23] [potion] HP 16% -> 按 1
+[10:46:23] [potion] MP 38% -> 按 2
+[10:46:23] [vision] 均值/P95 yolo=34.5/36.5ms  bars=0.3/0.4ms  probe=8.7/9.6ms  platform=9.0/10.0ms  loop=37.0/71.6ms  capture=19.5/30.4ms  anchor=12.2/121.0ms  tracker=2.0/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:68,none:6,nametag:1 小地图=full_thumb
+[10:46:23] [potion] HP 16% -> 按 1
+[10:46:23] [potion] MP 38% -> 按 2
+[10:46:23] [state] APPROACH dx=-198
+[10:46:23] [state] ATTACK 蓝蜗牛 dx=6
+[10:46:24] [potion] HP 16% -> 按 1
+[10:46:24] [potion] MP 38% -> 按 2
+[10:46:24] [state] APPROACH dx=-75
+[10:46:24] [state] ATTACK 蓝蜗牛 dx=92
+[10:46:24] [potion] HP 16% -> 按 1
+[10:46:24] [potion] MP 38% -> 按 2
+[10:46:24] [state] APPROACH dx=-50
+[10:46:25] [state] ATTACK 蓝蜗牛 dx=44
+[10:46:25] [state] APPROACH dx=-26
+[10:46:25] [state] ATTACK 红蜗牛 dx=27
+[10:46:25] [potion] HP 16% -> 按 1
+[10:46:25] [potion] MP 38% -> 按 2
+[10:46:25] [state] APPROACH dx=-61
+[10:46:26] [potion] HP 16% -> 按 1
+[10:46:26] [potion] MP 38% -> 按 2
+[10:46:26] [potion] HP 16% -> 按 1
+[10:46:26] [potion] MP 38% -> 按 2
+[10:46:27] [potion] HP 16% -> 按 1
+[10:46:27] [potion] MP 38% -> 按 2
+[10:46:27] [potion] HP 16% -> 按 1
+[10:46:28] [potion] MP 38% -> 按 2
+[10:46:28] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 3 次）
+[10:46:28] [state] PATROL chase_budget_exceeded
+[10:46:28] [state] APPROACH dx=-72
+[10:46:28] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[10:46:28] [stuck] 尝试下移（脱绳/落到下层）
+[10:46:28] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:46:28] [potion] HP 16% -> 按 1
+[10:46:29] [potion] MP 38% -> 按 2
+[10:46:29] [potion] HP 16% -> 按 1
+[10:46:29] [potion] MP 38% -> 按 2
+[10:46:29] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[10:46:29] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[10:46:29] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[10:46:30] [human] 换向 left（间隙 36ms）
+[10:46:30] [potion] HP 16% -> 按 1
+[10:46:30] [potion] MP 38% -> 按 2
+[10:46:30] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 4 次）
+[10:46:30] [state] PATROL chase_budget_exceeded
+[10:46:30] [potion] HP 16% -> 按 1
+[10:46:30] [potion] MP 38% -> 按 2
+[10:46:30] [state] CHASE_CD left 冷却中
+[10:46:30] [state] ATTACK 蓝蜗牛 dx=231
+[10:46:31] [potion] HP 16% -> 按 1
+[10:46:31] [potion] MP 38% -> 按 2
+[10:46:31] [control] tick 均值=13.48ms P95=154.49ms 最大=584.41ms >30ms=19/300  换向被挡=11  lock=110 switch=4 abort=4 cd=26 cast=11 reach=904
+[10:46:31] [potion] HP 16% -> 按 1
+[10:46:32] [potion] MP 38% -> 按 2
+[10:46:32] [potion] HP 16% -> 按 1
+[10:46:32] [potion] MP 38% -> 按 2
+[10:46:33] [potion] HP 16% -> 按 1
+[10:46:33] [potion] MP 38% -> 按 2
+[10:46:33] [state] APPROACH dx=-15
+[10:46:33] [state] ATTACK 蓝蜗牛 dx=56
+[10:46:33] [potion] HP 16% -> 按 1
+[10:46:33] [potion] MP 38% -> 按 2
+[10:46:33] [state] APPROACH dx=-20
+[10:46:34] [state] ATTACK 蓝蜗牛 dx=38
+[10:46:34] [vision] 均值/P95 yolo=34.7/37.7ms  bars=0.3/0.4ms  probe=9.1/9.9ms  platform=8.8/9.7ms  loop=35.6/70.6ms  capture=19.3/29.9ms  anchor=6.9/17.4ms  tracker=2.2/2.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:49,nametag:26 小地图=full_thumb
+[10:46:34] [potion] HP 16% -> 按 1
+[10:46:34] [potion] MP 38% -> 按 2
+[10:46:34] [state] APPROACH dx=-62
+[10:46:34] [state] ATTACK 红蜗牛 dx=-6
+[10:46:35] [potion] HP 16% -> 按 1
+[10:46:35] [potion] MP 38% -> 按 2
+[10:46:35] [potion] HP 16% -> 按 1
+[10:46:35] [potion] MP 38% -> 按 2
+[10:46:36] [potion] HP 16% -> 按 1
+[10:46:36] [potion] MP 38% -> 按 2
+[10:46:36] [potion] HP 16% -> 按 1
+[10:46:37] [potion] MP 38% -> 按 2
+[10:46:37] [potion] HP 16% -> 按 1
+[10:46:37] [potion] MP 38% -> 按 2
+[10:46:38] [potion] HP 16% -> 按 1
+[10:46:38] [potion] MP 38% -> 按 2
+[10:46:38] [potion] HP 16% -> 按 1
+[10:46:38] [potion] MP 38% -> 按 2
+[10:46:39] [potion] HP 16% -> 按 1
+[10:46:39] [potion] MP 38% -> 按 2
+[10:46:39] [potion] HP 16% -> 按 1
+[10:46:40] [potion] MP 38% -> 按 2
+[10:46:40] [potion] HP 16% -> 按 1
+[10:46:40] [potion] MP 38% -> 按 2
+[10:46:41] [potion] HP 16% -> 按 1
+[10:46:41] [potion] MP 38% -> 按 2
+[10:46:41] [potion] HP 16% -> 按 1
+[10:46:41] [potion] MP 38% -> 按 2
+[10:46:41] [control] tick 均值=10.41ms P95=141.95ms 最大=207.57ms >30ms=18/300  换向被挡=11  lock=110 switch=4 abort=4 cd=26 cast=11 reach=1119
+[10:46:42] [potion] HP 16% -> 按 1
+[10:46:42] [potion] MP 38% -> 按 2
+[10:46:43] [potion] HP 16% -> 按 1
+[10:46:43] [potion] MP 38% -> 按 2
+[10:46:43] [potion] HP 16% -> 按 1
+[10:46:43] [potion] MP 38% -> 按 2
+[10:46:43] [state] APPROACH dx=278
+[10:46:44] [potion] HP 16% -> 按 1
+[10:46:44] [potion] MP 38% -> 按 2
+[10:46:44] [state] ATTACK 蓝蜗牛 dx=16
+[10:46:44] [potion] HP 16% -> 按 1
+[10:46:44] [potion] MP 38% -> 按 2
+[10:46:44] [state] APPROACH dx=278
+[10:46:45] [vision] 均值/P95 yolo=35.1/37.3ms  bars=0.3/0.4ms  probe=8.8/9.8ms  platform=9.1/10.7ms  loop=36.1/70.6ms  capture=20.0/31.2ms  anchor=4.9/17.3ms  tracker=2.2/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:60,nametag:15 小地图=full_thumb
+[10:46:45] [potion] HP 16% -> 按 1
+[10:46:45] [potion] MP 38% -> 按 2
+[10:46:45] [state] ATTACK 蓝蜗牛 dx=-43
+[10:46:46] [potion] HP 16% -> 按 1
+[10:46:46] [potion] MP 38% -> 按 2
+[10:46:46] [potion] HP 16% -> 按 1
+[10:46:46] [potion] MP 38% -> 按 2
+[10:46:47] [potion] HP 16% -> 按 1
+[10:46:47] [potion] MP 38% -> 按 2
+[10:46:47] [potion] HP 16% -> 按 1
+[10:46:47] [potion] MP 38% -> 按 2
+[10:46:48] [potion] HP 16% -> 按 1
+[10:46:48] [potion] MP 38% -> 按 2
+[10:46:49] [potion] HP 16% -> 按 1
+[10:46:49] [potion] MP 38% -> 按 2
+[10:46:49] [state] APPROACH dx=169
+[10:46:49] [potion] HP 16% -> 按 1
+[10:46:49] [potion] MP 38% -> 按 2
+[10:46:50] [potion] HP 16% -> 按 1
+[10:46:50] [potion] MP 38% -> 按 2
+[10:46:50] [state] ATTACK 蓝蜗牛 dx=-267
+[10:46:50] [potion] HP 16% -> 按 1
+[10:46:51] [potion] MP 38% -> 按 2
+[10:46:51] [potion] HP 16% -> 按 1
+[10:46:51] [potion] MP 38% -> 按 2
+[10:46:51] [control] tick 均值=10.36ms P95=145.57ms 最大=198.20ms >30ms=18/300  换向被挡=11  lock=168 switch=4 abort=4 cd=26 cast=11 reach=1339
+[10:46:52] [potion] HP 16% -> 按 1
+[10:46:52] [potion] MP 38% -> 按 2
+[10:46:52] [potion] HP 16% -> 按 1
+[10:46:52] [potion] MP 38% -> 按 2
+[10:46:53] [potion] HP 16% -> 按 1
+[10:46:53] [potion] MP 38% -> 按 2
+[10:46:54] [potion] HP 16% -> 按 1
+[10:46:54] [potion] MP 38% -> 按 2
+[10:46:54] [state] APPROACH dx=-54
+[10:46:54] [potion] HP 16% -> 按 1
+[10:46:54] [potion] MP 38% -> 按 2
+[10:46:55] [potion] HP 16% -> 按 1
+[10:46:55] [potion] MP 38% -> 按 2
+[10:46:55] [chase] 换边 left→right（TTL 1.0s 已过，目标 蘑菇仔 dx=30px）
+[10:46:55] [human] 换向 right（间隙 31ms）
+[10:46:55] [potion] HP 16% -> 按 1
+[10:46:55] [potion] MP 38% -> 按 2
+[10:46:56] [potion] HP 16% -> 按 1
+[10:46:56] [potion] MP 38% -> 按 2
+[10:46:56] [state] ATTACK 蓝蜗牛 dx=-25
+[10:46:56] [state] APPROACH dx=64
+[10:46:56] [state] ATTACK 蓝蜗牛 dx=-72
+[10:46:56] [vision] 均值/P95 yolo=34.7/36.8ms  bars=0.3/0.4ms  probe=8.9/10.2ms  platform=8.9/10.6ms  loop=38.8/72.7ms  capture=20.5/31.7ms  tracker=2.2/2.8ms  anchor=14.8/19.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag:70,nametag_fast:5 小地图=full_thumb
+[10:46:57] [potion] HP 16% -> 按 1
+[10:46:57] [potion] MP 38% -> 按 2
+[10:46:57] [state] APPROACH dx=44
+[10:46:57] [potion] HP 16% -> 按 1
+[10:46:57] [potion] MP 38% -> 按 2
+[10:46:58] [state] ATTACK 蓝蜗牛 dx=-68
+[10:46:58] [potion] HP 16% -> 按 1
+[10:46:58] [potion] MP 38% -> 按 2
+[10:46:58] [state] APPROACH dx=49
+[10:46:58] [state] ATTACK 蓝蜗牛 dx=-72
+[10:46:58] [potion] HP 16% -> 按 1
+[10:46:59] [potion] MP 38% -> 按 2
+[10:46:59] [state] APPROACH dx=88
+[10:46:59] [state] ATTACK 蓝蜗牛 dx=-72
+[10:46:59] [state] APPROACH dx=113
+[10:46:59] [potion] HP 16% -> 按 1
+[10:46:59] [potion] MP 38% -> 按 2
+[10:46:59] [state] ATTACK 蓝蜗牛 dx=-72
+[10:46:59] [state] APPROACH dx=138
+[10:46:59] [state] ATTACK 蓝蜗牛 dx=-70
+[10:47:00] [state] APPROACH dx=156
+[10:47:00] [potion] HP 16% -> 按 1
+[10:47:00] [potion] MP 38% -> 按 2
+[10:47:00] [state] ATTACK 蓝蜗牛 dx=-108
+[10:47:00] [potion] HP 16% -> 按 1
+[10:47:00] [potion] MP 38% -> 按 2
+[10:47:01] [potion] HP 16% -> 按 1
+[10:47:01] [potion] MP 38% -> 按 2
+[10:47:01] [control] tick 均值=10.03ms P95=138.26ms 最大=207.98ms >30ms=16/300  换向被挡=11  lock=192 switch=5 abort=4 cd=26 cast=11 reach=1445
+[10:47:02] [potion] HP 16% -> 按 1
+[10:47:02] [potion] MP 38% -> 按 2
+[10:47:02] [potion] HP 16% -> 按 1
+[10:47:02] [potion] MP 38% -> 按 2
+[10:47:03] [potion] HP 16% -> 按 1
+[10:47:03] [potion] MP 38% -> 按 2
+[10:47:03] [potion] HP 16% -> 按 1
+[10:47:03] [potion] MP 38% -> 按 2
+[10:47:04] [potion] HP 16% -> 按 1
+[10:47:04] [potion] MP 38% -> 按 2
+[10:47:05] [potion] HP 16% -> 按 1
+[10:47:05] [potion] MP 38% -> 按 2
+[10:47:05] [potion] HP 16% -> 按 1
+[10:47:05] [potion] MP 38% -> 按 2
+[10:47:06] [state] APPROACH dx=12
+[10:47:06] [state] ATTACK 蓝蜗牛 dx=-87
+[10:47:06] [state] APPROACH dx=15
+[10:47:06] [potion] HP 16% -> 按 1
+[10:47:06] [potion] MP 38% -> 按 2
+[10:47:06] [state] ATTACK 蓝蜗牛 dx=-48
+[10:47:06] [potion] HP 16% -> 按 1
+[10:47:07] [potion] MP 38% -> 按 2
+[10:47:07] [state] APPROACH dx=15
+[10:47:07] [vision] 均值/P95 yolo=35.8/38.3ms  bars=0.3/0.4ms  probe=9.5/10.6ms  platform=9.2/10.5ms  loop=34.8/71.8ms  capture=19.1/30.5ms  tracker=2.1/2.7ms  anchor=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75 小地图=full_thumb
+[10:47:07] [potion] HP 16% -> 按 1
+[10:47:07] [potion] MP 38% -> 按 2
+[10:47:08] [potion] HP 16% -> 按 1
+[10:47:08] [potion] MP 38% -> 按 2
+[10:47:08] [chase] 换边 right→left（TTL 1.0s 已过，目标 红蜗牛 dx=-0px）
+[10:47:08] [human] 换向 left（间隙 49ms）
+[10:47:08] [potion] HP 16% -> 按 1
+[10:47:08] [potion] MP 38% -> 按 2
+[10:47:09] [state] ATTACK 蘑菇仔 dx=266
+[10:47:09] [potion] HP 16% -> 按 1
+[10:47:09] [potion] MP 38% -> 按 2
+[10:47:09] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[10:47:10] [potion] HP 16% -> 按 1
+[10:47:10] [potion] MP 38% -> 按 2
+[10:47:10] [potion] HP 16% -> 按 1
+[10:47:10] [potion] MP 38% -> 按 2
+[10:47:11] [potion] HP 16% -> 按 1
+[10:47:11] [potion] MP 38% -> 按 2
+[10:47:11] [potion] HP 16% -> 按 1
+[10:47:11] [potion] MP 38% -> 按 2
+[10:47:12] [control] tick 均值=11.68ms P95=144.75ms 最大=275.10ms >30ms=20/300  换向被挡=12  lock=192 switch=6 abort=4 cd=26 cast=12 reach=1457
+[10:47:12] [potion] HP 16% -> 按 1
+[10:47:12] [potion] MP 38% -> 按 2
+[10:47:13] [potion] HP 16% -> 按 1
+[10:47:13] [potion] MP 38% -> 按 2
+[10:47:13] [potion] HP 16% -> 按 1
+[10:47:13] [potion] MP 38% -> 按 2
+[10:47:14] [potion] HP 16% -> 按 1
+[10:47:14] [potion] MP 38% -> 按 2
+[10:47:14] [potion] HP 16% -> 按 1
+[10:47:15] [potion] MP 38% -> 按 2
+[10:47:15] [potion] HP 16% -> 按 1
+[10:47:15] [potion] MP 38% -> 按 2
+[10:47:16] [potion] HP 16% -> 按 1
+[10:47:16] [potion] MP 38% -> 按 2
+[10:47:16] [control] tick 均值=15.70ms P95=168.55ms 最大=199.68ms >30ms=12/113  换向被挡=16  lock=192 switch=6 abort=4 cd=26 cast=16 reach=1457
+[10:47:16] [轨迹] 黄点 nx 采样 2380 次  min=0.3785 max=0.7049 跨度=0.3264
+[10:47:16]    t= 0.1s nx=0.5793 目标=0 状态=WAIT
+[10:47:16]    t=15.1s nx=0.5665 目标=9 状态=APPROACH
+[10:47:16]    t=30.0s nx=0.6424 目标=6 状态=ATTACK
+[10:47:16]    t=45.0s nx=0.6840 目标=7 状态=ATTACK
+[10:47:16]    t=60.0s nx=0.5312 目标=7 状态=APPROACH
+[10:47:16]    t=74.9s nx=0.3854 目标=8 状态=ATTACK
+[10:47:16]    t=89.9s nx=0.4201 目标=8 状态=ATTACK
+[10:47:16]    t=104.9s nx=0.4826 目标=8 状态=ATTACK
+[10:47:16]    t=119.9s nx=0.4896 目标=9 状态=ATTACK
+[10:47:16] [结束] 视觉帧=3149 定位失败=0 动作=620 最后状态=ATTACK
+[10:47:16] [结束] 位置=(612,160) 平台=1 目标=8 推理=34.8ms
+[10:47:16] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261202_104514.log

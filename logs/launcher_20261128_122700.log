@@ -1,0 +1,27 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261128122700
+Username: YNN\56993
+RunAs User: YNN\56993
+Configuration Name: 
+Machine: YNN (Microsoft Windows NT 10.0.26200.0)
+Host Application: powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\56993\Desktop\LXX\焚绝_0921\tools\start_grind.ps1
+Process ID: 12864
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+[提权] 客户端以管理员运行，脚本必须同级权限；正在请求 UAC...
+PS>TerminatingError(Start-Process): "Cannot validate argument on parameter 'ArgumentList'. The argument is null, empty, or an element of the argument collection contains a null value. Supply a collection that does not contain any null values and then try the command again."
+[失败] 提权被取消或失败：Cannot validate argument on parameter 'ArgumentList'. The argument is null, empty, or an element of the argument collection contains a null value. Supply a collection that does not contain any null values and then try the command again.
+       也可以手动：右键此脚本 -> 以管理员身份运行
+PS>TerminatingError(): "System error."
+**********************
+Windows PowerShell transcript end
+End time: 20261128122700
+**********************

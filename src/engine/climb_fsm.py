@@ -33,8 +33,21 @@ class ClimbCfg:
     stall_sec: float = 1.3          # 无新高多久判到顶
     warmup: float = 1.2             # 吸附后停顿保护
     top_hold_sec: float = 1.0       # 到顶后再按住 ↑ 的时间（实测 1.0s 才能踏上平台）
-    timeout: float = 16.0           # 整个抓爬超时
+    timeout: float = 24.0           # 整个抓爬超时（C-202：16s 装不下 6 次扫绳）
     walk_timeout: float = 16.0
+    # ---- C-202：抓空后的"扫绳" ----
+    # 真机实测（`logs/grind_20261203_105426.log`）：跳起那一下小地图的 world_x
+    # 从 -312 跳到 -238（5 格 = 80px），而角色物理上**没有**横向位移（屏幕锚点
+    # 711→708）。于是"以为对齐了、实际偏 80px"，跳上去抓空后原地等到总超时。
+    # 结论：抓空时不能再用世界坐标判"往哪边退"，必须开环左右扫描。
+    grab_retry: int = 6             # 抓空后最多再扫几次（原硬编码 2）
+    scan_step_sec: float = 0.11     # 每次扫描的按键时长（≈25~30px，含加速段）
+    stand_grab_gap: float = 45.0    # 绳底距脚面 ≤ 此值 → 站立抓（原 25 太严）
+    # 抓空判据用的**瞬时**位移门槛。必须低于跳跃高度（实测 78~79px）：
+    # 跳跃本身就会让 best_y 上抬 79px，用 best_y 判"是否在上升"会把
+    # "跳起来又落回原地"误判成爬升成功，于是扫绳永远不触发、干等到超时
+    # （`logs/_live_to5i.txt`：rise=79px 卡死 24s，anchor 一动不动）。
+    grab_rise_min: float = 25.0     # 当前 y 相对起爬点至少上移这么多才算真在爬
 
 
 @dataclass
@@ -51,6 +64,10 @@ class ClimbState:
     last_progress: float = 0.0
     held_dir: Optional[str] = None
     jump_done: bool = False
+    # C-201：目标绳的世界端点（y 越小越高）。到顶判定优先用它 —— 视觉列在
+    # 角色贴地图边缘 / 绳在屏幕外时根本看不见，靠视觉会"爬到 30px 就误判到顶"。
+    top_y: Optional[float] = None
+    bottom_y: Optional[float] = None
     log_tail: List[str] = field(default_factory=list)
 
 
@@ -67,11 +84,14 @@ class ClimbSession:
         self.result: dict = {}
 
     # ---------------- 生命周期 ----------------
-    def start(self, rope_world_x: float, gap_px: Optional[float] = None):
+    def start(self, rope_world_x: float, gap_px: Optional[float] = None,
+              top_y: Optional[float] = None, bottom_y: Optional[float] = None):
         now = time.perf_counter()
         self._gap_px = gap_px
         self.st = ClimbState(phase="WALK", t_phase=now, rope_world_x=float(rope_world_x),
-                             t_start=now, last_progress=now)
+                             t_start=now, last_progress=now,
+                             top_y=None if top_y is None else float(top_y),
+                             bottom_y=None if bottom_y is None else float(bottom_y))
         self.rc.rope_world_x = float(rope_world_x)
         try:
             wp0 = self.rc.world_fn() if self.rc.world_fn else None
@@ -83,10 +103,61 @@ class ClimbSession:
         self._align_fail = 0
         self._rejump_done = False
         self._pre_adj = 0
+        # C-202：扫绳计数与 RECEDE 时长必须每次 start 归零 —— 否则同一次跑图里
+        # 上一条绳用掉 6 次扫绳预算，下一条绳还没试就"没额度"了。
+        self._grab_retry = 0
+        self._recede_hold = 0.12
         self._last_wx = None
         self._last_progress_wx = time.perf_counter()
         self.result = {}
-        self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}")
+        self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}"
+                 + ("" if top_y is None else f" 绳顶 y={float(top_y):.0f}"))
+
+    # ---------------- 视觉绳可信度 ----------------
+    @staticmethod
+    def _anchor_x(anchor):
+        if anchor is None:
+            return None
+        try:
+            return float(anchor.x)
+        except AttributeError:
+            try:
+                return float(anchor[0])
+            except Exception:
+                return None
+
+    def _visual_dx(self, anchor, rope, world) -> Optional[float]:
+        """视觉绳相对角色的屏幕差；**与"世界坐标预期"矛盾时返回 None**。
+
+        C-201：`_frame_anchor_rope()` 取的是"视野内离角色最近的那条绳"，不是
+        "目标绳"。超高图里角色贴地图左/右边界时目标绳常在屏幕外，于是拿到
+        隔壁那条（实测 anchor=20、目标绳 -316 应在屏幕外，却报 +183~+326），
+        后续"起跳前修正"就按这个差值把角色往反方向推，越修越偏、必然抓空。
+
+        世界坐标在同一张图上是 1:1 投到屏幕的（`bounds` 换算同口径），所以
+        `rope_world_x - world_x` 就是"目标绳应有的屏幕差"。两者差超过 80px
+        只可能是"看到的不是目标绳"，这时**只信世界残差**。
+        """
+        ax = self._anchor_x(anchor)
+        if ax is None or rope is None:
+            return None
+        try:
+            dx = float(rope.x) - ax
+        except Exception:
+            return None
+        rope_wx = self.st.rope_world_x
+        if world is not None and rope_wx is not None:
+            try:
+                exp = float(rope_wx) - float(world[0])
+            except Exception:
+                exp = None
+            if exp is not None and abs(dx - exp) > 80.0:
+                if not getattr(self, "_vis_mismatch_logged", False):
+                    self._vis_mismatch_logged = True
+                    self.log(f"[climb] 视野绳 x={float(rope.x):.0f} 与目标绳预期差 {exp:+.0f}px "
+                             f"不符（实差 {dx:+.0f}）→ 忽略视觉绳，只信世界坐标")
+                return None
+        return dx
 
     def abort(self, why: str = ""):
         self._release_all()
@@ -140,24 +211,51 @@ class ClimbSession:
 
     # ---------------- 感知缓存（每 tick 只读缓存，不重复算） ----------------
     _sense_ttl = 0.08          # 80ms 更新一次感知，50Hz tick 只读缓存
+    # C-201：sensor 单周期要做"抓帧 + 铭牌定位 + 绳列扫描"，实测 150~300ms，
+    # 10Hz 根本跑不到，`latest` 常常已经 0.4~0.6s 老 → 旧阈值 0.5s 会频繁回退
+    # 同步路径（再花 300ms），控制 tick 均值被抬到 35~74ms。爬绳阶段的方向微调
+    # 有世界坐标兜底，1.2s 前的 anchor 完全够用。
+    _sense_max_age = 1.20      # sensor 数据超过这个年龄视为失效，回退同步路径
+    _sync_min_gap = 0.60       # 同步回退的最小间隔（防止连续 300ms 阻塞）
 
-    sensor = None          # 可选：后台感知线程，提供 .latest = (ts, anchor, rope, world)
+    sensor = None          # 可选：后台感知线程（RopeSensor），.latest = (ts, anchor, rope, world, cols)
 
     def _sense(self, now: float):
-        """返回 (anchor, rope, world)，带 TTL 缓存；昂贵计算最多每 80ms 一次。"""
-        if self.sensor is not None and self.sensor.latest is not None:
-            ts, anchor, rope, world = self.sensor.latest
-            return anchor, rope, world
+        """返回 (anchor, rope, world)，带 TTL 缓存；昂贵计算最多每 80ms 一次。
+
+        C-173：优先消费后台感知线程的结果 —— 控制环里**不能再抓帧**。
+        之前这里每次 TTL 到期都会同步 `rc._frame_anchor_rope()`（抓帧 + 铭牌定位 +
+        绳索列扫描），实测单次 344.51ms（`grind_20261130_192740.log`），直接把
+        40Hz 控制循环打成 3Hz。
+        """
+        sens = self.sensor
+        if sens is not None and getattr(sens, "latest", None) is not None:
+            try:
+                ts, anchor, rope, _world, *_rest = sens.latest
+                if now - float(ts) <= self._sense_max_age:
+                    # world 用当前 tick 现取的快照（读内存，微秒级），比 sensor 里
+                    # 存的那份更及时，也不会有额外 I/O。
+                    return anchor, rope, self._world()
+            except Exception:
+                pass
         if self._cache is not None and now - self._cache[0] < self._sense_ttl:
             return self._cache[1], self._cache[2], self._cache[3]
+        # 同步回退限频：宁可用 0.6s 前的视觉缓存，也不要在控制环里再抓一次帧
+        # （_frame_anchor_rope 实测 150~300ms，会把 40Hz 打成 3Hz）。
+        # 注意**世界坐标每次现取**（读内存，微秒级）—— 它是爬升/到顶的唯一判据，
+        # 一起被缓存会让"到顶"晚 0.6s 才认出来。
+        world_now = self._world()
+        if (self._cache is not None
+                and now - getattr(self, "_sync_at", 0.0) < self._sync_min_gap):
+            return self._cache[1], self._cache[2], world_now
+        self._sync_at = now
         anchor = rope = None
         try:
             _f, anchor, rope = self.rc._frame_anchor_rope()
         except Exception:
             pass
-        world = self._world()
-        self._cache = (now, anchor, rope, world)
-        return anchor, rope, world
+        self._cache = (now, anchor, rope, world_now)
+        return anchor, rope, world_now
 
     # ---------------- 主 tick ----------------
     def tick(self, now: Optional[float] = None) -> str:
@@ -286,10 +384,10 @@ class ClimbSession:
         resid = self.st.rope_world_x - wp[0]
         if abs(resid) <= max(8.0, self.cfg.walk_tol):
             self._release_all()
-            # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞
-            near = None
-            if rope is not None and anchor is not None:
-                near = rope.x - anchor[0]
+            # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
+            # C-201：`_visual_dx` 会先用世界坐标校验"看到的这条是不是目标绳"，
+            # 不是就返回 None —— 否则贴边时它会拿着隔壁绳把我们往回推。
+            near = self._visual_dx(anchor, rope, wp)
             # 绳子必须在视野内（屏幕差 ≤60）；但世界坐标已对齐时反复"先走近"会死循环，
             # 因此最多退回 WALK 2 次，之后强制盲跳（世界残差已 ≤tol，位置是对的）
             if near is not None and abs(near) > 60:
@@ -337,8 +435,8 @@ class ClimbSession:
                 return
             # 起跳前最后一次屏幕微修正：|Δ|>6px 就补一次短按（≤120ms）
             anchor, rope, _w = self._sense(now)
-            if anchor is not None and rope is not None:
-                dxs = rope.x - anchor.x if hasattr(anchor, "x") else (rope.x - anchor[0])
+            dxs = self._visual_dx(anchor, rope, _w)
+            if dxs is not None:
                 # 硬门控：|屏幕差| > 12px 时先修正，最多 3 轮（实测 >12px 起跳 100% 失败）
                 if abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 4:
                     self._pre_adj = getattr(self, "_pre_adj", 0) + 1
@@ -359,10 +457,14 @@ class ClimbSession:
                     self._micro_key = key
                     self._settle_done = True
                     return
-            # 站立抓：绳底离脚面 ≤25px 时判定框能覆盖到，直接按住 ↑ 不跳（所有者提示）
+            # 站立抓：绳底离脚面 ≤ stand_grab_gap 时判定框能覆盖到，直接按住 ↑
+            # 不跳（所有者提示）。C-202：门槛从 25 放宽到 45 —— 实测绳 2 的
+            # 绳底(y=195)距 #1 局部表面(y=228.6)是 33.6px，卡在 25 外面被迫走
+            # "跳跃抓"，而跳起来反而更容易错过判定框。
             gap = getattr(self, "_gap_px", None)
-            if gap is not None and gap <= 25.0:
-                self.log(f"[climb] 绳底差 {gap:.0f}px ≤25 → 站立抓（松手后按住 ↑，不跳）")
+            if gap is not None and gap <= float(self.cfg.stand_grab_gap):
+                self.log(f"[climb] 绳底差 {gap:.0f}px ≤{self.cfg.stand_grab_gap:.0f} → "
+                         f"站立抓（松手后按住 ↑，不跳）")
                 self.rc.drv.key_up("left"); self.rc.drv.key_up("right")
                 self.rc.drv.key_down("up")
                 self._up_pressed = True
@@ -437,8 +539,14 @@ class ClimbSession:
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
+        rise_now = 0.0
         if wp is not None and self.st.y0_world is not None:
             wy = wp[1]
+            # rise     = 历史最高点（累积，"爬到哪了"）
+            # rise_now = 当前位置相对起爬点（瞬时，"现在还在不在上面"）
+            # 两者必须分开：跳跃本身会让 rise 抬到 79px，但 rise_now 落回 0；
+            # 只用一个量无法区分"跳了一下"和"正在爬"。
+            rise_now = float(self.st.y0_world) - float(wy)
             if self.st.best_y_world is None or wy < self.st.best_y_world - 1:
                 self.st.best_y_world = wy
                 self.st.last_progress = now
@@ -473,50 +581,167 @@ class ClimbSession:
             self._last_log_el = el
             vis = self.rc._rope_above_head(anchor[0] if anchor else None)
             wx_txt = None if wp is None else round(wp[0] - self.st.rope_world_x, 1)
-            self.log(f"[climb] HOLD t={el:.0f}s rise={rise:.0f}px anchor=({None if anchor is None else anchor[0]},"
+            self.log(f"[climb] HOLD t={el:.0f}s rise={rise:.0f}px（瞬时 {rise_now:+.0f}）"
+                     f" anchor=({None if anchor is None else anchor[0]},"
                      f"{None if anchor is None else anchor[1]}) rope_above={vis} "
                      f"Δx={wx_txt} wy={None if wp is None else round(wp[1],1)}")
         # 起跳无效即刻补跳：0.35s 内上升 <10px 说明这一跳没吸附（或没跳起来）
-        if False and el > 0.35 and rise < 10 and not getattr(self, "_rejump_done", False):
-            self._rejump_done = True
-            self.log(f"[climb] 起跳后 0.35s 仅上升 {rise:.0f}px → 立即补跳一次")
-            self.rc.drv.key_down(self.rc.jump_key)
-            time.sleep(0.08)
-            self.rc.drv.key_up(self.rc.jump_key)
-            return
+        # （暂时关闭：补跳需要 sleep 才能压住跳键，违反非阻塞要求；抓空由下面的
+        #   RECEDE 重抓分支处理）
 
-        # 抓空重试：进入 HOLD 2.0s 仍几乎没上升 → 松手后退 8px 再对齐重抓
-        if (el > 2.0 and rise < self.cfg.min_rise
-                and (now - self.st.last_progress) > 1.2
-                and getattr(self, "_grab_retry", 0) < 2):
-            self._grab_retry = getattr(self, "_grab_retry", 0) + 1
-            self.log(f"[climb] 抓到空（2s 仅上升 {rise:.0f}px）→ 松手后退重抓 #{self._grab_retry}")
-            self.rc.drv.key_up("up")
-            self.rc.drv.key_up(self.rc.jump_key)
-            back = "left" if self.st.rope_world_x > (wp[0] if wp else 0) else "right"
-            self.rc.drv.key_down(back); time.sleep(0.12); self.rc.drv.key_up(back)
-            time.sleep(0.25)
-            self._align_fail = 0
-            self._goto("ALIGN", now)
-            return
-
-        if el > self.cfg.warmup and rise >= self.cfg.min_rise and (now - self.st.last_progress) >= self.cfg.stall_sec:
-            self.log(f"[climb] 爬到顶：世界上升 {rise:.0f}px → TOP_HOLD（继续按住↑踏上平台）")
+        # 到顶判定（C-202 主判据）：**相对爬升量**。
+        #
+        # 为什么不用"世界 y ≤ 绳顶 + 18"：101000000 这种超高纵向滚动图上，
+        # 小地图的 world_y **绝对值不可信** —— 实测偏差随角色 x 变化
+        # （x=-200 时比真值少 412px，x=-682 时只少 3px），属于 scrolled 视口
+        # 纵向匹配抖动，任何固定 y_offset 都会在别处引入更大误差。
+        # 但 `rise = y0_world - best_y_world` 是**同一套坐标系里的差值**，
+        # 抖动被抵消，精度 ≈ 1 格（16px），足够判"爬完 194px 的绳"。
+        span = None
+        if self.st.top_y is not None and self.st.bottom_y is not None:
+            span = abs(float(self.st.bottom_y) - float(self.st.top_y))
+        if span and span > 40.0 and rise >= span * 0.85:
+            self.log(f"[climb] 到顶（爬升 {rise:.0f}px ≥ 绳长 {span:.0f}×0.85）→ TOP_HOLD")
             self._goto("TOP_HOLD", now)
             return
-        # 绳是否已从头顶消失（物理到顶）
-        if el > self.cfg.warmup and el > 1.0 and int(el * 10) % 4 == 0:
+
+        # 到顶（C-201 备选，**只在拿不到绳长时**才用）：世界 y 到达绳顶。
+        #
+        # C-202：绝对 y 判定绝不能和"相对量"并存于 y 不可信的图上 ——
+        # 101000000 的 raw world_y 比真值系统性偏小（实测少 412px），爬到绳顶
+        # 时 raw≈-411 也满足 `≤ top_y+18 = 19`，一进 HOLD 就误判"到顶"，
+        # 然后松手掉回原地。所以有 span 时一律只认上面的相对量。
+        if span is None and (self.st.top_y is not None and wp is not None
+                             and float(wp[1]) <= float(self.st.top_y) + 18.0):
+            self.log(f"[climb] 到达绳顶（wy={float(wp[1]):.0f} ≤ "
+                     f"绳顶 {float(self.st.top_y):.0f}+18，无绳长兜底）→ TOP_HOLD")
+            self._goto("TOP_HOLD", now)
+            return
+
+        # 抓空重试：进入 HOLD 1.6s 仍**没有停留在高处** → 松手"扫绳"再重抓
+        #
+        # C-202：判据是 `rise_now`（瞬时位移）不是 `rise`（历史最高点）。
+        # 跳跃本身就有 78~79px 的上升，用 rise 会永远满足 `>= min_rise(55)`，
+        # 于是"跳起来→落回原地"被当成"已经爬上去了"，扫绳永不触发、
+        # 干等 24s 超时（`logs/_live_to5i.txt`）。rise_now 落地归零，不会误判。
+        #
+        # 扫绳方向分两档：小地图给的世界 x 精度只有 ±5 个画布像素
+        # （= ±80 世界像素，16px/格），**方向可信、幅度不可信**：
+        #   · 残差 > 40px：明确偏向一侧 → 朝那边单方向大步扫；
+        #     早期版本这里是"左/右/左/右"交替，实测净位移≈0：真机一次偏左
+        #     178px，交替扫 6 次后仍停在原点附近，永远抓不到。
+        #   · 残差 ≤ 40px：已经很接近，只差最后几像素 → 左右交替微扫。
+        if (el > 1.6 and rise_now < float(self.cfg.grab_rise_min)
+                and (now - self.st.last_progress) > 1.2
+                and getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)):
+            self._grab_retry = getattr(self, "_grab_retry", 0) + 1
+            n = self._grab_retry
+            resid = None
+            if wp is not None and self.st.rope_world_x is not None:
+                resid = float(wp[0]) - float(self.st.rope_world_x)
+            if resid is not None and abs(resid) > 40.0:
+                # 单向大步：按住时长按"残差 / 走速(240px/s)"换算，夹到 0.10~0.28s
+                # （≈24~67px）。夹上限是为了不让 ±80px 的定位噪声把角色冲过头。
+                back = "right" if resid < 0 else "left"
+                hold = max(float(self.cfg.scan_step_sec),
+                           min(0.28, abs(resid) / 240.0))
+                mode = f"单向（残差 {resid:+.0f}px）"
+            else:
+                back = "right" if (n % 2 == 1) else "left"
+                hold = float(self.cfg.scan_step_sec)
+                mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px'}）"
+            self.log(f"[climb] 抓空（{el:.1f}s 仅上升 {rise:.0f}px）→ 扫绳 #{n} "
+                     f"{mode} 往{back} {hold * 1000:.0f}ms 后重抓")
+            self.rc.drv.key_up("up")
+            self.rc.drv.key_up(self.rc.jump_key)
+            # C-173：原来是 key_down(back); sleep(0.12); key_up(back); sleep(0.25)
+            # —— 单次 tick 阻塞 370ms。改成走 RECEDE 相位（按住 → 松 → 收尾）。
+            self._recede_hold = hold
+            self._recede_key = back
+            self._recede_released = False
+            try:
+                self.rc.drv.key_down(back)
+            except Exception:
+                pass
+            self._align_fail = 0
+            self._goto("RECEDE", now)
+            return
+
+        # 绳顶已知时，**禁止**用"停滞"判到顶：实测绳 2（长 194px）只爬 56px 就因为
+        # 定位量化（16px/格）+"无新高 1.3s"被判成"爬到顶"，松手直接掉回原地。
+        # 有 top_y 就只认上面的世界 y 判定，超时由 timeout 兜底。
+        if self.st.top_y is None:
+            if (el > self.cfg.warmup and rise >= self.cfg.min_rise
+                    and (now - self.st.last_progress) >= self.cfg.stall_sec):
+                self.log(f"[climb] 爬到顶：世界上升 {rise:.0f}px → TOP_HOLD（继续按住↑踏上平台）")
+                self._goto("TOP_HOLD", now)
+                return
+        elif span and span > 40.0 and rise >= span * 0.60:
+            # C-202 兜底：已经爬过绳长的 60%，但最后那 25% 卡住了（绳数据比游戏
+            # 里的实际绳短 / 定位在最后一格量化不动）。此时停滞 1.3s 就认到顶，
+            # 交给 TOP_HOLD 继续按住 ↑ 踏上平台。60% 这个门槛专门防止老 bug
+            # 重演（只爬 56/194=29% 就被判到顶）。
+            if (now - self.st.last_progress) >= self.cfg.stall_sec:
+                self.log(f"[climb] 爬到顶（停滞在 {rise:.0f}px ≈ 绳长 {span:.0f} 的 "
+                         f"{rise / span:.0%}）→ TOP_HOLD")
+                self._goto("TOP_HOLD", now)
+                return
+        # 绳是否已从头顶消失（物理到顶）。C-201：只在**不知道绳顶世界坐标**时
+        # 才用它兜底 —— 角色贴边时目标绳常在屏幕外，`_rope_above_head` 会一直
+        # 返回 False，旧逻辑爬到 30px 就误判"到顶"并松手（正是"爬绳中途误判到顶"）。
+        if (self.st.top_y is None and el > self.cfg.warmup and el > 1.0
+                and int(el * 10) % 4 == 0):
             vis = self.rc._rope_above_head(anchor[0] if anchor else None)
             if vis is False and rise >= max(30, self.cfg.min_rise // 2):
                 self.log(f"[climb] 绳索消失（上升 {rise:.0f}px）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)
 
     def _tick_recede(self, now: float):
-        """后退一点点再重新对齐（保证起跳时绳子在视野里）。"""
-        if now - self.st.t_phase >= getattr(self, "_back_hold", 0.22):
+        """抓空后的"让位"相位：按住方向键一小段 → 松开 → 收尾。
+
+        C-173：相位化，禁止在 tick 里 sleep。
+        C-202：时长改成可配（`_recede_hold`），供"扫绳"复用 —— 抓空时按住
+        扫描方向 `scan_step_sec`（≈25~30px）后重抓；老的 8px 后退在定位漂移
+        80px 的场景下等于原地不动。
+
+        时间轴：
+          0 ~ hold        按住后退/扫描键（默认 0.12s，扫绳用 scan_step_sec）
+          hold            松开
+          hold + 0.25s    收尾
+        """
+        el = now - self.st.t_phase
+        hold = float(getattr(self, "_recede_hold", 0.12) or 0.12)
+        if el >= hold and not getattr(self, "_recede_released", False):
+            self._recede_released = True
+            key = getattr(self, "_recede_key", None)
+            if key:
+                try:
+                    self.rc.drv.key_up(key)
+                except Exception:
+                    pass
+        if el >= hold + 0.25:
             self._release_all()
+            self._recede_released = False
             self._align_fail = 0
-            self._goto("WALK", now)
+            self._goto(self._next_after_recede(), now)
+
+    def _next_after_recede(self) -> str:
+        """扫绳后去哪：**跳过 WALK/ALIGN 直接重抓**。
+
+        扫绳的整个前提就是"世界 x 此刻不可信"（跳起时小地图偏移会跳 5 格）。
+        再跑一遍 WALK/ALIGN 只会拿这个错的 x 把角色拉回错的位置，白扫一次。
+        所以扫过的位置就是新的起抓点，直接重新起跳；跳跃标志要全清，
+        否则会以为"已经按过 UP / 已经跳过"而空转。
+        """
+        if getattr(self, "_grab_retry", 0) > 0:
+            self._settle_done = False
+            self._up_pressed = False
+            self._jump_done = False
+            self._micro_key = None
+            self._pre_adj = 0
+            self._up_at = 0.0
+            return "JUMP"
+        return "WALK"
 
     def _tick_top_hold(self, now: float):
         """到顶后**继续按住 ↑**，直到角色真的站上平台。

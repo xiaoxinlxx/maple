@@ -1,0 +1,76 @@
+{
+  "summary": {
+    "total": 1240,
+    "valid": 0,
+    "static": {
+      "n": 0,
+      "n_with_err": 0,
+      "abs_dx": {
+        "n": 0
+      },
+      "abs_dy": {
+        "n": 0
+      },
+      "signed_dx_median": null,
+      "signed_dy_median": null
+    },
+    "moving": {
+      "n": 0,
+      "n_with_err": 0,
+      "abs_dx": {
+        "n": 0
+      },
+      "abs_dy": {
+        "n": 0
+      },
+      "signed_dx_median": null,
+      "signed_dy_median": null
+    },
+    "unknown_motion": 0,
+    "all": {
+      "n": 0,
+      "n_with_err": 0,
+      "abs_dx": {
+        "n": 0
+      },
+      "abs_dy": {
+        "n": 0
+      },
+      "signed_dx_median": null,
+      "signed_dy_median": null
+    },
+    "dy_center": 0.0,
+    "dy_center_source": "none",
+    "lost": 0,
+    "lost_rate": 0.0,
+    "platform_none": 0,
+    "platform_none_rate": 0.0,
+    "big_jump": 0,
+    "big_jump_rate": 0.0,
+    "mem_bad": 1240,
+    "mem_bad_rate": 1.0,
+    "map_mismatch": 0,
+    "anchor_sources": {},
+    "locate_paths": {
+      "fast": 1240
+    }
+  },
+  "suggestions": {
+    "samples_static": 0,
+    "foot_offset_px": {
+      "current": 45.0,
+      "suggest": null,
+      "delta": null,
+      "median_dy": null,
+      "note": "静止样本不足（0 < 5），请站着不动重测"
+    },
+    "player_hat_to_feet": {
+      "current": 38.0,
+      "suggest": null,
+      "delta": null,
+      "median_anchor_residual": null,
+      "note": "帽子兜底样本不足（0 < 5）：铭牌正常时不会走帽子，可遮挡铭牌后重测"
+    },
+    "nametag_anchor_residual_median": null
+  }
+}

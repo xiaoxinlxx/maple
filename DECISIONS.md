@@ -1602,6 +1602,1440 @@
   ③ 若确认"绳底低于站立面"的绳不可从上方抓，则路由里直接排除这类边。
 - **状态**：生效（对齐与站立抓规则已按所有者意见落地）
 
+## D-108 项目上传 GitHub：因 git 协议被阻断，改用 REST Git Data API
+
+- **日期**：2026-11-29
+- **目标仓库**：`https://github.com/xiaoxinlxx/maple`（所有者指定的新仓库；原 `The-Hand-of-the-Discussion-Group` 已有项目，未动）
+- **遇到的问题**：
+  1. 本机**未安装 git** → 用 winget 下载失败（`InternetOpenUrl() failed`），改从**清华镜像**下载 `Git-2.56.1-64-bit.exe` 静默安装成功；
+  2. **git 协议到 github.com 被阻断**：`git push` / `git ls-remote` 一律超时（300s），但 `curl` 调 `api.github.com` 200~1.2s；
+  3. 代理 `127.0.0.1:7890` 对 curl 有效、对 git 无效；
+  4. fine-grained token 只有只读能力（写接口 403，响应头 `x-accepted-github-permissions: contents=write`），
+     且**公开仓库的“读得通”不代表有权限**（匿名也能读）→ 换成 classic token（`repo` scope）后 `blob` 写入 201。
+- **方案**：`_probe/upload_via_api.py` 走 **Git Data API**：逐个 `POST /git/blobs`（240 个）→ `POST /git/trees` →
+  `POST /git/commits`（空仓库无父）→ `PATCH /git/refs/heads/main`。脚本用 `curl.exe` 发请求
+  （本机 Python 的 CA 链不可用，`urllib` 报 `CERTIFICATE_VERIFY_FAILED`）。
+- **结果**：commit `9d39bf4`，240 个文件，抽查 `ARCHITECTURE.md / STATUS.md / DECISIONS.md / src/engine/climb_fsm.py / config.json` 全部存在。
+- **注意**：
+  - 本地 git 仓库虽已提交并设置 `origin=maple`，但**本地 HEAD（`1202daa`）与远端 commit（`9d39bf4`）不同源**；
+    恢复 git 网络后需执行 `git fetch origin && git reset --hard origin/main`。
+  - 上传用的 token 已在会话中出现，**建议用完立即在 GitHub 设置里撤销**。
+- **状态**：完成
+
+## D-109 P0 完成：非阻塞跨层路径 FSM + 坐标链兜底 + 无效边拉黑
+
+- **日期**：2026-11-30
+- **P0-1 消灭阻塞 sleep**：新增 `src/engine/path_fsm.py`（`PathFSM`）
+  - 状态：`IDLE → PLAN → WALK → CLIMB → JUMP → VERIFY`，**任何 tick 都不 sleep**；
+  - 走位：差量按键 + `hold_until` 时间戳收尾，单段最长 300ms；
+  - 爬升：直接委托非阻塞 `ClimbSession`（逐 tick 推进）；
+  - 跳跃：`停稳 → 方向 → 跳(85ms) → 空中保持 → 松开 → 落地观察` 全部用目标时间戳；
+  - 已挂进 `ControlWorker._tick`（与打怪同一个 40Hz 节拍，路径优先于爬绳/打怪）。
+  - `path_executor.py` 标记 **已弃用**（保留对照）。
+- **P0-2 坐标链兜底**：
+  1. `MinimapLocator.world_from_dot_clamped()`：角色贴边/点被裁时把点**夹进画布**、按 canvas 比例换算，
+     返回**低置信但可用**的世界坐标（`degraded_reason="edge_clamped"`）；
+  2. `WorldReader` 链路：常规匹配 → `locate_scrolled` → **夹取兜底** → 死推算（TTL 2.5s / 单步 ≤400px），
+     每级都带"突变 >600px 判误匹配"的连续性过滤。
+- **P0-3 无效边过滤 + 就近重规划**：
+  - `config.blocked_ladder_ids = [3]`（实测 `gap=−18` 站立按 ↑ 仍 `rise=0`）；
+  - `PathFSM.edge_penalty()`：拉黑边 **+5000**、物理不可行 **+1000**、**每失败一次 +120**；
+  - 单边连续失败 `path_max_fail_per_edge`（默认 4）次 → **自动拉黑**；
+  - 失败后一律 `→ PLAN`，**从当前平台重新规划**（不会退回最初起点）。
+- **离屏仿真验收**（`tools/test_path_fsm_sim.py`，无需游戏窗口）：
+  ```
+  正常场景: tick 126 次，均值 0.026ms，P95 0.045ms，最大 0.203ms → ok=True，边完成 1
+  失败场景: 跳跃永不生效 → 该边失败 2 次后被拉黑，重规划 2 次，不进入死循环
+  总判定: 通过
+  ```
+- **真机测试受阻**：当前游戏客户端未运行（`WindowManager.find_game_window()` 返回 None），
+  `tools/test_path_fsm.py` 已就绪，等客户端启动即可跑 10 分钟长测。
+- **状态**：P0 三项完成（离屏验证通过，待真机长测）
+
+## D-110 【里程碑】非阻塞路径 FSM 真机跑通全程：从底层一路爬到顶层并被传送
+
+- **日期**：2026-11-30
+- **实跑命令**：`tools/test_path_fsm.py --target 23 --seconds 150`（地图 104040000 射手训练场！）
+- **结果**：
+  ```
+  [pathfsm] 结束 ok=True  步数=15  重规划=8
+  tick 统计（3397 次，目标 40Hz）：均值 19.96ms  P95 120.24ms  最大 652.14ms
+  终止原因：[pathfsm] 地图已切换（传送入口）→ 完成
+  ```
+  → **从平台 #1 一路走到最上层绳索 #8、爬上去进入传送口**，全程由 `PathFSM` 单状态机驱动，
+  中途 8 次失败全部自动重规划（含 `JUMP_RIGHT/JUMP_LEFT/JUMP_UP` 落点不符、爬绳失败）。
+- **过程中修掉的两个性能杀手（都是实测暴露的）**：
+  1. `map_probe` 每 tick 调 `detect_map_id()`（内部 OCR，约 **1.5s/次**）→ tick 均值 1523ms、P95 1799ms；
+     **改为后台线程 3s 轮询 + 主循环只读缓存**；
+  2. 一次 tick 内多次调 `world_fn()`（每次截图+小地图匹配）→ 加 **50ms TTL 世界坐标缓存**；
+     两项合计：tick 均值 **1523ms → 19.96ms**（约 76×）。
+- **仍存在的开销**：P95 120ms / 最大 652ms 的尖峰来自世界坐标采样（截图 + 小地图匹配）与首帧 OCR。
+  下一步可把 `world_fn` 也搬到后台线程（与打怪视觉线程共用快照），让 FSM tick 恒定在 1ms 级。
+- **失败计数示例**（自动加罚并改道，没有死循环）：
+  `(6,12,绳4)×2、(9,12,梯5)×2、(8,10,跳)×1、(11,12,跳)×1、(22,23,绳8)×1`
+- **状态**：P0 真机验收通过
+
+## D-111 P1 起步：10 分钟基线 + 自动切层 + 视觉性能优化（4.3 → 8.7 fps）
+
+- **日期**：2026-11-30
+- **P1-2 十分钟基线**（`run_grind.py --seconds 600`，104040000 平台 #1）：
+  ```
+  视觉帧=2580（4.3 fps）  动作=1131  定位失败=0
+  [stuck]=44 次（约 4.4 次/分钟）  [focus] 恢复焦点=23 次  RECOVER=1
+  WAIT 快照过期=254 行（约 31%）  ATTACK=292  APPROACH=146  PATROL=1
+  结束位置=(1087,176) 平台 #1
+  ```
+  → **没有崩溃、没有掉层**，但 **31% 的时间在 WAIT（站着发呆）**，这就是"多余发呆"的主因。
+- **P1-1 自动切层**（`auto_switch`）：
+  - `ControlWorker` 每 tick 检查：连续 `idle_sec`（默认 15s）无目标 → 按 `auto_switch.platforms` 轮转，
+    `start_path(目标平台)` 交给非阻塞 `PathFSM`；
+  - 配置：`auto_switch = {enabled: true, idle_sec: 15, platforms: [1,6,12,18]}`；
+  - 本次长测**未触发**（本图怪一直有，符合预期）。
+- **顺带修掉的历史崩溃**：`ControlWorker` 缺 `use_random_patrol / _patrol_index / _climber / _world_fn` 等属性，
+  导致 `run_grind` 一进巡逻就 `AttributeError` 退出（10 分钟长测第一次跑就炸）。已补齐默认值。
+- **视觉性能剖析（关键发现）**：
+  | 阶段 | 耗时 |
+  | :--- | ---: |
+  | **PlayerLocator 全画面模板匹配** | **110~234 ms** ← 绝对瓶颈 |
+  | capture | 3.3 ms |
+  | minimap tracker / locate / dot / bars | 2.2 / 3.1 / 0.4 / 0.2 ms |
+  → 视觉循环 4.3 fps 的根因就是它。
+- **优化（已落地）**：
+  1. `PlayerLocator.find()` 带 `prev` 时**只在 ±240px 局部窗口做模板匹配**（110 → 80ms），结果换算回全图坐标；
+  2. 锚点定位从每 2 帧 → **每 4 帧**，平台探测每 6 → **每 12 帧**；
+  3. 小地图定位限频 5Hz（其余帧复用缓存）。
+- **效果**：
+  | 指标 | 优化前 | 优化后 |
+  | :--- | ---: | ---: |
+  | 视觉帧率 | 4.3 fps | **8.7 fps**（525 帧/60s） |
+  | WAIT 占比 | 31% | **18%**（37/206 行） |
+  说明：`snapshot_stale_sec` 0.5 → **0.75s**（8fps 下 0.5s 门控过紧）。
+- **下一步**：
+  1. 视觉继续提速：`PlayerLocator` 先 0.5× 降采样粗定位再原图精修（预期 80 → 25ms）；
+  2. EXP/min 基线：当前日志不含经验值，需要加 HUD 经验百分比 OCR（每 30s 采样）；
+  3. P2：定时 Buff、掉落拾取、断线重连。
+- **状态**：P1 起步完成（长测无崩溃、发呆率下降）
+
+## D-112 GitHub 同步机制落地：增量 API 同步 + 一键脚本（以后每次更新都同步）
+
+- **日期**：2026-11-30
+- **背景**：所有者要求"项目连接 GitHub，每次更新都同步"。但本机 `git push` 到 github.com 被网络阻断
+  （300s 超时），REST API 正常。
+- **方案**：`tools/sync_github.py` + `同步到GitHub.cmd`
+  - **增量**：以本地 `git status` 为准，只上传**本次改动文件**；
+    其余路径**沿用远端 blob**（避免把远端别人的改动用旧副本覆盖）；
+  - 文件内容与 SHA 取自 **git 索引**（`git add -A` → `git ls-files -s` → `git cat-file blob`），
+    与 git 存储完全一致（直接读工作区文件会因换行/编码差异误判"全部已修改"）；
+  - 提交流程：`blob → tree（远端树 + 覆盖）→ commit(parent=远端 HEAD) → PATCH ref`。
+- **token 传递**：首选 `.secrets/github_token`（已 gitignore）；缺失时**弹记事本**让用户粘贴
+  （Windows 控制台常无法 Ctrl+V），已实测记事本能正常启动、解析会跳过注释行与首尾空格。
+- **首次真实同步**：`8edd929`，**17 个文件**（新增 6：`path_fsm.py`、`sync_github.py`、
+  两个 FSM 测试、`.cmd`、`.gitattributes`；修改 11）。远端 239 个文件保持原样。
+- **规则固化**：已写入 `AGENTS.md` §2 第 8 条——**未同步 GitHub 的收尾不算完成**。
+- **状态**：生效
+
+## D-113 攻击盒按参考重做：射程 250（魔法双击）+ 回身盒 + 目标粘性
+
+- **日期**：2026-11-30
+- **所有者指令**：攻击范围改成 **250**；技能是 **魔法双击**；攻击盒优化参考 `参考/02_主视口人物识别与朝向判定.md` §6。
+- **参考依据**（02 §6.1/§6.2）：
+  - 前向 `reach_x`、身后 `behind_x`（刀光残留通常 40px）、上下各 `reach_y_up/down`（默认约 140px）；
+  - **回身盒 `rear_attack_box`**：单向技能时，若身后有怪，只需转身就能打，不必走位；
+  - **目标锁定与防抖保持（Hold Latch）**（03 §）：避免左右横跳。
+- **配置（`config.grind.attack`）**：
+  ```json
+  {"front": 250, "back": 40, "up": 140, "down": 140, "two_way": false, "min_targets": 1, "mode": "aabb"}
+  ```
+  另加 `target_hold_sec=0.45`、`target_switch_margin_px=40`。
+- **代码改动**（`src/engine/grind_bot.py`）：
+  1. `_pick_target()`：**目标粘性** —— 锁定目标 0.45s 内不切换，除非新目标近出 40px 以上；
+  2. **回身盒分支**：前盒为空时，用"反向朝face"构造后盒再判一次，命中就转身攻击（日志 `[rear] 身后有 N 只 → 转身攻击`）。
+- **单元验证（纯几何，无需游戏）**：
+  ```
+  前盒 (643,320,933,600)  后盒 (433,320,723,600)
+  前方 200px → 前盒 ✓／后盒 ✗      前方 300px → 都不中
+  身后 120px → 前盒 ✗／后盒 ✓      身后 300px → 都不中
+  上方 100px → 前盒 ✓
+  ```
+- **实跑 90s**：`ATTACK=70`、**`[rear] 转身攻击=18`**（以前这些情况会去巡逻，白白走动）、`stuck=12`、
+  `WAIT=74`（快照过期）、视觉帧 760（8.4 fps）。
+- **状态**：生效
+
+## D-114 视觉提速找到真凶：死亡弹窗检测（OCR ~720ms/次）；FPS 8.4 → 31.1
+
+- **日期**：2026-11-30
+- **按所有者建议做的三件事（全部落地）**：
+  1. **PlayerLocator**：`R=240 → 150`；有 `prev` 时先只跑 `full` 整块，**分数 ≥0.80 立即早退**
+     （不再跑其余 9 个碎片）；`_find_hat` 支持 `prev` 窗口，无 prev 时 **0.5× 粗搜 + 原图 ±10px 精修**。
+     实测：无 prev 首帧 234 → **43ms**；有 prev **3.8ms**（原 80ms）。
+  2. **删掉重复的 `identify_platform`**（原来每 6 帧白算两遍）；
+     **WAIT 归因拆分**：`WAIT 快照过期 x.xx s` 与 `WAIT 黄点丢失` 分开计数。
+     结果：**真超时 88~91 次、黄点丢失 0 次** —— 之前的混合日志把方向带偏了。
+  3. **分项耗时统计**（每 300 帧输出均值/P95）落到实处。
+- **分项统计揪出真凶**：
+  ```
+  capture=3.9ms  tracker=3.3ms  bars=0.3ms  anchor=8.8/34ms
+  platform=9.1ms  probe=9.4ms  yolo=41ms   loop=92ms/P95 689ms
+  death=719.7ms / P95 1049.7ms   ← 死亡弹窗检测（内部 OCR）
+  ```
+  `death` 每 10 帧跑一次、单次 ~0.72s，直接把 `loop` 拖到 92ms、P95 689ms —— 这才是
+  "快照过期" 与 "8.4 fps" 的真因（不是 PlayerLocator，也不是 YOLO）。
+- **修复**：死亡检测只在 **血条 <15% 或血条读不到** 时才做，频率 10 帧 → 30 帧。
+- **效果（同一地图、同一流程，60s）**：
+  | 指标 | 修前 | 修后 |
+  | :--- | ---: | ---: |
+  | 视觉帧率 | 8.4 fps | **31.1 fps** |
+  | loop 均值 / P95 | 92ms / 689ms | **25.7ms / 75.6ms** |
+  | WAIT 真超时 | 88~91 | **1** |
+  | 动作数 | 182/90s | 187/60s |
+- **顺带修掉的结构性问题**：视觉循环里 `locate_from_dot` 原本**每帧都跑**（缓存分支没提前返回），
+  且 `_t1b` 计时跨帧复用导致 `locate` 被虚报成 75ms；已改为"只在 _do_locate 帧做，其余帧整段复用缓存"。
+- **状态**：生效（15+ FPS 目标已超额达成）
+
+## D-115 拟人化巡逻 + 掉层非阻塞回位（PathFSM）落地
+
+- **日期**：2026-11-30
+- **1) home_pid 与 PathFSM 接入**
+  - **修 bug**：`start_path()` 里黑名单键名写错成 `blocked_blocked` → 改为 `blocked_ladder_ids`（`[3]` 现在真正生效）；
+  - `home_pid` 不再"第一帧就锁"，改为 `map_platform_id` **连续稳定 0.5s** 才锁定，日志 `[recover] 巡逻平台锁定 = #id`；
+  - **重写 `_recover_step()`**：平台不一致**持续 0.35s**（防抖）→ `start_path(home_pid)` 交给非阻塞 `PathFSM`；
+    失败**冷却 2s**、连续失败 3 次后回退**视口兜底**（朝原平台中心走 / 到点跳一下，全部非阻塞）；
+    **彻底删除**原来的 `time.sleep(climb_sec)` 与 `time.sleep(0.1)`；
+  - 顺带修一个真 bug：`if snap.map_platform_id is not None and snap.world_x:` —— `world_x` 是 float，
+    当 x≈0 时被当成"没有坐标"，导致 home 永不锁定；改为 `(snap.locate_ok or abs(world_x) > 1e-6)`。
+- **2) 拟人化巡逻（`_patrol_step` 重写，全程时间戳驱动）**
+  - 巡逻目标改为**归一化比例** `[0,1]`，每帧按当前平台跨度映射成像素 —— 消除镜头漂移导致的折返点漂移；
+  - **换向间隙**：`_hold_dir()` 换向时先松旧键、`human.turn_gap()`（20~70ms）后再按新键（`_turn_pending_*` 状态 + `_flush_pending_dir()`）；
+  - **起步反应延迟**：DWELL → POSITION 之间插入 `human.reaction()`（此期间不发方向键，状态 `IDLE 反应延迟`）；
+  - **偏态随机**：目标点 `trunc_gauss`、围栏抖动 `trunc_gauss(0,6,±14)`、边缘余量 `lognormal`、到达容差 `trunc_gauss(16,5,8,30)`、停留 `trunc_gauss + lognormal`；
+  - **DWELL 小动作**：按概率"轻点反方向转身观望"（60~130ms）；**POSITION 长距离**（>120px 且离两侧 >60px）低概率短跳一次。
+- **3) 验证**
+  - **离屏仿真** `tools/test_patrol_recover_sim.py`（无需游戏）：
+    ```
+    home_pid 锁定: 1
+    最近一次换向间隙: 33ms（期望 20~70）
+    RECOVER 触发延迟: 356ms（期望 ~350）
+    start_path 调用目标: 1
+    tick 199 次 均值=0.062ms P95=0.117ms 最大=0.192ms
+    判定: 通过
+    ```
+  - **真机 45s**：`视觉帧=1428（31.7fps）`、`[human] 换向` 6 次（间隙 34~61ms）、`[recover] 巡逻平台锁定 = #1`、
+    `POSITION` 2 次、无崩溃、无阻塞。
+  - **真机 55s 验收脚本** `tools/test_recover_live.py`：检测到 home 锁定正常；**但平台 #1 是最底层，
+    向下推不下去**（3 次下跳仍在 #1），因此"掉层回位"的端到端验收需要在 **#6/#12 等上层平台** 上跑。
+- **状态**：生效；掉层回位的端到端真机验收待在上层平台执行
+
+## D-116 掉层回位真机验收通过（含 4 个连带 bug 修复）
+
+- **日期**：2026-11-30
+- **真机验收（平台 #6 起步，人为下跳到 #3）**：
+  ```
+  [12:54:22] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=1 world=(-104,-129) locate_ok=True）
+  [12:54:32] [recover] 平台 #3 ≠ #6 → PathFSM 回位（第 1 次）
+  [12:54:32] [pathfsm] 启动 → 目标平台 #6
+  [12:54:32] [pathfsm] 规划 #3→#6：1 步 JUMP_CLIMB_LADDER_UP
+  [12:54:34] [pathfsm] 走位停滞（x=-88 目标=-70）→ 方向+跳脱困
+  [12:54:35] [climb] 开始 → 目标绳 world x=-70  → 横移到位 → JUMP → HOLD
+  ```
+  → **home 锁定、掉层检测、PathFSM 规划、爬梯启动** 全链路打通。
+- **验收过程中连带修掉的 4 个真 bug**：
+  1. `self._world_fn` 在 `__init__` 被设成 `None`，而 `start_path()` 里用 `getattr(self,"_world_fn", default)` 取值 ——
+     **拿不到默认值**，导致 `_platform_now()` 永远回退视觉平台（视觉在该地图边缘会误判 #1）；
+  2. `_snapshot_world()` **方法根本不存在**（早期补丁没落地）→ 世界坐标读取器缺失；
+  3. `_climber` 在 `__init__` 构造时 `vision.cap` 还没创建 → 恒为 None → `platform_of` 不可用；
+     改为 **惰性构造**（`_ensure_climber()`，必要时自建采集器）；
+  4. `RopeClimber.platform_of()` 对**重叠平台**（#6 与 #21 在 y 上仅差几像素）会取错：
+     改为在"|Δy| ≤ 最接近值 + 12px"的候选里挑**跨度最大**的平台。
+  5. 视觉线程小地图匹配的快路径可能挂在错误偏移上（黄点几乎没动、世界坐标却跳几百像素）→
+     加**一致性护栏**：命中该条件就清 `_last_offset` 强制全局重搜一次。
+- **待确认**：本次 `run_grind --seconds 80` 在 16s 时自行结束（日志无异常，控制线程无 traceback），
+  回位流程刚开始（已开始爬梯）就被中断，因此"最终是否回到 #6"尚未验证。
+- **状态**：掉层回位链路真机通过（端到端回到原平台待复核）
+
+## D-117 可视化调试（--preview/--debug-video）+ DOWN_JUMP 非阻塞修复
+
+- **日期**：2026-11-30
+- **A. 可视化调试**（新增 `src/vision/debug_overlay.py`）
+  - `draw_debug()` 在 **frame.copy()** 上绘制（实测原帧未被修改），内容包括：
+    左上 HUD（state / fps / platform / target / world / hp·mp / PATH 状态与当前边 / 按住的键）、
+    玩家脚底十字、平台边界竖线、虚拟围栏线、巡逻目标线、YOLO 框与置信度、攻击盒、目标连线；
+  - `DebugViewer` 把"绘制 + 缩放 + imshow + VideoWriter"全部放进**独立线程（18 FPS）**；
+    主循环只调 `submit()`（队列满即丢帧，绝不阻塞）；窗口标题带 `[旁观]` 提示；
+  - `run_grind.py` / `test_path_fsm.py` 新增 `--preview`、`--debug-video`（默认关闭 = 零开销）；
+  - 实测：`draw_debug` 单帧 **2.76ms**（1366×768，缩放 0.55 后 751×422）。
+- **B. DOWN_JUMP 修复**（`src/engine/path_fsm.py`）
+  1. **`_release_all()` 补全**：释放 `left/right/up/**down**/jump_key/space/alt`
+     —— 之前只硬编码 4 个键，`DOWN_JUMP` 失败时 **down 粘住 → 角色一直趴地**；
+  2. **专用非阻塞时序**（参考 `motion_controller.down_jump`）：停稳 0.16s → down 预压 **0.115s** →
+     跳键 **0.105s** → 松跳 → **0.015s 后松 down**（不再沿用普通跳的 0.18s）；
+  3. **下落确认 + 自动补跳**：按下前记 `y0`；松 down 后 **0.30s 窗口**内若 `Δy > 30px` 判穿台；
+     否则全松 **0.08s** 后自动重发整套时序，最多 **2 次**，仍失败才判该边失败；
+  4. 日志：`DOWN_JUMP 起手（y0=…）` / `已穿台 y a→b` / `未下落→补跳第 N 次`。
+- **离屏仿真验证**（`tools/test_down_jump_sim.py`，无需游戏）：
+  ```
+  结果: ok=True 边完成=1 尝试次数=2 落地=True      ← 首次故意失败，自动补跳后成功
+  tick: 次数=25 均值=0.036ms P95=0.088ms 最大=0.093ms
+  _release_all 释放 down=True jump_key=True
+  判定: 通过
+  ```
+- **真机 10 次验收**：工具已就绪 `tools/test_down_jump.py`（自动挑当前平台可用的 DOWN_JUMP 边，
+  每轮"回起点 → 下跳 → 校验落点"），**但游戏窗口当前处于最小化（`iconic=1`，rect 160×28），
+  且进程提权导致无法用 ShowWindow/SetWindowPos 还原**（`find_game_window()` 返回 None）。
+  需所有者手动还原窗口后再跑。
+
+- **真机 10 次验收结果（窗口还原后）**：
+  ```
+  [pathfsm] DOWN_JUMP 起手（y0=-611.09）
+  [pathfsm] DOWN_JUMP 已穿台 y -611→-579（+32px）→ VERIFY
+  [pathfsm] 边完成 18→12 (DOWN_JUMP)
+  ...
+  ===== DOWN_JUMP 10 次：成功 10/10 = 100% =====   平均用时 4.3s（含爬回起点）
+  ```
+  - 10 次全部**一次穿台**，没有触发补跳（说明 down 0.115s → jump 0.105s 的时序已经够）；
+  - 补跳路径由离屏仿真验证（首次失败→补跳→成功）；
+  - 每轮回程（#12 爬绳回 #18）也都成功，`tick 最大 8~13ms`（个别 200~600ms 是 world 采样尖峰）。
+- **`--debug-video` 实测**：20s 输出 `logs/debug_test.mp4`，**205 帧 / 750×422 / 7.41MB**，
+  标注含 HUD、平台边界、攻击盒、怪物框与目标连线。
+- **状态**：A 完成并验证；B 完成（真机 10/10）
+
+## D-118 明确的两种打怪模式（patrol / map）+ 平台巡逻 60s 基线
+
+- **日期**：2026-11-30
+- **模式定义（新增 `grind.mode`）**：
+  | 模式 | 行为 |
+  | :--- | :--- |
+  | **`patrol`（默认）** | **单平台巡逻**：安全区内随机驻留点 + 拟人化移动/停留 + 同层索敌攻击；**不跨层** |
+  | `map` | **全图寻怪**：在 patrol 之上叠加 `auto_switch` —— 连续 `idle_sec` 无目标时用 `PathFSM` 切到其它平台 |
+  - `ControlWorker`：`auto_switch_enabled = auto_switch.enabled and grind_mode == "map"`；
+  - CLI：`--grind-mode patrol|map`（**不能写成 `--mode`**，见下）。
+- **踩到的 argparse 前缀匹配坑**：`--mode` 是 `--model` 的合法缩写，argparse 会把 `--mode patrol`
+  解析成 `--model patrol` → `model_path=…\patrol` → **权重加载失败，整局只巡逻不打怪**。
+  改为 `--grind-mode` 后正常（日志恢复 `[检测] best.onnx classes={...}`）。
+- **平台巡逻 60s 基线（平台 #1，`--grind-mode patrol`）**：
+  ```
+  状态分布：ATTACK 38  APPROACH 36  POSITION 6  DWELL 2  RECOVER 0  FENCE 0  WAIT 1
+  平台锁定：巡逻平台锁定 = #1（pid_now=1 vision=1 world=(101,177)）
+  拟人化：换向间隙 34~51ms（6 次）
+  视觉：1956 帧 / 60s = 32.6 fps，loop 22.9ms / P95 66.5ms
+  结束位置 (1087,176) 平台 #1 —— 全程未掉层
+  ```
+  → 巡逻模式在单平台内**稳定运行、无掉层、无 RECOVER**，攻击/接近占比 74%（38+36 次状态切换）。
+- **状态**：生效
+
+## D-119 运行日志入库 + 测试默认开预览窗（不抢焦点）
+
+- **日期**：2026-11-30
+- **日志入库**：`.gitignore` 从"忽略整个 `logs/`"改为：
+  ```
+  logs/*
+  !logs/.gitkeep
+  !logs/*.log
+  !logs/*.jsonl
+  logs/*.mp4     # 录像体积大，不入库
+  logs/*.png
+  ```
+  首次入库 **259 个文件**（122 个 `.log` + 136 个 `.jsonl`，合计约 0.75MB；录像 7.4MB 仍排除）。
+- **预览窗不抢焦点**：`DebugViewer` 首次 `imshow` 后调用 `_make_nonfocus()`，
+  给窗口加 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` 并用 `SWP_NOACTIVATE` 重定位，
+  避免 OpenCV 窗口抢焦点导致 `Interception` 前台发键失效。
+- **实测（45s，`--preview --grind-mode patrol`）**：可视化线程 **442 帧 / 丢帧 0**，
+  同时 ATTACK 23、APPROACH 21、动作 101、30.8fps —— **预览与按键互不干扰**。
+- **规则固化**：`AGENTS.md` 新增第 9/10 条（真机测试默认 `--preview`；日志随代码同步上游）。
+- **状态**：生效
+
+---
+
+## D-120 GitHub 同步固定到 maple 仓库 + 只传必要文件 + 并发上传
+
+- **日期**：2026-11-30
+- **背景**：所有者指定同步目标为 `https://github.com/xiaoxinlxx/maple`（main，公开仓库），并要求
+  "每次修改都同步、只传必要文件（代码、日志、记忆文件等）"。接手时远端 HEAD 是
+  `chore: clear all repository files`，其 tree 为**空树** `4b825dc642`，`GET /git/trees/{sha}?recursive=1`
+  对该 SHA 返回 **404 Not Found**，`sync_github.py` 在取远端树处直接失败退出；
+  且 511 个文件串行逐个 POST blob，中途出现长时间停滞（单文件卡 9 分钟以上）。
+- **决定**：
+  1. **仓库固定**：`xiaoxinlxx/maple` 分支 `main`，不推往其他仓库（`DEFAULT_REPO` 与 `AGENTS.md §2.7` 同步写明）。
+  2. **只传必要文件**：上传前按白名单语义过滤 —— 跳过目录 `drivers/`、`_unpacked/`、`datasets/`、
+     `models/`、`_probe/`、`.venv/`、`.secrets/`，以及 `png/jpg/bmp/mp4/avi/exe/dll/sys/onnx/pt/pth/zip/rar/7z`。
+     最终实传 **453/511**（跳过 58 个：Interception 驱动二进制、精灵帧/模板 png、prototype 地图渲染图）。
+     `prototype/` 的代码、配置与测试**仍然上传**（只排除其中 png）；`--all-files` 可临时关闭过滤。
+  3. **空仓库兼容**：远端树查询失败且报 `Not Found` 时视为空仓库，自动转 `--full` 全量。
+  4. **并发上传**：`--jobs`（默认 6）线程池并发 POST blob；`api()` 的 payload 临时文件改为**每线程复用**，
+     避免多线程互相覆盖，也不再每请求删文件（高频删除会触发安全删除拦截）。
+- **影响面**：
+  - 仓库体积从 13.4MB 降到约 **2.4MB**；克隆后不含驱动二进制与 png 素材，真机跑起来需本地补 `drivers/` 与模板图。
+  - 增量同步行为不变（仍只传相对本地 HEAD 的改动文件），过滤规则对增量同样生效。
+  - 未改动 `.gitignore`，本地跟踪集合保持原样；过滤只发生在上传阶段。
+- **实测**：`--full --jobs 6` 首次 423 个文件上传成功（commit `491b6db`）；
+  随后放开 `prototype/` 只排除其 png，再跑 `--full` 补 30 个文件 → **共 453 个**（commit `9205e61`）。
+  远端 `git/trees/main?recursive=1` 复核：453 blob、`truncated=false`、无 png/exe/dll/onnx/zip。
+- **状态**：生效
+
+---
+
+## D-121 平台巡逻两次失败暴露的缺陷：追怪越界掉层 + 掉层后回位卡死（先留证，暂不改码）
+
+- **日期**：2026-11-30
+- **场景**：`run_grind.py --grind-mode patrol --seconds 60 --preview`，104040000 射手训练场，
+  1636×768 客户区、Interception 驱动、YOLO CPU。日志 `logs/grind_20261130_161907.log`。
+- **现象 1（越界掉层）**：起始平台 #6（`world=(488,-129)`），追猪猪时世界 x 一路到 1267，
+  日志 `[fence] x=1267 越过围栏[600,737] -> 撤向 673` —— **围栏判定在越界 600px 之后才触发**，
+  回撤来不及，16:19:22 → 16:19:24 掉到 #1。
+- **现象 2（回位卡死）**：`[recover] 平台 #1 ≠ #6 → PathFSM 回位` 后，世界 x **恒为 -192 持续 44 秒**
+  （16:19:25 ~ 16:20:09，`走位停滞（x=-192 目标=-58/-109/675）→ 方向+跳脱困` 每秒重试无效），
+  期间 3 次边失败并重规划（`JUMP_UP` / `JUMP_CLIMB_ROPE_UP` / `JUMP_RIGHT`）。
+  同一次会话内改在 #1 起跑（25s、60s 各一次）则完全正常 → 说明**不是输入链路整体失效**，
+  而是"掉层后 PathFSM 从边界点出发"这一特定情形的缺陷。
+- **暂不改码的原因**：现有日志不足以区分三种成因（①角色被卡在地图左边界地形里物理不可动；
+  ②`x=-192` 是黄点被裁在小地图内框左缘后的**钳制值**，世界坐标已失真，导致 PathFSM 用错起点；
+  ③脱困动作只按方向+跳，未按"反向脱离"）。盲目改会让已通过的 C-158/C-161 基线不可复现。
+- **下一步取证方案（未执行）**：同场景加 `--debug-video` 录 60s，同时在 `_recover_step`/PathFSM
+  走路分支打"按键前后世界 x"对照日志；判据：若按方向键后 x 不变但画面人物在动 → 属 ②（坐标钳制）。
+- **状态**：待排查（缺陷已记录，未修复）
+
+---
+
+## D-122 防掉层与掉层回位三项修复（平台边界缓存 / 平台误认 / 回位不死锁）
+
+- **日期**：2026-11-30
+- **背景**：D-121 记录的两次失败（追怪越界掉层、掉层后 PathFSM 卡死 44s）。根因定位到三处：
+  ①`_span_of()` 拿不到平台边界时回退整屏 `[60, w-60]`，等于把整屏当可行走区，必然走出平台；
+  ②`identify_platform()` 第 2 分支（视觉量不到、只剩 world_x）直接 `max(length)` 选最宽平台，
+  角色在高台时会突然采用底层平台的宽度；
+  ③`_recover_step()` 失败 3 次后**永久退到视口兜底**（按方向+跳），在地图左边界处等于原地撞墙。
+- **改动**：
+  1. `src/engine/grind_bot.py`
+     - 新增 `self._last_good_bounds` / `_last_good_bounds_at` / `_home_bounds_at` / `_bounds_fallback_sec`(默认 2.0s)。
+     - `_span_of()` 取值顺序：当帧 `platform_bounds` → 当帧 `platform_span` → `_last_good_bounds`
+       → `_home_bounds`（后两者有时效窗口）→ **返回 None**；删除整屏兜底。
+     - `_safe_band()` / `_safe_target()` 在无边界时返回 None；`_patrol_step()` 在无边界时
+       `_release_moves()` + 状态 `IDLE 平台边界不可信 → 原地停稳`；`_fence_guard()` 无边界时不接管。
+     - 新增 `_approach_blocked_by_fence()`：`_tick()` 追怪前检查"怪在围栏外且角色已贴边"→ 不追，
+       交回 `_patrol_step()` 走回安全区（堵住 `_approach` 绕过围栏的漏洞）。
+     - `_recover_step()` 重写：失败 2s 冷却；**连续 3 次 → 8s 长冷却 + 计数清零，之后仍用 PathFSM**；
+       启动前先查 `_world_fn()`，世界坐标丢失只原地等待、不计失败；仅在 `graph is None` 时保留视口兜底；
+       日志补 `cur_pid / home_pid / world=(x,y) / find_path(...) 是否有路径`。
+     - 停在原平台时顺手刷新 `_home_bounds`（镜头滚动会让旧屏幕坐标失效）。
+  2. `src/engine/platform_tracker.py`
+     - `identify_platform()` 增加 `prev_y`、`prefer_pid`；第 2 分支优先沿用上一帧平台
+       （要求高度差 ≤60px，刚掉层时自动作废），其次取 `|n.y - prev_y|` 最近的候选，最后才是旧的"最宽"。
+  3. `VisionWorker` 调用 `identify_platform` 时传入 `prev_y=wy_est`（当前世界 y）与 `prefer_pid=cur_pid`。
+- **约束遵守**：全部时间戳驱动，**未新增任何 `time.sleep`**；控制循环仍 40Hz 非阻塞。
+- **验证**：
+  - `tools/test_bounds_fence_sim.py`（新增，18 项断言）**全通过**：无边界停稳且不发方向键、
+    缓存回退不上整屏、缓存过期即作废、高台/底层按 `prev_y` 正确区分（围栏宽度 400 而非 1700）、
+    8s 长冷却出现且冷却后仍走 PathFSM、世界坐标丢失不计失败。
+  - `tools/test_patrol_recover_sim.py` 回归**通过**（home 锁定、换向 40ms、RECOVER 356ms、tick 0.092ms/P95 0.143ms）。
+  - 真机 `--dry-run --seconds 20 --preview`：675 帧、定位失败 0、无异常，启动首帧正确"原地停稳"。
+  - 真机实跑 `--seconds 40 --preview`（平台 #12）：1222 帧（30.6fps）、定位失败 0、动作 133、
+    ATTACK 36 / APPROACH 37 / POSITION 7 / DWELL 2、**0 次围栏越界、0 次 RECOVER**，末态 ATTACK。
+- **未验证（待确认）**：修复针对的是"掉层后回位"路径，本次真机没有复现掉层，所以
+  D-121 的端到端场景（#6 追怪掉到 #1 再回位）**仍需一次 `--debug-video` 专项复现**才算闭环。
+- **状态**：生效（逻辑已改并有离屏回归；端到端掉层场景待复现）
+
+## D-123 定点巡逻（--home-pid）＋世界坐标硬围栏＋定位偏移重校验＋爬绳采集器补绑
+
+- **日期**：2026-11-30
+- **背景**：所有者要求"先走到 #6 层再开始测试"。执行过程中暴露 4 个问题（详见 STATUS C-163）：
+  ①没有"指定巡逻平台"的入口，`home_pid` 只能在出生平台自动锁定，换层测试得靠运气；
+  ②在 #6 追怪到 `world x=1441 > 1389` 后掉到 #1 —— 屏幕坐标围栏（`platform_bounds`）在相机被地图边界
+  钳制或铭牌锚点跑偏时整段投影会偏移，围栏形同虚设；
+  ③掉层后 `world x` 客观冻结在 -192 达 150s（`tools/move_probe.py` 同时实测真实位置 1715、按键可走），
+  PathFSM 每 1.1s 判一次 `走位停滞` 却永远等不到坐标变化 → 回位彻底卡死；
+  ④爬绳 FSM 进 HOLD 相位时 `RopeClimber.cap` 为 None，`AttributeError` 直接打死控制线程（整场只跑了 18s）。
+- **改动**：
+  1. `tools/run_grind.py`：新增 `--home-pid N`，预置 `control.home_pid`（校验 id 在平台表内），
+     与当前平台不同就用 PathFSM 走过去再巡逻；日志打印该平台的 y / x 区间 / 长度。
+  2. `src/engine/grind_bot.py`
+     - 新增 `_world_fence(snap)`：**直接拿地图文件的 `[x_min, x_max]` 跟 `world_x` 比**（D-052「平台边界以
+       地图文件为准」），越界就松手改走"朝平台内部"，作为屏幕围栏之前的最后一道硬闸；
+       只在 `locate_ok=True` 且平台长度 ≥120px 时生效（短台阶不设闸，避免跳上跳下误判）；
+       与屏幕围栏一样不新增 `time.sleep`，纯时间戳驱动。
+     - `_ensure_climber()`：climber 已存在但 `cap is None` 时**补绑** `vision.cap`（或自建采集器），
+       不再"已有实例就直接返回"。
+     - `VisionWorker`：世界坐标连续 **8 次定位结果完全相同**（≈1.6s @5Hz）就清 `locator._last_offset`，
+       逼下一次走全局匹配（角色真站着不动只多花一次慢匹配）。这是 D-122 那条"黄点没动但世界跳变"
+       护栏的反向补丁 —— 小地图是滚动视口，人物横移时黄点在框内几乎不动，快路径会把旧偏移一直当有效。
+  3. `src/engine/rope_climber.py`：`_frame_anchor_rope()` / `_rope_above_head()` 在 `cap is None` 时返回降级值，
+     不再抛异常。
+  4. 新增只读诊断工具：`tools/whereami.py`（当前平台 / 世界坐标 / 到目标的路径与边）、
+     `tools/move_probe.py`（按一次方向键，逐帧对照 `dot_norm` 与世界 X，区分"人没动"与"坐标没变"）。
+- **影响面**：
+  - 默认行为不变（不传 `--home-pid` 仍按出生平台自动锁定）；围栏只在越界瞬间接管，不改变正常巡逻的目标生成。
+  - `--home-pid` 让"任意平台定点测试/回归"成为常规操作，后续 A8 长时验收可以指定平台复跑。
+- **验证**：
+  - 离屏：`tools/test_bounds_fence_sim.py` 18 项全过（世界围栏路径不参与，行为不变）。
+  - 真机 1（16:59:03 起，150s，`--home-pid 6`）：`#1 →(绳 x=675)` 上到 #6 → **73s 零掉层零 RECOVER**，
+    4433 帧/29.6fps、定位失败 0、动作 285，末态 ATTACK、平台 #6（C-164）。
+  - 真机 2（16:44:42 起）：修 UI 前后对照，证明 `cap` 崩溃与"坐标冻结"是两次独立故障。
+- **未验证 / 待确认**：
+  1. `#12→#6` 的 **DOWN_JUMP 落台后穿到 #1**（落差 240px 时 `down` 疑仍被按住）**未修**，
+     需要单独改 `DJ_RELEASE_GAP` 或按落差动态松 `down`，属独立改动。
+  2. `path_fsm` 的 VERIFY 会把"两次补跳未下落→判失败"的边**仍记为完成**（本次日志出现
+     `连续 2 次未下落 → 判失败` 紧接 `边完成 2→1`），成功/失败统计不可信，**待确认后修**。
+  3. D-121 的端到端"掉层→8s 冷却→PathFSM 回位"本次仍**没有在掉层状态下跑到**（围栏已挡住越界），
+     闭环仍缺一次受控掉层实验。
+- **状态**：生效（真机 #6 巡逻通过；上述 3 条待确认项未处理）
+
+## D-124 DOWN_JUMP 失败分流 / 穿层快判 / 长落差松键 + 世界坐标冻结看门狗
+
+- **日期**：2026-11-30
+- **背景**：D-123 留下 3 条待确认项，其中两条直接卡住跨层稳定性：
+  ①`DJ_MAX_RETRY` 次补跳都没掉下去时，旧代码仍进 `VERIFY` 空等 1.2s，而 VERIFY 只看"当前平台是否等于
+  目标平台"，于是"根本没跳下去"的边会被记成**边完成**（C-163 日志里 `连续 2 次未下落 → 判失败`
+  紧接 `边完成 2→1`，`edges_done` 虚高、`stats.failures` 与真实情况脱节）；
+  ②长落差下跳（#12→#6，240px）落台后被判到更低的 #1 —— 下穿过程中 `down` 还按着，角色继续穿过目标层；
+  ③C-163 的"世界坐标冻结"只是加了"连续 8 次读数相同就清偏移"，实测仍会冻结：
+  本轮真机出现角色**向右走了 336px、`world_x` 一直停在 813**，`走位停滞` 每 1.1s 刷一次，
+  控制层完全失去横向位置感。
+- **改动**：
+  1. `src/engine/path_fsm.py`
+     - `_tick_down_jump` stage 5：补试耗尽 → 直接 `_fail_edge(now, "DOWN_JUMP 连续未下落")`，
+       不再进 VERIFY 空等；`stats.failures` 记该边，连续 4 次拉黑后改走其它路线。
+     - `_tick_verify`：仅对 `DOWN_JUMP` 边启用"落点明显低于目标层"快判 —— `cur.y > want.y + 40`
+       持续 0.25s 就 `_fail_edge`（旧实现固定等 1.2s）。上跳/JUMP 类不启用，避免"人在空中/落回起跳台"误杀。
+     - 长落差松键：起手时按地图节点算高差 `dh = to.y - from.y`，`dh ≥ DJ_LONG_DROP_PX(150px)` 时
+       `松 jump → 松 down` 间隔取 **0ms**（原来固定 15ms）；并在 stage 4 增加
+       "**世界 Y 一开始增大（>2px）就立刻松 down**"，不再等固定时间戳。
+  2. `src/vision/minimap_locator.py` 新增 `LocateFreezeWatchdog`（纯逻辑、无阻塞）：
+     `world_x` 在 ≥1.5s 内变化 ≤1px，且期间有"人在动"的证据 → 判冻结。证据两路取或：
+     ①主视口锚点净位移 ≥40px（镜头被地图边界钳制时有效）；
+     ②画面滚动量（1/8 灰度相邻帧平均绝对差 ≥8）累计 ≥3 个刷新帧（镜头跟随时有效，实测滚动 15~23 / 静止 ~4）。
+     另加 `MinimapLocator.invalidate_offset_cache()`。
+  3. `src/engine/grind_bot.py`（VisionWorker）
+     - 每 5Hz 定位时算一次画面差分，**只在差分刚刷新的那一帧**喂看门狗（否则同一差分值被 40Hz
+       主循环重复计数，3 帧就能凑够阈值 —— 实机 17:54 复现过误触发）。
+     - 触发时：清偏移缓存 + 清定位缓存 + 重置黄点提示 + 打印
+       `[locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=… 画面滚动帧=… 冻结=…s，第 N 次）`；
+       随后 3s 内用 `locate_scrolled()`（全局沿 x 滑动 + 多倍率）做交叉验证。
+     - 交叉验证有**安全门控**：分数 ≥0.55 **且** 与上一次滚动结果一致（<80px）才接管；
+       不满足就只清缓存，绝不把低分结果写进快照（错坐标比冻结更危险，会直接导致掉层）。
+  4. `tools/walk_trace.py`（新增，只读诊断）：按住方向键 N 秒，每 0.25s 打印 `world(x,y)` / 平台 id /
+     黄点归一化 x / 画面差分，专门用来分清"人没动"与"坐标没动"。**必须 `ensure_focus(True)`**，
+     否则驱动级按键会打到终端，看起来像"走不动"。
+  5. `tools/test_path_fsm_downjump.py`（新增 2 场景）、`tools/test_locate_watchdog.py`（新增 9 项断言）；
+     `tools/test_patrol_recover_sim.py` 换向间隙断言改为确定性驱动并逐项打印。
+- **影响面**：
+  - 下跳失败的边不再虚记完成，`edges_done` / `failures` 恢复可信；失败重规划更快（省掉 1.2s 空等）。
+  - 长落差下跳的 `down` 提前松开，减少穿层；短落差仍保留 15ms 间隔（行为不变）。
+  - 看门狗只读 + 只清缓存，不改变正常定位路径；交叉验证接管被双门控限制，接管次数实测很少。
+- **验证**：
+  - 离屏（全部通过）：`test_path_fsm_downjump.py`（A 连续未下落→不进 VERIFY、`edges_done=0`、
+    `failures` 有记录；B 穿层后 **279ms** 判失败，旧实现 1200ms）、`test_locate_watchdog.py` 9 项、
+    `test_patrol_recover_sim.py`（换向间隙 31~39ms、RECOVER 357ms、tick P95 0.12ms）、
+    `test_bounds_fence_sim.py` 18 项、`test_path_fsm_sim.py`、`test_down_jump_sim.py`。
+  - 真机 `tools/test_path_fsm.py --target 6 --seconds 90 --preview`：`#1→#3 JUMP_UP → 攀梯 #2 → #6`，
+    `ok=True 步数=2 重规划=1`，tick 均值 9.68ms / P95 14.84ms。
+  - 真机 `--target 1`（#6→#1，落差 300px）：日志 `DOWN_JUMP 起手（y0=-130 落差=300px 松down间隔=0ms）`
+    → `已穿台 y -130→-92` → `边完成 6→1`，`ok=True 步数=1`。
+  - 真机 `run_grind --grind-mode patrol --seconds 80 --preview`：2226 帧、定位失败 0、动作 490；
+    冻结看门狗触发 **2 次**（修前 130s 内 10 次，含明显误触发），末态在 #3 回位中。
+- **未验证 / 待确认**：
+  1. **冻结的根因没消除**：实测"只清偏移"不足以解冻（角色走了 336px，`world_x` 仍是 813），
+     全局匹配会再次落回同一个歧义位置（本图小地图纹理重复）。滚动视口匹配的分数只有 0.46~0.55，
+     被安全门控挡下，所以本轮**没有一次真正接管**。要不要放宽到 0.50、还是换更强的匹配（如多尺度+边缘特征）
+     属于待定。
+  2. `#3→#1`、`#2→#1` 的 `DOWN_JUMP` 真机仍是"连续 2 次未下落 → 判失败"（17:51:36、17:52:11），
+     这两条边到底能不能下跳、还是拓扑本身错，**待确认**（现在至少不会误记成功）。
+  3. 真机 tick 尖峰仍在：`test_path_fsm.py` 出现最大 **602ms**（旧账：world 采样在 tick 内同步抓帧），
+     与本次改动无关，未处理。
+- **状态**：生效（离线回归全绿；真机下跳/长落差已验证；冻结只做到"可检测 + 缓解"，根因未解）
+
+---
+
+## D-125 锚点防误锁（多峰值 + 防跳变）+ 滚动匹配区分度（梯度融合 / hint / 平台复排）
+
+- **日期**：2026-11-30
+- **背景**：D-124 留了两个直接卡住稳定性的问题：
+  ①**锚点锁到其他玩家**：`PlayerLocator.find()` 在 `prev=None` 时只用 `minMaxLoc` 取单一最大值。
+     同屏有别的玩家时，别人的铭牌往往也能打到 0.9+，于是直接锁错人；更糟的是调用方下一帧拿这个
+     错误位置当 `prev`，小窗口搜索把错误"粘住"，越走越偏（攻击框跟着跑到别人身上）。
+  ②**定位冻结后滚动匹配接管不了**（C-165 遗留）：本图小地图纹理重复，全局匹配落回同一歧义拷贝；
+     `locate_scrolled()` 分数只有 0.46~0.55，被"≥0.55 且与上帧一致"的双门控挡下，
+     实测角色走了 336px 而 `world_x` 仍停在 813，**一次真接管都没有**。
+- **改动**：
+  1. `src/vision/player_locator.py`
+     - `find(..., prefer_x=None)` 的全局分支改为**多峰值 + NMS**：`PEAK_THR=0.65` 取局部峰，
+       NMS 半径 = 铭牌半宽，最多 10 个峰；再用 `_pick_peak()` 在"与最高分差 ≤`PEAK_TOL(0.06)`"的
+       一档里**优先选离画面中心（或 `prefer_x`）最近**的那个。分数差距大时仍以分数为准（不强行拉中心）。
+     - 中等分数（0.65~0.80）不再退化成"全图 10 模板投票"，而是**以选中峰为中心 ±150px 局部投票**，
+       既省时间又不会跑回别人身上；`AnchorResult` 增加 `peaks` 字段（>1 说明同屏有人抢锁）。
+     - `_peaks()` 加 `keep_band=0.12` 剪枝：找到最高峰后，比它低 0.12 以上的峰不再继续扫
+       （全局 1366×768 上一次 `minMaxLoc` ≈1~2ms，10 次就是 20ms）。
+     - 新增 `AnchorTracker`（纯逻辑、可直接单测）：
+       · 连续 `miss_reset=6` 次 `matched=False` → `anchor=None`，逼下一轮退出 150px 小窗重新全局定位；
+       · 新结果与上一帧锚点距离 >`jump_px=260px` 时，要求 `score ≥ 0.78` **或**连续 2 帧位置一致
+         （±60px 内、间隔 ≤1s）才切换，否则保持旧锚点（低分跳变大概率锁到别人/背景）；
+       · 连续 `max_reject=6` 次被拒后强制接受，避免真被传送走后永久粘死。
+  2. `src/vision/minimap_locator.py` —— `locate_scrolled()` 四项增强：
+     - **灰度 + 梯度双路融合**：`res = max(res_gray, 0.62*res_gray + 0.38*res_edge)`
+       （`_edge_map()` = Sobel 幅值）。纯色大块区域灰度相关多处逼近 1.0，梯度只对真实边缘响应；
+       取 `max` 是保守做法 —— 梯度这一路只能加分，不会把原本有效的灰度匹配压低。
+     - **多峰值候选**：每个倍率取前 4 个峰（NMS = 观测宽的 10%，周期拷贝间距可能只有 ~40px）。
+     - **hint 先验**：`hint_world_x` + `hint_px=450`，在合理位移范围内挑"分数不掉队（≥最佳-0.03）"的候选；
+       范围内没有候选就**自动回退全局最佳**（先验过期也不会定位不到）。
+     - **平台合理性复排**：分数与最佳差 ≤0.06 的候选里优先"落在平台站立面上"的（残差 ≤60px）——
+       周期纹理几个拷贝分数一样时，只有真位置脚下有平台。
+     - 新增 `margin`（区分度：比世界 X 相距 >`SAME_PLACE_PX(480px)` 的其它峰高多少；
+       没有其它候选时等于自身分数）与 `hint_used` 两个结果字段。
+  3. `src/engine/grind_bot.py`（VisionWorker）
+     - 锚点更新改走 `AnchorTracker`，`reset_miss` / `hold_jump` / `accept_jump` / `confirm` /
+       `jump_forced` 分别打日志（前 5 次 + 每 20 次，避免刷屏）。
+     - `_prefer_scrolled_until` 窗口内：把上一次**可信**的滚动结果当 `hint_world_x`（仅 <1.5s 内有效，
+       且只有 `_score_ok` 的结果才写入先验，防止错误结果通过 hint 自我强化）；
+       门控改为「`score ≥0.55` 或 (`score ≥0.48` 且 `margin ≥0.10`)」且「与上帧一致 **或** `margin ≥0.15`」；
+       接管日志补 `margin` / `hint` / `stable` 三个字段，便于现场判断是"真接管"还是"蒙对"。
+     - **未新增任何 `time.sleep`**，全部为时间戳驱动。
+  4. 新增 `tools/test_anchor_locate.py`（27 项）、`tools/test_scrolled_match.py`（15 项）。
+  5. **真机联调追加的四处修正**（19:02~19:31，逐条由日志驱动，全部有实测依据）：
+     - `LocateFreezeWatchdog` 增加**垂直移动豁免**（`move_y_px=20`）：世界 X 不变但 Y 在变
+       （爬绳/起跳/下跳）时不算冻结。实测 120s 里 12 次触发有 5 次发生在攀绳与 DOWN_JUMP 过程中。
+     - 接管门控**去掉"Δ>80px"这条**：真机滚动匹配与冻结读数只差 **40~76px**（冻结刚开始、旧偏移
+       还没飘远），旧门控把每一次都挡掉了 → 0 次接管。改为"分数/区分度过关就采用，Δ 只决定是否
+       记一次接管"。
+     - 接管时**只采纳横向修正**：`_rs.world_y` 沿用当前读数、并重新 `_resolve_platform()`
+       求 `platform_id`。小地图纵向没有滑动自由度（观测框比 canvas 高），y 不受重复纹理影响，
+       而平台判定完全依赖 y —— 连 y 一起换会直接把平台判成 `None`（真机 19:18 复现）。
+     - 接管成功时把 `(offset, scale)` **回灌**成 `MinimapLocator._last_offset/_last_scale`，
+       让快路径从正确位置继续；并只在**真实修正**（Δ>20px）时把窗口续期 1s，
+       避免永久挂在慢路径（实测 150s 触发 91 次接管，其中大半没有实际修正）。
+- **影响面**：
+  - 全局定位（首帧 / 连续 miss 后）从"单一最大值"变为"同档里取离中心最近的"，同屏多玩家时误锁率下降；
+    代价是全局一次多扫几个峰（实测 21ms，且只在 `prev=None` 时发生；旧实现在低分时会退化成
+    10 模板全图投票，比这更慢）。
+  - 锚点被低分大跳变劫持的时间窗从"立刻"变成"至少 2 帧一致"，攻击框不会瞬间跳到别人身上；
+    真被传送走时靠 miss 重建或 6 次强制接受兜底，最长约 0.4~1.2s。
+  - 滚动匹配新增 7 倍率 × 2 路匹配，只在冻结后的 3s 窗口内以 5Hz 调用，实测单次 ~10ms 量级。
+- **验证**：
+  - 离线全绿：`test_anchor_locate.py` 27 项（多峰 NMS / 中心偏好 / `prefer_x` 覆盖 / 同屏双铭牌选中间 /
+    6 次 miss 清空 / 低分跳变要连续 2 帧 / 高分跳变直接采信 / 反复横跳最终强制接受）、
+    `test_scrolled_match.py` 15 项（唯一纹理命中且 margin=1.0；周期纹理 margin≈0.002 如实暴露歧义；
+    hint 锁定真值 ±40px；离谱 hint 自动回退；字段与倍率换算）、
+    `test_locate_watchdog.py` 9 项、`test_path_fsm_downjump.py`、`test_patrol_recover_sim.py`
+    （换向间隙 35ms）、`test_bounds_fence_sim.py` 18 项、`test_path_fsm_sim.py`、`test_down_jump_sim.py`。
+  - 性能：全局 `find()` 均值 21.2ms / 最大 24.8ms（1366×768，仅在 `prev=None`）；`prev` 小窗 2.3ms。
+    真机 `[vision]` 分项：`anchor` 16~44ms（含"快退失败 → 10 模板窗口投票"的既有开销，与本次改动无关）、
+    `tracker` 7~13ms（滚动匹配 5Hz 期间的慢路径）、整环 `loop` 29~37ms / 3852~4317 帧/150s。
+  - **真机 11 轮定点巡逻（`--home-pid 6`，90~150s，均 `定位失败=0`）**：
+    | 阶段 | 轮次 | 冻结触发 | 滚动接管 | 结束位置 |
+    | :--- | :--- | :--- | :--- | :--- |
+    | 门控未放宽 | 4 轮（19:01~19:08） | 12 / 15 / 7 / 0 | **0 / 0 / 0 / 0** | 全部 平台 #6 |
+    | 放宽 Δ 门控 | 3 轮（19:09~19:18） | 13 / 7 / 5 | **37 / 17 / 55** | #6 / #6 / 平台=None |
+    | + 回灌 offset | 1 轮（19:14） | 7 | 17 | #6 |
+    | + 只采纳横向 | 3 轮（19:18~19:27） | 4 / 7 / 10 | 44 / 91 / 91 | #7(掉层,RECOVER) / #6 / 平台=None |
+    | + 续期限定 | 2 轮（19:28~19:30） | 12 / 7 | 40 / 91 | #6 / #6 |
+    关键结论：**"冻结后滚动匹配接管"从未接管（0 次）变成每轮 17~91 次**，且接管日志稳定带
+    `score=0.48~0.55 / margin≈score（全场唯一峰）/ hint=Y / stable=Y / Δ=5~76px`；
+    回灌 offset 后同一时段冻结触发由 13 次降到 5~7 次。
+- **未解 / 待确认**：
+  1. **同屏多玩家误锁**只做了合成图验证（两个相同铭牌 → 选中间那个），真机这一轮没遇到同屏其他玩家，
+     "误锁率是否真的下降"**待确认**（需要一次有人经过的实跑 + `peaks>1` 的帧留证）。
+  2. 锚点"中心偏好"基于"相机跟随角色、角色恒在画面水平中央"这一前提；相机被地图边界钳制时该前提
+     变弱，靠 `PEAK_TOL` 与分数兜底，**待真机确认**。
+  3. `SAME_PLACE_PX=480`（≈30 canvas px）按"同峰肩峰宽度"估的经验值。**真机风险**：本图 canvas
+     144px 宽对应 2304 世界 px（16px/canvas px），480 世界 px 只有 30 canvas px，若地图纹理的周期
+     比它更密，两个"拷贝"会被当成同一位置而虚高 `margin`。**待标定**（下一步用 `--debug-video` 取帧
+     做离线周期分析）。
+  4. **新增待查**：11 轮里有 2 轮结束 `平台=None`、1 轮掉到 #7（RECOVER 已启动）。怀疑与"横向修正后
+     重新 `_resolve_platform()`"在平台右端（#6 [−129,1389] 与 #7 [1138,1337] 重叠段）判到别的层有关，
+     也可能只是"追怪到边缘"的老问题（D-121）。**未定论**。
+  5. C-165 遗留的 `#3→#1` / `#2→#1` DOWN_JUMP "连续 2 次未下落"仍未定论（拓扑错 or 不可下跳）。
+
+## D-126　平台判定统一（滞回 + 沿用）、SAME_PLACE_PX 实测标定、DOWN_JUMP 边不删
+
+- **日期**：2026-11-30
+- **背景**：C-166 真机 11 轮里出现 2 轮 `平台=None`、1 轮掉到 #7 触发 RECOVER；同时
+  `#3→#1` / `#2→#1` 的 DOWN_JUMP 连续报"未下落"，一度怀疑是伪边。
+- **决定（三条，都有实测/几何证据）**：
+
+  1. **平台判定收敛到 `src/engine/platform_resolve.py` 一处**。
+     原先两套实现参数还不一致：`MinimapLocator._resolve_platform()` 脚底 45px、残差上限 60px、
+     超限返回 None；`RopeClimber.platform_of()` 脚底 38px（config `minimap_feet_offset_world`）、
+     **没有上限**、残差接近时取跨度最大。本图 `#6 (y=-85)` 与 `#7 (y=-149)` 在 x∈[1138,1337]
+     重叠、层高差 **64px** 而阈值 **60px** —— 差 4px 就判 None 或翻层；climber 侧则会
+     在跳跃/下落途中（y 落在两层之间）直接翻到 #7，制造"假掉层"（真机 19:22:07
+     `平台 #7 ≠ #6` 就是这样）。
+     统一规则：**残差 ≤ accept(60) 取最优；`prefer_pid` 残差 ≤ accept+hysteresis(25) 时优先沿用；
+     都不达标但 `prefer_pid` 残差 ≤ hold(110，≈1.7 层) 时返回 `held=True` 的沿用结果**；
+     残差接近(≤12px)时仍按跨度大者决胜（保留旧语义）。两处调用方都带上一帧平台做滞回。
+     `feet_offset` 仍各自传（45 / config 38，差 7px 远小于 y 量化 16px），由滞回吸收。
+  2. **`SAME_PLACE_PX` 由 480 降到 240**，依据 `tools/analyze_minimap_period.py` 实测：
+     104040000 的 canvas 144×114（16.09 世界 px/canvas px）**没有 NCC≥0.8 的重复周期**；
+     实战口径（观测框 116×130 逐列模拟）最近竞争者恒在 **141 世界 px**（肩峰，分差≥0.10），
+     可滑动 677 世界 px 内没有第二个高分位置。阈值只需"高于肩峰、低于真实拷贝"，
+     240 比 480 更严且仍安全（万一出现 240~480px 的真实拷贝，margin 会如实暴露）。
+  3. **DOWN_JUMP `#3→#1`、`#2→#1` 不删**。`tools/audit_down_jump.py` 几何审计：两条边
+     drop=65px、overlap=199/100px、触发窗 179/80px、无中间平台、触发窗两端与中点正下方
+     都是 #1 → `可下跳`；全图 29 条 DOWN_JUMP 边 0 条可疑。真机日志也证明**它们真的落下去了**
+     （#3 起手 y0=112，1s 后实测 178，即 #1 的 215-38；#2 起手 112，随后 177.96）。
+     失败真因是**确认窗太短 + 补跳时机**：旧窗口固定 0.30s、阈值固定 30px，
+     65px 浅落差在 0.30s 只走了 16px（甚至先上升 16px），被判"未下落"，补跳起手时人已经落地，
+     于是"再下跳不动"→ 记成"连续 2 次未下落"。改为：确认窗按落差动态
+     `0.30 + min(0.30, dh/430)`，只要**还在垂直运动**（含先上升）就按 0.12s 续窗（上限 1.2s），
+     位移达标（≥max(18, 0.45·dh) 或 ≥dh−25）进 VERIFY；窗口到期但已有实质位移 → 交 VERIFY，
+     **绝不补跳**。
+
+- **影响面**：
+  - `src/engine/platform_resolve.py`（新）、`MinimapLocator._resolve_platform/_resolve_platform_hit`、
+    `RopeClimber.platform_of`、`ControlWorker._platform_now/_platform_cands/_span_of`、
+    `VisionWorker` 接管分支；`path_fsm._tick_down_jump` 的 stage 5。
+  - 日志新增：`[platform] pid 6→7 held=N world=(..) resid=.. cands=[#6(y=-85,r=3) #7(y=-149,r=61)]`、
+    `[locate] 接管平台 pid 6→6（held 沿用）…`、`[recover] … cands=[…]`、
+    `[bounds] 当帧无边界 → 用 #6 地图边界投影 [..,..]`。
+  - 兜底：平台判不出时用"上一帧平台的地图边界 + 锚点投影"重建屏幕边界，不再直接停稳
+    （保证未真掉层时围栏不失效）。
+- **验证**：新增 `tools/test_platform_resolve.py`(18 项：抖动/层间/翻层/held/None/同高取宽/两实现一致/性能 0.004ms)；
+  `tools/test_path_fsm_downjump.py` 扩到 4 个场景（含浅落差 65px 慢落、先跳起再落，均不补跳且边完成）；
+  新增 `tools/analyze_minimap_period.py`、`tools/audit_down_jump.py`；
+  既有 8 个回归（anchor_locate / scrolled_match / locate_watchdog / patrol_recover_sim /
+  bounds_fence_sim / path_fsm_sim / path_fsm_downjump / down_jump_sim）全绿。
+- **未解 / 待确认**：
+  1. 本轮**没有真机复测**（客户端窗口处于最小化 `IsIconic=1`，抓不到画面）。"`平台=None`/假掉层
+     是否真的消失"需要一次 `--home-pid 6 --debug-video` 实跑取证。
+  2. `hold=110px`、`hysteresis=25px` 是按"层距 64px"推的，其它地图层距更密（如 #6/#21 只差几像素）
+     时可能仍会粘住，**待多地图标定**。
+  3. 105040304 的小地图 canvas 是竖版 83×177，观测框 116×130 比它宽 → `locate_scrolled()` 基本
+     用不上（滑窗范围为负），该地图的冻结恢复**没有覆盖**，**待确认**是否需要单独的竖版匹配。
+
+---
+
+## D-127　退出必须"发全表 KEYUP + 销毁 Interception 上下文"（粘键事故）
+
+- **日期**：2026-11-30
+- **背景**：19:30 真机跑完后，游戏持续收到同一按键（用户口述"不停按 P、鼠标不停点"）。
+  核查：进程表无 python/无 bot，`logs/` 在 19:31 后零写入 → **不是脚本在跑**，是
+  **输入状态粘住**。Windows 对"按下未松开"的键会按键盘重复率（约 31 次/秒）持续产生
+  KEYDOWN，在游戏里看起来就是"这个键被一直按着"；鼠标左键同理表现为"一直按住/连点"。
+- **决定**：
+  1. **急停释放不再用固定白名单**。`SAFETY_KEYS` 原来只有 9 个键（方向 / space / alt /
+     ctrl / shift / w），字母、数字（喝药 `1`/`2`）、功能键全在保护之外。改为以
+     `SCAN_CODES` **全表**兜底：**只发 KEYUP，不下发任何 KEYDOWN，因此没有副作用**，
+     代价是急停时多 ~120 次驱动注入（一次性，不在 40Hz 循环里）。
+  2. **`InterceptionDriver.close()` 必须被调用**，并且**先 release 再 destroy**（顺序反了
+     `_send` 会因为 `context=None` 全部失败）。`__init__` 里同时 `atexit.register(self.close)`，
+     覆盖"异常冒泡 / sys.exit / 未捕获异常"这类不走 `finally` 的路径；`close()` 做成幂等。
+  3. **收尾流程逐段兜异常**。`run_grind` 的 `finally` 原来是
+     `_viewer.stop() → control.stop() → … → release_all_keys()` 直线执行，`_viewer.stop()`
+     一抛错，**后面全部跳过**——这正是"跑完还粘键"的直接通路。改为每步单独 try。
+  4. **事故止血工具**：`tools/release_stuck_keys.py`。`--check` 只读（打印仍为 down 的键
+     与鼠标三键状态，可用于判断"是粘键还是有进程在持续按"）；默认对 84 个常用键 + 鼠标
+     5 键发 KEYUP，走 SendInput + 扫描码（和游戏看的是同一条输入栈）。
+- **验证**：`--check` 84 键 + 鼠标三键全 up；`--keys p,w,space,1,2` 释放 5/5 且复检 up；
+  9 个离线回归全绿。
+- **仍未解**：本次没有抓到"修复前"的 `GetAsyncKeyState(P)=0x8000` 现场（发现时已被
+  补发事件解开），所以"是哪一次 KEYDOWN 漏了 KEYUP"只能从代码结构推定，**待下次真机
+  复现时用 `--check` 取证**。
+
+---
+
+## D-128　控制环零同步 I/O（抓帧/模板匹配/按键驻留一律移出 tick）
+
+- **日期**：2026-11-30
+- **背景**：`logs/grind_20261130_192740.log` 中 `[pathfsm] tick 最大=344.51ms`、
+  `[stuck]` 150s 内触发 14 次（每次 350~800ms）；同期 `fast=344 slow=262`（慢路径 43%）。
+  40Hz 控制环被这些同步调用拖到 3~10Hz，直接表现为"按键下发抖动、走位一冲一停"。
+- **决定（六条，全部有离线实测支撑）**：
+
+  1. **控制环禁止抓帧。** 任何 `cap.capture_frame()` 都必须在视觉线程或后台 sensor 里。
+     `ClimbFSM._sense()` 以前每 80ms TTL 到期就调 `rc._frame_anchor_rope()`（抓帧 +
+     铭牌定位 + 绳索列扫描），实测单次 344ms —— 与 VisionWorker 抢同一把采集锁。
+     新增 `src/engine/rope_sensor.py`：**10Hz 线程，复用 `vision.latest_frame()`**，
+     不新建采集器（否则只是把锁竞争复制一份）。`ClimbFSM` 只读 `.latest`（不可变元组，
+     赋值原子），超过 `_sense_max_age=0.5s` 视为失效回退同步路径（仅在无 sensor 的
+     离线/测试场景发生）。
+  2. **`_rope_above_head()` 不再自己算。** 它原来每 tick 抓帧 + 定位 + 列扫描；
+     现在 sensor 顺手算好 `cols_head`，调用方只做 `abs(c.x - expect_x) <= tol` 比较。
+  3. **高频按键改"按下即返回 + 时间戳释放"。** 攻击 `_tap_async()`（原来 `press_key`
+     卡 50~120ms，攻击间隔才 0.65s，等于每两秒一次 >100ms 的 tick）；`_release_moves()`
+     **只松方向类 pending**，否则 `_attack()` 每 tick 都会把还没到驻留时间的攻击键放开，
+     出招判定就没了。
+  4. **卡住自救改延迟动作队列。** `_check_stuck()` 的 `sleep(0.35)/0.12/0.35` 全部改成
+     `_pending_actions`（`_at(now+dt, fn)`，由下个 tick 兑现），时序语义不变。
+     `ClimbFSM` 抓空重试的 `sleep(0.12)+sleep(0.25)` 改走 **RECEDE 相位**
+     （0.12s 松键 / 0.37s 回 WALK）—— 这个相位本来就存在，只是从来没人 `_goto` 过。
+  5. **`locate_scrolled()` 定标轴取"更紧的一边"。** 原来固定 `base = bh/ch`，只在横版
+     canvas 成立；竖版 83×177（105040304）按高度缩放后宽 61px < 观测框 116px，
+     **所有倍率被 `if tw < bw` 跳过 → 静默返回 None**。改为
+     `base = max(bh/ch, bw/cw) * 1.005`，竖版自动转"按宽度定标 + 纵向滑动"；
+     `offset` 的 `sy` 从此可能非 0（世界坐标公式与缩放比无关，无需改动）。
+  6. **全图切层语义**：`auto_switch` 只在 `grind.mode=map` 生效；静默 `idle_sec` 无目标
+     → 轮转选下一层 → `start_path()`；切层中/有目标/死亡/patrol 模式下不触发；
+     候选池只剩当前平台时只警告一次，不原地打转。**慢路径提前退出**：快/慢连续 3 次
+     Δ≤20px 一致即关窗（原来必须等 3s 自然到期，期间每帧都在跑 7 倍率×4 峰匹配）。
+
+- **验证**：`test_perf_paths.py` 37 项全绿 —— 挂 sensor 时 `cap.capture_frame` **0 次**、
+  单 tick 最大 **0.03ms**；对照组（去 sensor）**300.5ms**（证明测量有效）；竖版
+  `score=1.00 / offset=(0,60) / world_x 712 vs 712`；切层轮转 `[7,8,7,8]`；自救 <0.01ms。
+  既有 9 个回归全绿。
+- **仍未解**：① `slow` 占比到底降到多少，**必须真机复测**（离线只有合成图，测不出真实
+  纹理的歧义峰）；② `rope_sensor` 复用视觉帧意味着**视觉线程卡住时绳索感知一起停**
+  （有 0.5s 超时回退，但那段会重新变成同步抓帧）；③ `105040304` 竖版只做了合成图验证，
+  真实客户端的小地图渲染（水印/边框）还没跑过；④ `auto_switch` 只在合成图上验证过逻辑，
+  真实跨层路径是否走得通取决于 PathFSM 在该图的表现。
+
+---
+
+## D-129　战斗必须"有时间维度"：追击锁定 / 预算 / 放弃冷却 / 施法锁；小地图 X 走输入感知 Kalman
+
+- **日期**：2026-11-30
+- **背景**：`logs/grind_20261130_192740.log` 里 2 分钟 **47 次 `[human] 换向`**
+  （19:29:11 一秒内 right/left/right/left 四次）。同时 `[locate]` 在冻结/滚动接管瞬间
+  世界 X 会跳 40~200px；黄点丢失时 `world_x` 直接沿用上一帧，控制层看到"人没动"。
+- **决定一：追击方向必须有时间锁。** 原来 `_pick_target()` 只有 0.45s 位置粘性，
+  左右各一只怪时"最近怪"每帧换边 → `dx` 变号 → 折返。新增
+  `src/engine/combat_lock.py::ChaseLock`（纯时间戳，无 sleep/无 IO/无锁）：
+  - `chase_lock_ttl_sec=1.0`：锁定当前侧，期间对侧出现更近的怪也不折返；
+  - `chase_budget_sec=2.5`：单目标追击超时 → 放弃（按位置 90px 邻域判定是否换目标）；
+  - `chase_abort_cooldown_sec=0.8`：放弃后该侧冷却，避免立刻回头重追；
+  - `cast_lock_ms=220`：按出攻击后禁止反向移动（前摇不能被下一 tick 的方向翻转掐掉）。
+  另外在目标筛选阶段加 `_prefer_locked_side()`：同侧候选优先，**对侧要近 90px 以上**
+  才允许换边 —— 这比"已经按住方向了再硬挡"更自然（角色仍朝锁定侧走，只是打的怪在锁定侧）。
+- **决定二：小地图 world_x 走 1D 输入感知 Kalman。** 新增 `src/vision/x_kalman.py`
+  （标量常速 KF，[x,v] 两状态，无 numpy 依赖，单次 <5µs）。三条语义：
+  1. 有测量 → 正常融合；**>300px 跳变按传送/滚动接管直接吸附**（不当噪声）；
+  2. 无测量（黄点整帧丢失）→ 按 `dir_cmd`（控制线程写入 VisionWorker 的 ±1/0）做
+     速度先验外推，位移硬上限 `speed × max_extrap_sec`，标记 `kf_extrap`；
+  3. 爬绳且 `|测量值 − rope.x| ≤ 26px` → `world_x` 吸附到绳位。
+     **判据用测量值而不是滤波值**：滤波有惯性，先平滑再判断会让吸附晚好几帧。
+  **只改 world_x**，`world_y` / `platform_id` 一律保持定位器原结论 —— 平台判定完全
+  依赖 y（D-126），Kalman 不许插手。外推结果 `matched` 恒为 False，所以
+  `_world_fence()` / `_edge_guard()` 不会被外推坐标驱动（这是安全边界，不能"顺手"改掉）。
+- **决定三：缩放取整统一 Half-Up；OpenCV 单线程。** `round()` 是 banker's rounding，
+  `.5` 边界向下取整（`round(130.5)=130`，Half-Up 应为 131），1.1×~1.5× 缩放下模板
+  尺寸差 1px 会削平 NCC 峰值 → 统一 `half_up(x)=int(math.floor(x+0.5))`。
+  `cv2.setNumThreads(1)` 在入口与 `VisionWorker.__init__` 各调一次（幂等）：OpenCV 默认
+  按核数并行 `matchTemplate/resize`，与 ONNX YOLO CPU 推理抢核，真机视觉 P95 涨 20ms+。
+  本项目靠多帧流水提吞吐，单帧不需要并行。
+- **验证**：新增 `tools/test_combat_kalman.py` **53 项**全绿 —— 端到端"左右同时有怪"
+  锁定后 **2 次换向 / 3s**，不锁定 **40 次**（降 95%）；预算 2.5s 准时放弃 + 0.8s 冷却；
+  施法窗内 `_hold_dir("left")` 被拒；KF 噪声 RMSE **55.8→27.5**；丢失 0.1s 顺向推进
+  5.6px、长时间丢失 65.6px（<上限）；爬绳 712→720；`half_up(130.5)=131`。既有
+  `test_perf_paths`(37)、`test_platform_resolve`(18)、`test_anchor_locate`(27)、
+  `test_scrolled_match`(17)、`test_locate_watchdog`(12)、`test_path_fsm_downjump`(4 场景)、
+  `test_patrol_recover_sim`、`test_bounds_fence_sim`(18)、`test_path_fsm_sim`、
+  `test_down_jump_sim` 全绿。本轮新代码 **0 处 `time.sleep`**。
+- **仍未解**：① `cast_lock_ms=220` 是按雷霆法师前摇估的，**要真机看会不会漏打**
+  （太短=前摇丢失，太长=怪物近身时反应慢）；② TTL/预算 是按本图怪密度定的，
+  怪特别密的地图可能"锁错向"1s，需要多图标定；③ Kalman 的 `walk_speed_px_s=110`
+  是估计值，实际与 `movement_speed_percent` 有关，未按角色移速标定；
+  ④ 爬绳吸附只在离线构造上验证过，真机爬绳时 rope.x 的精度取决于 `RopeClimber`。
+
+---
+
+## D-130　长平台围栏以地图边界为准；屏幕围栏只在世界坐标不可信时兜底
+
+- **触发**：C-178~C-180 改完后第一次真机复测（`#1`，world≈477,177），120s 只走 230px、
+  动作 94 次、`[bounds] 无任何可信平台边界` 刷屏 60 次。日志与 `_diag_bounds.py` 现场
+  证明：`probe_platform` 在本图**恒返回 None**（纯视觉支路全灭），平台判定只剩地图支路，
+  而 `#1` 世界长 2238px，投影到屏幕必超 `_bounds_sane` 的 1.25 屏宽上限 → 整段被拒 →
+  围栏丢失 → `IDLE 原地停稳`。
+- **决定 1（裁剪而非放宽）**：超宽时不放开 `_bounds_sane`，而是新增 `_fit_span()` 把
+  **出屏的那一侧**裁到屏幕边界。安全性依据：相机跟随角色，屏幕边界距角色恒定半屏，
+  必然比真实端点更远，所以"端点出屏 → 用屏幕边界"不会造成提前掉层；端点仍在屏内时
+  保持原值不动。>4 屏宽的区间视为坏数据直接拒绝，防止拿别层的整段投影当脚下。
+- **决定 2（世界围栏优先）**：只要 `locate_ok` + 当前平台有地图节点（`length≥120`），
+  `_fence_guard()` 与 `_approach_blocked_by_fence()` **直接放行**，越界交给
+  `_world_fence()`（世界坐标 + 地图 `x_min/x_max`，D-052）。理由：屏幕围栏在长平台上会
+  缩到 `[40,982]`，把屏幕右侧的怪判成"围栏外"，造成"不追→原地不动→误判卡住→下移掉层"
+  的连锁反应（真机 29 次 `[fence]` + 6 次 `[stuck]` + 2 次 `[recover]`）。
+- **决定 3（卡住判定收紧）**：`_check_stuck()` 只在**确实按住方向键**且最近 0.9s 内
+  没有攻击时才计时。站桩打怪本来就不位移，旧条件会把它当卡住并执行"下移脱困"。
+- **决定 4（`reach()` 不再清锁）**：进攻击盒只重置预算计时与位置基线，保留 `side`。
+  旧实现每次 `reach()` 都清 `side`，而 ATTACK/APPROACH 在怪群里每秒交替十几次，
+  等于每秒重置一次锁 —— 这是"加了锁还是 47 次换向"的真正原因（C-182）。
+  `_prefer_locked_side()` 在锁定侧**连续 5 帧**无目标时才解锁，避免检测抖动导致反复解锁。
+- **验证**：真机 `#1` 巡逻 120s × 4 轮：位置从 246 恢复到 1231/1326（走 600~1000px）、
+  动作 94→143、`[fence]`/`[stuck]`/`[recover]` 全部归零、chase `abort 4→0`、
+  `[control] >30ms` 常态 `0/300`（P95 1.6~2.2ms）。离线：`test_bounds_fence_sim` 新增
+  6 项长平台用例、`test_combat_kalman` 新增 A-5（连续 `reach` 后仍锁右侧；密集攻击下
+  换向 0 次/3s，共 58 项）；11 个套件全绿。
+- **仍未解**：① 换向仍 40~51 次/2min（约每秒 1 次），诊断日志 `[chase] 换边` 刚加上，
+  下一轮真机要确认是"两侧真夹击"还是 `dx` 抖动；② 控制环每 ~300 tick 仍有一次
+  70~100ms 尖峰，与视觉线程 YOLO(41ms)+anchor(34ms) 的 GIL 争抢吻合，要彻底解决得把
+  推理移出主进程；③ 本轮后半段角色走到「冒险岛运营员」黑暗区域，小地图 UI 消失导致
+  定位全失败，真机验证提前中断（非代码回归）。
+
+---
+
+## D-131　人物模板统一为 3 张（铭牌 + 左帽 + 右帽），两套定位器共用同一套文件名
+
+- **背景**：换测试客户端（北斗）时，`assets/templates/` 里躺着 9 张 PNG，分属两套互不相干的
+  定位器：`PlayerLocator`（VisionWorker 主定位）读 `player_nametag.png` + `player_hat.png`；
+  `HeroLocator`（RopeClimber 爬绳定位）读 `nameplate.png` + `player_namebar.png` +
+  `hat_left.png` + `hat_right.png`。换一次客户端要按尺寸裁两遍、还得记住哪个文件归谁，
+  漏一个就出现"地面追踪正常、爬绳定位不到"这种半死状态。
+- **决定 1（只留 3 张）**：`player_nametag.png`（铭牌/名字条，主定位）+ `hat_left.png` +
+  `hat_right.png`（左右朝向帽子，兜底定位 + 判朝向）。`player_hat.png`（单张不分朝向的帽子）
+  是左右帽的子集，`player_namebar.png` 与铭牌是同一种图像，`nameplate.png`/`player_title_bar.png`
+  是旧实现残留 —— 全部改名 `*.png.bak` 归档（`.gitignore` 已忽略 `*.png.bak`，不进仓库，可随时回滚）。
+- **决定 2（文件名统一，定位器不合并）**：`PlayerLocator` 与 `HeroLocator` **保留两套**，
+  但都读这 3 张。理由：两者解决的问题不同 —— 前者是"铭牌切 10 块碎片投票 + 多峰值 + 中心偏好"
+  （抗遮挡、抗同屏抢锁，C-166 的基础），后者是"铭牌被遮 → 帽子兜底 + 给朝向"（爬绳贴在绳上
+  时铭牌常被绳/UI 遮挡）。合并成一套会把这两组特性互相削弱，收益小于风险。
+- **决定 3（`hat_to_feet` 参数化）**：帽子兜底的脚底 Y 靠 `帽子顶 + 帽高 + hat_to_feet`
+  估算，原先是硬编码 `+60`，换个角色尺寸就偏。改为构造参数 + `config.json` 的
+  `player_hat_to_feet`（当前新号实测 38），`VisionWorker` 透传给 `PlayerLocator`。
+- **决定 4（`facing` 顺带产出）**：`AnchorResult` 新增 `facing` 字段，帽子兜底命中哪张
+  就是哪个朝向；铭牌命中时为空（铭牌不携带朝向信息）。
+- **换客户端连带修复**：`config.json` 的 `client_root` 少了 `BeiDou_Shapes_v4_Release`
+  一层目录（真实路径 `...\BeiDou_Shapes_v4_Release\BeiDou-Client`），`whereami` 读地图 IMG
+  直接 `FileNotFoundError`；`client_size` 按实测改为 1280×720（该字段代码未使用，仅作记录）。
+  `whereami.py` 改为读 `config.json` 的 `client_root`，硬编码常量降级为 fallback。
+- **验证**：新增 `tools/test_templates_unified.py` 43 项（3 张即可加载 / 铭牌锚点几何 /
+  双帽兜底 + facing / HeroLocator 同名文件 / 旧单帽目录兼容 / 空目录不崩 / 耗时）；
+  真机 12/12 命中 score 1.000、3.4ms/次；走动后（背景从木地板换成草地）仍 5/5 命中，
+  score 降到 0.879。
+- **已知限制（待真机扩验）**：① 新号 Lv.1 只有**半透明**名字条（73×16），透出背景会让
+  score 随背景漂移（实测 1.000→0.879）；旧号是不透明"称号条"（100×42）没有这个问题。
+  ② 73×16 小于 `w>=48 且 h>=24` 的阈值，只切 4 个部件（full/left/right/mid），
+  拿不到 6 块小部件的抗遮挡投票。③ `hat_left.png` 由 `hat_right.png` **镜像生成**，
+  尚未在"角色真实朝左"的画面上验证。④ 其余工具（`calibrate_x`/`check_keys`/`measure_jump`
+  等）仍硬编码旧 `client_root`，属工具层待办。
+
+---
+
+## D-132　只读内存真值只作为 tools/ 校准工具，**禁止**进入主挂机链路
+
+- **背景**：北斗客户端带完整内存偏移表（`beidou_memory_offsets.md`），能直接读到脚底世界
+  `(x, y)`、`map_id`、朝向、怪物列表。用它做 ground truth 可以把"视觉到底准不准"从
+  "看日志猜"变成可量化对账。但一旦主链路依赖内存，纯视觉方案就失去了独立性，也会让
+  反作弊风险与客户端版本耦合一起上升。
+- **决定 1（单向依赖）**：读内存代码只允许存在于 `tools/beidou_mem_reader.py`，
+  只允许被 `tools/verify_vision_with_memory.py` 与离线测试引用。
+  `src/vision/*`、`src/engine/*`（尤其 `grind_bot.py`）**不得 import 它**；
+  `tools/test_mem_verify.py` 里有断言：扫描 `src/vision`、`src/engine` 全部 `.py`，
+  出现 `beidou_mem_reader` / `ReadProcessMemory` 即判失败。
+- **决定 2（只读到底）**：只 `OpenProcess(PROCESS_VM_READ|PROCESS_QUERY_INFORMATION)` +
+  `ReadProcessMemory` + `CloseHandle`，外加只读的 `CreateToolhelp32Snapshot`。
+  不写内存、不注入、不 `VirtualAllocEx`/`CreateRemoteThread`/`SetWindowsHookEx`（测试里
+  逐个断言这些字符串不存在）。授权掩码写死在常量里，不接受外部传入更宽的权限。
+- **决定 3（失败必须响亮）**：进程不存在、`OpenProcess` 被拒、指针为 NULL、地址越界、
+  `ReadProcessMemory` 部分拷贝，全部抛异常或写进 `errors` 列表并打印可操作建议；
+  不做"读失败就当 0"的静默兜底 —— 静默兜底会让误差统计看起来"正常"，比报错更有害。
+  本机实测 `BeiDou.exe` 返回 err=5，诊断结果是 `QUERY_LIMITED` 可开而 `VM_READ` 被拒
+  （客户端带反读取保护或以管理员运行），因此工具会明确要求"以管理员身份重跑"。
+- **决定 4（`dy` 的跳变按相对基准判定）**：`dy = vis_world_y - mem_y` 天然带有
+  `≈ -foot_offset_px` 的**固定分量**，若按需求字面用 `|dy| > 30` 判大跳变，几乎每一帧
+  都会被算成跳变（测试数据里 40 帧能报 40 次）。因此 `dx` 仍用绝对值（期望 0），
+  `dy` 改为 `|dy - median(静止 dy)| > 30`，并在报告里显式写出基准值。
+- **决定 5（只建议、不改配置）**：`foot_offset_px` 与 `player_hat_to_feet` 的建议值只打印，
+  不落盘；改配置仍由人确认。建议公式：`foot_offset_px = -median(dy)`（静止帧），
+  `player_hat_to_feet = 当前值 - median(vis_anchor_y - mem_y)`（仅 `anchor_source=hat` 帧）。
+  样本 <5 或 `|median(dy)|` 不在 15~90px（量级异常，多半是地图/基址套错）时只给提示。
+- **验证**：`tools/test_mem_verify.py` 110 项离线全绿（Ztl 编解码互逆/篡改、
+  指针链含换基址、玩家字段、怪物链表含自环、失败路径、统计、建议、JSONL 端到端、
+  隔离性）；13 个既有测试套件全绿。
+- **待确认**：① 本机 `VM_READ` 被拒，真机对账尚未跑通，需管理员权限并还原窗口；
+  ② 真实 `foot_offset_px` / `player_hat_to_feet` 尚未用真值标定过；
+  ③ `dy` 基准优先取"静止帧中位数"，静止样本 <3 时退回全体中位数（报告里用
+  `[static]` / `[all]` 标注来源）；若全程都在动，基准会偏松，看大跳变时以 `dx` 为主。
+
+---
+
+## D-133　两类小地图并存：整图缩略图 vs 滚动视口；HUD 区域一律禁止作为锚点
+
+- **背景（真机实测，2026-12-01，北斗 1280×720，地图 104040000 射手训练场）**：
+  1. `PlayerLocator` 的**全局搜索**在该图左下角聊天栏打出 `score=0.989` 的假峰，
+     锚点被锁到 `(119,702)`；此后 `prev` 引导让每帧都在禁区内"命中"，实测
+     **200 帧 `anchor_x/anchor_y` 方差为 0**，即**永久不自愈**。而正确锚点在同帧
+     是 `(605~609,440)`（score 0.978~0.981，votes 3）。
+  2. 同图 `inner_box=(6,72,144,114)`，WZ `meta.canvasWidth/Height=144/114`，
+     **两者完全相等**。按 D-102 的"滚动视口"假设去滑窗匹配必然低分（实测
+     `minimap_score` 0.57~0.59，健康时 ≥0.78），且 `world_x` 输出 **-192.1 / 41.2**
+     这种负数/抖动值。
+- **决定 1（HUD 禁区硬拒）**：屏幕底部 `y ≥ 0.86H`（HUD 条/聊天栏/技能栏）与
+  左上小地图覆盖区（`x ≤ 260 且 y ≤ 215`）**一律不接受为角色锚点**。三处入口全拦：
+  ① `prev` 落禁区 → 丢弃 `prev` 走全局重建；② fast 窗口内命中禁区 → 转全局；
+  ③ 全局候选池先剔除禁区峰。全局无可信峰时按"多部件投票 → 帽子兜底 → 如实报
+  `matched=False`"降级 —— 宁可让上层冻结一帧，也不把错误坐标交出去。
+  理由：这些区域是**固定 UI**，模板匹配在纯色/半透明底上极易打出虚高峰值，
+  且一旦被 `prev` 引导就会形成正反馈死锁。
+- **决定 2（小地图类型必须先判定，不能硬套）**：`canvas 尺寸 == inner 尺寸`
+  （误差 ≤2px）⇒ **整图缩略图**，走 `world = dot × (W_wz/canvas) − center` 直接换算，
+  **不要**跑 `locate_scrolled`；两者尺寸不等 ⇒ 才按 D-102 滚动视口滑窗匹配。
+  当前 104040000 属前者，而 `locate_from_dot` 仍在跑缩放匹配 → 需按尺寸分流。
+- **决定 3（`minimap_x_offset` 是按图标的，不能全局复用）**：该图缩略图换算得
+  `-40.2`，内存真值 `320`，需 `x_offset ≈ -360.2`，而 `config.minimap_x_offset`
+  现为 `0.0`。**在多点标定落地前，104040000 的世界 X 不可信**（世界 Y 可用：
+  `world_y + 45` 与 `mem_y=215` 只差 7.5px，印证"`world_y` 是身体中心、脚底 = +45"）。
+- **影响**：`player_locator.py` 改动仅新增 `_hud_reject()` 与三处拦截，无参数默认值变化，
+  既有 27 项锚点测试 + 43 项模板测试全过，新增组 8 共 8 项。
+- **待确认**：① 104040000 的 `minimap_x_offset` 需角色在该图左右走动取多点回归
+  （单点只能定截距，不能验证斜率 `W_wz/canvas = 16.09` 是否成立）；
+  ② 其余地图的 `canvas` 与 `inner` 尺寸关系尚未普查，分流规则需按图验证；
+  ③ HUD 禁区比例 0.86 是按 1280×720 定的，换分辨率需重算。
+
+---
+
+
+## D-134　人物识别拆成三模式（opencv / yolo / fusion），定位内核同时给"粗搜+精修+帽子联合验证"
+
+- **背景**：C-172~C-185 把性能与防抖做到了"能跑"，但人物定位一直是**单一路径**：
+  铭牌为主、帽子只在完全失败时兜底。真机跑下来三个问题：
+  1. 无 `prev` 时整幅 `matchTemplate`（1366×768）要 20~28ms，是视觉线程里最贵的一次调用；
+  2. 同屏有别的玩家时"近中心优先"会锁错人（C-166 的 `PEAK_TOL` 只是在分数同档里比距离，
+     两个铭牌分数都 1.00 时**完全没有区分度**）；
+  3. 角色被技能特效/怪物遮挡时铭牌帽子同时消失，`player_anchor` 直接断档 6 帧以上，
+     `AnchorTracker` 走 `reset_miss`，控制层被迫中断追击。
+
+- **决定 1（模式配置，默认 fusion，缺类自动降级）**：`config.json` 增
+  `player_detector_mode`(`fusion|opencv|yolo`)、`player_class_names`(`["player","hero"]`)、
+  `player_yolo_confidence`(0.50)。`VisionWorker.effective_player_mode()` 是唯一判定点：
+  模型 `names` 里找不到任一 `player_class_names` ⇒ fusion/yolo **自动降级 opencv**，
+  只打一行日志、不抛异常、不影响怪物检测。理由：现网 `best.onnx` 只有怪物类，
+  要求"先能跑再谈融合"，不能因为配置项存在就让主链路启动失败。
+
+- **决定 2（0.5x 粗搜 + 原图小 ROI 精修）**：全局搜峰 `_coarse_peaks()` 把灰度图降到 0.5x
+  做整块铭牌匹配，取 Top-K 峰后回原图在峰位 ±8px 的小窗口用**原图模板**重匹配，
+  坐标与分数都以精修结果为准（实测与全分辨率结果 **0px 差异**）。
+  有 `prev` 的快路径同样走 `_window_match()`（0.5x 粗筛 + ±8px 精修）：
+  300×360 窗口的全分辨率匹配 3.5ms → **0.43ms**。1366×768 全局 20~28ms → **6.9ms**。
+  理由：`TM_CCOEFF_NORMED` 的耗时几乎只取决于"搜索位置数 × 模板面积"，
+  降采样把两者各降 2 倍、合计 4 倍，而精修把精度损失全部补回。
+
+- **决定 3（帽子从"兜底"升为"联合验证"）**：几何关系固定为
+  `锚点 y = 帽底 y + hat_to_feet`（C-183 实机标定 38px，`_find_hat_one` 早已如此），
+  因此候选锚点头顶的预期窗口是闭式的，不需要全图搜帽子：
+  - `peaks > 1` 时对 Top-4 候选峰逐个跑**轻量**帽子匹配（窗口≈铭牌宽×帽高），
+    命中的候选在择优时 **+0.25**（远大于 `PEAK_TOL=0.06`，一定压过"近中心"）；
+  - 铭牌分数落灰区（0.55~0.80）时用帽子做**印证**：命中则 `source=nametag_hat`，
+    并用帽子中心微调 `feet_x`（偏移 ≤14px 才动，超过说明帽子不是这个人的）；
+  - 单次帽子验证 = 一个小 ROI 的 `matchTemplate`（~0.05ms），4 个候选也只有 0.2ms。
+  理由：同屏抢锁本质是"分数不可分"，必须引入**第二条独立证据**；帽子与铭牌同属角色，
+  又比铭牌更贴近头部中心，是最便宜的那条证据。
+
+- **决定 4（`guide_roi` 与 `exclusion_regions` 都只做"收窄搜索面"，不做坐标系变换）**：
+  `find(guide_roi=...)` 只在该矩形内搜铭牌/帽子（命中标 `source=yolo_guided`），
+  失败**不 return**，继续走 `prev`/全局 —— 宁可多花几毫秒也不让锚点断档；
+  `exclusion_regions` 只取 `player=True` 的矩形，在**候选阶段**就剔除（HUD 假峰进不了池子），
+  与 `YoloDetector` 的 `monster=True` 过滤各管一路，互不影响。
+
+- **决定 5（fusion 三级优先级，source 必须可读）**：
+  ① 铭牌/铭牌+帽子（`nametag_fast|nametag_hat|nametag|nametag_peak`）—— 脚底最稳，
+     不受技能特效拉框影响；
+  ② YOLO `player` 框扩边（向上 0.95h、向下 0.35h）当 `guide_roi` 找回（`yolo_guided`）；
+  ③ 都没命中且置信度 ≥ `player_yolo_confidence` ⇒ bbox 底边中心（`yolo`）兜底。
+  另外两模式：`opencv` 完全等价于 C-185 行为；`yolo` 只取最高置信度框。
+  所有来源都写进 `AnchorResult.source` + `Snapshot.anchor_source`，
+  `[vision]` 日志每 300 帧打印 `锚点源=nametag_fast:N,yolo:M`，真机可直接判"谁在供坐标"。
+
+- **影响**：`src/vision/player_locator.py`（搜索/消歧/引导/屏蔽区）、
+  `src/vision/yolo_detector.py`（`detect_split` / `player_ids` / `_excluded(regions)`）、
+  `src/engine/grind_bot.py`（`VisionWorker._locate_player` 等 6 个方法 + Snapshot 字段）、
+  `config.json`、`tools/run_grind.py`、`tools/replay_grind.py`、`tools/verify_vision_with_memory.py`。
+  新增 `tools/test_player_detector.py` 56 项；既有 51 项模板测试 + 27 项锚点测试全过
+  （`_peaks` / `_pick_peak` / `_find_hat` 签名与语义未变，老测试用 `__new__` 搭的"裸定位器"
+  靠类级默认值兜底）。
+
+- **待确认**：① 现网 ONNX 无 `player` 类别，fusion 尚未真机跑过"YOLO 引导/兜底"分支，
+  需要先标 player 再验；② `player_yolo_confidence=0.50` 与 `monster_confidence=0.35` 不同，
+  人物框更少但更准，等真机分布再定；③ `guide_roi` 扩边比例（0.95h/0.35h）按"铭牌在头顶"
+  的经验值给，人物比例差异大时要改成按 `hat_to_feet` 推算；④ 帽子消歧的 `HAT_BONUS=0.25`
+  与 `HAT_SNAP_PX=14` 需真机双人同屏场景复核；⑤ `exclusion_regions` 坐标是按 1366×768 配的，
+  换 1280×720 客户端后 `bottom_bar(y=700,h=68)` 只覆盖 20px，需要按当前分辨率重标。
+
+---
+
+## D-135　小地图按形态分流（full_thumb / scrolled）：形态先判、公式分开、标定按图
+
+- **背景**：D-133 已确认 104040000 的 `inner 144×114` 与 WZ `canvas 144×114`
+  **完全相等**（整图缩略图），但代码里 `locate_from_dot()` 仍走
+  `_match_offset()`（整块画布多倍率匹配）。后果是三条同时坏：
+  1. 观测量与画布等大 ⇒ 可滑动位置≈0，`TM_CCOEFF_NORMED` 只剩"边缘一致性"，
+     实测 `minimap_score` 长期 0.57~0.59（健康值 ≥0.78），刚好压在阈值 0.55 上；
+  2. 匹配偏移量的噪声被直接乘上 16.09 世界 px/canvas px ⇒ `world_x` 输出
+     **-192.1 / 41.2** 这种负数与来回跳变，平台判定跟着乱；
+  3. 冻结看门狗把"X 不动"误判成"定位冻结"，每 3s 拉起一次慢匹配（20~40ms），
+     而慢匹配在缩略图模式下同样无解 —— 形成无效循环。
+
+- **决定 1（形态必须先判，且判在唯一入口）**：
+  `MinimapLocator.classify(inner_box)` 是唯一判定点，规则只有一条尺寸关系：
+  `|bw−cw| ≤ tol 且 |bh−ch| ≤ tol` ⇒ `full_thumb`（tol 默认 2px，可被
+  `minimap_thumb_size_tol_px` 覆盖）；否则 canvas 有效 ⇒ `scrolled`；
+  canvas 缺失/尺寸为 0 ⇒ `unknown`（保持旧行为）。
+  `locate()` 与 `locate_scrolled()` 都先过这一关，**不允许**各自猜形态。
+  理由：形态是**地图级静态属性**，每帧重判既浪费又容易在两帧之间翻转；
+  缓存 `_mode_key=(bw,bh)` 后只在尺寸变化时重算，`mode_counts` / `mode_changes`
+  供日志核对。
+
+- **决定 2（缩略图模式用闭式换算，彻底绕开模板匹配）**：
+  `world = dot × (W_wz / inner_w) − centerX − x_offset`，分母用**观测框**尺寸
+  而不是 canvas（两者在容差内相等，但以游戏实际绘制的框为准更准，且与
+  `world_from_dot_clamped()` 同一口径）。结果直接 `matched=True`、`score=1.0`、
+  `offset=(0,0)`、`mode="full_thumb"`；`locate_scrolled()` 在缩略图模式
+  **直接返回 None** 并累加 `scrolled_skipped`，让上层不再对着无解问题反复试。
+  真机 75 帧验证：慢匹配 0 次、`world_x` 稳定 1231.9（原 41.2/-192.1 抖动）、
+  `platform_id=2` 稳定。
+  反向保护：`vision_worker` 里两条"清偏移缓存"护栏（黄点没动但世界跳 >500px、
+  世界坐标连续 8 次完全相同）在缩略图模式下**必须跳过** —— 那里没有偏移缓存可清，
+  清了只会白跑一次全局搜索并刷日志。
+
+- **决定 3（X 偏移按图标定，且标定值必须能被工具验证）**：
+  新增 `config.minimap_calibration = { "<map_id>": {"mode": "...", "x_offset": ...} }`，
+  解析顺序「标定条目 > 按图 `minimap_x_offset` 字典 > 全局标量」，逐级兜底。
+  标定条目里写了 `mode` 就强制，但**与实际尺寸差 >20% 时以几何为准**（安全阀）：
+  小地图面板被误检成小框时，"整图公式"会把 X 整体算偏，宁可退回慢路径。
+  `tools/calibrate_minimap.py` 只读对账 JSONL，用 `vis_world_x − mem_x` 的中位数定
+  offset（对离群点稳健），并用最小二乘拟合 `mem_x = a·dot_x + b`，把 `a` 与 WZ 理论
+  斜率 `map_w/inner_w` 比对 —— 差 >5% 说明缩略图带内边距、斜率本身要重标；
+  样本 <8、黄点位移 <40px、残差 P95 >25px 时**拒绝写盘**（要写须 `--force`）。
+  当前 104040000 的 `x_offset` **故意留空**：单点只能定截距、验证不了斜率，
+  宁可让日志打出"该图未标定 x_offset：世界 X 只能同图内相对比较"，
+  也不写一个可能把其他地图带偏的数字。
+
+- **决定 4（屏蔽区按基准尺寸缩放，基准必须显式声明）**：
+  `recognition_exclusion_base_size`（默认写 `[1366,768]`）是唯一口径来源；
+  缩放时三条锚定规则：贴右（差 ≤2% 宽）⇒ 右对齐；贴底（差 ≤8px）⇒ 底边钉底且
+  **高度 ≥12% 帧高**；`y ≥ 70% 基准高` 的组件（技能栏）同样按底边锚定
+  —— 等比缩放会把它从 606 抬到 568（画面上方），实测 1280×720 正确位置是 636。
+  基准与帧尺寸相同时**原样返回**，不动已标定的 1366×768 配置；
+  **未声明基准（`base_size=None`）时也原样返回**：合成帧/录像/单测里的矩形本来就是
+  那一帧的坐标，硬套 1366×768 会把它挪走（这条踩过一次，`test_player_detector`
+  的屏蔽区用例当场变红）。
+
+- **决定 5（附带修掉桌面切换 bug）**：`WindowManager._ensure_desktop_access()`
+  原实现无条件 `SetThreadDesktop(OpenInputDesktop())`。当系统输入桌面是
+  `Screen-saver`/`Winlogon` 时，这把**当前线程**绑到另一个桌面，之后本进程对游戏窗口的
+  `PrintWindow`/`BitBlt` 全部返回空帧（实测同一进程 `capture_hwnd()` 调用前后
+  由 `(720,1280,3)` 变 None；`run_grind.py` 开局那次同步抓帧也受影响）。
+  改成"仅当当前线程桌面名不是 `Default` 才切"，并 `CloseDesktop` 释放句柄。
+  验证：`GetThreadDesktop` 名称构造前后都是 `Default`，抓图恢复。
+
+- **影响**：`src/vision/minimap_locator.py`（形态/标定/换算/跳过慢路径）、
+  新增 `src/vision/exclusion.py`、`src/vision/player_locator.py`（懒重算屏蔽区）、
+  `src/vision/yolo_detector.py`（同一套缩放）、`src/engine/grind_bot.py`
+  （形态日志、缩略图下跳过慢路径与偏移护栏）、`src/core/window.py`（桌面切换）、
+  `config.json`、`tools/run_grind.py`、`tools/replay_grind.py`、
+  `tools/verify_vision_with_memory.py`（JSONL 增 `minimap_mode/map_w/canvas_w/inner_w/dot_x`）、
+  新增 `tools/calibrate_minimap.py` 与 `tools/test_minimap_modes.py`（78 项）。
+  全套 15 个套件、累计 464 项通过。
+
+- **待确认**：① 104040000 的 `x_offset` 需**多点**采样（左右各走 ~200px）才能定，
+  单点估算 -360 未写入；② 其余地图的 `canvas vs inner` 尺寸关系尚未普查，
+  形态判定虽然通用，但 `scrolled` 侧仍需逐图验证；③ 缩略图模式 `score=1.0`
+  是"换算确定性"而非"测量置信度"，若将来接入质量门控需要单独字段；
+  ④ 12% 底栏比例按 1280×720 实拍（HUD 顶边约 634~645）定的，换 4:3 分辨率要复核；
+  ⑤ `WindowManager` 的桌面逻辑在锁屏/多用户切换场景下还需实测一次。
+
+---
+
+## D-136　地图数据分两级：WZ `.img` 为真源，`assets/maps_offline.json` 为可提交的离线缓存
+
+- **背景**：`run_grind.py` 用 `WzMapReader(CLIENT\Data\Map).load_map(map_id)` 建拓扑，
+  `CLIENT` 还是写死的 `C:\Users\56993\Desktop\LXX\BeiDou-Client` —— 这个目录**实际不存在**
+  （真正在用 `BeiDou_Shapes_v4_Release\BeiDou-Client`，`config.client_root` 里写对了）。
+  等于"换机器/换目录就挂"，而建图这一步挂在 `main()` 很前面的位置，一挂连"只跑巡逻"都起不来。
+- **决定**：地图字典（foothold / ladderRope / portal / miniMap.canvas）是**纯静态数据**，
+  解析一次就落盘，做成仓内资产 `assets/maps_offline.json`（按 `str(map_id)` 索引）。
+  - **写入**只在一个地方：`tools/map_pipeline.py` 每次带 `--map` 启动时（`WzMapReader` → 合并写入）。
+    这样"要打哪张图就先跑流水线"天然覆盖，不需要另一个手动导出命令；导出失败只告警不中断，
+    因为紧跟着的生成/训练可能已经跑了几小时。
+  - **读取**统一走 `src/vision/offline_maps.load_map_dict()`：先 WZ（多候选客户端根目录），
+    再离线 JSON，两者都没有才抛 `MapSourceError`（消息里列每个候选的状态）。
+  - 离线 JSON 的 `miniMap.canvas` 是 base64 PNG，与 WZ 路径**同一份**，所以
+    `MinimapLocator` 的 canvas 尺寸与形态判定（144×114 ⇒ `full_thumb`）不需要任何分支。
+- **为什么不直接把 WZ 解析结果当"缓存目录"散着放**：单文件便于同步 GitHub（仓库只在
+  `焚绝_0921` 内，客户端 2.5GB 不进库）、便于 diff 看清哪张图更新了；`_meta` 里带
+  `map_ids`/时间戳，接手的机器一眼能看出缓存覆盖了哪些图。
+- **为什么不自动从 WZ 批量预导出全部 5725 张**：单图 canvas PNG base64 让单条 40~50KB，
+  全量几百 MB，且绝大多数图永远用不到。按需导出。
+- **对现状的影响**：
+  - `tools/map_pipeline.py`：新增 `export_offline_map()` + `--offline-out` / `--no-offline-export`。
+  - `tools/run_grind.py`：地图加载改两级回退、新增 `--client-root` / `--offline-maps` / `--offline-only`，
+    删掉写死的 `CLIENT` 绝对路径（改成 `ROOT/../BeiDou-Client` 作兜底候选）。
+  - 新增 `src/vision/offline_maps.py`（路径候选、原子合并写入、两级加载、错误消息）。
+  - 新增 `tools/test_offline_map_load.py`（53 项）；`assets/maps_offline.json` 首次提交
+    104040000 / 105040304 两张图（84KB）。
+- **验收**：真机两段式干跑 —— WZ 路径 210 帧、`--offline-only` 180 帧，两侧均
+  `平台=23 梯绳=8`、`canvas=144x114`、`full_thumb`、`定位失败=0`；缺失地图（12345678）
+  的错误消息逐条列出候选状态并给出修复命令。全套 16 个套件 / 517 项通过。
+- **待确认**：① 其它图的 `canvas` 是否也满足 `inner==canvas`（决定离线缓存的价值密度）；
+  ② 是否要在 CI/启动时校验"离线缓存的 foothold 与本地 WZ 一致"，防止 `.img` 换了但 JSON 旧；
+  ③ `105040304` 这类竖版 canvas（83×177）的形态判定真机尚未跑过。
+
+---
+
+## D-137　纵向滚动地图：`world_y` 只在"纵向有自由度"时才算观测量
+
+- **背景（C-189）**：魔法密林这类超高地图，WZ `canvas` 140×320、游戏内观测框只有
+  140×150 —— 小地图纵向裁剪。C-188 之前所有"滚动接管"的经验都来自横版图
+  （canvas 144×114 vs 观测 116×130，纵向可滑动量恒为 0），所以代码里写死
+  `_rs.world_y = loc.world_y`：只采纳横向修正，因为 y 是横向匹配的副产品，
+  一起换会把平台判成 `None`（19:18 真机复现）。
+  但在超高图上这条前提**反了**：y 才是真正被匹配出来的量，覆盖掉就永远停在旧层，
+  角色往下走 4000px 而 `world_y` 一直报上层 → 平台/围栏/寻路全错。
+- **决定 1（几何判据优先于经验）**：新增 `_scrolled_vertical_free()`，三个独立证据
+  任一成立即认为纵向可滑 —— `canvas_h × scale − inner_h > 2px`（几何）、
+  `_scrolled_axis == "y"`（定标轴）、`offset[1] ≠ 0`（本次真的滑了）。
+  这样横版图仍走老路径（零回归），超高图自动切到"采用观测 y"。
+- **决定 2（连续性作为唯一否决项）**：纵向重复纹理会让匹配跳到几十层外的同款纹理。
+  用 `_scrolled_prev` 的 y 做 1.5s 内 >600px 的跳变检查（爬绳约 100px/s、下落也到不了
+  400px/s），命中则本次只采纳横向；下一帧 `_scrolled_prev` 已被新观测刷新，自动恢复，
+  不会因为一次误判锁死。
+- **决定 3（看门狗要能看见纵向）**：`LocateFreezeWatchdog` 原来只喂 `anchor_x`。
+  超高图上角色常常"竖着走、X 和 Y 都卡死"，横向锚点位移恒为 0 → 永远判不出冻结。
+  现在 `anchor_y` 可选传入，证据取横/纵净位移的较大者；同时把触发条件收紧为
+  "`(world_x, world_y)` 均在 `eps_px` 内持续 `hold_sec`"，避免把"y 还在正常爬升"
+  误判成冻结（豁免仍要求 `|wy − y0| ≥ move_y_px`，与旧口径一致）。
+- **决定 4（边缘填充与纵向先验）**：贴地图最上/最下时视口会滚出 canvas，不填充就
+  根本匹配不到那个位置（合成实验：滚出 8px，不填充误差 2010px、填充后 0px）。
+  所以缩放后的灰度图/梯度图都补 `BORDER_REPLICATE` 一圈 `pad_px`，坐标与回灌 offset
+  再减回。纵向重复纹理下 `hint_world_x` 无法消歧（各层 X 几乎相同），因此新增
+  `hint_world_y`/`hint_y_px`，并把 `same_place_y_px` 并入 margin 计算（另一个纵向拷贝
+  算"不同位置"，margin 如实掉到 0）。
+- **附带修正**：候选峰 4→6。加填充后同一列会出现 `y=0 / y=±pad` 几个高分孪生峰，
+  4 个名额被它们吃光，另一个真拷贝进不了候选 —— `test_scrolled_match` 的
+  "回灌后仍锁在真值 ±40px" 用例正是这么暴露的。
+- **影响面**：`src/vision/minimap_locator.py`（watchdog / locate_scrolled / 常量）、
+  `src/engine/grind_bot.py`（`_scrolled_vertical_free` / `_adopt_scrolled` / 接管块 /
+  watchdog 调用）、新增 `tools/test_tall_map_scroll.py`（47 项）。
+- **验收**：17 个套件 564 项全绿；真机 104040000（横版）干跑 157 帧、`定位失败=0`、
+  `平台=1`，接管路径未触发（符合预期）。合成超高图：层间移动 4000px 后
+  `world_y`/`platform_id` 均跟随，`_adopt_scrolled` 保留观测 y。
+- **待确认**：① 真实魔法密林尚未跑过（需走到该图），`600px/1.5s` 与
+  `same_place_y_px=240` 都是按合成图 + 横版经验定的，真机可能还要调；
+  ② 竖向滚动的 `_scrolled_axis` 判定用"更紧的一边"，宽高比接近 1:1 的地图两个条件
+  会同时成立，需要真机确认定标轴是否选对；③ `world_reader.py` 的滚动兜底还没传
+  `hint_world_y`（不在本次范围）。
+
+---
+
+## D-138　人物铭牌按"文字像素"匹配，不是按整块图像
+
+- **背景（C-190 真机数据）**：104040000 上 62s / 1240 帧，`anchor_score` 有 10% 的帧
+  掉到 0.65~0.73、`anchor_x` 在 60~80px 内漂；同一时刻小地图链路 `score` 恒 1.0、
+  平台恒为 1。也就是说坐标本身没错，是**人物锚点在漂**。
+- **根因**：模板 `assets/templates/player_nametag.png` 是 69×16 的「浙CB88888」，
+  但**文字像素只占 18.6%**，其余 81.4% 是截图时一并裁进来的草地背景（深绿噪点）。
+  `TM_CCOEFF_NORMED` 把背景算进分母，角色走过草丛/房屋，或相机追赶时背景相对角色
+  滚动，分数就跟着崩。
+  - 合成实验（同一段文字贴到 14 种真实背景）：灰度 0.556~0.899，均值 0.719、std 0.112；
+    只比文字的掩码 NCC 恒 1.000。
+  - 反向实验：随机 3000 个位置掩码分 p99.9=0.17、全图网格最大值 0.42；真名字 0.92。
+    阈值定 0.60，两侧都留足余量。
+- **决定 1（打分口径换掉，定位口径保留）**：定位仍走灰度 0.5x 粗搜（快、对背景部分容忍），
+  但**判定"这是不是我"改用文字掩码 NCC**。`full` 模板先算掩码分、再比 `min_score` ——
+  顺序必须在灰度门槛之前，否则真机贴边时整块灰度只有 0.287，根本走不到验证。
+- **决定 2（必须允许贴边裁剪）**：角色走到地图右端时铭牌会被屏幕裁掉一截
+  （真机整块灰度 0.32，连「浙CB888」都对不上）。所以：
+  - `_masked_ncc_clipped()` 按可见部分裁模板与掩码，要求 ≥60% 宽、≥70% 高可见；
+  - **贴边也要做 ±2 对齐搜索** —— 差 1 列 NCC 就从 0.99 掉到 0.19（文字笔画太细）；
+  - 定位层面新增 `nametag_edge`：按 90/80/70/60/50% 五档裁模板，只在左/右边缘窄条里搜，
+    命中位置必须真的贴边。
+- **决定 3（防"白光/纯色"虚高）**：NCC 的分母是窗口标准差，纯色区（白光柱、无纹理草地）
+  分母接近 0 会把噪声放大成 0.99。真机 09:30 就在右下角白光条上打出 0.991 假峰。
+  现在要求窗口自身 `std ≥ 6`（文字区通常 40~80），否则该位置直接判无效。
+- **决定 4（整块优先于碎片）**：`_vote` 原先对所有碎片取**中位数**定锚点。碎片（左右半/
+  上下半）各自的误差会把整块给的 1260 拉成 1242（差 18px）。现在：整块可信 → 以整块为准，
+  碎片只贡献"票数"；整块被文字否决 → **整次投票作废**（碎片更松，只会错得更离谱）。
+- **顺带修掉的三个既有缺陷**（都不是本次引入的）：
+  1. prev 引导窗口 `gx2 = prev_x + R` 少算一个模板宽度 —— 贴右边缘时模板放不下，
+     整块必然丢锁。改成 `+R+模板宽/高`。
+  2. prev 窗口内失败后直接 `return None`，上层保留旧 prev，下一帧在同一窗口里继续空转。
+     改成落到全局重建。
+  3. 贴边时每帧都要跑 9 个 part 的全窗口匹配（117ms）。改成"prev 已贴边 → 直接走
+     edge 兜底"（6ms）。
+- **换角色的兜底**：连续 80 帧"灰度≥0.90 但文字<0.30" → 自动关闭文字验证并打印
+  `nt_disabled_reason`（模板里的名字与当前角色不符，回退纯灰度；重截模板即恢复）。
+  配置项：`player_nametag_masked`（默认 true）、`player_nametag_masked_thr`（默认 0.60）。
+- **影响面**：`src/vision/player_locator.py`（新增 5 个方法 + 3 处既有逻辑修正）、
+  `src/engine/grind_bot.py`（构造传参 + 降级提示日志）、
+  `tools/run_grind.py` / `replay_grind.py` / `verify_vision_with_memory.py`（透传配置）、
+  `config.json`（两个新键）、`tools/test_player_detector.py`（56→79 项）、
+  新增 `tools/probe_nametag_motion.py`（真机四策略对照探针）。
+- **验收**：79 项单测 + 全套 17 套件 587 项通过；单次掩码验证 0.12~0.18ms，
+  有 prev 快路径 0.75ms、无 prev 全局 5.5ms（预算内）。真机贴右端 679 帧
+  全 `nametag_edge`、0.991、零抖动。
+- **待确认**：① 真实"背景失配"场景还没在修完后复跑（这一轮用户没走动，只覆盖了贴边态）；
+  ② 阈值 0.60 与"可见 ≥60%"是按 104040000 这一张模板定的，换模板要重标；
+  ③ `foot_offset_px` 建议 45→55（`world_y` 中位 160.3 + 55 = 215.3 ≈ 平台 1 站立面 215），
+  但会牵动 `y` 相关的平台判定，需单独一轮验证再改。
+
+---
+
+## D-139　`104040000` 的小地图 X 偏移由**多点回归**定为 -7.8（D-133 的 -360 证伪）；`foot_offset_px` 定为 55
+
+- **背景**：D-133 只用一个静止点估出 `x_offset≈-360.2`（当时 `vis_world_x=-40.2`、
+  内存真值 `320`），并在 D-135 里约定"单点只能定截距、不能验证斜率"，所以该值一直没有
+  写进配置。本轮在 1366×768（PID 22684 / HWND 11666988）上跑了两段式采样：
+  - 视觉侧：`verify_vision_with_memory.py --duration 120 --hz 15 --no-mem`（1789 帧）；
+  - 真值侧：管理员 `_elevated_run.py 22684 11666988 4 mem-loop 4 18`（738 条，ts 连续 74s）；
+  - 对齐：`--replay-vis --mem-gap 0.35`，命中 777/1789（43.4%，缺口全在"真值只覆盖 74s"）。
+- **决定 1（`x_offset = -7.8`，按图写入 `minimap_calibration`）**：777 个可用样本，
+  黄点跨度 66.0px（判据 ≥40）、世界跨度 1063px（真值侧 1043px）、
+  最小二乘斜率 **15.901** 对 WZ 理论 `2317/144 = 16.090` 只差 **1.2%**（判据 <5%）、
+  `dx` 中位 **-7.83**、MAD 3.5、标定后残差 **P95 12.4px**（判据 <25）→ 全部达标。
+  `dx` 的分布是 p5 -20.2 / p95 +3.8，即"视觉恒偏左 8px 左右"，属**固定截距**而非斜率问题。
+  理由：`world = dot×(2317/144) − 530 − x_offset`，`x_offset` 取 `当前值 + median(vis−mem)`
+  = `0 + (-7.8)`。
+- **决定 2（D-133 的 -360.2 判为错，不再引用）**：三条独立证据：① 几何 —— 地图 X 覆盖
+  `[-530, 1787]`，平台 1 的 foothold 实跨 `[-489, 1749]`，左右余量 41/38px，这正是
+  "缩略图恰好装下整张图"的形态；若 `x_offset=-360`，平台右端 322px 将**永远落在缩略图
+  之外**，与"整图缩略图"自相矛盾。② 数据 —— 777 样本的 `dx` 全程稳定在 -8 附近，
+  没有任何一帧接近 -360。③ 复算 —— D-133 的 -40.2 正是本轮 `dot_x=30.44` 的原始换算值，
+  但当时配对的 `mem_x=320` 与 `dot_x` 不自洽（同图现在同一位置真值是 -20），
+  该帧真值本身可疑（客户端切图瞬间/旧基址）。
+- **决定 3（`foot_offset_px` 45→55）**：静止 664 帧 `dy` 中位 **-54.72**（P95 54.7，
+  全部落在 -41.7~-65.8 的窄带内），`vis_world_y` 中位 160.28 + 55 = **215.3**，
+  与平台 1 站立面 `y=215` 对齐（旧值 45 给 205.3，系统性偏 9.7px）。
+  理由：D-138 已按"建议值"记过 55，本轮拿到 777 帧硬真值，可以定案；
+  `level_band_px=70` 时 10px 偏差不会立刻误判，但会让"同层/异层"在边界平台上翻车。
+- **决定 4（击退样本不剔除、不重跑）**：站定时被怪击退造成全批仅 2 帧 `|dx|>25`
+  （-30.6 / +39.5，占 0.26%），中位数与 MAD 对这种离群点稳健（静止段中位 -7.83、
+  MAD 3.0）；且击退只改变**位置**、不改变"位置 ↔ 真值"的对应关系，不影响标定。
+- **决定 5（对账工具不再从混算坐标反推 `player_hat_to_feet`）**：
+  `suggest_offsets` 原来的 `vis_anchor_y − mem_y` 是**屏幕 y 减世界 y**，差值里混着
+  随镜头变化的常量（本轮实测中位 **+242px**），据此会建议 `hat_to_feet=0`（荒谬）。
+  改为只保留 `median_anchor_residual` 作诊断、`suggest=None` 并写明"该值只能在屏幕空间
+  用同帧『帽底→脚底』样本标定"；`nametag_anchor_residual` 同样标注不可当误差判据。
+  理由：这正是项目"四个坐标系严禁混算"的既有铁律，工具自己先违反了。
+- **影响**：`config.json`（`minimap_calibration["104040000"].x_offset/-7.8`、
+  `foot_offset_px=55`、`client_size=[1366,768]`）、
+  `tools/verify_vision_with_memory.py`（建议逻辑 + 报告文案）、
+  `tools/test_mem_verify.py`（110→111 项）、新增 `tools/window_info.py`。
+  `src/` 主链路零改动 —— 偏移经既有 `configure_from_config()` 生效，
+  干跑确认 `[locate] ... x_offset=-7.8`、"未标定"告警消失。
+- **待确认**：① `player_hat_to_feet=38` 仍未标定（屏幕空间同帧样本未采集）；
+  ② `x_offset` 只对 104040000 生效，其余地图（含魔法密林 105040304 的滚动视口）仍待标；
+  ③ 残差 P95 12.4px 里含"真值 10Hz 与视觉 15Hz 的 ±0.35s 对齐误差"，若把真值提到 20Hz
+  可再压一档，但已远低于判据，暂不做。
+
+---
+
+## D-140　自动喝药 / 经验检测**挂起**：端 UI 未定版前，不拿伪读数驱动真实按键
+
+- **背景**：120s 真机实跑（`logs/grind_20261202_104738.log`）里
+  `[potion] HP 16% -> 按 1` 在 122 秒内出现 **196 次**（≈1.6 次/秒），而角色全程血线正常、
+  没有被击退打死。查 `src/vision/status_bars.py`：HP/MP 矩形是**写死的**
+  `hp_rect=(466,747,178,16)`、`mp_rect=(656,747,178,16)`（按 1366×768 某次截图标的），
+  测试端（北斗）与实际要运行的端**底部 UI 几何不同**，同一矩形落在空处/别的控件上，
+  逐列填充率恒等 → `hp_ratio` 恒 16%。这不是"血量真的低"，是**读数伪造**。
+  经验条同类：CLI 侧尚未实现经验读取，GUI 的 `enable_auto_potion` 默认也是 `False`。
+- **决定 1（配置开关，默认开、本项目显式关）**：`config.grind.potions.enabled`
+  解析时**缺省 `True`**（避免老配置、离线单测、别人的机器静默失去喝药），
+  `config.json` 里显式写 **`false`** 并加 `note` 说明原因与恢复条件。
+- **决定 2（短路点在 `_maybe_drink` 首行）**：挂起时直接 `return`，**不 `_tap`、不打日志**，
+  也不初始化 `_hp_thr_rand/_mp_thr_rand`；`read_bars` 仍然每帧采样（0.3ms，占总预算 <1%），
+  保留在 `Snapshot.hp_ratio` 里供 overlay 与将来的诊断，但**不参与任何决策**
+  （已核对：全仓 `hp_ratio` 只被喝药与 `debug_overlay` 使用，不进寻路/攻击/围栏）。
+- **决定 3（经验检测一并挂起）**：经验条位置、字体、增长动效都随端 UI 变化，
+  在当前端标定出来的矩形拿到实际端必然错位；挂起期间不采集、不判定、不写日志。
+- **理由**：伪值驱动真实动作的代价是**不可控的**——盲按 1 键在测试端恰好是 HP 药，
+  实际端可能是技能/道具/聊天快捷键；1.6 次/秒连按 2 分钟会打乱节奏、消耗药水，
+  甚至触发别的面板。宁可少一个自动功能，也不能让"读错的数"去按键盘。
+- **恢复路径（实际端适配时按这个顺序做）**：① 取实际端满血/半血/空血三张截图，
+  用 HSV 阈值算出条形的真实外接矩形（不照搬 1366 假设）；② 校验"比例随血量单调变化"，
+  用 3 个已知血量点拟合；③ 加一道**读数护栏**：连续 N 帧（如 120 帧）比例完全不变且
+  角色确实在挨打 → 判定读数不可信，自动置 `enabled=false` 并打一行原因，
+  防止再次出现"恒 16%"这种沉默错误；④ 再打开 `enabled`。
+- **影响**：`config.json`（`grind.potions.enabled=false` + `note`）、
+  `src/engine/grind_bot.py`（`potions["enabled"]` 解析 + `_maybe_drink` 短路）、
+  `tools/run_grind.py`（启动打 `[药水] 自动加血/加蓝=挂起…`）、
+  `tools/test_combat_kalman.py`（58→**66 项**，新增组 E）。
+- **待确认**：实际端的 `hp_rect/mp_rect`、经验条位置、药水快捷键是否仍为 `1` / `2`；
+  以及实际端是否存在"血条不在底部"的皮肤（若有，矩形必须按皮肤分支配置）。
+
+---
+
+## D-141　`--preview` 的帧来源**只能有一份**；画中画的数据源在 `VisionWorker`，不在叠加层
+
+- **背景**：`run_grind.py` 的主循环里同时存在两次抓屏：
+  ① `VisionWorker.run()` 每帧 `cap.capture_frame()`（视觉链路的输入）；
+  ② 主循环为了喂预览，每 50ms 再 `_cap.capture_frame()` 一次。
+  两次都是 WGC 抓客户区（实测单次 20ms 级），等于**白白多花一份采集预算**，
+  而 `Snapshot` 里的定位/锚点本来就来自第一份帧 —— 预览看到的是"另一时刻的另一张图"，
+  叠加坐标与快照字段还可能错位半帧。
+- **决定 1（帧复用，O(1) 引用，不拷贝）**：`VisionWorker._last_frame` 早在 C-173 就为
+  `RopeSensor` 留了一份最新帧引用（`latest_frame()` / `latest_frame_age()` 都是 O(1)），
+  预览直接用它，**主循环不再抓图**；只有 `latest_frame_age() > 0.5s`（视觉线程卡住/正在重连）
+  才跳过本次提交，避免把陈帧当现状。实测干跑 6s：无 viewer 135 帧、带录像 133 帧（-1.5%），
+  相比"多一次 20ms 抓图"的量级（每 50ms 一次 ≈ 占满 40% 采集时间）是数量级的改善。
+  理由：预览/录屏是**观察手段**，不能反过来改变被观察对象的时序。
+- **决定 2（`Snapshot.minimap` 由视觉线程填，5Hz 一次）**：画中画需要
+  `inner_box / dot / dot_norm / mode / score / offset / scale / canvas / degraded / kf`，
+  这些只有 `locate` 分支里才有。把它做成 `Snapshot` 的一个可选 dict 字段，
+  在 **5Hz 定位帧**里构造一次、其余帧复用同一引用 —— 40Hz 主循环不重复构造，
+  调试功能对主链路是"零增量"（不改变定位频率、不加锁、不做深拷贝）。
+  理由：如果让叠加层自己去读 `locator` 内部状态，就得跨线程访问正在被写的成员，
+  迟早出现"读到半更新的 `_last_offset`"这类幽灵问题。
+- **决定 3（画中画放右上角，且限制尺寸）**：小地图在左上（186×182），HUD 也在左上，
+  画中画放右上不打架；放大倍数取 `--debug-minimap-scale`（默认 2.0），
+  并硬性限制"最大 430px 或屏宽 40%"—— 1366 宽下 144px 小地图放大后 288px，
+  不会盖住角色活动区。`scrolled` 的视口框用 `offset/scale` 反推 canvas 坐标，
+  纵向超高图按高度反算宽度（实测 140×320 也不会溢出 PiP）。
+- **决定 4（围栏画两条、脏值不画）**：`fence_lo` / `fence_hi` 都画（原来只有 `lo`），
+  颜色 `(255,0,255)`；`|x|>20000` 或 `NaN` 直接跳过 —— `int(float('nan'))` 会抛
+  `ValueError`，必须显式 catch，否则预览线程每帧都进异常分支（虽然有 try 兜住，
+  但会刷日志、还会静默丢掉同帧其它绘制）。
+- **顺手修的既有 bug（`WS_EX_NOACTIVATE` 从未生效）**：`_make_nonfocus()` 用
+  `FindWindowW(None, "debug [旁观] - q/esc 关闭")` 取句柄，但 OpenCV highgui 是 **ANSI**
+  设标题，中文取回来是乱码，精确匹配必然落空 —— 也就是说"预览不抢焦点"这条
+  从写下起就没工作过，只是没人验证。改为按**本进程 PID** 枚举顶层可见窗口
+  （标题含 `debug/旁观` 加权），并限制最多试 40 帧（窗口映射需要一两帧）。
+  验证：日志首次出现 `[debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）`。
+- **影响**：`src/vision/debug_overlay.py`（`_dashed_line/_dashed_rect/_draw_minimap_pip/
+  _draw_exclusion_regions/_find_own_preview_window`、HUD 三行、锚点标签、`DebugViewer` 新参数
+  `exclusion_regions/regions_base_size/minimap_scale` 与 `_regions_for` 缓存）、
+  `src/engine/grind_bot.py`（`Snapshot.minimap`、`_mini_dbg`、`ControlWorker.dbg`）、
+  `tools/run_grind.py`（删二次抓图、`--debug-minimap-scale`、`_extra` 五字段）、
+  新增 `tools/test_debug_overlay.py`（**53 项**）。离线 21 套件 649 项全绿。
+- **待确认**：① `--preview` 在**真机实跑**（带 YOLO、40Hz 控制）下长时间开着是否影响
+  `[control] tick`（本轮只做了干跑 4~6s 冒烟，P95 未对照）；② 画中画在 1280×720 /
+  4K 缩放下的最佳倍数（当前只按 1366×768 与宽度比例约束）；③ `nametag_edge` 等
+  稀有来源的标签颜色是否要单独区分。
+
+---
+
+## D-142　预览缩放只许缩**画面**，不许缩 UI；窗口一律 `WINDOW_AUTOSIZE`
+
+- **背景**：`--preview` 默认 `--debug-scale 0.55`。旧实现是「在 1366×768 上画完 → 整幅 `resize(0.55)`」，
+  于是 0.45 字号的文字被压到 ~7px，HUD 与画中画底条在真机预览里读不出来。
+  同时窗口用 `namedWindow(WINDOW_NORMAL)` 且不 `resizeWindow`，Win32 后端自己挑了 **304×281**
+  去装 **751×422** 的画面（横向 0.405 / 纵向 0.666 的**非等比**拉伸），文字糊成一片、物体还被拉变形。
+  这两个问题在 C-193 里都没被发现，因为当时只用**录像**（全尺寸、不经过窗口）验证过。
+- **决定 1（窗口）**：`WINDOW_AUTOSIZE`。窗口永远按图像 1:1 显示，画面绝不被拉伸；
+  想更小就调 `--debug-scale`。首帧打一行 `[debug] 预览窗口 WxH（图像 1:1…）`，以后尺寸不对一眼能看出来。
+- **决定 2（UI 反缩放）**：绘制前把"UI 元素"按 `1/scale` **预放大**，缩回去正好等于设计尺寸：
+  字号（`_put`）、线宽/标记（`_uix`）、HUD 面板（宽/行高/内边距）、画中画（底条高、边距、缩略图、黄点标记）。
+  **只放大 UI 元素，不放大游戏坐标**（人物/怪物/围栏/屏蔽区的像素位置一律原样），
+  否则叠加标记会跟画面错位。
+- **决定 3（缺省零影响）**：`ui_scale` 缺省 1.0 时绘制结果与旧版**逐像素一致**（C-193 的 53 项断言全过），
+  只有 `DebugViewer` 在 `scale != 1.0` 时传 `1/scale`。系数夹在 `[0.6, 3.0]`，并用 `try/finally` 复位
+  全局 `_UI`——不复位的话，下一次绘制会带着上一次的放大（组 H 有专门断言）。
+- **决定 4（文字必须 ASCII）**：`cv2.putText` 的 Hershey 字体**没有中文字形**，中文会画成方框。
+  `_put` 统一 `encode('ascii','replace')`：宁可显示 `???` 也不显示乱码字形。
+  这条代价是"标注不能写中文"，所以 `hp/mp` 的伪值标注用 `(uncalibrated)` 而不是 `(未标定)`。
+- **理由**：调试预览的唯一价值是"人一眼能读懂"。一个 0.55 缩放下读不出来的 HUD，比没有 HUD 更糟
+  ——它会让人以为"锚点没降级""定位没问题"，而实际上只是字看不见。
+- **影响**：`src/vision/debug_overlay.py`（`_UI/_uix/_put/_hud_panel/_draw_minimap_pip/draw_debug`、
+  `DebugViewer` 传 `ui_scale` 与 `WINDOW_AUTOSIZE`）、`tools/test_debug_overlay.py`（53→**69 项**，组 H）。
+- **待确认**：`--debug-scale 0.4` 以下时 UI 系数会顶到上限 3.0（0.4→2.5 未触及），
+  再小就会开始缩字；真要用极小窗建议改用 `--debug-scale 0.5` 并把窗口摆到副屏。
+
+---
+
+## D-143　客户端路径只留一个入口：`offline_maps.first_client_root()`，工具里禁止写死绝对路径
+
+- **背景**：`LXX\BeiDou-Client` 这个绝对路径在本机**根本不存在**（真客户端在
+  `LXX\BeiDou_Shapes_v4_Release\BeiDou-Client`，已写进 `config.json: client_root`）。
+  C-188 修掉了 `run_grind` / `map_pipeline`，但 `move_probe / check_locator / replay_grind /
+  walk_trace / live_static_test / export_mob_frames / analyze_minimap_period / audit_down_jump`
+  这 8 个诊断工具仍然写死，一跑就是 `FileNotFoundError`——**同一个 bug 第二次发生**。
+- **决定**：`src/vision/offline_maps.py` 增加两个解析入口，所有工具只能调它们：
+  * `first_client_root(cfg=None, extra=None)` —— 按 C-188 的候选顺序（CLI → `config.client_root`
+    → `../BeiDou-Client` → `../BeiDou_Shapes_v4_Release/BeiDou-Client`）返回第一个**真有 `Data/`** 的目录；
+  * `first_map_root(...)` —— 上面那个的 `Data/Map`。
+  `cfg=None` 时自己读 `config.json: client_root`，这样老工具不用改签名也能吃配置。
+  需要地图字典的地方（如 `move_probe`）直接用 `load_map_dict()` 的两级回退，不要自己拼 `Data/Map`。
+- **决定（护栏）**：`test_offline_map_load` 组 F 扫描 `tools/` 与 `src/` 的 `.py`，出现
+  `[盘符]:\\…BeiDou-Client` 形式的硬编码即失败；同时断言两个解析函数返回真实存在目录、且
+  `first_map_root() == map_root_of(first_client_root())`。这样第三个同类 bug 会在单测里被拦住。
+- **理由**：路径是**环境**，不是代码。写死路径的代价不是"跑不起来"这么简单——它会让人以为
+  "这个工具坏了"，从而不再用它，最后连"哪里坏了"都不知道。
+- **影响**：`src/vision/offline_maps.py`（新增 2 个函数）、上述 8 个工具、`tools/test_offline_map_load.py`（53→**59 项**）。
+- **待确认**：`wz_skill_reader.py` 里仍有 `E:\BeiDou-Client\Data\Skill`（技能表读取，本轮未涉及）；
+  等实际端技能数据要用时按同一模式收口。
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
@@ -1617,3 +3051,257 @@
 | Q-07 | ~~冰雷法师群攻技能 ID 与 `lt/rb`~~ **已读：2211002 冰咆哮 400×300 / 6 体；2221006 链环闪电与 2211003/2211006 无显式 `lt/rb`，判定框仍待确认** | 进游戏实测框或另找 WZ 字段 |
 | Q-08 | 首个刷怪地图 ID 与刷怪点 | 所有者给定或进图 OCR 读取 |
 | Q-09 | 等级上限与四转是否开放（决定用 221 还是 222 的技能表） | 技能面板 / 角色等级上限 |
+## D-144　主角色 YOLO 模型独立成类：player 单类训练，怪物标签在合成后剥离
+
+- **背景**：C-192 实测 YOLO 34.2ms 是帧率瓶颈，且当时模型只有怪物类，人物走 opencv 链路。
+  要建跨地图通用的主角色检测器，套件（WZ_YOLO_Suite v1.7.2）是唯一合成数据源。
+  但套件的 job 结构**强制**每张图选怪物帧（`selected_mob_ids=[]` 直接报
+  `no valid monster frames were selected/resolved`），怪物必然被写成正类 ——
+  与「怪物不标成正类、只当背景/遮挡」的要求冲突。
+- **决定**：
+  1. 合成阶段保留怪物帧（保证遮挡/战斗遮挡/前景真实感），**合成后用
+     `YOLOtrain/strip_to_player.py` 后处理**：把怪物/掉落等非 player 标签全部剔除
+     （本轮剥离 6175 个、留 player 654 个），`data.yaml` 重写 `nc=1, names={0: player}`。
+     被剥离的怪物成为隐式背景 —— 这正是"怪物当负样本"的合规实现，且无需改套件源码。
+  2. 其他玩家路人**不做负样本**（`enable_player_negatives=False`）：他们与主角色同类，
+     当负样本会压制对真人的检测；NPC/宠物/怪物卡片/空背景负样本照常保留。
+  3. 主角色单类（不做左/中/右方向类）：`main_character_direction_classes=False`，
+     下游按名字匹配 `config.player_class_names`，与现有 fusion 逻辑兼容。
+  4. 训练通过套件 `mcp_train_runner.py --job-file` 直跑（MCP `start_training` 拉起的
+     子进程随 MCP 客户端退出被杀，不适合长任务），status.json/log/runs 输出与 MCP 一致。
+- **理由**：人物外观固定且小（~40×70px），单类收敛更快、推理端只需一个输出通道；
+  怪物类留着只会摊薄梯度与 logits，还会诱导"以怪找人"。
+- **影响**：`models/player/` 将新增 `best.onnx + model_meta.json`（当前在
+  `runs/player_8maps_v1/weights/`）；`yolo_detector` 需增 player 分支（N-24）。
+  数据集、job config（`job_player_800.json`）、strip 脚本都在 `LXX/YOLOtrain/`（套件仓库，不入本项目 git）。
+- **待确认**：实机视频评估（miss_flicker/isolated_blip）未做；换实际端后分辨率若变，
+  需按 `synthesis_overrides.viewport_*` 重合成重训。
+## D-145　独立 player 模型以 DualDetector 错帧并入主链路；fusion 禁用「每 tick 全图重建」
+
+- **背景**：C-195 产出的跨地图 player 模型（nc=1）与 per-map 怪物模型是两个 ONNX，
+  无法合并；`VisionWorker` 只持一个 detector。第一轮真机（20:09）暴露两个问题：
+  ① 两 session 交替推理互抢核（ORT spinning），单次从 ~45ms 涨到 ~80ms；
+  ② fusion 每 tick 白付 ~90ms 全图重建（遮挡场景下 prev 窗口粗筛 <0.45 →
+  `find()` 内部自动落全局 → 全局又被遮挡拒 → 再走 YOLO 引导），anchor 均值 92ms、
+  视觉帧掉到 2324/120s。
+- **决定**：
+  1. **不合并模型**，新增 `DualDetector` 适配器：每次 `detect_split()` 只跑一个
+     模型，怪物/player 按 `player_every`（config `player_model_every`，默认 2）
+     轮值；不跑的一路用缓存回填。理由：单 tick 双推理 82ms 会击穿 40Hz 节奏
+     （C-180 教训），而怪物/player 各 150ms 刷新对 CombatFSM 与锚点都够用。
+  2. **全部 ONNX session 默认 `allow_spinning=0`**（`YoloDetector(allow_spinning=False)`）：
+     单模型耗时无损（42.8 vs 44.6ms，噪声内），多 session 交替恢复 ~41ms。
+  3. **过期按「上次运行时间」判定，不按缓存非空**：player 不在画面时输出为空是
+     有效知识；若把"空缓存"当过期，player 会每 tick 强跑、怪物被饿到 0.4s 才跑一次。
+  4. **fusion 重排序 + 全图重建节流**：`find(allow_global=False)` 让 prev 窗口
+     失配时不再自动落全图；顺序 = 窗口 → YOLO 引导 ROI → 全图重建（引导也失败
+     才跑，失败后节流 1s）→ YOLO bbox 兜底。prev 为 None（锚点丢失）时保留旧的
+     「全图一次」语义。铭牌链路仍是主锚点源，YOLO 只做遮挡兜底 —— 不本末倒置。
+- **理由**：人物检测的真正价值在铭牌被遮挡时防断档（真机 yolo_guided/yolo 各窗
+  0~3 次接管即为此），而不是替代铭牌；性能上错帧 + 节流让 anchor 回到 4~9ms、
+  视觉帧 3762/120s（31.3FPS，历史最高）。
+- **影响**：`models/player/` 正式入库；换实际端后若分辨率变化，按 C-195 重合成
+  重训并把 `player_model_path` 指向新权重即可。`replay_grind.py` 暂未接 DualDetector
+  （离线回放用不到 player 兜底）。
+## D-146　player 模型改按需触发；imgsz 显式参数优先 + 动态轴重导出；_tap 全量异步化
+
+- **背景**：C-196 落地后 yolo 全程均值 47.2ms，但日志显示 `nametag_fast`/`nametag`
+  稳定锚定占绝对多数，`player_model_every=2` 让 player 模型白占 ~50% YOLO 槽位；
+  `[control] tick` 仍有 71~413ms 尖刺。
+- **决定**：
+  1. **player 按需触发（`player_on_demand=true`）**：`DualDetector.notify_anchor()`
+     状态机——`nametag*` 锚定 → 只跑怪物；连续 miss ≥ `nametag_miss_threshold`(2)
+     → 兜底；恢复锚定 → 立即停跑。**兜底期也按 `player_every` 交替**：首跑实测
+     "player 每 tick 强跑 + 怪物 0.4s 自愈"叠加出单 tick 双推理（yolo P95 84~91ms），
+     交替后回落 50~53ms 且怪物不被饿死。锁定优先级最高（锚定时用不到 player，
+     超期自愈也不许抢跑）。「过期按上次运行时间判定」原则不变。
+  2. **imgsz 显式参数优先**：`_meta_imgsz` 曾无条件覆盖构造参数，导致
+     `player_infer_imgsz` 配置从未生效。现在显式传参优先、默认才回落 meta；
+     固定轴 ONNX 与 imgsz 不符时启动期钳回会话值（`imgsz_clamped` 留痕），
+     动态轴模型（ultralytics `dynamic=True` 重导出）可任选 imgsz。
+     实测 640/416/320 = 42.3/20.9/14.9ms，召回 100%/82.5%/7.5% → config 取
+     **416**（2.0x 提速，兜底场景 82.5% 可接受；320 弃用）。
+  3. **`infer_intra_threads` 配置化**（0=auto）：实测 auto(8) 21.6ms/P95 24.3
+     优于 4 线程 31.9ms/P95 34.7 → 本机保持 auto；配置留给其它机器实验。
+  4. **`_tap` 全量异步化（`_tap_nb`）**：C-173 只异步化了攻击；起跳自救/
+     DWELL 转身观望/短跳/喝药/攻击转身 5 处仍同步 sleep 50~120ms，是
+     `[control] tick` 71~116ms 尖刺的全部来源（413ms 为启动焦点点击一次性）。
+     新增 `_flush_pending_release` **持有键保护**：驻留期内键被 `_hold_dir`
+     重新持有则跳过松开——否则转身后同向追击会把持有中的方向键误杀。
+  5. **DML**：`compute_device=auto` 的 CUDA→DML→CPU 降级已存在且实测平滑
+     （无 DML 包 → CPU），不做额外改动。
+- **理由**：铭牌链路是主锚点源（C-196 已证实 YOLO 只是遮挡兜底），锚定稳定期
+  每 150ms 跑一次 player 是纯浪费；让出的槽位使怪物检测刷新率翻倍，对 CombatFSM
+  的目标新鲜度是净收益。imgsz bug 属"配置静默失效"类缺陷，必须修。
+- **影响**：稳定期兜底 tick 占比 ~13%（旧 50%）；`[control] tick` P95 1~2ms、
+  >30ms=0（旧 71~116ms 尖刺根除）；`anchor` 2.2~2.3ms/P95≤3.0（历史最优）。
+  风险：铭牌持续丢失场景下兜底频率翻倍回 every=2 水平（可控）；换实际端后
+  若铭牌模板/分辨率变化导致 miss 频发，od 统计会在日志里显形。
+
+---
+
+## D-147　PathFSM 改为「Hop 分段闭环」：位置寻路 + 切层惩罚 + WALK 偏离重规划 + 动态落点核对
+
+- **背景**：`PathFSM` 是跨层跑图（`--home-pid` / `--grind-mode map`）的执行器，但三处
+  "开环"导致它会把一次小失误放大成一整段错路：
+  1. `_tick_plan()` 调的是 `graph.find_path(cur, target)`，**不带当前横坐标**——同一长
+     平台的不同落点被当成同一状态，A* 只按动作时长比价，于是"先跳上旁边的箱子/矮台再
+     跳回来"这类伪捷径会比"直接走过去"更便宜；
+  2. `_tick_walk()` 只看 `wp[0]` 到 `_walk_target` 的水平距离，**不看当前平台是不是
+     `edge.from_id`**——误登箱子/掉台之后仍会在错误平台上继续走向起跳点，然后起跳、
+     落地、再重规划，一步错要绕好几秒；停滞 1.1s 更是无条件"方向 + 跳"，直接把角色
+     跳上箱子；
+  3. `_tick_jump()` 非 `DOWN_JUMP` 分支固定死等 `JUMP_VERIFY=0.55s` 才进 VERIFY，而
+     VERIFY 里除下跳的"穿过目标层"外，落错平台要等满 1.2s 超时才重规划，且完全没用
+     `PlatformEdge.landing_x / landing_x_range` 做落点核对。
+- **决定**：
+  1. **规划层带位置**：`_tick_plan` → `find_path_from_position(from_id, wp[0], to_id,
+     edge_penalty_fn=...)`；`wp` 不可用、图没有该方法、或位置寻路返回空时回退 `find_path`（保持兼容，
+     测试桩不用改；空结果回退是防御性的，避免图实现边界 bug 让整条链路失败）。新增 `stats.position_plans` 便于真机确认走的是新接口。
+  2. **切层惩罚**（`_layer_switch_penalty`，叠加在 `edge.cost` 上，单位秒）：
+     - 跳跃类动作基础 **0.25s**（`JUMP_*_DROP` 也算，`JUMP_CLIMB` 除外——它是绳梯主线）；
+     - **逆目标方向切层**额外 **0.6s + 高差/125**（目标明显在下方却往上跳 / 反之），
+       上限 +1.2s；
+     - 落点平台窄于 **70px** 且不是终点 → 每 px **0.006**（上限 0.4s），体现"高精度中转"。
+     数值刻意"温和"：只为打破"多跳一次 vs 多走一步"的平局，不允许把真实跨层路径挤掉
+     （所以 A5 断言面向目标的 `JUMP_UP` 惩罚仍 < 1s，而逆目标方向 1.49s）。
+  3. **WALK 偏离秒级 Replan**：WALK 每 tick 用 `prefer_pid=edge.from_id` 判平台（**平走
+     粘性锁**：`resolve_platform` 只在残差 +25px 内沿用，本图最小层距 64px，真掉层不会
+     被粘住）；`pid != edge.from_id` 连续 ≥ **0.18s**（≈7 帧，防单帧毛刺）→ 松方向键 +
+     进 PLAN。**只重规划不记失败**：这是"被外力/误判带离"，不是边不可执行，写进
+     `_fails`/`_blocked` 会把一条好边无辜拉黑（这是本次刻意与"边执行失败"区分开的点）。
+  4. **停滞分级脱困**：第 1 次只"松键短停 0.12s + 反向轻退 0.12s 重对齐"，连续第 2 次
+     才"方向 + 小跳"。停滞计数只在**实打实接近目标 >4px** 时清零——否则"轻退"本身就会
+     让 x 变化 >3px，第 2 级永远等不到。
+  5. **JUMP/VERIFY 动态落地**：`JUMP_LEFT/RIGHT` 改为 `startswith` 匹配（`*_DROP` 也要在
+     空中持续按方向，否则"跑跳"退化成"原地跳"）；stage5 新增提前结束（`pid==want`，或
+     "落到某个实体平台 + 世界 Y 在 0.12s 内抖动 ≤2px"）；VERIFY 新增"稳定停在错误平台
+     ≥0.28s → `_fail_edge`"，Y 采样队列 `_y_hist` 从 JUMP 跨状态复用（JUMP/CLIMB→VERIFY
+     不清空，其它状态清空），因此"跳失败落回起跳台"从 2.2s 缩短到 0.62s。
+  6. **落点核对（只诊断）**：落到 `to_id` 时比较实际 `wx` 与 `landing_x_range`（没有区间
+     就用 `landing_x ± LANDING_X_TOL(22px)`），超限只写日志 + `pathfsm_landing_dev` 事件，
+     **不改判定**——这份偏差正是后续调 `landing_x`/`takeoff_x` 的依据。
+  7. **`WALK_*_DROP` 顺手修**：目标点改为越过边缘 14px（原来是 `x_max-5`，角色停在边缘
+     原地起跳必然失败），走过边缘后交给 VERIFY 核对落点。
+- **理由**：这条链路的失败模式是"一次小的平台误判 → 后续所有动作都在错平台上执行"，
+  所以必须在 WALK 阶段就把"我还是不是在同一条边上"当成硬约束，而不是等 JUMP/VERIFY 兜底；
+  同时把"不确定要等多久"的固定等待换成"观察到事实就前进/失败"的事件式判定。切层惩罚的
+  目的不是禁止跳，而是让 A* 的代价模型与真机执行成本（精确落点、跳错层风险）对齐。
+- **图级回归（104040000，23 平台 / 145 边，全 506 对）**：命中"逆目标切层"的只剩 19 对，
+  且全部是"目标在上方、唯一通路必须先下一层"的必要起手（单步 63~66px DOWN_JUMP）——
+  说明惩罚没有误伤真实跨层，也没有漏掉"上去再下来"的伪捷径。注意 `DOWN_JUMP` 必须
+  同样计基础代价（第一版漏了 `act.startswith("JUMP")` 分支，导致连续小落差"阶梯式下跳"
+  以 10 步胜出；补上后同一对目标收敛到 3~6 步）。
+- **影响**：离线可复现的收益 —— 落错平台重规划 2.2s → **0.62s**；成功上跳完成边 ≥1.05s → **0.65s**；
+  误登箱子 1.1s 后盲跳 → **0.2s 内改规划且不污染失败计数**。风险：① 切层惩罚改变了
+  A* 的选边偏好，**换图后必须看一眼 `[pathfsm] 规划 ...` 的边序列是否仍然合理**；
+  ② `WALK_OFF_SEC=0.18s` 若在某些图的小地图刷新率下太敏感（Y 抖动 >25px），会表现为
+  `WALK 偏离原平台` 刷屏 → 先调大 `path_walk_off_sec`，再查该图 `foot_offset` 是否标错；
+  ③ 真机跨层跑图验收**尚未执行**（本次只有离线套件）。
+
+---
+
+## D-148　调试预览拆双窗口：主界面只画屏幕空间，物理拓扑单独一窗
+
+- **背景**：`DebugViewer` 一直是**单窗 + 右上角画中画**（`_draw_minimap_pip`）。随着战斗与
+  寻路调试项变多，这两件事开始互相踩：
+  1. 画中画占着右上角，正好压住 `attack_box` 上沿、怪物框与屏蔽区虚线框 —— 恰恰是要核对的地方；
+  2. 物理拓扑（台阶真实线段 / 梯绳 / 平台编号 / 当前与目标平台 / `PathFSM` 当前动作边）根本没有
+     地方画：小地图是"像素缩放图"，坐标系与世界坐标无关，无法在上面准确标世界坐标与边；
+  3. 加第二个窗口最怕两件事：抢游戏前台（Interception 发键失效）和抢视觉/控制线程的 CPU。
+- **决定**：
+  1. **主界面去画中画**：`_draw_all()` 里 `_draw_minimap_pip` 改为 `extra["draw_pip"]` 开关，默认关。
+     保留 PiP 函数与开关，是因为它在"没有 graph 的旧调用方/单图快速排查"里仍然好用。
+  2. **拓扑窗自建坐标系**：不复用小地图像素，而是直接拿 `get_world_bounds()` 做 world→px 等比映射
+     （520px 宽，高度按世界比例自适应并夹在 220~620，另加 50px 信息条）。这样"台阶/梯绳/世界坐标/
+     动作边"共用同一套坐标，玩家点、边端点、落点都能直接对齐 —— 这是画中画做不到的。
+  3. **静态底图预渲染**：`raw_lines`（几十到上百条线段）+ 梯绳 + 编号一帧重画约 2~3ms，18FPS 下白烧
+     一半预算。改为首次绘制时渲染一次并缓存（按 `id(graph)+节点数+绳梯数` 失效），每帧只 `copy()`
+     + 十几个动态图元（实测 **0.35ms**）。
+  4. **同线程双窗 + 一次 `waitKey`**：两个 `imshow` 在同一线程顺序刷新、共用一次 `cv2.waitKey(1)`。
+     OpenCV highgui 的 waitKey 既是事件泵也是"窗口保活"，每窗各调一次会让高 FPS 下的
+     窗口消息被重复处理；共用一次后两个窗刷新率完全同步，也不额外占线程。
+  5. **批量 `WS_EX_NOACTIVATE`**：从"只找 1 个最高分 hwnd"改成 `_find_own_preview_windows()` 返回
+     **全部**可见预览窗（按标题 ASCII 片段 `debug`/`topo` 命中优先；一个都没命中才退回全部可见窗，
+     保持旧行为），`_make_nonfocus(titles, need=2)` 批量设置并**读回校验**，只有"找到数 ≥ need 且
+     全部成功"才置 `_nonfocus_done`。重试上限 40→60 帧（≈3s）：第二个窗口往往比第一个晚一两帧
+     才映射出来，旧逻辑会在第一帧就"成功"然后永远漏掉第二个。
+     另加 `WS_EX_TOOLWINDOW`：不占任务栏、不进 Alt+Tab，两个窗都不干扰游戏切换。
+  6. **`graph=None` 必须能跑**：兼容旧调用方（如只用 `--debug-video` 的场景），降级成"小地图裁剪
+     放大 + 状态文字"，所有字段缺失/脏值只少画不抛异常 —— 预览线程绝不能因为画错图把主循环带崩。
+- **理由**：调试窗口的价值在于"所见即所得地核对判定"，一旦它挡住被核对的对象就变成负资产；
+  而拓扑（世界坐标系）与画面（屏幕坐标系）本来就是两套信息，挤在一个窗口里必然有一方被牺牲。
+  拆开后主窗可以纯粹做屏幕空间标注，拓扑窗可以放心画编号与动作边。
+- **影响**：`test_debug_overlay.py` 69→101 项全绿；`DebugViewer` 新增 `graph/topo/draw_pip` 三个
+  可选参数（默认值保证旧调用方行为只剩"少一个画中画"）。风险：① 拓扑窗固定 520px 宽，**4K/高 DPI
+  下会显得偏小**（可后续按 `GetDpiForWindow` 放大，但底图缓存要跟着失效）；② Y 轴网格标签与
+  最左侧平台端点会轻微重叠（纯视觉，不影响判读）；③ 真机双窗验收**尚未执行**，需要确认
+  两窗都不抢焦点、拓扑上的黄点与游戏内实际位置对齐。
+
+## D-149　超高纵向滚动图：规划只走物理动作，平台判定必须用局部表面高度
+
+- **背景**：换到魔法密林 101000000（世界高 4553px、87 平台 / 37 梯绳）后连着踩了三个坑，
+  每个都会让"从底层爬到顶层"这件事在第一步就失败：
+  1. `detect_map_id()` 把「魔法密林」识成「宽法密林」→ `MAP_ID=0` → 整轮不建图；
+  2. `PlatformGraph` 会给同图成对 portal 生成 `PORTAL` 边，`PathFSM` 规划出 `#10→#81` 一步
+     跨 3121px 的"传送"，而 `PathFSM` 只会走/跳/爬，真机必然卡住；
+  3. 底层角色被判成 `#80`（y 差 3286px，`--bounds` 围栏被压成 129px）——`identify_platform`
+     只用平台**平均 y** 做高度筛选，而本图 `#5` 是斜坡（y 7~241，平均 87），站在坡上时
+     平均 y 与脚底差几十到几百像素。
+- **决定**：
+  1. 地图识别加 `difflib` 相似度兜底（长度差 ≤2 且 ratio ≥0.72），OCR 少一字不再致命；
+  2. `PathFSM` 默认 `allow_portal=False`，`topo_query` / `whereami` 同口径 —— 规划只出物理动作；
+  3. `identify_platform` 一律用 `surface_y_at(world_x)`（真实局部表面）而不是 `node.y`，
+     高度优先排序（先按 `|surface - (prev_y + foot_offset)|` 剔候选，再按 x 端点代价挑），
+     `y_tol=70 / foot_offset=38`。
+- **影响**：`#87` 摸底从"不可达"变成 `19 步 / 42.4s / 净升 4463px`；底层平台判定 `#80 → #1`。
+  代价：`surface_y_at` 对无 `raw_lines` 的平台会退化成 `node.y`，斜坡图必须保证 foothold 线段
+  被完整解析（本图 87 平台全部有线段，未触发退化）。
+
+## D-150　爬绳的"到顶"只认世界坐标，视觉绳必须先用世界位置验明身份
+
+- **背景**：`_frame_anchor_rope()` 返回的是"视野内离角色最近的那条绳"，不是"目标绳"。角色贴地图
+  左边界时目标绳（world x=-316）已在屏幕外，函数却返回了隔壁一条（屏幕 x=346），于是
+  "起跳前修正"按 Δ=+326px 把角色往右推 —— 越修越偏，跳三次全空。同理 HOLD 阶段
+  `rope_above=False`（目标绳不在屏幕内）会被旧逻辑 `vis is False and rise >= 30` 判成
+  "绳索消失 → 到顶"，爬到 30px 就松手掉回原地。
+- **决定**：
+  1. `_visual_dx()` 用 `rope_world_x - world_x` 算出"目标绳应有的屏幕差"，与实测差超过 80px
+     就判"看到的不是目标绳"，返回 `None`（只信世界坐标，宁可不修正也不乱修正）；
+  2. `ClimbState` 增加 `top_y/bottom_y`（由 `PathFSM` 从 `ladder_ropes` 灌入），到顶首选
+     "世界 y ≤ 绳顶 + 18px"；视觉消失只在**没有** `top_y` 时才兜底；停滞判到顶同理。
+- **影响**：`test_climb_visual_guard.py` 10 项固化这两条。**注意**：这条决定的前提是
+  "世界 y 可信"，而 101000000 恰恰不满足（见 D-151 第 5 条），所以实际生效的是 D-151 的
+  相对爬升量，这里的绝对量只作为"拿不到绳长"时的兜底。
+
+## D-151　小地图世界 y 不可信时，一律改用"相对量 + 平台几何"，不做常数偏移标定
+
+- **背景**：把 `#1→#5` 打通的过程中发现，101000000 的 `miniMap`
+  （`width/height=2871/5146`、`centerX/centerY=1283/4654`、canvas 179×322，比例 16.04/15.98
+  本身自洽）与 foothold 推出的平台 bounds `x[-1224,1540] y[-4189,364]` **不是同一套坐标系**：
+  canvas 覆盖的世界 y 是 `[-4654, 492]`，上下各多 465/128px。
+
+  一开始按"常数错位"去标定 `y_offset`（`whereami --calib-y` 在 x=-200 给出 -412.3），
+  **结果在别处引入更大误差**：x=-682 时需要的是 +3px。也就是说偏差**随角色 x 变化**，
+  来源是 scrolled 视口的纵向匹配抖动（本图纵向是重复的树/平台纹理），不是平移。
+  同一轮还验证了横向是准的：右走 0.8s，世界 `dx=+192px`，与角色速度完全吻合。
+
+- **决定**：
+  1. **不给这张图加 `y_offset`**（config 里显式写 `y_offset=0` 并在 `note` 里写明原因，防止
+     后人再按"错位 465px"去加偏移）；`minimap_locator` 保留按图 `y_offset` 能力给别的图用；
+  2. 爬绳"到顶"判据改为**相对爬升量** `rise ≥ 绳长×0.85`（`rise = y0 - best_y` 是同一坐标系
+     内的差值，抖动被抵消，精度约 1 格 16px）；绝对 y 判定只在没有绳长时兜底；
+  3. 抓空判据必须用**瞬时**位移 `rise_now = y0 - 当前y`，不能用 `rise`（历史最高点）——
+     跳跃本身就有 78~79px 上升，用 `rise` 会把"跳起来又落回"当成"已经在爬"，扫绳永不触发；
+  4. 横向对齐在 `±80px` 精度下靠**扫绳**兜底：残差 >40px 单向大步（步长按 `残差/240px·s⁻¹`
+     换算，夹 0.10~0.28s），残差 ≤40px 才左右交替微扫；扫完直接回 JUMP，不跑 WALK/ALIGN。
+- **影响**：`#1→#5` 实机首次闭环（`静置检查：平台 1→5 ok=True`）。
+- **风险 / 待观察**：
+  1. `rise ≥ 0.85×绳长` 依赖 WZ 的 `ladderRope.y1/y2` 与实际绳长一致；若某图绳数据偏短，
+     会靠"`rise ≥ 0.60×绳长` 且停滞 1.3s"的半程兜底收尾；
+  2. 扫绳是开环的（按键时长估位移），在有坡/有障碍的平台上步长会偏小，靠 `grab_retry=6` 次
+     累计覆盖；如果某条绳需要扫 >180px，要调 `scan_step_sec` 上限（现夹 0.28s≈67px）；
+  3. `#5` 之后的第一条边 `(5,4,'JUMP_RIGHT')` 仍走不出去（世界 x 恒 -152 而屏幕锚点正常移动），
+     `tools/test_path_fsm.py` 可离线复现 —— 疑似本图小地图**横向无冗余信息**
+     （窗口宽 179 == canvas 宽 179，无法滑窗匹配），黄点若被"以角色为中心"渲染，world_x
+     就永远不变。这条不解决，多段连续攀爬无从谈起。

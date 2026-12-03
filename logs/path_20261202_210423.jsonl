@@ -1,0 +1,5 @@
+{"t": 21.311, "event": "path_climb", "edge": "1->6", "ladder": 1, "ok": false}
+{"t": 40.209, "event": "path_climb", "edge": "1->6", "ladder": 1, "ok": false}
+{"t": 59.06, "event": "path_climb", "edge": "1->6", "ladder": 1, "ok": false}
+{"t": 77.808, "event": "path_climb", "edge": "1->6", "ladder": 1, "ok": false}
+{"t": 77.829, "event": "path_done", "ok": false, "target": 23, "world": [588.3, 160.3]}

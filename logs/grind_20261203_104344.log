@@ -1,0 +1,196 @@
+[2026-12-03 10:43:44] ===== 启动 tools/run_grind.py --no-yolo --map 101000000 --home-pid 87 --preview --seconds 200 =====
+[10:43:44] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[10:43:44] [按键] 攻击=w 跳跃=space
+[10:43:44] [窗口] hwnd=11666988 客户区=1366x768
+[10:43:44] [地图] 101000000
+[10:43:44] [地图数据] 来源=WZ img 101000000.img
+[10:43:44] [拓扑] 平台=87 梯绳=37
+[10:43:44] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[10:43:44] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[10:43:44] [输入] driver=interception mode=interception dry_run=False
+[10:43:44] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[10:43:44] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[10:43:44] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[10:43:44] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[10:43:44] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[10:43:44] [巡逻] 平台固定为 #87（y=-4166 x=[-181,59] len=240）；走不到就先 PathFSM 过去
+[10:43:44] [debug] 可视化线程启动 preview=True video=None
+[10:43:44] [state] WAIT 快照过期 163492.24s(>0.75)
+[10:43:44] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[10:43:44] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，13.8ms）
+[10:43:44] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[10:43:44] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[10:43:44] [bounds] 当帧无边界 → #1 投影 2762px 超屏 → 裁到 [9,1366]（world_x=-1211 anchor_x=20）
+[10:43:44] [wfence] world x=-1211 越过平台 #1 硬边界 [-1222,1540] → 朝中心 159 走
+[10:43:44] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[10:43:45] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[10:43:45] [state] FENCE 世界围栏 #1 -1211→159
+[10:43:45] [recover] 平台 #1 ≠ #87 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=87 world=(-1211,244) path=True cands=[#1(y=317,r=35) #33(y=-1049,r=1331) #40(y=-1231,r=1513) #75(y=-2787,r=3069)]
+[10:43:45] [state] RECOVER PathFSM 回 #87
+[10:43:45] [pathfsm] 启动 → 目标平台 #87
+[10:43:45] [pathfsm] 规划 #1→#87：19 步 JUMP_CLIMB_ROPE_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:43:50] [vision] 均值/P95 capture=3.4/4.5ms  tracker=16.1/19.8ms  bars=0.3/0.4ms  anchor=14.1/99.1ms  loop=10.1/21.4ms  platform=5.0/8.4ms  probe=5.0/7.9ms  fast=0 slow=28 慢路径占比=100%  锚点源=nametag_fast:62,nametag_edge:4,nametag:4,none:3 小地图=scrolled
+[10:43:52] [climb] 开始 → 目标绳 world x=-316 绳顶 y=1
+[10:43:52] [control] tick 均值=2.21ms P95=1.17ms 最大=413.54ms >30ms=2/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:43:52] [climb] WALK t=0s 残差=-3 wx=-320 目标=-322
+[10:43:52] [climb] 横移到位 残差=-3 → ALIGN
+[10:43:52] [climb] 视野绳 x=215 与目标绳预期差 +4px 不符（实差 +96）→ 忽略视觉绳，只信世界坐标
+[10:43:52] [climb] 精对齐完成 世界残差=+4 屏幕差=None → JUMP
+[10:43:53] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:43:53] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=40.3 wy=164.4
+[10:43:54] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=29.1 wy=164.4
+[10:43:54] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[10:43:55] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=20.0 wy=164.4
+[10:43:55] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #1
+[10:43:56] [vision] 均值/P95 bars=0.3/0.5ms  probe=6.9/10.0ms  platform=7.4/10.1ms  loop=7.6/20.6ms  capture=3.4/4.8ms  anchor=2.3/2.8ms  tracker=16.7/19.9ms  fast=0 slow=53 慢路径占比=100%  锚点源=nametag_fast:75 小地图=scrolled
+[10:43:56] [climb] 横移到位 残差=-12 → ALIGN
+[10:43:56] [climb] 精对齐完成 世界残差=-5 屏幕差=None → JUMP
+[10:43:56] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:43:57] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-45.4 wy=164.4
+[10:43:58] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=-53.9 wy=164.4
+[10:43:58] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[10:43:59] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=-46.4 wy=164.4
+[10:43:59] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #2
+[10:44:00] [climb] 横移到位 残差=10 → ALIGN
+[10:44:00] [climb] 精对齐完成 世界残差=-9 屏幕差=None → JUMP
+[10:44:00] [climb] 起跳完成（y0_world=148.40062111801217）→ HOLD
+[10:44:01] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=56.6 wy=148.4
+[10:44:01] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.0/9.5ms  platform=7.4/12.0ms  loop=9.7/22.9ms  capture=3.4/4.7ms  anchor=10.8/18.8ms  tracker=15.3/19.8ms  fast=3 slow=76 慢路径占比=96%  锚点源=nametag:49,nametag_fast:26 小地图=scrolled
+[10:44:01] [control] tick 均值=6.04ms P95=80.37ms 最大=166.06ms >30ms=19/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:01] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=81.5 wy=148.4
+[10:44:02] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[10:44:02] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=70.1 wy=148.4
+[10:44:03] [climb] HOLD t=3s rise=0px anchor=(119,750) rope_above=False Δx=66.9 wy=148.4
+[10:44:04] [climb] HOLD t=4s rise=0px anchor=(119,750) rope_above=False Δx=67.3 wy=148.4
+[10:44:05] [climb] HOLD t=5s rise=0px anchor=(119,750) rope_above=False Δx=67.5 wy=148.4
+[10:44:06] [vision] 均值/P95 bars=0.3/0.4ms  probe=6.8/8.6ms  platform=7.2/9.4ms  loop=6.7/16.9ms  capture=3.5/4.7ms  anchor=2.2/3.0ms  tracker=5.2/15.8ms  fast=25 slow=79 慢路径占比=76%  锚点源=nametag_fast:75 小地图=scrolled
+[10:44:06] [climb] HOLD t=6s rise=0px anchor=(119,750) rope_above=False Δx=67.5 wy=148.4
+[10:44:07] [climb] HOLD t=7s rise=0px anchor=(119,750) rope_above=False Δx=67.5 wy=148.4
+[10:44:08] [climb] 中止 总超时
+[10:44:08] [pathfsm] 边失败 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2)：爬升失败（累计 1 次）→ 重规划
+[10:44:08] [pathfsm] 规划 #1→#87：19 步 JUMP_CLIMB_ROPE_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:44:10] [control] tick 均值=5.43ms P95=77.76ms 最大=91.61ms >30ms=19/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:11] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.2/9.3ms  platform=6.9/8.9ms  loop=7.8/20.1ms  capture=3.6/4.9ms  anchor=6.4/19.8ms  tracker=4.2/5.0ms  fast=49 slow=81 慢路径占比=62%  锚点源=nametag_fast:53,nametag:19,hat:3 小地图=scrolled
+[10:44:14] [climb] 开始 → 目标绳 world x=-316 绳顶 y=1
+[10:44:14] [climb] WALK t=0s 残差=-5 wx=-317 目标=-322
+[10:44:14] [climb] 横移到位 残差=-5 → ALIGN
+[10:44:14] [climb] 视野绳 x=286 与目标绳预期差 +1px 不符（实差 +167）→ 忽略视觉绳，只信世界坐标
+[10:44:14] [climb] 精对齐完成 世界残差=+1 屏幕差=None → JUMP
+[10:44:15] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:44:15] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-59.8 wy=164.4
+[10:44:16] [climb] HOLD t=1s rise=8px anchor=(119,750) rope_above=False Δx=-79.9 wy=156.4
+[10:44:17] [climb] HOLD t=2s rise=8px anchor=(119,750) rope_above=False Δx=-72.1 wy=156.4
+[10:44:17] [climb] 抓到空（2s 仅上升 8px）→ 松手后退重抓 #1
+[10:44:17] [vision] 均值/P95 bars=0.3/0.5ms  probe=6.8/8.4ms  platform=7.1/9.4ms  loop=8.1/21.6ms  capture=3.4/4.5ms  anchor=5.0/16.6ms  tracker=14.8/20.0ms  fast=53 slow=102 慢路径占比=66%  锚点源=nametag_fast:59,nametag:14,hat:2 小地图=scrolled
+[10:44:18] [climb] 横移到位 残差=-10 → ALIGN
+[10:44:18] [climb] 精对齐完成 世界残差=-4 屏幕差=None → JUMP
+[10:44:18] [control] tick 均值=3.39ms P95=1.31ms 最大=162.54ms >30ms=9/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:18] [climb] 起跳完成（y0_world=148.40062111801217）→ HOLD
+[10:44:19] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=51.0 wy=148.4
+[10:44:20] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=64.3 wy=148.4
+[10:44:21] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=53.1 wy=148.4
+[10:44:21] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #2
+[10:44:22] [climb] 横移到位 残差=-5 → ALIGN
+[10:44:22] [climb] 精对齐完成 世界残差=+2 屏幕差=None → JUMP
+[10:44:22] [vision] 均值/P95 bars=0.3/0.4ms  probe=7.3/9.7ms  platform=7.4/10.0ms  loop=7.8/21.5ms  capture=3.5/4.7ms  anchor=5.0/18.2ms  tracker=9.7/19.2ms  fast=67 slow=113 慢路径占比=63%  锚点源=nametag_fast:60,nametag:13,hat:2 小地图=scrolled
+[10:44:22] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:44:22] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-41.9 wy=164.4
+[10:44:23] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=-56.1 wy=164.4
+[10:44:24] [climb] HOLD t=2s rise=8px anchor=(119,750) rope_above=False Δx=-37.7 wy=156.4
+[10:44:25] [climb] HOLD t=3s rise=8px anchor=(119,750) rope_above=False Δx=-35.3 wy=156.4
+[10:44:26] [climb] HOLD t=4s rise=8px anchor=(119,750) rope_above=False Δx=-36.3 wy=156.4
+[10:44:27] [control] tick 均值=6.72ms P95=85.32ms 最大=183.04ms >30ms=20/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:27] [climb] HOLD t=5s rise=8px anchor=(119,750) rope_above=False Δx=-36.8 wy=156.4
+[10:44:27] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.0/9.4ms  platform=8.3/11.7ms  loop=8.9/25.0ms  capture=4.1/5.8ms  tracker=19.3/23.5ms  anchor=2.6/3.3ms  fast=67 slow=139 慢路径占比=67%  锚点源=nametag_fast:75 小地图=scrolled
+[10:44:28] [climb] HOLD t=6s rise=8px anchor=(119,750) rope_above=False Δx=-36.8 wy=156.4
+[10:44:29] [climb] HOLD t=7s rise=8px anchor=(119,750) rope_above=False Δx=-36.7 wy=156.4
+[10:44:30] [climb] 中止 总超时
+[10:44:30] [pathfsm] 边失败 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2)：爬升失败（累计 2 次）→ 重规划
+[10:44:30] [pathfsm] 规划 #1→#87：19 步 JUMP_CLIMB_ROPE_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:44:31] [climb] 开始 → 目标绳 world x=-316 绳顶 y=1
+[10:44:31] [climb] WALK t=0s 残差=-2 wx=-320 目标=-322
+[10:44:31] [climb] 横移到位 残差=-2 → ALIGN
+[10:44:31] [climb] 视野绳 x=306 与目标绳预期差 +4px 不符（实差 +187）→ 忽略视觉绳，只信世界坐标
+[10:44:31] [climb] 精对齐完成 世界残差=+4 屏幕差=None → JUMP
+[10:44:31] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:44:32] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=40.2 wy=164.4
+[10:44:32] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=43.0 wy=164.4
+[10:44:33] [vision] 均值/P95 bars=0.3/0.4ms  probe=8.3/10.2ms  platform=7.7/10.6ms  loop=8.5/24.8ms  capture=3.7/4.6ms  tracker=16.6/21.9ms  anchor=3.8/16.2ms  fast=70 slow=162 慢路径占比=70%  锚点源=nametag_fast:68,nametag:6,hat:1 小地图=scrolled
+[10:44:33] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=36.1 wy=164.4
+[10:44:33] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #1
+[10:44:34] [climb] 横移到位 残差=-8 → ALIGN
+[10:44:34] [climb] 精对齐完成 世界残差=-2 屏幕差=None → JUMP
+[10:44:35] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:44:35] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-49.3 wy=164.4
+[10:44:36] [control] tick 均值=6.22ms P95=79.73ms 最大=158.92ms >30ms=21/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:36] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=-55.8 wy=164.4
+[10:44:37] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=-46.3 wy=164.4
+[10:44:37] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #2
+[10:44:38] [climb] 横移到位 残差=11 → ALIGN
+[10:44:38] [climb] 精对齐完成 世界残差=-8 屏幕差=None → JUMP
+[10:44:38] [vision] 均值/P95 bars=0.3/0.4ms  probe=7.8/10.4ms  platform=7.7/11.1ms  loop=8.3/23.2ms  capture=3.5/4.7ms  anchor=5.1/16.7ms  tracker=12.9/21.5ms  fast=80 slow=178 慢路径占比=69%  锚点源=nametag_fast:60,nametag:12,hat:3 小地图=scrolled
+[10:44:39] [climb] 起跳完成（y0_world=148.40062111801217）→ HOLD
+[10:44:39] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=50.0 wy=148.4
+[10:44:40] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=63.0 wy=148.4
+[10:44:41] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=53.0 wy=148.4
+[10:44:42] [climb] HOLD t=3s rise=0px anchor=(119,750) rope_above=False Δx=50.9 wy=148.4
+[10:44:43] [climb] HOLD t=4s rise=0px anchor=(119,750) rope_above=False Δx=51.3 wy=148.4
+[10:44:43] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.5/9.2ms  platform=7.3/9.6ms  loop=7.0/18.2ms  capture=3.5/4.6ms  anchor=2.3/3.1ms  tracker=7.2/20.0ms  fast=99 slow=184 慢路径占比=65%  锚点源=nametag_fast:75 小地图=scrolled
+[10:44:44] [climb] HOLD t=5s rise=0px anchor=(119,750) rope_above=False Δx=51.5 wy=148.4
+[10:44:45] [climb] HOLD t=6s rise=0px anchor=(119,750) rope_above=False Δx=51.5 wy=148.4
+[10:44:45] [control] tick 均值=6.39ms P95=81.65ms 最大=174.02ms >30ms=21/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:46] [climb] HOLD t=7s rise=0px anchor=(119,750) rope_above=False Δx=51.5 wy=148.4
+[10:44:47] [climb] 中止 总超时
+[10:44:47] [pathfsm] 边失败 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2)：爬升失败（累计 3 次）→ 重规划
+[10:44:47] [pathfsm] 规划 #1→#87：19 步 JUMP_CLIMB_ROPE_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:44:48] [climb] 开始 → 目标绳 world x=-316 绳顶 y=1
+[10:44:48] [climb] WALK t=0s 残差=-3 wx=-320 目标=-322
+[10:44:48] [climb] 横移到位 残差=-3 → ALIGN
+[10:44:48] [climb] 视野绳 x=280 与目标绳预期差 +4px 不符（实差 +161）→ 忽略视觉绳，只信世界坐标
+[10:44:48] [climb] 精对齐完成 世界残差=+4 屏幕差=None → JUMP
+[10:44:48] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[10:44:48] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-68.3 wy=164.4
+[10:44:49] [vision] 均值/P95 bars=0.3/0.4ms  probe=10.2/9.3ms  platform=7.8/10.4ms  loop=7.8/21.3ms  capture=3.6/5.1ms  anchor=3.9/16.7ms  tracker=7.5/18.8ms  fast=117 slow=191 慢路径占比=62%  锚点源=nametag_fast:67,nametag:6,hat:2 小地图=scrolled
+[10:44:49] [climb] HOLD t=1s rise=8px anchor=(119,750) rope_above=False Δx=-79.1 wy=156.4
+[10:44:50] [climb] HOLD t=2s rise=8px anchor=(119,750) rope_above=False Δx=-71.9 wy=156.4
+[10:44:50] [climb] 抓到空（2s 仅上升 8px）→ 松手后退重抓 #1
+[10:44:52] [climb] 横移到位 残差=-10 → ALIGN
+[10:44:52] [climb] 精对齐完成 世界残差=-3 屏幕差=None → JUMP
+[10:44:52] [climb] 起跳完成（y0_world=148.40062111801217）→ HOLD
+[10:44:52] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=49.6 wy=148.4
+[10:44:53] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=65.0 wy=148.4
+[10:44:54] [control] tick 均值=5.95ms P95=80.43ms 最大=174.82ms >30ms=18/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:44:54] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.3/8.9ms  platform=7.6/10.8ms  loop=8.0/21.4ms  capture=3.6/4.8ms  anchor=3.4/13.2ms  tracker=14.0/21.4ms  fast=124 slow=210 慢路径占比=63%  锚点源=nametag_fast:69,nametag:5,hat:1 小地图=scrolled
+[10:44:54] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=53.3 wy=148.4
+[10:44:54] [climb] 抓到空（2s 仅上升 0px）→ 松手后退重抓 #2
+[10:44:55] [climb] 横移到位 残差=-7 → ALIGN
+[10:44:55] [climb] 精对齐完成 世界残差=-0 屏幕差=None → JUMP
+[10:44:56] [climb] 起跳完成（y0_world=156.391304347826）→ HOLD
+[10:44:56] [climb] HOLD t=0s rise=0px anchor=(119,750) rope_above=False Δx=-37.1 wy=156.4
+[10:44:57] [climb] HOLD t=1s rise=0px anchor=(119,750) rope_above=False Δx=-56.6 wy=164.4
+[10:44:58] [climb] HOLD t=2s rise=0px anchor=(119,750) rope_above=False Δx=-46.5 wy=164.4
+[10:44:59] [climb] HOLD t=3s rise=0px anchor=(119,750) rope_above=False Δx=-44.2 wy=164.4
+[10:44:59] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.5/9.9ms  platform=8.0/11.0ms  loop=8.1/22.6ms  capture=3.6/4.9ms  anchor=4.0/17.4ms  tracker=12.4/19.6ms  fast=133 slow=226 慢路径占比=63%  锚点源=nametag_fast:67,nametag:7,hat:1 小地图=scrolled
+[10:45:00] [climb] HOLD t=4s rise=0px anchor=(119,750) rope_above=False Δx=-44.5 wy=164.4
+[10:45:01] [climb] HOLD t=5s rise=0px anchor=(119,750) rope_above=False Δx=-44.8 wy=164.4
+[10:45:02] [climb] HOLD t=6s rise=0px anchor=(119,750) rope_above=False Δx=-44.8 wy=164.4
+[10:45:03] [control] tick 均值=6.94ms P95=84.55ms 最大=178.66ms >30ms=22/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:03] [climb] HOLD t=7s rise=0px anchor=(119,750) rope_above=False Δx=-44.8 wy=164.4
+[10:45:04] [climb] 中止 总超时
+[10:45:04] [pathfsm] 边失败 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2)：爬升失败（累计 4 次）→ 重规划
+[10:45:04] [pathfsm] 边 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2) 连续失败 4 次 → 拉黑，改走其它路线
+[10:45:04] [pathfsm] 规划 #1→#87：18 步 JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:45:05] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.4/9.3ms  platform=8.2/11.6ms  loop=9.0/24.3ms  capture=4.0/5.3ms  anchor=3.8/15.4ms  tracker=17.9/21.1ms  fast=133 slow=252 慢路径占比=65%  锚点源=nametag_fast:67,nametag:7,hat:1 小地图=scrolled
+[10:45:10] [vision] 均值/P95 bars=0.3/0.5ms  probe=6.2/7.9ms  platform=6.8/9.0ms  loop=6.9/18.4ms  capture=3.5/4.9ms  anchor=2.4/3.8ms  tracker=7.9/18.5ms  fast=150 slow=260 慢路径占比=63%  锚点源=nametag_fast:75 小地图=scrolled
+[10:45:11] [control] tick 均值=1.79ms P95=1.44ms 最大=99.71ms >30ms=3/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:15] [vision] 均值/P95 bars=0.3/0.4ms  probe=3.1/5.5ms  platform=3.6/6.0ms  loop=5.9/11.6ms  capture=3.5/4.7ms  anchor=2.7/3.6ms  tracker=5.0/15.2ms  fast=172 slow=263 慢路径占比=60%  锚点源=nametag_fast:73,nametag:2 小地图=scrolled
+[10:45:16] [pathfsm] 边失败 (1, 2, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[10:45:16] [pathfsm] 规划 #1→#87：19 步 JUMP_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:45:16] [pathfsm] WALK 偏离原平台 #1 -> #2（持续 0.20s，x=1142 目标=332，连续第 1 次）→ 立即重规划
+[10:45:16] [pathfsm] 规划 #2→#87：17 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:45:18] [control] tick 均值=1.29ms P95=1.26ms 最大=79.42ms >30ms=2/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:20] [vision] 均值/P95 bars=0.3/0.5ms  probe=3.5/5.4ms  platform=4.0/5.3ms  loop=7.0/16.0ms  capture=4.1/5.0ms  anchor=4.7/16.1ms  tracker=3.2/4.0ms  fast=197 slow=263 慢路径占比=57%  锚点源=nametag_fast:61,nametag:12,hat:2 小地图=scrolled
+[10:45:21] [pathfsm] WALK 偏离原平台 #2 -> #1（持续 0.20s，x=1295 目标=1226，连续第 2 次）→ 立即重规划
+[10:45:21] [pathfsm] 规划 #1→#87：19 步 JUMP_UP | JUMP_RIGHT | DOWN_JUMP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP
+[10:45:22] [pathfsm] WALK 偏离原平台 #1 -> #2（持续 0.20s，x=1130 目标=332，连续第 3 次）→ 立即重规划
+[10:45:22] [pathfsm] 规划 #2→#87：17 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_UP | JUMP_UP

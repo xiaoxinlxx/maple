@@ -36,7 +36,16 @@
 4. **自验**：改完必须验证——跑一次相关脚本、至少一次静态检查、或给出可复现的核对步骤。
 5. **同步四件套**：一项重要工作完成后，**同一轮内**更新 `PROJECT.md`、`STATUS.md`、`DECISIONS.md`、`HANDOFF.md`。
 6. **只在规则变化时**改 `AGENTS.md`；普通任务不要动它。
-7. 收尾给出一行"下一步建议"，只给一条，不要罗列菜单。
+7. **每次收尾必须同步 GitHub**：跑 `python tools/sync_github.py -m "说明"`（或双击 `同步到GitHub.cmd`）。
+   本机 `git push` 被网络阻断，同步走 REST Git Data API；脚本默认**增量**（只传改动文件），
+   token 存在 `.secrets/github_token`（已 gitignore）。未同步的收尾不算完成。
+   **固定仓库：`https://github.com/xiaoxinlxx/maple`（分支 `main`）**，不得推往其他仓库；
+   仓库被清空或首次上传时用 `--full`（脚本检测到远端空树会自动转全量）。
+8. 收尾给出一行"下一步建议"，只给一条，不要罗列菜单。
+9. **真机测试一律带预览窗**：跑 `run_grind.py` / `test_path_fsm.py` / `test_down_jump.py` 时默认加
+   `--preview`（旁观小窗，已设 `WS_EX_NOACTIVATE` 不抢焦点），便于所有者实时观察。
+10. **运行日志进版本库**：`logs/*.log` 与 `logs/*.jsonl` 纳入仓库（`logs/*.mp4`、`logs/*.png` 仍排除），
+    每次同步随代码一起上传。
 
 ### 2.1 重要工作的判定（满足任一即需同步四件套）
 
@@ -109,4 +118,5 @@
 - [ ] `STATUS.md` 的"已完成/进行中/下一步"与事实一致
 - [ ] 新增决定已进 `DECISIONS.md`（含原因与影响）
 - [ ] `HANDOFF.md` 的"接手第一步"仍然有效
+- [ ] 已跑 `tools/sync_github.py` 同步到 GitHub（或说明为何未同步）
 - [ ] 所有不确定项都写了"待确认"

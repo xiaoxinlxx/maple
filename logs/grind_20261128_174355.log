@@ -1,0 +1,40 @@
+[17:43:55] [按键] 攻击=w 跳跃=alt
+[17:43:55] [窗口] hwnd=2753922 客户区=1366x768
+[17:43:57] 小地图标题: ['迷宫', '森林迷宫IV']
+[17:43:57] [地图] 105040304
+[17:43:57] [拓扑] 平台=13 梯绳=5
+[17:43:57] [检测] best.onnx classes={'0': '风独眼兽', '1': '黑石头人'} provider=CPUExecutionProvider
+[17:43:57] [输入] driver=interception mode=interception dry_run=False
+[17:43:57] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[17:43:57] [state] WAIT 快照过期/无黄点
+[17:43:57] [state] PATROL dir=right
+[17:43:57] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[17:43:57] [state] ATTACK 黑石头人 dx=14
+[17:44:00] [potion] HP 57% -> 按 1
+[17:44:11] [potion] HP 53% -> 按 1
+[17:44:12] [state] APPROACH dx=-10
+[17:44:12] [state] ATTACK 黑石头人 dx=26
+[17:44:17] [potion] HP 50% -> 按 1
+[17:44:22] [state] APPROACH dx=-108
+[17:44:23] [state] ATTACK 风独眼兽 dx=-80
+[17:44:23] [state] APPROACH dx=-250
+[17:44:23] [state] ATTACK 风独眼兽 dx=-212
+[17:44:23] [potion] HP 60% -> 按 1
+[17:44:35] [state] APPROACH dx=428
+[17:44:36] [state] ATTACK 风独眼兽 dx=-119
+[17:44:37] [potion] HP 56% -> 按 1
+[17:44:38] [state] APPROACH dx=448
+[17:44:39] [state] ATTACK 风独眼兽 dx=134
+[17:44:42] [轨迹] 黄点 nx 采样 90 次  min=0.2097 max=0.5764 跨度=0.3667
+[17:44:42]    t= 0.5s nx=0.3387 目标=11 状态=ATTACK
+[17:44:42]    t= 6.0s nx=0.2634 目标=11 状态=ATTACK
+[17:44:42]    t=11.5s nx=0.3172 目标=12 状态=ATTACK
+[17:44:42]    t=17.0s nx=0.2204 目标=9 状态=ATTACK
+[17:44:42]    t=22.5s nx=0.3690 目标=9 状态=ATTACK
+[17:44:42]    t=28.0s nx=0.3602 目标=9 状态=ATTACK
+[17:44:42]    t=33.5s nx=0.3602 目标=3 状态=ATTACK
+[17:44:42]    t=39.0s nx=0.4118 目标=4 状态=APPROACH
+[17:44:42]    t=44.5s nx=0.5764 目标=6 状态=ATTACK
+[17:44:42] [结束] 视觉帧=304 定位失败=0 动作=137 最后状态=ATTACK
+[17:44:42] [结束] 位置=(0,0) 平台=None 目标=6 推理=35.0ms
+[17:44:42] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261128_174355.log

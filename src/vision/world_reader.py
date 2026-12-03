@@ -95,6 +95,25 @@ class WorldReader:
             if self.scroll_hits % 10 == 1:
                 self.log(f"[world] 滚动视口匹配命中 world=({world[0]:.0f},{world[1]:.0f}) score={rs.score:.2f}")
             return world
+        # 匹配失败 → 夹取兜底（角色贴边时的低置信用法）
+        try:
+            rc_ = self.loc.world_from_dot_clamped(box, dot, confidence=0.35)
+        except Exception:
+            rc_ = None
+        if rc_ is not None:
+            world = (float(rc_.world_x), float(rc_.world_y))
+            if (self._last_world is not None and time.time() - self._last_ts < 1.2
+                    and (abs(world[0] - self._last_world[0]) > 600.0
+                         or abs(world[1] - self._last_world[1]) > 600.0)):
+                world = None          # 突变过大 → 不采信
+            if world is not None:
+                self._last_world = world
+                self._last_dot = (float(dot[0]), float(dot[1]))
+                self._last_ts = time.time()
+                self.clamped_hits = getattr(self, "clamped_hits", 0) + 1
+                if self.clamped_hits % 10 == 1:
+                    self.log(f"[world] 贴边夹取兜底 world=({world[0]:.0f},{world[1]:.0f})（低置信）")
+                return world
         # 匹配失败 → 死推算
         est = self._dead_reckon(dot)
         if est is not None:

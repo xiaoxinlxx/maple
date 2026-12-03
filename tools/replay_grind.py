@@ -16,6 +16,7 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 
 import cv2
 
@@ -26,7 +27,7 @@ from src.vision.wz_map_reader import WzMapReader
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 
 
 class FrameFeeder:
@@ -73,7 +74,7 @@ def main():
     grind = dict(cfg.get("grind") or {})
     grind["screen_center_x"] = 683
 
-    reader = WzMapReader(os.path.join(CLIENT, "Data", "Map"), iv_hex="4D23C72B",
+    reader = WzMapReader(first_map_root(), iv_hex="4D23C72B",
                          parser_root=os.path.join(ROOT, "wz_python_tool"))
     graph = PlatformGraphBuilder.build_from_map_dict(
         reader.load_map(args.map), merge_short_platforms=True,
@@ -82,15 +83,29 @@ def main():
     model = (cfg.get("monster_models") or {}).get(str(args.map), "")
     model = os.path.join(ROOT, model) if model and not os.path.isabs(model) else model
     det = YoloDetector(model, imgsz=640, conf=float(cfg.get("monster_confidence", 0.35)),
-                       exclusion_regions=cfg.get("recognition_exclusion_regions")) if model else None
+                       exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                       player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                       player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                       regions_base_size=cfg.get("recognition_exclusion_base_size")) if model else None
     if det is None:
         raise SystemExit("没有该地图的模型")
 
     states = Counter()
     feeder = FrameFeeder(args.video, fps=15.0)
-    vision = VisionWorker(None, MinimapLocator(graph), det, MinimapTracker(),
+    _loc = MinimapLocator(graph, map_id=int(args.map))
+    _loc.x_offset = float(cfg.get("minimap_x_offset", 0.0) or 0.0)
+    _loc.configure_from_config(cfg, map_id=int(args.map))      # C-187
+    vision = VisionWorker(None, _loc, det, MinimapTracker(),
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
-                          capture_fps=30, frame_source=feeder, log=lambda m: None)
+                          capture_fps=30, frame_source=feeder, log=lambda m: None,
+                          hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0),
+                          player_mode=str(cfg.get("player_detector_mode", "fusion")),
+                          player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                          player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                          exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                          regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                          nametag_masked=bool(cfg.get("player_nametag_masked", True)),
+                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
 
     class RecordingControl(ControlWorker):
         def _set_state(self, state, why=""):

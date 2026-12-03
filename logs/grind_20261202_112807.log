@@ -1,0 +1,54 @@
+[2026-12-02 11:28:07] ===== 启动 tools/run_grind.py --seconds 10 --preview =====
+[11:28:07] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[11:28:07] [按键] 攻击=w 跳跃=space
+[11:28:07] [窗口] hwnd=11666988 客户区=1366x768
+[11:28:09] 小地图标题: ['金银岛', '射手训练场1']
+[11:28:09] [地图] 104040000
+[11:28:09] [地图数据] 来源=WZ img 104040000.img
+[11:28:09] [拓扑] 平台=23 梯绳=8
+[11:28:09] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[11:28:09] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[11:28:09] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[11:28:09] [输入] driver=interception mode=interception dry_run=False
+[11:28:09] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[11:28:09] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[11:28:09] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[11:28:09] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[11:28:09] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[11:28:09] [debug] 可视化线程启动 preview=True video=None
+[11:28:09] [state] WAIT 快照过期 79756.83s(>0.75)
+[11:28:09] [locate] 小地图形态=full_thumb inner=144x114 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[11:28:09] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[11:28:09] [bounds] 当帧无边界 → #1 投影 2238px 超屏 → 裁到 [0,1366]（world_x=227 anchor_x=702）
+[11:28:10] [debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[11:28:10] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[11:28:10] [state] POSITION 走向 454（当前 702）
+[11:28:10] [state] ATTACK 蓝蜗牛 dx=230
+[11:28:10] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(227,159) locate_ok=True）
+[11:28:11] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-13,2224]）
+[11:28:13] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-13,2224]）
+[11:28:15] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-13,2224]）
+[11:28:16] [state] APPROACH dx=357
+[11:28:16] [state] ATTACK 蓝蜗牛 dx=170
+[11:28:16] [state] APPROACH dx=340
+[11:28:16] [state] ATTACK 蓝蜗牛 dx=154
+[11:28:16] [state] APPROACH dx=304
+[11:28:17] [state] ATTACK 蓝蜗牛 dx=265
+[11:28:17] [control] tick 均值=2.37ms P95=1.51ms 最大=414.57ms >30ms=1/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=38
+[11:28:17] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-42,2195]）
+[11:28:18] [vision] 均值/P95 capture=3.8/5.3ms  tracker=3.0/3.3ms  bars=0.3/0.7ms  anchor=2.6/3.5ms  loop=21.3/64.2ms  yolo=40.9/45.5ms  platform=10.2/14.5ms  probe=10.0/13.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75 小地图=full_thumb
+[11:28:19] [debug] 可视化线程结束 frames=100 dropped=0
+[11:28:19] [control] tick 均值=0.94ms P95=1.29ms 最大=1.49ms >30ms=0/82  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=120
+[11:28:19] [轨迹] 黄点 nx 采样 199 次  min=0.3233 max=0.3494 跨度=0.0261
+[11:28:19]    t= 0.1s nx=0.3233 目标=0 状态=WAIT
+[11:28:19]    t= 1.3s nx=0.3233 目标=8 状态=ATTACK
+[11:28:19]    t= 2.5s nx=0.3233 目标=6 状态=ATTACK
+[11:28:19]    t= 3.7s nx=0.3233 目标=7 状态=ATTACK
+[11:28:19]    t= 4.9s nx=0.3233 目标=5 状态=ATTACK
+[11:28:19]    t= 6.1s nx=0.3233 目标=7 状态=ATTACK
+[11:28:19]    t= 7.3s nx=0.3424 目标=6 状态=ATTACK
+[11:28:19]    t= 8.5s nx=0.3494 目标=6 状态=ATTACK
+[11:28:19]    t= 9.7s nx=0.3494 目标=5 状态=ATTACK
+[11:28:19] [结束] 视觉帧=345 定位失败=0 动作=19 最后状态=ATTACK
+[11:28:19] [结束] 位置=(288,160) 平台=1 目标=5 推理=40.6ms
+[11:28:19] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261202_112807.log

@@ -6,12 +6,15 @@
 """
 import json
 import os
+
 import sys
 
 import cv2
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from src.vision.offline_maps import first_client_root, first_map_root  # noqa: E402
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "wz_python_tool"))
 
@@ -20,7 +23,7 @@ from src.vision.tracker import MinimapTracker
 from src.vision.wz_map_reader import WzMapReader
 from src.vision.minimap_locator import MinimapLocator
 
-CLIENT = r"C:\Users\56993\Desktop\LXX\BeiDou-Client"
+CLIENT = first_client_root()  # C-194：不再写死客户端路径
 SAMPLE_JSON = os.path.join(ROOT, "assets", "minimap_calibration", "102000000.json")
 
 

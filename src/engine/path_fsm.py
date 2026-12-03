@@ -1,0 +1,1096 @@
+"""path_fsm.py - 非阻塞跨层路径状态机（P0：彻底消灭 PathExecutor 里的阻塞 sleep）
+
+设计目标（对齐 ARCHITECTURE.md §3）：
+  - **任何 tick 都不 sleep**：所有等待都用"时间戳 + 目标时间"表达；
+  - 走位/跳跃/爬绳都是子状态，爬绳直接复用非阻塞的 `ClimbSession`；
+  - 由 `ControlWorker` 以 30~60Hz 统一驱动，与打怪主循环同一个节拍。
+
+状态机：
+    IDLE
+      → PLAN        （用 graph.find_path 规划下一条边）
+      → WALK        （走向边的触发点/起跳点，差量按键 + 时间戳）
+      → CLIMB       （委托 ClimbSession，逐 tick 推进）
+      → JUMP        （时间戳序列：方向 → 跳 → 空中保持 → 松手）
+      → VERIFY      （核对平台 id / 地图是否切换）
+      → 下一条边 / DONE / FAIL（重规划）
+
+对外接口：
+    fsm = PathFSM(graph, climber, world_fn, log=..., run_log=..., map_probe=...)
+    fsm.start(target_pid)
+    while ...:
+        fsm.tick(now)        # 永不阻塞
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Tuple
+
+from src.engine.climb_fsm import ClimbCfg, ClimbSession
+from src.engine.jump_model import PHYS, reach_test
+
+
+@dataclass
+class PathStats:
+    ticks: int = 0
+    max_tick_ms: float = 0.0
+    edges_done: int = 0
+    replans: int = 0
+    failures: Dict[str, int] = field(default_factory=dict)
+    # C-198：走"带当前 X 的位置寻路"成功规划的跳数
+    position_plans: int = 0
+    # C-198：WALK 平台偏离（掉台/误登箱子）→ 秒级重规划的次数
+    walk_deviations: int = 0
+    # C-198：WALK 停滞分级脱困触发次数（第一次只松键短停，第二次才小跳）
+    stall_recoveries: int = 0
+    # C-198：JUMP/VERIFY 在错误平台上稳定站稳 → 提前判失败（不等 1.2s）
+    early_fails: int = 0
+    # C-198：落点与 `PlatformEdge.landing_x` 偏差超限的次数（仅诊断）
+    landing_devs: int = 0
+    started_at: float = 0.0
+    finished_at: float = 0.0
+
+
+class PathFSM:
+    # 走位
+    WALK_TOL = 8.0
+    WALK_STEP_MAX = 0.30          # 单次方向键最长按住
+    WALK_STEP_MIN = 0.05
+    WALK_STALL_SEC = 1.1          # 走位停滞判定
+    WALK_TIMEOUT = 12.0           # 单段走位超时
+    # ---- C-198：WALK 平台偏离 / 分级脱困 ----
+    WALK_OFF_SEC = 0.18           # 当前平台连续偏离这么久（≈7 帧）→ 立刻重规划
+    WALK_RECOVER_PAUSE = 0.12     # 停滞第 1 级：松键短停，让角色重新贴回平台
+    WALK_RECOVER_BACK = 0.12      # 第 1 级后半段：反向轻退一小步重对齐
+    WALK_RECOVER_JUMP = 0.18      # 连续停滞第 2 次才允许"方向 + 小跳"脱困
+    WALK_DROP_PAST_PX = 14.0      # WALK_*_DROP：目标点越过边缘这么多，走出边缘自然下落
+    MAX_WALK_DEVIATIONS = 5       # 连续偏离这么多次仍起不了步 → 才记边失败（防无限重规划）
+    # 跳跃
+    JUMP_SETTLE = 0.16            # 起跳前停稳
+    # ---- DOWN_JUMP 专用（参考 motion_controller.down_jump: down≈109ms / jump≈124ms）----
+    DJ_DOWN_PRE = 0.115           # down 预压（确保进入趴下姿态）
+    DJ_JUMP_HOLD = 0.105          # 跳键按住
+    DJ_RELEASE_GAP = 0.015        # 松 jump 后多久松 down
+    DJ_CONFIRM_WIN = 0.30         # 下落确认窗口（基础值）
+    DJ_CONFIRM_MAX = 1.20         # 确认窗口上限：仍在下降时可以逐帧延长到这个上限
+    DJ_CONFIRM_EXT = 0.12         # 每次发现"还在下降"就延长这么久
+    DJ_FALL_DY = 30.0             # 世界 Y 增大超过此值视为已穿台（浅落差也适用）
+    DJ_PART_DROP = 0.45           # 位移达到本条边落差的这个比例也算"在下落"
+    DJ_MAX_RETRY = 2              # 漏跳补试次数
+    DJ_RETRY_GAP = 0.08           # 补试前的全松缓冲
+    DJ_LONG_DROP_PX = 150.0       # 起止平台高差 ≥ 此值视为"长落差"，down 不再多留
+    DJ_FALL_EPS = 2.0             # 世界 Y 增大超过此值即视为"已开始下穿" → 立刻松 down
+    # ---- VERIFY：落点低于目标平台时快速判失败（不等满 1.2s）----
+    VERIFY_BELOW_DY = 40.0        # 当前平台比目标平台低这么多 = 明显穿过目标层
+    VERIFY_BELOW_SEC = 0.25       # 且持续这么久（防下落途中的瞬态误判）
+    # ---- C-198：普通跳跃/爬升后的"落错平台"快速失败 ----
+    VERIFY_WRONG_SEC = 0.28       # 落在错误平台且世界 Y 已站稳这么久 → 直接重规划
+    Y_STABLE_PX = 2.0             # 世界 Y 抖动小于此值视为"站稳"（小地图量化 1px 级）
+    Y_STABLE_WIN = 0.40           # 稳定性采样窗口
+    # ---- C-198：落点核对（只记录，不判失败）----
+    LANDING_X_TOL = 22.0          # 实际 wx 超出 landing_x_range 这么多 → 记偏差日志
+    JUMP_HOLD = 0.085             # 跳键按住
+    JUMP_AIR = 0.18               # 空中保持方向
+    JUMP_VERIFY = 0.55            # 落地观察
+    JUMP_EARLY_MIN = 0.12         # 进"落地观察"后至少看这么久再允许提前进 VERIFY
+    # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
+    LAYER_SWITCH_PENALTY = 0.25   # 任何跳跃动作的基础切层代价
+    BACKTRACK_PENALTY = 0.60      # 逆着目标方向切层的额外代价
+    NARROW_LANDING_PX = 70.0      # 落点平台窄于此值（箱子/矮台）视为"高精度中转"
+    NARROW_LANDING_PENALTY = 0.006  # 每窄 1px 的额外代价（上限 0.40s）
+    # 其它
+    EDGE_TIMEOUT = 32.0
+    MAP_PROBE_INTERVAL = 2.5          # 地图探测限频（OCR 很慢，不能每 tick 调）
+    MAX_FAILS_PER_EDGE = 4
+
+    def __init__(self, graph, climber, world_fn: Callable, log: Callable[[str], None] = print,
+                 run_log=None, map_probe: Optional[Callable] = None,
+                 blocked_edges: Optional[set] = None,
+                 allow_portal: bool = False):
+        self.graph = graph
+        self.rc = climber
+        # C-200：本状态机只执行物理动作（走 / 跳 / 爬绳），没有"走到传送点再按上"
+        # 的实现（那是 CombatFSM.walk_through_portal 的活）。旧代码让 A* 默认
+        # `allow_portal=True`，于是 101000000 这类有多组同图传送门的地图会规划出
+        # 「#10 --PORTAL--> #81」这种一步窜 3121px 的"最短路"，真机跑到传送点后
+        # VERIFY 永远等不到平台变化，1.2s 后记失败再规划，又选中同一条边 → 死循环。
+        # 默认关掉；真要跑传送由上层换用 CombatFSM。
+        self.allow_portal = bool(allow_portal)
+        self.world_fn = world_fn
+        self.log = log
+        self.rl = run_log
+        self.map_probe = map_probe
+        self.rc.world_fn = world_fn
+        self.rc.graph = graph
+
+        self.state = "IDLE"
+        self.t_state = 0.0
+        self.done = False
+        self.ok = False
+        self.target_pid: Optional[int] = None
+        self.path: List = []
+        self.edge = None
+        self.climb: Optional[ClimbSession] = None
+        self.stats = PathStats()
+        self._blocked = set(blocked_edges or ())     # {(from,to,action)} 或 ladder id
+        self._fails: Dict[Tuple, int] = {}
+
+        # 走位内部字段
+        self._walk_target = 0.0
+        self._walk_dir: Optional[str] = None
+        self._walk_until = 0.0
+        self._walk_hold_until = 0.0
+        self._walk_last_x: Optional[float] = None
+        self._walk_progress_at = 0.0
+        # C-198：WALK 平台偏离 / 分级脱困
+        self._walk_off_pid: Optional[int] = None       # 偏离时观测到的平台
+        self._walk_off_since: Optional[float] = None   # 偏离起始时刻
+        self._walk_dev_streak = 0                      # 连续"偏离→重规划"次数（成功一条边清零）
+        self._walk_mode = "drive"                      # drive / pause / back
+        self._walk_stalls = 0                          # 本段走位的连续停滞次数
+        self._walk_best_d: Optional[float] = None      # 本段走位见过的最小 |Δx|
+        self._recover_until = 0.0
+        # 跳跃内部字段
+        self._jump_stage = 0
+        self._jump_at = 0.0
+        self._jump_aim: Optional[str] = None
+        self._dj_stage = 0
+        self._dj_at = 0.0
+        self._dj_y0: Optional[float] = None
+        self._dj_confirm_until = 0.0
+        self._dj_retry = 0
+        self._dj_dh: Optional[float] = None      # 本条边的高差（to.y - from.y，正=向下）
+        self._dj_last_y: Optional[float] = None  # 上一帧世界 Y（判断"还在下降"）
+        self._dj_win_start = 0.0                 # 确认窗起点（延长上限按它算）
+        self._dj_gap = self.DJ_RELEASE_GAP       # 本次下跳"松 jump → 松 down"的间隔
+        self._dj_down_at = 0.0                   # down 按下的时刻（0=未按）
+        self._verify_below_since: Optional[float] = None   # 落点低于目标的起始时刻
+        # C-198：Y 稳定性采样（(t, y) 队列），JUMP→VERIFY 之间连续复用，
+        # 这样"落错平台"不需要在 VERIFY 里重新攒够 0.28s。
+        self._y_hist: List[Tuple[float, float]] = []
+        self._map_id0 = None
+        self._world_cache = None
+        self._world_at = 0.0
+        self._map_now = None
+        self._stop_probe = False
+
+    # ---------------- 工具 ----------------
+    def _goto(self, state: str, now: float):
+        self.state = state
+        self.t_state = now
+        if state == "VERIFY":
+            self._verify_below_since = None
+        else:
+            # Y 稳定性只在 "空中 → 落地核对" 这一段内复用；一旦离开
+            # JUMP/VERIFY（重新规划、走位、爬绳）就必须清空，否则旧的
+            # 站立样本会让下一次核对瞬间判"已站稳"。
+            self._y_hist.clear()
+
+    WORLD_TTL = 0.05          # 同一次 tick 内复用；50ms ≈ 20Hz 采样
+
+    def _world(self):
+        now = time.perf_counter()
+        if self._world_cache is not None and now - self._world_at < self.WORLD_TTL:
+            return self._world_cache
+        try:
+            w = self.world_fn()
+        except Exception:
+            w = None
+        self._world_cache = w
+        self._world_at = now
+        return w
+
+    def _pid(self, world=None, prefer_pid: Optional[int] = None):
+        """当前平台 id。
+
+        `prefer_pid` 走 `platform_resolve` 的滞回（残差 25px 内沿用上一平台），
+        用于 WALK 阶段的"平走粘性锁"：小地图 Y 轴量化抖动时不要把角色
+        判到头顶的箱子/矮台上。
+        """
+        w = world if world is not None else self._world()
+        if w is None:
+            return None
+        try:
+            if prefer_pid is not None:
+                try:
+                    return self.rc.platform_of(w, prefer_pid=int(prefer_pid))
+                except TypeError:
+                    # 老实现/测试桩只接受 world 一个参数
+                    return self.rc.platform_of(w)
+            return self.rc.platform_of(w)
+        except Exception:
+            return None
+
+    def _track_y(self, now: float, y: Optional[float]):
+        """记录世界 Y，供"是否已站稳"判定；窗口外自动淘汰。"""
+        if y is None:
+            return
+        self._y_hist.append((now, float(y)))
+        cutoff = now - self.Y_STABLE_WIN
+        while len(self._y_hist) > 2 and self._y_hist[0][0] < cutoff:
+            self._y_hist.pop(0)
+
+    def _y_stable(self, now: float, need_sec: float) -> bool:
+        """最近 `need_sec` 秒内世界 Y 抖动 ≤ Y_STABLE_PX（= 不再垂直运动）。"""
+        if len(self._y_hist) < 3:
+            return False
+        if now - self._y_hist[0][0] < need_sec:
+            return False
+        ys = [y for _, y in self._y_hist]
+        return (max(ys) - min(ys)) <= self.Y_STABLE_PX
+
+    def _edge_key(self, edge) -> Tuple:
+        return (getattr(edge, "from_id", None), getattr(edge, "to_id", None),
+                str(getattr(edge, "action", "")), getattr(edge, "ladder_id", None))
+
+    def edge_penalty(self, edge) -> float:
+        """不可行 / 已拉黑的边重罚；多次失败的边逐步加罚（就近改道）。"""
+        key = self._edge_key(edge)
+        if key in self._blocked:
+            return 5000.0
+        if getattr(edge, "ladder_id", None) in self._blocked:
+            return 5000.0
+        pen = 0.0
+        if not self._feasible(edge):
+            pen += 1000.0
+        pen += 120.0 * self._fails.get(key, 0)
+        pen += self._layer_switch_penalty(edge)
+        return pen
+
+    def _layer_switch_penalty(self, edge) -> float:
+        """C-198：跳跃动作的"切层惩罚"（秒），叠加在 `edge.cost` 上。
+
+        图上有一批"跳上旁边的箱子/矮台再跳回来"的短连接：A* 只按动作时长
+        比价时它们是"捷径"，真机执行却要精确落点、还容易跳错层。给跳跃
+        一个**适度**基础代价（0.25s，远小于任何真实绕路），再对两类情况
+        额外加罚：
+
+          1. 逆着目标方向切层（目标明显在下方却往上跳 / 反之）——
+             这就是"路过箱子跳上去再下来"的典型形态；
+          2. 落点平台过窄（< 70px）且不是本条路径的终点 —— 高精度中转。
+
+        与 `find_path_from_position` 联动时，水平直走已按行走时间计费，
+        因此"多跳一次"能被"多走一步"合理比下去，而真正的跨层捷径
+        （目标就在上一层 / 只能靠绳子上下）依然是最优解。
+        """
+        act = str(getattr(edge, "action", "")).upper()
+        if act == "DOWN_JUMP":
+            pass                                  # 下跳也是切层动作，要计基础代价
+        elif not act.startswith("JUMP") or act.startswith("JUMP_CLIMB"):
+            return 0.0
+        pen = float(self.LAYER_SWITCH_PENALTY)
+        nodes = getattr(self.graph, "nodes", None) or {}
+        src = nodes.get(getattr(edge, "from_id", None))
+        dst = nodes.get(getattr(edge, "to_id", None))
+        if src is None or dst is None:
+            return pen
+        try:
+            dy = float(dst.y) - float(src.y)          # 正 = 向下切层
+        except Exception:
+            return pen
+        goal = nodes.get(self.target_pid) if self.target_pid is not None else None
+        if goal is not None:
+            try:
+                goal_dy = float(goal.y) - float(src.y)
+            except Exception:
+                goal_dy = 0.0
+            if dy < -8.0 and goal_dy > 60.0:
+                pen += self.BACKTRACK_PENALTY + min(1.20, -dy / 125.0)
+            elif dy > 8.0 and goal_dy < -60.0:
+                pen += self.BACKTRACK_PENALTY + min(1.20, dy / 125.0)
+        if self.target_pid is not None and getattr(dst, "id", None) != int(self.target_pid):
+            try:
+                width = float(dst.x_max) - float(dst.x_min)
+            except Exception:
+                width = None
+            if width is not None and width < self.NARROW_LANDING_PX:
+                pen += min(0.40, (self.NARROW_LANDING_PX - width) * self.NARROW_LANDING_PENALTY)
+        return pen
+
+    def _feasible(self, edge) -> bool:
+        act = str(getattr(edge, "action", ""))
+        if act.startswith("JUMP_CLIMB") or act == "DOWN_JUMP":
+            return True
+        try:
+            src = self.graph.nodes.get(edge.from_id)
+            dst = self.graph.nodes.get(edge.to_id)
+            if src is None or dst is None:
+                return True
+            tx = getattr(edge, "takeoff_x", None)
+            tx = edge.trigger_x if tx is None else tx
+            if tx is None:
+                return True
+            if act == "JUMP_UP":
+                return reach_test(float(tx), src.y, 0.0, dst.y, (dst.x_min, dst.x_max))[0]
+            if act in ("JUMP_LEFT", "JUMP_RIGHT"):
+                vx = -PHYS.walk_speed if act == "JUMP_LEFT" else PHYS.walk_speed
+                return reach_test(float(tx), src.y, vx, dst.y, (dst.x_min, dst.x_max))[0]
+            return True
+        except Exception:
+            return True
+
+    # ---------------- 生命周期 ----------------
+    def start(self, target_pid: int):
+        now = time.perf_counter()
+        self.target_pid = int(target_pid)
+        self.done = self.ok = False
+        self.path = []
+        self.edge = None
+        self.climb = None
+        self.stats = PathStats(started_at=now)
+        self._walk_dev_streak = 0
+        self._goto("PLAN", now)
+        self._map_probe_at = 0.0
+        self._map_now = None
+        self._map_id0 = None
+        self._stop_probe = False
+        if self.map_probe is not None:
+            import threading
+            try:
+                self._map_id0 = self.map_probe()
+                self._map_now = self._map_id0
+            except Exception:
+                self._map_id0 = None
+            def _probe_loop():
+                while not self._stop_probe:
+                    try:
+                        self._map_now = self.map_probe()
+                    except Exception:
+                        pass
+                    time.sleep(3.0)
+            th = threading.Thread(target=_probe_loop, daemon=True, name="map-probe")
+            th.start()
+        self.log(f"[pathfsm] 启动 → 目标平台 #{target_pid}")
+
+    def abort(self, why: str = ""):
+        self._release_all()
+        self.done = True
+        self.ok = False
+        self.state = "FAIL"
+        self.log(f"[pathfsm] 中止 {why}")
+
+    def _release_all(self):
+        # 必须包含 down 与 jump_key：否则 DOWN_JUMP 失败/中止时 down 会粘住（角色一直趴在地上）
+        keys = ["left", "right", "up", "down",
+                getattr(self.rc, "jump_key", "space"), "space", "alt"]
+        for k in dict.fromkeys(keys):
+            try:
+                self.rc.drv.key_up(k)
+            except Exception:
+                pass
+        self._walk_dir = None
+        self._jump_aim = None
+        self._walk_mode = "drive"
+        self._walk_stalls = 0
+        self._walk_off_since = None
+        self._walk_off_pid = None
+
+    # ---------------- 主 tick ----------------
+    def tick(self, now: Optional[float] = None):
+        now = now or time.perf_counter()
+        t0 = time.perf_counter()
+        try:
+            self._tick_inner(now)
+        finally:
+            cost = (time.perf_counter() - t0) * 1000.0
+            self.stats.ticks += 1
+            if cost > self.stats.max_tick_ms:
+                self.stats.max_tick_ms = cost
+        return self.state
+
+    def _tick_inner(self, now: float):
+        st = self.state
+        if st in ("IDLE", "DONE", "FAIL"):
+            return
+        # 地图切换（走到传送入口）→ 视为到达（**限频**：detect_map_id 是 OCR，1.5s/次）
+        if self.map_probe is not None and st != "PLAN":
+            mid = self._map_now
+            if mid is not None and self._map_id0 is not None and mid != self._map_id0:
+                self.log("[pathfsm] 地图已切换（传送入口）→ 完成")
+                self._finish(True)
+                return
+        if st == "PLAN":
+            self._tick_plan(now)
+        elif st == "WALK":
+            self._tick_walk(now)
+        elif st == "CLIMB":
+            self._tick_climb(now)
+        elif st == "JUMP":
+            self._tick_jump(now)
+        elif st == "VERIFY":
+            self._tick_verify(now)
+
+    def _finish(self, ok: bool):
+        self._stop_probe = True
+        self._release_all()
+        if self.climb is not None:
+            try:
+                self.climb.abort("path finish")
+            except Exception:
+                pass
+            self.climb = None
+        self.ok = bool(ok)
+        self.done = True
+        self.state = "DONE" if ok else "FAIL"
+        self.stats.finished_at = time.perf_counter()
+        self.log(f"[pathfsm] 结束 ok={ok} 步数={self.stats.edges_done} 重规划={self.stats.replans} "
+                 f"偏离={self.stats.walk_deviations} 脱困={self.stats.stall_recoveries} "
+                 f"快速失败={self.stats.early_fails} 落点偏差={self.stats.landing_devs} "
+                 f"tick 最大={self.stats.max_tick_ms:.2f}ms")
+        if self.rl:
+            self.rl.log("pathfsm_done", ok=ok, edges=self.stats.edges_done,
+                        replans=self.stats.replans, max_tick_ms=round(self.stats.max_tick_ms, 2),
+                        position_plans=self.stats.position_plans,
+                        walk_deviations=self.stats.walk_deviations,
+                        stall_recoveries=self.stats.stall_recoveries,
+                        early_fails=self.stats.early_fails,
+                        landing_devs=self.stats.landing_devs)
+
+    # ---------------- PLAN ----------------
+    def _tick_plan(self, now: float):
+        wp = self._world()
+        cur = self._pid(wp)
+        if cur is None:
+            if now - self.t_state > 6.0:
+                self.abort("规划阶段拿不到世界坐标")
+            return
+        if cur == self.target_pid:
+            self.log(f"[pathfsm] 已在目标平台 #{self.target_pid}")
+            self._finish(True)
+            return
+        path = self._plan_path(cur, wp)
+        if not path:
+            self.log(f"[pathfsm] #{cur} → #{self.target_pid} 无可行路径")
+            self._finish(False)
+            return
+        self.path = list(path)
+        self.stats.replans += 1
+        self.log(f"[pathfsm] 规划 #{cur}→#{self.target_pid}：{len(path)} 步 "
+                 + " | ".join(str(e.action) for e in path))
+        self._next_edge(now)
+
+    def _plan_path(self, cur: int, wp) -> List:
+        """C-198：带当前横坐标的寻路。
+
+        同一长平台的不同落点不是同一状态：`find_path` 会把"从平台左端走到
+        右端"当成零成本，于是经常选出一条"先跳上箱子、再跳回来"的反直觉
+        路线。`find_path_from_position` 会把起跳前的行走、落点到下一跳的
+        行走都按速度折算成时间，配合 `edge_penalty` 的切层惩罚才真正闭环。
+        """
+        cur_x: Optional[float] = None
+        if wp is not None:
+            try:
+                cur_x = float(wp[0])
+            except Exception:
+                cur_x = None
+        planner = getattr(self.graph, "find_path_from_position", None)
+        if cur_x is not None and callable(planner):
+            try:
+                route = planner(cur, cur_x, self.target_pid,
+                                edge_penalty_fn=self.edge_penalty,
+                                allow_portal=self.allow_portal) or []
+                if route:
+                    self.stats.position_plans += 1
+                    return route
+                # 位置寻路无解不代表无路：它按 (平台, x) 建状态空间，理论上是
+                # 超集，但防御性回退一次，避免图实现的边界 bug 让整条链路失败。
+                self.log("[pathfsm] 位置寻路无解 → 回退 find_path 复核")
+            except TypeError:
+                # 测试桩/旧图实现没有 allow_portal 形参
+                try:
+                    route = planner(cur, cur_x, self.target_pid,
+                                    edge_penalty_fn=self.edge_penalty) or []
+                    if route:
+                        self.stats.position_plans += 1
+                        return route
+                except Exception as exc:
+                    self.log(f"[pathfsm] find_path_from_position 不可用（{exc}）→ 回退 find_path")
+            except Exception as exc:      # 图实现不支持位置寻路 → 退回旧接口
+                self.log(f"[pathfsm] find_path_from_position 不可用（{exc}）→ 回退 find_path")
+        try:
+            return self.graph.find_path(cur, self.target_pid,
+                                        edge_penalty_fn=self.edge_penalty,
+                                        allow_portal=self.allow_portal) or []
+        except TypeError:
+            return self.graph.find_path(cur, self.target_pid,
+                                        edge_penalty_fn=self.edge_penalty) or []
+
+    def _next_edge(self, now: float):
+        if not self.path:
+            self._finish(True)
+            return
+        self.edge = self.path[0]
+        act = str(getattr(self.edge, "action", ""))
+        self._goto("WALK", now)
+        self._walk_last_x = None
+        self._walk_progress_at = now
+        self._walk_mode = "drive"
+        self._walk_stalls = 0
+        self._walk_best_d = None
+        self._walk_off_pid = None
+        self._walk_off_since = None
+        if act.startswith("JUMP_CLIMB"):
+            tx = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
+        else:
+            tx = getattr(self.edge, "takeoff_x", None)
+            tx = float(getattr(self.edge, "trigger_x", tx) if tx is None else tx)
+        if act in ("WALK_LEFT_DROP", "WALK_RIGHT_DROP"):
+            # 走出边缘自然下落：目标点要越过边缘，否则角色会停在边缘原地起跳
+            step = self.WALK_DROP_PAST_PX if act == "WALK_RIGHT_DROP" else -self.WALK_DROP_PAST_PX
+            tx += step
+        self._walk_target = tx
+
+    # ---------------- WALK ----------------
+    def _tick_walk(self, now: float):
+        wp = self._world()
+        if wp is None:
+            if now - self.t_state > self.WALK_TIMEOUT:
+                self._fail_edge(now, "走位期间无坐标")
+            return
+        edge = self.edge
+        act = str(getattr(edge, "action", ""))
+        from_id = getattr(edge, "from_id", None)
+        walk_drop = act in ("WALK_LEFT_DROP", "WALK_RIGHT_DROP")
+        # 平走粘性锁：未主动按跳跃键时，平台判定优先沿用本条边的出发平台。
+        # `resolve_platform` 只在残差 25px 内沿用（≈小地图量化抖动），真掉层
+        # （本图最小层距 64px）依然会立刻切到新平台。
+        pid = self._pid(wp, prefer_pid=from_id) if from_id is not None else self._pid(wp)
+        d = self._walk_target - wp[0]
+        # WALK_*_DROP：走过边缘后平台必然变化，落点由 VERIFY 核对
+        if walk_drop and pid is not None and int(pid) == int(getattr(edge, "to_id", -1)):
+            self._release_walk_key()
+            self.log(f"[pathfsm] 走出边缘已落到 #{pid} → VERIFY")
+            self._goto("VERIFY", now)
+            return
+        # 到位 → 交给下一阶段
+        if abs(d) <= self.WALK_TOL:
+            self._release_walk_key()
+            self._walk_mode = "drive"
+            if walk_drop:
+                # 已经走过边缘：下落是否到位由 VERIFY 核对（不再原地起跳）
+                self.log(f"[pathfsm] 走出边缘（x={wp[0]:.0f}）→ VERIFY 核对落点")
+                self._goto("VERIFY", now)
+                return
+            if act.startswith("JUMP_CLIMB"):
+                self._start_climb(now)
+            else:
+                self._dj_stage = 0
+                self._dj_retry = 0
+                self._goto("JUMP", now)
+                self._jump_stage = 0
+            return
+        # ---- C-198：平台偏离秒级 Replan（掉台 / 误登箱子 / 跳错层后继续走）----
+        # 只重规划、**不记边失败**：这是"走到一半被外力或误判带离"，不是这条边
+        # 本身不可执行，计入 `_fails` 会把一条好边无辜拉黑。
+        if not walk_drop and self._walk_off_hit(now, pid, from_id):
+            self._release_walk_key()
+            self._walk_mode = "drive"
+            self.stats.walk_deviations += 1
+            off_sec = now - (self._walk_off_since or now)
+            self._walk_off_since = None
+            self._walk_off_pid = None
+            self._walk_dev_streak += 1
+            self.log(f"[pathfsm] WALK 偏离原平台 #{from_id} -> #{pid}（持续 {off_sec:.2f}s，"
+                     f"x={wp[0]:.0f} 目标={self._walk_target:.0f}，连续第 "
+                     f"{self._walk_dev_streak} 次）→ 立即重规划")
+            if self.rl:
+                self.rl.log("pathfsm_walk_off", expect=int(from_id), actual=int(pid),
+                            x=round(float(wp[0]), 1), target=round(float(self._walk_target), 1),
+                            sec=round(off_sec, 3), edge=str(self._edge_key(edge)))
+            if self._walk_dev_streak >= self.MAX_WALK_DEVIATIONS:
+                # 换了几次起点还是站不住：这不是"被带离"，而是这条边/这个平台
+                # 判定本身不可用 → 交给失败计数把它拉黑，否则会无限重规划。
+                self.log(f"[pathfsm] 连续 {self._walk_dev_streak} 次平台偏离仍起不了步 → 记边失败")
+                self._walk_dev_streak = 0
+                self._fail_edge(now, f"连续偏离 #{from_id}（实际 #{pid}）")
+                return
+            self._goto("PLAN", now)
+            return
+        # ---- C-198：分级脱困（先松键短停 / 反向轻退，连续停滞才小跳）----
+        if self._walk_mode == "pause":
+            if now < self._recover_until:
+                return
+            back = "left" if d > 0 else "right"
+            self.rc.drv.key_down(back)
+            self._walk_dir = back
+            self._recover_until = now + self.WALK_RECOVER_BACK
+            self._walk_mode = "back"
+            return
+        if self._walk_mode == "back":
+            if now < self._recover_until:
+                return
+            self._release_walk_key()
+            if self._walk_stalls >= 2:
+                key = "right" if d > 0 else "left"
+                self.rc.drv.key_down(key)
+                self.rc.drv.key_down(self.rc.jump_key)
+                self.rc.drv.key_up(self.rc.jump_key)
+                self._walk_dir = key
+                self._hold_until = now + self.WALK_RECOVER_JUMP
+                self.log(f"[pathfsm] 连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} "
+                         f"目标={self._walk_target:.0f}）→ 方向+小跳脱困")
+            self._walk_mode = "drive"
+            self._walk_last_x = wp[0]
+            self._walk_progress_at = now
+            return
+        # 停滞判定：只有**实打实地接近目标**才算进展（"反向轻退"不算），
+        # 否则脱困第二步永远等不到——轻退本身就会让 x 变化 > 3px。
+        ad = abs(d)
+        if self._walk_best_d is None:
+            self._walk_best_d = ad
+        elif ad < self._walk_best_d - 4.0:
+            # 真有 >4px 的接近才算进展（小地图量化抖动是 ±1~2px）
+            self._walk_best_d = ad
+            self._walk_stalls = 0
+        if self._walk_last_x is None or abs(wp[0] - self._walk_last_x) > 3.0:
+            self._walk_last_x = wp[0]
+            self._walk_progress_at = now
+        elif now - self._walk_progress_at > self.WALK_STALL_SEC:
+            self._walk_stalls += 1
+            self.stats.stall_recoveries += 1
+            self._release_walk_key()
+            self._walk_mode = "pause"
+            self._recover_until = now + self.WALK_RECOVER_PAUSE
+            self._walk_progress_at = now
+            tail = "，随后小跳" if self._walk_stalls >= 2 else "（不盲跳）"
+            self.log(f"[pathfsm] 走位停滞第 {self._walk_stalls} 次（x={wp[0]:.0f} "
+                     f"目标={self._walk_target:.0f}）→ 松键短停重对齐{tail}")
+            return
+        if now - self.t_state > self.WALK_TIMEOUT:
+            self._fail_edge(now, "走位超时")
+            return
+        # 差量按键：一次按住一段，靠时间戳收尾（绝不 sleep）
+        if self._walk_dir is not None and now < getattr(self, "_hold_until", 0):
+            return
+        if self._walk_dir is not None:
+            self.rc.drv.key_up(self._walk_dir)
+            self._walk_dir = None
+        key = "right" if d > 0 else "left"
+        hold = max(self.WALK_STEP_MIN, min(self.WALK_STEP_MAX, abs(d) / 140.0))
+        self.rc.drv.key_down(key)
+        self._walk_dir = key
+        self._hold_until = now + hold
+
+    def _walk_off_hit(self, now: float, pid, from_id) -> bool:
+        """当前平台是否已连续 `WALK_OFF_SEC` 偏离本条边的出发平台。"""
+        if from_id is None or pid is None or int(pid) == int(from_id):
+            self._walk_off_pid = None
+            self._walk_off_since = None
+            return False
+        if self._walk_off_pid != int(pid) or self._walk_off_since is None:
+            # 第一次观察到偏离：只开始计时，单帧毛刺不会触发重规划
+            self._walk_off_pid = int(pid)
+            self._walk_off_since = now
+            return False
+        return (now - self._walk_off_since) >= self.WALK_OFF_SEC
+
+    def _release_walk_key(self):
+        if self._walk_dir is not None:
+            self.rc.drv.key_up(self._walk_dir)
+            self._walk_dir = None
+
+    # ---------------- CLIMB ----------------
+    def _start_climb(self, now: float):
+        rope_x = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
+        gap = None
+        top_y = None
+        bottom_y = None
+        try:
+            src = self.graph.nodes.get(self.edge.from_id)
+            rope = self.graph.ladder_ropes.get(self.edge.ladder_id) if self.edge.ladder_id else None
+            if src is not None and rope is not None:
+                y1 = getattr(rope, "y1", None)
+                y2 = getattr(rope, "y2", None)
+                if y1 is not None and y2 is not None:
+                    # 世界 y 越小越高：绳顶 = min，绳底 = max
+                    top_y = float(min(y1, y2))
+                    bottom_y = float(max(y1, y2))
+                bottom = max(getattr(rope, "y1", src.y), getattr(rope, "y2", src.y))
+                # C-202：必须用**绳所在 x 处的真实表面**，不能用平台平均 y。
+                # #1 是横跨全图的斜坡大平台（y 224~294，平均 297），绳 2 在
+                # x=-316 处表面 y=228.6 —— 用平均值算出 gap=102px，把
+                # ClimbSession 推到"跳跃抓"；真实落差只有 33.6px，本该
+                # "站立抓"（按住 ↑ 不跳）。这是 101000000 底层反复抓空的直接原因。
+                try:
+                    src_y = float(src.surface_y_at(rope_x))
+                except Exception:
+                    src_y = float(src.y)
+                gap = float(src_y - bottom)
+        except Exception:
+            gap = None
+        self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log)
+        # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
+        self.climb.sensor = getattr(self.rc, "sensor", None)
+        # C-201：把绳顶/绳底世界坐标交给 ClimbSession —— "到顶"必须靠这个判，
+        # 不能靠"视觉上绳子消失"（角色贴图边时目标绳根本不在屏幕里）。
+        self.climb.start(rope_x, gap_px=gap, top_y=top_y, bottom_y=bottom_y)
+        self._goto("CLIMB", now)
+
+    def _tick_climb(self, now: float):
+        if self.climb is None:
+            self._fail_edge(now, "爬升会话丢失")
+            return
+        self.climb.tick(now)
+        if not self.climb.done:
+            if now - self.t_state > self.EDGE_TIMEOUT:
+                self.climb.abort("路径层超时")
+            return
+        ok = self.climb.ok
+        self.climb = None
+        if ok:
+            # 爬升途中的 Y 采样不代表"站在平台上"，核对阶段重新开始
+            self._y_hist.clear()
+            self._goto("VERIFY", now)
+        else:
+            self._fail_edge(now, "爬升失败")
+
+    # ---------------- JUMP ----------------
+    def _tick_jump(self, now: float):
+        """非阻塞跳跃时序。`DOWN_JUMP` 单独一套（参考 motion_controller.down_jump）。"""
+        act = str(getattr(self.edge, "action", ""))
+        if act == "DOWN_JUMP":
+            self._tick_down_jump(now)
+            return
+        aim = None
+        # JUMP_LEFT / JUMP_RIGHT / JUMP_*_DROP 都要在空中持续按方向，否则
+        # 原地起跳会直接落回起跳台（"跑跳"变"原地跳"）。
+        if act.startswith("JUMP_LEFT"):
+            aim = "left"
+        elif act.startswith("JUMP_RIGHT"):
+            aim = "right"
+        stage = self._jump_stage
+        if stage == 0:                       # 停稳
+            self._jump_at = now + self.JUMP_SETTLE
+            self._jump_stage = 1
+            return
+        if stage == 1:
+            if now < self._jump_at:
+                return
+            if aim:
+                self.rc.drv.key_down(aim)
+                self._jump_aim = aim
+            self._jump_at = now + 0.06
+            self._jump_stage = 2
+            return
+        if stage == 2:
+            if now < self._jump_at:
+                return
+            self.rc.drv.key_down(self.rc.jump_key)
+            self._jump_at = now + self.JUMP_HOLD
+            self._jump_stage = 3
+            return
+        if stage == 3:
+            if now < self._jump_at:
+                return
+            self.rc.drv.key_up(self.rc.jump_key)
+            self._jump_at = now + self.JUMP_AIR
+            self._jump_stage = 4
+            return
+        if stage == 4:
+            if now < self._jump_at:
+                return
+            if self._jump_aim:
+                self.rc.drv.key_up(self._jump_aim)
+                self._jump_aim = None
+            self._jump_at = now + self.JUMP_VERIFY
+            self._jump_stage = 5
+            self._jump_land_at = now
+            self._y_hist.clear()
+            return
+        # stage == 5：落地观察。C-198：不再死等满 JUMP_VERIFY（0.55s）——
+        #   · 已经落到目标平台 → 立刻进 VERIFY 记完成；
+        #   · 落到某个实体平台且世界 Y 已站稳（不再垂直运动）→ 提前进 VERIFY，
+        #     由 VERIFY 判断落点是否正确（错平台由 0.28s 快速失败接管）。
+        wp = self._world()
+        pid = self._pid(wp) if wp is not None else None
+        if wp is not None:
+            self._track_y(now, wp[1])
+        want = getattr(self.edge, "to_id", None)
+        landed = pid is not None and want is not None and int(pid) == int(want)
+        waited = now - getattr(self, "_jump_land_at", now)
+        if landed and (self._y_stable(now, self.JUMP_EARLY_MIN) or waited >= 0.32):
+            self.log(f"[pathfsm] 已落到目标平台 #{pid}（{waited:.2f}s）→ 提前 VERIFY")
+            self._goto("VERIFY", now)
+            return
+        if (pid is not None and waited >= self.JUMP_EARLY_MIN
+                and self._y_stable(now, self.JUMP_EARLY_MIN + 0.04)):
+            self.log(f"[pathfsm] 已落到实体平台 #{pid} 且 Y 站稳（{waited:.2f}s）→ 提前 VERIFY")
+            self._goto("VERIFY", now)
+            return
+        if now >= self._jump_at:
+            self._goto("VERIFY", now)
+
+    # ---- DOWN_JUMP：down 预压 → jump → 松 jump → 少量后松 down → 下落确认 ----
+    def _tick_down_jump(self, now: float):
+        stage = self._dj_stage
+        if stage == 0:                                   # 停稳
+            self._release_all()
+            wp = self._world()
+            self._dj_y0 = None if wp is None else float(wp[1])
+            self._dj_at = now + self.JUMP_SETTLE
+            self._dj_stage = 1
+            self._dj_down_at = 0.0
+            # 高差（正=向下）：落差越大，down 越要早松，否则下落途中会继续穿下一层
+            self._dj_dh = self._edge_drop_px()
+            self._dj_last_y = None
+            self._dj_win_start = 0.0
+            if self._dj_dh is not None and self._dj_dh >= self.DJ_LONG_DROP_PX:
+                self._dj_gap = 0.0
+            else:
+                self._dj_gap = self.DJ_RELEASE_GAP
+            self.log(f"[pathfsm] DOWN_JUMP 起手（y0={self._dj_y0} 落差="
+                     f"{'?' if self._dj_dh is None else int(self._dj_dh)}px "
+                     f"松down间隔={int(self._dj_gap*1000)}ms）")
+            return
+        if stage == 1:                                   # 按 down 预压
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_down("down")
+            self._dj_down_at = now
+            self._dj_at = now + self.DJ_DOWN_PRE
+            self._dj_stage = 2
+            return
+        if stage == 2:                                   # 按跳
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_down(self.rc.jump_key)
+            self._dj_at = now + self.DJ_JUMP_HOLD
+            self._dj_stage = 3
+            return
+        if stage == 3:                                   # 松跳（down 再留一点）
+            if now < self._dj_at:
+                return
+            self.rc.drv.key_up(self.rc.jump_key)
+            self._dj_at = now + self._dj_gap
+            self._dj_stage = 4
+            return
+        if stage == 4:                                   # 松 down（一旦开始下穿就立刻松）
+            y_now = self._dj_world_y()
+            if (self._dj_down_at and y_now is not None and self._dj_y0 is not None
+                    and (y_now - self._dj_y0) > self.DJ_FALL_EPS):
+                self.log(f"[pathfsm] DOWN_JUMP 已开始下穿（y {self._dj_y0:.0f}→{y_now:.0f}）"
+                         f"→ 立刻松 down")
+                self._release_down()
+                self._dj_confirm_until = now + self._dj_window()
+                self._dj_win_start = now
+                self._dj_last_y = y_now
+                self._dj_stage = 5
+                return
+            if now < self._dj_at:
+                return
+            self._release_down()
+            self._dj_confirm_until = now + self._dj_window()
+            self._dj_win_start = now
+            self._dj_last_y = y_now
+            self._dj_stage = 5
+            return
+        if stage == 5:                                   # 下落确认
+            wp = self._world()
+            y = None if wp is None else float(wp[1])
+            dh = self._dj_dh
+            moved = None
+            if y is not None and self._dj_y0 is not None:
+                moved = y - self._dj_y0
+                # 判"在落"的口径（C-169）：浅落差 65px 时 30px 固定阈值要等 0.5s 以上，
+                # 旧实现 0.30s 就报"未下落"并补跳 —— 补跳起手时人其实已经落到目标平台，
+                # 再下跳当然不动，于是一次**成功**的下跳被记成"连续 2 次未下落"
+                # （真机 18:59:42 边 (3,1)：y 112→128 判未落，1s 后实测 178 已落 #1）。
+                need = self.DJ_FALL_DY
+                if dh is not None:
+                    need = max(self.DJ_FALL_DY * 0.6, dh * self.DJ_PART_DROP)
+                landed = (dh is not None and moved >= dh - 25.0)
+                if moved > self.DJ_FALL_DY or moved >= need or landed:
+                    self.log(f"[pathfsm] DOWN_JUMP 已穿台 y {self._dj_y0:.0f}→{y:.0f}"
+                             f"（+{moved:.0f}px，落差 {('?' if dh is None else int(dh))}px）"
+                             f"→ VERIFY")
+                    self._goto("VERIFY", now)
+                    return
+                # 还在垂直运动（先上后下也算）→ 延长观察窗，别急着重发按键。
+                # 真机 17:48 的 #2→#1：y0=112，0.1s 后 y=96（跳起上升 16px），
+                # 旧实现在这里就判"未下落"并补跳，而下一帧实测 y=178（已经落在 #1）。
+                _ly = getattr(self, "_dj_last_y", None)
+                _moving = _ly is not None and abs(y - _ly) > 1.5
+                _above = moved < -self.DJ_FALL_EPS          # 比起跳点还高 = 人在空中
+                if ((_moving or _above)
+                        and now + self.DJ_CONFIRM_EXT
+                        <= (self._dj_win_start or 0.0) + self.DJ_CONFIRM_MAX):
+                    self._dj_confirm_until = max(self._dj_confirm_until,
+                                                 now + self.DJ_CONFIRM_EXT)
+                self._dj_last_y = y
+            if now >= self._dj_confirm_until:
+                # 已经有实质位移 → 不是"没触发"，只是掉得慢，交给 VERIFY 判落点，
+                # 绝不能补跳（此时人已经在半空/落在目标上）
+                if moved is not None and moved > self.DJ_FALL_EPS:
+                    self.log(f"[pathfsm] DOWN_JUMP 确认窗到期但已下移 {moved:.0f}px → 交 VERIFY")
+                    self._goto("VERIFY", now)
+                    return
+                if getattr(self, "_dj_retry", 0) < self.DJ_MAX_RETRY:
+                    self._dj_retry = getattr(self, "_dj_retry", 0) + 1
+                    self._release_all()
+                    self._dj_down_at = 0.0
+                    self.log(f"[pathfsm] DOWN_JUMP 未下落（y0={self._dj_y0} y={y}）"
+                             f"→ 补跳第 {self._dj_retry} 次（全松 {int(self.DJ_RETRY_GAP*1000)}ms 后重发）")
+                    self._dj_at = now + self.DJ_RETRY_GAP
+                    self._dj_stage = 6
+                    return
+                # 补试耗尽 → 直接判失败重规划（不再进 VERIFY 空等 1.2s，
+                # 也不能让 VERIFY 在"没掉下去"的情况下把这条边记成完成）
+                self.log(f"[pathfsm] DOWN_JUMP 连续 {self.DJ_MAX_RETRY} 次未下落 → 判失败")
+                self._fail_edge(now, "DOWN_JUMP 连续未下落")
+                return
+            return
+        if stage == 6:                                   # 补跳缓冲结束 → 重跑整套时序
+            if now < self._dj_at:
+                return
+            self._dj_stage = 0
+            self._tick_down_jump(now)
+
+    # ---- DOWN_JUMP 辅助 ----
+    def _release_down(self):
+        try:
+            self.rc.drv.key_up("down")
+        except Exception:
+            pass
+        self._dj_down_at = 0.0
+
+    def _dj_world_y(self) -> Optional[float]:
+        wp = self._world()
+        return None if wp is None else float(wp[1])
+
+    def _dj_window(self) -> float:
+        """下落确认窗：落差越大给越久（65px → 0.30+0.15=0.45s；320px → 0.60s）。
+
+        以前固定 0.30s：浅落差 65px 时角色大约需要 0.5s 才落到目标平台，
+        0.30s 就报"未下落"→ 补跳时人已经落好 → 被判"连续 2 次未下落"（C-169）。
+        """
+        dh = self._dj_dh or 0.0
+        return self.DJ_CONFIRM_WIN + min(0.30, max(0.0, dh) / 430.0)
+
+    def _edge_drop_px(self) -> Optional[float]:
+        """本条边的高差（to.y - from.y，正=向下；负=向上）。取不到节点返回 None。"""
+        try:
+            src = self.graph.nodes.get(getattr(self.edge, "from_id", None))
+            dst = self.graph.nodes.get(getattr(self.edge, "to_id", None))
+            if src is None or dst is None:
+                return None
+            return float(dst.y) - float(src.y)
+        except Exception:
+            return None
+
+    # ---------------- VERIFY ----------------
+    def _tick_verify(self, now: float):
+        wp = self._world()
+        pid = self._pid(wp)
+        want = int(getattr(self.edge, "to_id", -1))
+        if pid == want:
+            # C-198：落点核对（只记录偏差，不判失败，供后续调参）
+            self._check_landing_x(wp, want)
+            self.stats.edges_done += 1
+            self._walk_dev_streak = 0
+            self.path.pop(0)
+            self.log(f"[pathfsm] 边完成 {getattr(self.edge,'from_id',None)}→{want} "
+                     f"({getattr(self.edge,'action','')})")
+            self._next_edge(now)
+            return
+        # ---- 快速判失败：下跳明显穿过了目标层（落到更低的平台），不必等满 1.2s ----
+        # 只在 DOWN_JUMP 上启用：上跳/平跳的"人在空中或落回起跳台"都属于正常过程，
+        # 用 y 高低判断会误杀。（y 越大越低）
+        if (str(getattr(self.edge, "action", "")) == "DOWN_JUMP"
+                and pid is not None and pid != want):
+            cur_node = self.graph.nodes.get(int(pid)) if getattr(self, "graph", None) else None
+            want_node = self.graph.nodes.get(want) if getattr(self, "graph", None) else None
+            if (cur_node is not None and want_node is not None
+                    and float(cur_node.y) > float(want_node.y) + self.VERIFY_BELOW_DY):
+                if self._verify_below_since is None:
+                    self._verify_below_since = now
+                elif now - self._verify_below_since >= self.VERIFY_BELOW_SEC:
+                    self._fail_edge(
+                        now, f"穿过目标层（期望 #{want} y={int(want_node.y)}，"
+                             f"实际 #{pid} y={int(cur_node.y)}）")
+                    return
+            else:
+                self._verify_below_since = None
+        # ---- C-198：稳定停在错误的平台上 → 立刻重规划，不再空等 1.2s ----
+        # 判据：pid 已知且不是目标，且世界 Y 在 VERIFY_WRONG_SEC 内不再垂直运动。
+        # Y 采样从 JUMP 阶段就开始了（`_y_hist` 跨状态复用），所以"跳失败原地
+        # 落回起跳台"或"落到隔壁箱子"通常能在 0.3s 内被发现。
+        if (pid is not None and wp is not None
+                and str(getattr(self.edge, "action", "")) != "PORTAL"):
+            # PORTAL 走的是传送（本状态机不支持），保留旧的 1.2s 等待语义
+            self._track_y(now, wp[1])
+            if self._y_stable(now, self.VERIFY_WRONG_SEC):
+                self.stats.early_fails += 1
+                self._fail_edge(now, f"落点不符（期望 #{want}，实际 #{pid}，"
+                                     f"Y 已站稳 {now - (self._y_hist[0][0] if self._y_hist else now):.2f}s）")
+                return
+        else:
+            self._y_hist.clear()
+        # 还没落到目标：给一点落地时间，再判失败
+        if now - self.t_state > 1.2:
+            self._fail_edge(now, f"落点不符（期望 #{want}，实际 #{pid}）")
+
+    def _check_landing_x(self, wp, want: int):
+        """落点核对：实际 wx 是否落在 `landing_x_range` / `landing_x` 附近。
+
+        只写日志/事件，不改判定 —— 这份偏差正是后续调 `landing_x` 与
+        起跳点（takeoff_x）的依据。
+        """
+        edge = self.edge
+        if edge is None or wp is None:
+            return
+        try:
+            wx = float(wp[0])
+        except Exception:
+            return
+        rng = getattr(edge, "landing_x_range", None)
+        lx = getattr(edge, "landing_x", None)
+        lo = hi = None
+        if rng:
+            try:
+                lo, hi = sorted((float(rng[0]), float(rng[1])))
+            except Exception:
+                lo = hi = None
+        if lo is None and lx is not None:
+            try:
+                c = float(lx)
+                lo, hi = c - self.LANDING_X_TOL, c + self.LANDING_X_TOL
+            except Exception:
+                return
+        if lo is None:
+            return
+        if wx < lo:
+            dev = wx - lo
+        elif wx > hi:
+            dev = wx - hi
+        else:
+            dev = 0.0
+        if abs(dev) <= self.LANDING_X_TOL:
+            return
+        self.stats.landing_devs += 1
+        lx_txt = ""
+        if lx is not None:
+            try:
+                lx_txt = f"（landing_x={float(lx):.0f}）"
+            except Exception:
+                lx_txt = ""
+        exp = f"[{lo:.0f},{hi:.0f}]" + lx_txt
+        self.log(f"[pathfsm] 落点偏差 {getattr(edge,'action','')} "
+                 f"#{getattr(edge,'from_id',None)}→#{want} 预期 {exp} "
+                 f"实际 wx={wx:.0f} 偏差={dev:+.0f}px（仅诊断）")
+        if self.rl:
+            self.rl.log("pathfsm_landing_dev", action=str(getattr(edge, "action", "")),
+                        from_id=getattr(edge, "from_id", None), to_id=want,
+                        wx=round(wx, 1), lo=round(lo, 1), hi=round(hi, 1),
+                        dev=round(dev, 1), landing_x=lx_txt or None)
+
+    def _fail_edge(self, now: float, why: str):
+        key = self._edge_key(self.edge) if self.edge is not None else ("?",)
+        self._fails[key] = self._fails.get(key, 0) + 1
+        self.stats.failures[str(key)] = self._fails[key]
+        self.log(f"[pathfsm] 边失败 {key}：{why}（累计 {self._fails[key]} 次）→ 重规划")
+        if self._fails[key] >= self.MAX_FAILS_PER_EDGE:
+            self._blocked.add(key)
+            self.log(f"[pathfsm] 边 {key} 连续失败 {self._fails[key]} 次 → 拉黑，改走其它路线")
+        self._release_all()
+        self.climb = None
+        self._goto("PLAN", now)

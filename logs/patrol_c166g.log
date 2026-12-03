@@ -1,0 +1,699 @@
+[19:15:50] [按键] 攻击=w 跳跃=space
+[19:15:50] [窗口] hwnd=394798 客户区=1366x768
+[19:15:52] 小地图标题: ['金银岛', '射手训练场！']
+[19:15:52] [地图] 104040000
+[19:15:52] [拓扑] 平台=23 梯绳=8
+[19:15:52] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[19:15:52] [输入] driver=interception mode=interception dry_run=False
+[19:15:52] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[19:15:52] [巡逻] 平台固定为 #6（y=-85 x=[-129,1389] len=1518）；走不到就先 PathFSM 过去
+[19:15:52] [debug] 可视化线程启动 preview=True video=None
+[19:15:52] [state] WAIT 快照过期 188754.37s(>0.75)
+[19:15:52] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[19:15:52] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:15:52] [state] IDLE 平台边界不可信 → 原地停稳
+[19:15:52] [state] ATTACK 红蜗牛 dx=220
+[19:15:53] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[19:15:53] [state] APPROACH dx=-538
+[19:15:53] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:15:53] [state] ATTACK 蓝蜗牛 dx=-82
+[19:15:54] [state] APPROACH dx=-602
+[19:15:54] [human] 换向 right（间隙 23ms）
+[19:15:54] [state] ATTACK 猪猪 dx=-6
+[19:15:54] [state] APPROACH dx=514
+[19:15:54] [human] 换向 left（间隙 45ms）
+[19:15:55] [human] 换向 right（间隙 61ms）
+[19:15:55] [human] 长距离走动中短跳一次
+[19:15:55] [state] POSITION 走向 1105（当前 836）
+[19:15:55] [state] APPROACH dx=-760
+[19:15:55] [human] 换向 left（间隙 40ms）
+[19:15:55] [state] ATTACK 蓝蜗牛 dx=-149
+[19:15:55] [state] APPROACH dx=-570
+[19:15:56] [human] 换向 right（间隙 57ms）
+[19:15:56] [state] POSITION 走向 1256（当前 836）
+[19:15:56] [state] APPROACH dx=-473
+[19:15:56] [human] 换向 left（间隙 55ms）
+[19:15:56] [human] 换向 right（间隙 27ms）
+[19:15:56] [state] POSITION 走向 1272（当前 869）
+[19:15:56] [state] ATTACK 蘑菇仔 dx=-72
+[19:15:56] [state] POSITION 走向 1289（当前 882）
+[19:15:56] [state] APPROACH dx=180
+[19:15:57] [human] 换向 left（间隙 38ms）
+[19:15:57] [human] 换向 right（间隙 48ms）
+[19:15:57] [state] ATTACK 蓝蜗牛 dx=-132
+[19:15:58] [state] APPROACH dx=246
+[19:15:58] [human] 换向 left（间隙 31ms）
+[19:15:58] [human] 换向 right（间隙 40ms）
+[19:15:58] [human] 换向 left（间隙 44ms）
+[19:15:58] [human] 换向 right（间隙 44ms）
+[19:15:59] [state] ATTACK 蓝蜗牛 dx=-10
+[19:15:59] [state] APPROACH dx=147
+[19:16:00] [human] 换向 left（间隙 32ms）
+[19:16:00] [human] 换向 right（间隙 26ms）
+[19:16:00] [human] 换向 left（间隙 27ms）
+[19:16:01] [human] 换向 right（间隙 25ms）
+[19:16:01] [human] 换向 left（间隙 43ms）
+[19:16:01] [human] 换向 right（间隙 30ms）
+[19:16:02] [human] 换向 left（间隙 61ms）
+[19:16:02] [human] 换向 right（间隙 35ms）
+[19:16:02] [human] 换向 left（间隙 32ms）
+[19:16:02] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[19:16:02] [state] ATTACK 红蜗牛 dx=126
+[19:16:02] [state] APPROACH dx=29
+[19:16:03] [human] 换向 left（间隙 52ms）
+[19:16:04] [human] 换向 right（间隙 64ms）
+[19:16:04] [vision] 均值/P95 capture=6.3/10.8ms  tracker=4.4/5.0ms  bars=0.3/0.5ms  anchor=30.0/44.2ms  loop=33.2/88.6ms  yolo=46.8/53.3ms  platform=11.2/14.4ms  probe=12.3/14.2ms  fast=48 slow=1
+[19:16:04] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:16:04] [state] ATTACK 蓝蜗牛 dx=-210
+[19:16:05] [state] APPROACH dx=8
+[19:16:05] [human] 换向 left（间隙 42ms）
+[19:16:05] [human] 换向 right（间隙 43ms）
+[19:16:06] [human] 换向 left（间隙 52ms）
+[19:16:06] [human] 换向 right（间隙 29ms）
+[19:16:06] [human] 换向 left（间隙 49ms）
+[19:16:06] [human] 换向 right（间隙 27ms）
+[19:16:06] [human] 换向 left（间隙 29ms）
+[19:16:07] [human] 换向 right（间隙 49ms）
+[19:16:07] [human] 换向 left（间隙 44ms）
+[19:16:07] [human] 换向 right（间隙 38ms）
+[19:16:08] [human] 换向 left（间隙 38ms）
+[19:16:09] [human] 换向 right（间隙 29ms）
+[19:16:09] [human] 换向 left（间隙 33ms）
+[19:16:09] [human] 换向 right（间隙 39ms）
+[19:16:10] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:16:10] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:11] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:11] [human] 换向 right（间隙 30ms）
+[19:16:11] [state] ATTACK 蓝蜗牛 dx=-40
+[19:16:13] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[19:16:14] [vision] 均值/P95 yolo=48.2/55.2ms  bars=0.3/0.6ms  probe=11.8/14.4ms  platform=11.6/14.7ms  loop=30.4/84.8ms  capture=6.4/10.1ms  tracker=4.0/5.4ms  anchor=15.8/41.3ms  fast=95 slow=2
+[19:16:15] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[19:16:16] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[19:16:18] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:16:18] [state] APPROACH dx=26
+[19:16:18] [state] ATTACK 蓝蜗牛 dx=-118
+[19:16:18] [state] APPROACH dx=-80
+[19:16:18] [human] 换向 right（间隙 22ms）
+[19:16:19] [state] ATTACK 红蜗牛 dx=46
+[19:16:19] [state] APPROACH dx=-50
+[19:16:19] [state] ATTACK 猪猪 dx=35
+[19:16:19] [state] APPROACH dx=31
+[19:16:19] [human] 换向 left（间隙 21ms）
+[19:16:20] [human] 换向 right（间隙 52ms）
+[19:16:20] [human] 换向 left（间隙 56ms）
+[19:16:21] [human] 换向 right（间隙 38ms）
+[19:16:22] [human] 换向 left（间隙 26ms）
+[19:16:22] [human] 换向 right（间隙 39ms）
+[19:16:22] [human] 换向 left（间隙 41ms）
+[19:16:23] [human] 换向 right（间隙 63ms）
+[19:16:24] [human] 换向 left（间隙 48ms）
+[19:16:24] [human] 换向 right（间隙 33ms）
+[19:16:25] [human] 换向 left（间隙 41ms）
+[19:16:25] [vision] 均值/P95 yolo=46.1/51.3ms  bars=0.3/0.5ms  probe=11.1/12.5ms  platform=11.1/14.1ms  loop=30.9/80.4ms  capture=6.4/10.2ms  anchor=21.1/42.1ms  tracker=4.1/5.2ms  fast=141 slow=4
+[19:16:25] [human] 换向 right（间隙 25ms）
+[19:16:25] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:16:25] [state] ATTACK 蓝蜗牛 dx=-174
+[19:16:27] [state] APPROACH dx=-4
+[19:16:27] [stuck] 1.2s 内黄点只移动 0.0013，处理 #1
+[19:16:28] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:28] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:28] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=60px 画面滚动帧=0 冻结=1.5s，第 1 次）
+[19:16:28] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=0 wx=810 Δ=28px
+[19:16:28] [locate] 滚动视口匹配接管 world=(810,-132) score=0.53 margin=0.53 hint=N stable=N Δ=28px
+[19:16:28] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:16:28] [state] ATTACK 猪猪 dx=231
+[19:16:28] [state] APPROACH dx=-188
+[19:16:28] [human] 换向 right（间隙 54ms）
+[19:16:28] [human] 换向 left（间隙 21ms）
+[19:16:29] [state] ATTACK 红蜗牛 dx=132
+[19:16:29] [state] APPROACH dx=-239
+[19:16:29] [state] ATTACK 猪猪 dx=155
+[19:16:29] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=825 Δ=27px
+[19:16:29] [locate] 滚动视口匹配接管 world=(825,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=27px
+[19:16:29] [state] APPROACH dx=-18
+[19:16:29] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:16:29] [state] ATTACK 蓝蜗牛 dx=-94
+[19:16:29] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:16:30] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:16:30] [state] APPROACH dx=-66
+[19:16:30] [state] ATTACK 猪猪 dx=62
+[19:16:30] [state] APPROACH dx=-16
+[19:16:30] [state] ATTACK 蓝蜗牛 dx=12
+[19:16:30] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=808 Δ=29px
+[19:16:30] [locate] 滚动视口匹配接管 world=(808,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=29px
+[19:16:30] [state] APPROACH dx=-4
+[19:16:30] [human] 换向 right（间隙 45ms）
+[19:16:31] [human] 换向 left（间隙 56ms）
+[19:16:31] [state] ATTACK 蓝蜗牛 dx=-102
+[19:16:31] [state] APPROACH dx=28
+[19:16:31] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=811 Δ=28px
+[19:16:31] [locate] 滚动视口匹配接管 world=(811,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=28px
+[19:16:31] [human] 换向 left（间隙 21ms）
+[19:16:31] [human] 换向 right（间隙 45ms）
+[19:16:32] [human] 换向 left（间隙 49ms）
+[19:16:32] [human] 换向 right（间隙 62ms）
+[19:16:32] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=765 Δ=32px
+[19:16:32] [locate] 滚动视口匹配接管 world=(765,-132) score=0.55 margin=0.55 hint=Y stable=Y Δ=32px
+[19:16:32] [human] 换向 left（间隙 36ms）
+[19:16:33] [human] 换向 right（间隙 53ms）
+[19:16:33] [human] 换向 left（间隙 26ms）
+[19:16:33] [human] 换向 right（间隙 43ms）
+[19:16:33] [human] 换向 left（间隙 37ms）
+[19:16:33] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=736 Δ=35px
+[19:16:33] [locate] 滚动视口匹配接管 world=(736,-132) score=0.55 margin=0.55 hint=Y stable=Y Δ=35px
+[19:16:33] [human] 换向 right（间隙 28ms）
+[19:16:34] [human] 换向 left（间隙 59ms）
+[19:16:34] [human] 换向 right（间隙 38ms）
+[19:16:34] [human] 换向 left（间隙 32ms）
+[19:16:34] [human] 换向 right（间隙 34ms）
+[19:16:35] [human] 换向 left（间隙 62ms）
+[19:16:35] [human] 换向 right（间隙 41ms）
+[19:16:35] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=737 Δ=35px
+[19:16:35] [locate] 滚动视口匹配接管 world=(737,-132) score=0.55 margin=0.55 hint=Y stable=Y Δ=35px
+[19:16:35] [stuck] 1.2s 内黄点只移动 0.0008，处理 #1
+[19:16:35] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:35] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:36] [vision] 均值/P95 yolo=45.3/51.3ms  bars=0.3/0.5ms  probe=10.5/12.2ms  platform=11.0/13.5ms  loop=30.1/76.9ms  capture=6.6/11.2ms  anchor=15.2/40.8ms  tracker=9.8/13.3ms  fast=154 slow=39
+[19:16:36] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=763 Δ=33px
+[19:16:36] [locate] 滚动视口匹配接管 world=(763,-133) score=0.55 margin=0.55 hint=Y stable=Y Δ=33px
+[19:16:36] [human] 换向 left（间隙 64ms）
+[19:16:36] [human] 换向 right（间隙 53ms）
+[19:16:36] [human] 换向 left（间隙 39ms）
+[19:16:37] [human] 换向 right（间隙 45ms）
+[19:16:37] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=751 Δ=34px
+[19:16:37] [locate] 滚动视口匹配接管 world=(751,-132) score=0.55 margin=0.55 hint=Y stable=Y Δ=34px
+[19:16:37] [human] 换向 left（间隙 45ms）
+[19:16:37] [human] 换向 right（间隙 40ms）
+[19:16:37] [stuck] 1.2s 内黄点只移动 0.0013，处理 #1
+[19:16:37] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:38] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:38] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=765 Δ=32px
+[19:16:38] [locate] 滚动视口匹配接管 world=(765,-132) score=0.55 margin=0.55 hint=Y stable=Y Δ=32px
+[19:16:38] [human] 换向 left（间隙 40ms）
+[19:16:38] [human] 换向 right（间隙 25ms）
+[19:16:39] [human] 换向 left（间隙 41ms）
+[19:16:39] [human] 换向 right（间隙 66ms）
+[19:16:39] [human] 换向 left（间隙 34ms）
+[19:16:39] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=795 Δ=30px
+[19:16:39] [locate] 滚动视口匹配接管 world=(795,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=30px
+[19:16:39] [state] ATTACK 蓝蜗牛 dx=-146
+[19:16:39] [state] APPROACH dx=9
+[19:16:40] [state] ATTACK 蓝蜗牛 dx=-76
+[19:16:40] [state] APPROACH dx=21
+[19:16:40] [state] ATTACK 猪猪 dx=-105
+[19:16:40] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=839 Δ=26px
+[19:16:40] [locate] 滚动视口匹配接管 world=(839,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=26px
+[19:16:40] [state] APPROACH dx=9
+[19:16:40] [state] ATTACK 猪猪 dx=-172
+[19:16:41] [state] APPROACH dx=-46
+[19:16:41] [human] 换向 right（间隙 39ms）
+[19:16:41] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=825 Δ=27px
+[19:16:41] [locate] 滚动视口匹配接管 world=(825,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=27px
+[19:16:41] [human] 换向 left（间隙 23ms）
+[19:16:41] [human] 换向 right（间隙 38ms）
+[19:16:42] [human] 换向 left（间隙 41ms）
+[19:16:42] [human] 换向 right（间隙 41ms）
+[19:16:42] [human] 换向 left（间隙 40ms）
+[19:16:42] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=839 Δ=26px
+[19:16:42] [locate] 滚动视口匹配接管 world=(839,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=26px
+[19:16:43] [human] 换向 right（间隙 35ms）
+[19:16:43] [human] 换向 left（间隙 37ms）
+[19:16:43] [human] 换向 right（间隙 36ms）
+[19:16:43] [human] 换向 left（间隙 50ms）
+[19:16:43] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=839 Δ=26px
+[19:16:43] [locate] 滚动视口匹配接管 world=(839,-147) score=0.53 margin=0.53 hint=Y stable=Y Δ=26px
+[19:16:44] [human] 换向 right（间隙 44ms）
+[19:16:44] [human] 换向 left（间隙 40ms）
+[19:16:44] [human] 换向 right（间隙 41ms）
+[19:16:44] [human] 换向 left（间隙 68ms）
+[19:16:45] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=854 Δ=25px
+[19:16:45] [locate] 滚动视口匹配接管 world=(854,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=25px
+[19:16:45] [human] 换向 right（间隙 45ms）
+[19:16:45] [state] ATTACK 蓝蜗牛 dx=-44
+[19:16:45] [state] APPROACH dx=21
+[19:16:46] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=839 Δ=26px
+[19:16:46] [locate] 滚动视口匹配接管 world=(839,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=26px
+[19:16:46] [state] ATTACK 蓝蜗牛 dx=-80
+[19:16:46] [vision] 均值/P95 yolo=44.6/49.7ms  bars=0.3/0.5ms  probe=11.1/13.1ms  platform=10.9/13.4ms  loop=28.3/74.9ms  capture=6.6/10.4ms  anchor=7.7/36.7ms  tracker=12.0/13.2ms  fast=154 slow=85
+[19:16:46] [state] APPROACH dx=11
+[19:16:46] [state] ATTACK 蓝蜗牛 dx=-116
+[19:16:46] [state] APPROACH dx=4
+[19:16:46] [human] 换向 left（间隙 40ms）
+[19:16:46] [state] ATTACK 蓝蜗牛 dx=-192
+[19:16:47] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=839 Δ=26px
+[19:16:47] [locate] 滚动视口匹配接管 world=(839,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=26px
+[19:16:47] [state] APPROACH dx=9
+[19:16:47] [stuck] 1.2s 内黄点只移动 0.0008，处理 #1
+[19:16:47] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:48] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:48] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=842 Δ=26px
+[19:16:48] [locate] 滚动视口匹配接管 world=(842,-133) score=0.52 margin=0.52 hint=Y stable=Y Δ=26px
+[19:16:48] [human] 换向 left（间隙 41ms）
+[19:16:48] [human] 换向 right（间隙 45ms）
+[19:16:49] [human] 换向 left（间隙 31ms）
+[19:16:49] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=884 Δ=22px
+[19:16:49] [locate] 滚动视口匹配接管 world=(884,-132) score=0.51 margin=0.51 hint=Y stable=Y Δ=22px
+[19:16:49] [human] 换向 right（间隙 40ms）
+[19:16:49] [human] 换向 left（间隙 32ms）
+[19:16:49] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:16:50] [stuck] 尝试下移（脱绳/落到下层）
+[19:16:50] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=858 Δ=24px
+[19:16:50] [locate] 滚动视口匹配接管 world=(858,-132) score=0.50 margin=0.50 hint=Y stable=Y Δ=24px
+[19:16:50] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:16:50] [state] ATTACK 蓝蜗牛 dx=-130
+[19:16:50] [state] APPROACH dx=16
+[19:16:50] [state] ATTACK 蓝蜗牛 dx=-126
+[19:16:51] [state] APPROACH dx=12
+[19:16:51] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=850 Δ=25px
+[19:16:51] [locate] 滚动视口匹配接管 world=(850,-132) score=0.49 margin=0.49 hint=Y stable=Y Δ=25px
+[19:16:51] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:16:51] [state] ATTACK 猪猪 dx=238
+[19:16:52] [state] APPROACH dx=-19
+[19:16:52] [human] 换向 right（间隙 33ms）
+[19:16:52] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=888 Δ=22px
+[19:16:52] [locate] 滚动视口匹配接管 world=(888,-134) score=0.49 margin=0.49 hint=Y stable=Y Δ=22px
+[19:16:52] [human] 换向 left（间隙 24ms）
+[19:16:52] [human] 换向 right（间隙 57ms）
+[19:16:52] [human] 换向 left（间隙 61ms）
+[19:16:53] [human] 换向 right（间隙 43ms）
+[19:16:53] [human] 换向 left（间隙 39ms）
+[19:16:53] [human] 换向 right（间隙 47ms）
+[19:16:53] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=854 Δ=25px
+[19:16:53] [locate] 滚动视口匹配接管 world=(854,-132) score=0.49 margin=0.49 hint=Y stable=Y Δ=25px
+[19:16:53] [human] 换向 left（间隙 67ms）
+[19:16:53] [human] 换向 right（间隙 57ms）
+[19:16:53] [state] ATTACK 蘑菇仔 dx=118
+[19:16:53] [state] APPROACH dx=4
+[19:16:54] [human] 换向 left（间隙 29ms）
+[19:16:54] [state] ATTACK 猪猪 dx=176
+[19:16:54] [state] APPROACH dx=28
+[19:16:54] [locate] 滚动匹配试探 matched=1 score=0.48 margin=0.48 hint=1 wx=869 Δ=23px
+[19:16:54] [locate] 滚动视口匹配接管 world=(869,-132) score=0.48 margin=0.48 hint=Y stable=Y Δ=23px
+[19:16:54] [state] ATTACK 猪猪 dx=170
+[19:16:55] [state] APPROACH dx=-5
+[19:16:55] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=884 Δ=22px
+[19:16:55] [locate] 滚动视口匹配接管 world=(884,-132) score=0.50 margin=0.50 hint=Y stable=Y Δ=22px
+[19:16:55] [state] ATTACK 蓝蜗牛 dx=98
+[19:16:56] [state] APPROACH dx=-3
+[19:16:56] [human] 换向 right（间隙 40ms）
+[19:16:56] [vision] 均值/P95 yolo=44.5/49.5ms  bars=0.3/0.5ms  probe=11.2/13.7ms  platform=10.8/13.0ms  loop=28.8/73.1ms  capture=6.1/9.5ms  anchor=11.4/38.4ms  tracker=11.9/13.4ms  fast=154 slow=132
+[19:16:56] [state] ATTACK 蓝蜗牛 dx=101
+[19:16:56] [state] APPROACH dx=-2
+[19:16:56] [human] 换向 right（间隙 47ms）
+[19:16:56] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=943 Δ=17px
+[19:16:57] [human] 换向 left（间隙 37ms）
+[19:16:57] [state] ATTACK 蓝蜗牛 dx=48
+[19:16:57] [state] APPROACH dx=-57
+[19:16:58] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=928 Δ=18px
+[19:16:58] [human] 换向 right（间隙 44ms）
+[19:16:58] [state] ATTACK 蓝蜗牛 dx=96
+[19:16:59] [state] APPROACH dx=18
+[19:16:59] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=928 Δ=18px
+[19:16:59] [human] 换向 left（间隙 44ms）
+[19:16:59] [human] 换向 right（间隙 47ms）
+[19:16:59] [human] 换向 left（间隙 33ms）
+[19:16:59] [state] ATTACK 猪猪 dx=26
+[19:16:59] [state] APPROACH dx=-22
+[19:16:59] [state] ATTACK 猪猪 dx=45
+[19:17:00] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=899 Δ=21px
+[19:17:00] [locate] 滚动视口匹配接管 world=(899,-132) score=0.50 margin=0.50 hint=Y stable=Y Δ=21px
+[19:17:00] [state] APPROACH dx=136
+[19:17:00] [state] ATTACK 蓝蜗牛 dx=86
+[19:17:00] [state] APPROACH dx=8
+[19:17:01] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:17:01] [state] ATTACK 蓝蜗牛 dx=-266
+[19:17:01] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=913 Δ=19px
+[19:17:01] [state] APPROACH dx=19
+[19:17:01] [locate] 滚动视口匹配接管 world=(899,-132) score=0.51 margin=0.51 hint=Y stable=Y Δ=21px
+[19:17:01] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:01] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:02] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:02] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=899 Δ=21px
+[19:17:02] [human] 换向 left（间隙 42ms）
+[19:17:03] [locate] 滚动视口匹配接管 world=(1002,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=28px
+[19:17:03] [human] 换向 right（间隙 22ms）
+[19:17:03] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=928 Δ=18px
+[19:17:03] [human] 换向 left（间隙 40ms）
+[19:17:04] [human] 换向 right（间隙 44ms）
+[19:17:04] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=973 Δ=14px
+[19:17:04] [human] 换向 left（间隙 38ms）
+[19:17:05] [human] 换向 right（间隙 33ms）
+[19:17:05] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:05] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:05] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=958 Δ=16px
+[19:17:05] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:06] [human] 换向 right（间隙 39ms）
+[19:17:06] [human] 换向 left（间隙 34ms）
+[19:17:06] [human] 换向 right（间隙 25ms）
+[19:17:06] [human] 换向 left（间隙 31ms）
+[19:17:06] [vision] 均值/P95 yolo=44.0/48.7ms  bars=0.3/0.5ms  probe=11.3/13.8ms  platform=10.9/13.4ms  loop=29.1/74.5ms  capture=6.5/10.6ms  anchor=11.9/38.6ms  tracker=11.7/13.2ms  fast=154 slow=179
+[19:17:06] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=928 Δ=18px
+[19:17:07] [human] 换向 right（间隙 30ms）
+[19:17:07] [human] 换向 left（间隙 34ms）
+[19:17:07] [human] 换向 right（间隙 47ms）
+[19:17:07] [human] 换向 left（间隙 35ms）
+[19:17:07] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=884 Δ=22px
+[19:17:07] [locate] 滚动视口匹配接管 world=(884,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=22px
+[19:17:08] [human] 换向 right（间隙 47ms）
+[19:17:08] [state] ATTACK 蓝蜗牛 dx=-232
+[19:17:08] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:17:08] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:17:08] [locate] 滚动视口匹配接管 world=(869,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:17:09] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=27px 画面滚动帧=6 冻结=1.6s，第 2 次）
+[19:17:09] [locate] 滚动视口匹配接管 world=(869,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:17:10] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:17:11] [locate] 滚动视口匹配接管 world=(869,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:17:11] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:17:12] [locate] 滚动视口匹配接管 world=(869,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=23px
+[19:17:12] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:17:13] [locate] 滚动视口匹配接管 world=(873,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:17:13] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=873 Δ=23px
+[19:17:13] [state] APPROACH dx=-444
+[19:17:13] [stuck] 1.2s 内黄点只移动 0.0018，处理 #1
+[19:17:14] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:14] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:14] [locate] 滚动视口匹配接管 world=(871,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:17:14] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=899 Δ=21px
+[19:17:15] [human] 换向 left（间隙 34ms）
+[19:17:15] [human] 换向 right（间隙 36ms）
+[19:17:15] [state] ATTACK 蓝蜗牛 dx=-262
+[19:17:15] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=913 Δ=19px
+[19:17:16] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:17:16] [state] APPROACH dx=11
+[19:17:16] [state] ATTACK 猪猪 dx=70
+[19:17:16] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=913 Δ=19px
+[19:17:17] [state] APPROACH dx=10
+[19:17:17] [state] ATTACK 蓝蜗牛 dx=90
+[19:17:17] [state] APPROACH dx=11
+[19:17:17] [vision] 均值/P95 yolo=45.1/50.4ms  bars=0.3/0.7ms  probe=11.1/13.3ms  platform=10.9/13.0ms  loop=31.3/78.3ms  capture=6.3/10.3ms  anchor=19.2/40.4ms  tracker=12.2/13.7ms  fast=154 slow=227
+[19:17:17] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:17:17] [state] ATTACK 猪猪 dx=-173
+[19:17:17] [state] APPROACH dx=2
+[19:17:17] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:17:17] [state] ATTACK 蓝蜗牛 dx=60
+[19:17:17] [state] APPROACH dx=184
+[19:17:17] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:17] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=913 Δ=19px
+[19:17:18] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:18] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:19] [human] 换向 left（间隙 44ms）
+[19:17:19] [human] 换向 right（间隙 42ms）
+[19:17:19] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=958 Δ=16px
+[19:17:19] [human] 换向 left（间隙 39ms）
+[19:17:19] [human] 换向 right（间隙 55ms）
+[19:17:20] [human] 换向 left（间隙 69ms）
+[19:17:20] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1002 Δ=12px
+[19:17:20] [human] 换向 right（间隙 40ms）
+[19:17:21] [human] 换向 left（间隙 45ms）
+[19:17:21] [human] 换向 right（间隙 40ms）
+[19:17:21] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=973 Δ=14px
+[19:17:21] [human] 换向 left（间隙 50ms）
+[19:17:21] [human] 换向 right（间隙 46ms）
+[19:17:22] [human] 换向 left（间隙 35ms）
+[19:17:22] [human] 换向 right（间隙 24ms）
+[19:17:22] [human] 换向 left（间隙 44ms）
+[19:17:22] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=987 Δ=13px
+[19:17:22] [human] 换向 right（间隙 30ms）
+[19:17:23] [human] 换向 left（间隙 42ms）
+[19:17:23] [human] 换向 right（间隙 50ms）
+[19:17:23] [human] 换向 left（间隙 49ms）
+[19:17:23] [human] 换向 right（间隙 67ms）
+[19:17:23] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=973 Δ=14px
+[19:17:23] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:17:23] [state] ATTACK 蓝蜗牛 dx=-244
+[19:17:23] [state] APPROACH dx=124
+[19:17:23] [state] ATTACK 红蜗牛 dx=-236
+[19:17:24] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=973 Δ=14px
+[19:17:25] [state] APPROACH dx=7
+[19:17:25] [state] ATTACK 红蜗牛 dx=-134
+[19:17:25] [state] APPROACH dx=8
+[19:17:25] [state] ATTACK 猪猪 dx=-132
+[19:17:25] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=973 Δ=14px
+[19:17:25] [state] APPROACH dx=0
+[19:17:26] [state] ATTACK 猪猪 dx=-134
+[19:17:26] [state] APPROACH dx=-16
+[19:17:26] [human] 换向 right（间隙 23ms）
+[19:17:26] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=899 Δ=21px
+[19:17:27] [human] 换向 left（间隙 49ms）
+[19:17:27] [vision] 均值/P95 tracker=11.9/13.3ms  yolo=44.2/48.4ms  bars=0.3/0.4ms  probe=11.0/13.3ms  platform=11.0/13.0ms  loop=28.5/76.4ms  capture=6.4/10.4ms  anchor=9.4/39.4ms  fast=154 slow=273
+[19:17:27] [human] 换向 right（间隙 60ms）
+[19:17:27] [human] 换向 left（间隙 38ms）
+[19:17:28] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=884 Δ=22px
+[19:17:28] [human] 换向 right（间隙 46ms）
+[19:17:29] [human] 换向 left（间隙 37ms）
+[19:17:29] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=1002 Δ=12px
+[19:17:29] [human] 换向 right（间隙 39ms）
+[19:17:30] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=958 Δ=16px
+[19:17:30] [human] 换向 left（间隙 42ms）
+[19:17:30] [locate] 滚动视口匹配接管 world=(1017,-132) score=0.50 margin=0.50 hint=Y stable=Y Δ=27px
+[19:17:31] [human] 换向 right（间隙 56ms）
+[19:17:31] [human] 换向 left（间隙 45ms）
+[19:17:31] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=1002 Δ=28px
+[19:17:31] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:31] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:31] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:32] [locate] 滚动视口匹配接管 world=(1017,-132) score=0.49 margin=0.49 hint=Y stable=Y Δ=27px
+[19:17:32] [human] 换向 left（间隙 62ms）
+[19:17:32] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=1049 Δ=24px
+[19:17:32] [human] 换向 right（间隙 40ms）
+[19:17:32] [human] 换向 left（间隙 22ms）
+[19:17:33] [human] 换向 right（间隙 51ms）
+[19:17:33] [locate] 滚动视口匹配接管 world=(1076,-147) score=0.51 margin=0.51 hint=Y stable=Y Δ=21px
+[19:17:33] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=1091 Δ=4px
+[19:17:33] [human] 换向 left（间隙 49ms）
+[19:17:33] [human] 换向 right（间隙 39ms）
+[19:17:34] [human] 换向 left（间隙 37ms）
+[19:17:34] [human] 换向 right（间隙 56ms）
+[19:17:34] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1180 Δ=4px
+[19:17:34] [human] 换向 left（间隙 25ms）
+[19:17:35] [human] 换向 right（间隙 35ms）
+[19:17:35] [human] 换向 left（间隙 32ms）
+[19:17:35] [human] 换向 right（间隙 48ms）
+[19:17:35] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=1211 Δ=6px
+[19:17:35] [human] 换向 left（间隙 52ms）
+[19:17:36] [human] 换向 right（间隙 32ms）
+[19:17:36] [human] 换向 left（间隙 36ms）
+[19:17:36] [fence] x=972 越过围栏[-495,942] -> 撤向 309
+[19:17:36] [state] FENCE 回撤中 972 -> 309
+[19:17:36] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1266 Δ=11px
+[19:17:37] [state] APPROACH dx=-137
+[19:17:37] [state] ATTACK 蘑菇仔 dx=22
+[19:17:37] [state] APPROACH dx=-41
+[19:17:38] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1211 Δ=6px
+[19:17:38] [vision] 均值/P95 yolo=44.5/49.2ms  bars=0.3/0.5ms  probe=10.8/13.8ms  platform=10.7/13.0ms  loop=31.5/84.8ms  capture=6.3/10.6ms  anchor=21.5/38.7ms  tracker=12.1/14.0ms  fast=154 slow=322
+[19:17:38] [state] ATTACK 红蜗牛 dx=36
+[19:17:38] [state] APPROACH dx=-88
+[19:17:39] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1166 Δ=2px
+[19:17:39] [state] ATTACK 猪猪 dx=-41
+[19:17:39] [state] APPROACH dx=-70
+[19:17:40] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1166 Δ=2px
+[19:17:41] [human] 换向 right（间隙 55ms）
+[19:17:41] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1091 Δ=4px
+[19:17:41] [human] 换向 left（间隙 38ms）
+[19:17:41] [human] 换向 right（间隙 33ms）
+[19:17:42] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1152 Δ=1px
+[19:17:42] [human] 换向 left（间隙 41ms）
+[19:17:43] [human] 换向 right（间隙 28ms）
+[19:17:43] [state] ATTACK 蘑菇仔 dx=-186
+[19:17:43] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1121 Δ=1px
+[19:17:44] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1121 Δ=1px
+[19:17:44] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=46px 画面滚动帧=0 冻结=1.6s，第 3 次）
+[19:17:45] [state] APPROACH dx=65
+[19:17:45] [state] ATTACK 猪猪 dx=-232
+[19:17:45] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1133 Δ=0px
+[19:17:45] [state] APPROACH dx=74
+[19:17:46] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1166 Δ=2px
+[19:17:47] [human] 换向 left（间隙 53ms）
+[19:17:47] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:47] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1106 Δ=3px
+[19:17:48] [vision] 均值/P95 yolo=44.8/50.0ms  bars=0.3/0.6ms  probe=10.8/12.5ms  platform=10.8/13.2ms  loop=27.9/79.3ms  capture=6.1/10.0ms  anchor=7.9/36.2ms  tracker=11.7/13.1ms  fast=154 slow=368
+[19:17:48] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:48] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:48] [state] ATTACK 蓝蜗牛 dx=-118
+[19:17:48] [state] APPROACH dx=-16
+[19:17:49] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1106 Δ=3px
+[19:17:49] [human] 换向 right（间隙 33ms）
+[19:17:49] [human] 换向 left（间隙 37ms）
+[19:17:50] [locate] 滚动匹配试探 matched=1 score=0.55 margin=0.55 hint=1 wx=1106 Δ=3px
+[19:17:50] [state] ATTACK 蓝蜗牛 dx=-255
+[19:17:51] [state] APPROACH dx=-269
+[19:17:51] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1034 Δ=9px
+[19:17:51] [state] ATTACK 猪猪 dx=-166
+[19:17:51] [state] APPROACH dx=-80
+[19:17:51] [state] ATTACK 蓝蜗牛 dx=-201
+[19:17:52] [state] APPROACH dx=-80
+[19:17:52] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=1017 Δ=10px
+[19:17:53] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=973 Δ=14px
+[19:17:53] [human] 换向 right（间隙 33ms）
+[19:17:53] [state] ATTACK 蓝蜗牛 dx=-264
+[19:17:53] [state] APPROACH dx=28
+[19:17:54] [human] 换向 left（间隙 28ms）
+[19:17:54] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=943 Δ=17px
+[19:17:54] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:17:54] [state] ATTACK 猪猪 dx=107
+[19:17:54] [state] APPROACH dx=8
+[19:17:55] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:17:55] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=943 Δ=17px
+[19:17:55] [stuck] 尝试下移（脱绳/落到下层）
+[19:17:56] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:17:56] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=20px 画面滚动帧=5 冻结=1.5s，第 4 次）
+[19:17:56] [human] 换向 left（间隙 65ms）
+[19:17:56] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=973 Δ=14px
+[19:17:56] [human] 换向 right（间隙 55ms）
+[19:17:56] [human] 换向 left（间隙 33ms）
+[19:17:57] [human] 换向 right（间隙 42ms）
+[19:17:57] [human] 换向 left（间隙 30ms）
+[19:17:57] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:17:57] [human] 换向 right（间隙 22ms）
+[19:17:58] [locate] 滚动视口匹配接管 world=(839,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=26px
+[19:17:58] [vision] 均值/P95 yolo=46.2/53.4ms  bars=0.3/0.4ms  probe=10.9/12.4ms  platform=11.1/13.0ms  loop=28.5/78.2ms  capture=6.1/9.8ms  anchor=8.0/36.1ms  tracker=11.8/13.3ms  fast=154 slow=416
+[19:17:58] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=899 Δ=21px
+[19:17:59] [human] 换向 left（间隙 30ms）
+[19:17:59] [human] 换向 right（间隙 42ms）
+[19:17:59] [human] 换向 left（间隙 38ms）
+[19:17:59] [human] 换向 right（间隙 29ms）
+[19:17:59] [human] 换向 left（间隙 64ms）
+[19:18:00] [human] 换向 right（间隙 40ms）
+[19:18:00] [human] 换向 left（间隙 24ms）
+[19:18:00] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=899 Δ=21px
+[19:18:00] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:18:00] [locate] 滚动视口匹配接管 world=(869,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:18:00] [stuck] 尝试下移（脱绳/落到下层）
+[19:18:00] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:18:01] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[19:18:01] [state] ATTACK 蓝蜗牛 dx=-240
+[19:18:01] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=884 Δ=22px
+[19:18:01] [state] APPROACH dx=60
+[19:18:01] [locate] 滚动视口匹配接管 world=(869,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=23px
+[19:18:02] [human] 换向 left（间隙 49ms）
+[19:18:02] [state] ATTACK 蓝蜗牛 dx=-38
+[19:18:02] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=795 Δ=30px
+[19:18:02] [state] APPROACH dx=45
+[19:18:02] [locate] 滚动视口匹配接管 world=(780,-132) score=0.54 margin=0.54 hint=Y stable=Y Δ=31px
+[19:18:03] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=810 Δ=28px
+[19:18:03] [locate] 滚动视口匹配接管 world=(839,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=26px
+[19:18:04] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=869 Δ=23px
+[19:18:04] [human] 换向 left（间隙 33ms）
+[19:18:05] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=928 Δ=18px
+[19:18:05] [human] 换向 right（间隙 65ms）
+[19:18:06] [human] 换向 left（间隙 43ms）
+[19:18:06] [human] 换向 right（间隙 23ms）
+[19:18:06] [locate] 滚动视口匹配接管 world=(899,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=21px
+[19:18:06] [human] 换向 left（间隙 30ms）
+[19:18:06] [human] 换向 right（间隙 39ms）
+[19:18:06] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=899 Δ=21px
+[19:18:06] [state] ATTACK 蓝蜗牛 dx=-260
+[19:18:06] [state] APPROACH dx=18
+[19:18:07] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[19:18:07] [locate] 滚动视口匹配接管 world=(899,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=21px
+[19:18:07] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=899 Δ=21px
+[19:18:07] [stuck] 尝试下移（脱绳/落到下层）
+[19:18:08] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:18:08] [human] 换向 left（间隙 44ms）
+[19:18:08] [vision] 均值/P95 yolo=44.2/48.2ms  bars=0.3/0.5ms  probe=10.6/12.0ms  platform=10.5/12.5ms  loop=29.3/74.4ms  capture=5.9/10.1ms  anchor=15.0/38.7ms  tracker=12.2/13.5ms  fast=154 slow=462
+[19:18:08] [stuck] 1.2s 内黄点只移动 0.0000，处理 #2
+[19:18:08] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=899 Δ=21px
+[19:18:08] [locate] 滚动视口匹配接管 world=(899,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=21px
+[19:18:09] [stuck] 按住 right 起跳（跨出台阶/边缘）
+[19:18:09] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[19:18:09] [state] ATTACK 猪猪 dx=-275
+[19:18:10] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=1002 Δ=12px
+[19:18:10] [state] APPROACH dx=-300
+[19:18:10] [state] ATTACK 猪猪 dx=-284
+[19:18:10] [state] APPROACH dx=-316
+[19:18:10] [human] 换向 right（间隙 63ms）
+[19:18:10] [state] ATTACK 蓝蜗牛 dx=-14
+[19:18:10] [state] APPROACH dx=236
+[19:18:10] [state] ATTACK 红蜗牛 dx=-270
+[19:18:11] [state] APPROACH dx=264
+[19:18:11] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=1017 Δ=27px
+[19:18:11] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[19:18:11] [state] ATTACK 红蜗牛 dx=266
+[19:18:11] [locate] 滚动视口匹配接管 world=(1017,-132) score=0.49 margin=0.49 hint=Y stable=Y Δ=27px
+[19:18:12] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[19:18:12] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=1091 Δ=20px
+[19:18:12] [locate] 滚动视口匹配接管 world=(1091,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=20px
+[19:18:13] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:18:13] [state] APPROACH dx=-250
+[19:18:13] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:18:13] [state] ATTACK 猪猪 dx=143
+[19:18:13] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=1091 Δ=20px
+[19:18:13] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=54px 画面滚动帧=7 冻结=1.6s，第 5 次）
+[19:18:13] [locate] 滚动视口匹配接管 world=(1091,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=20px
+[19:18:14] [state] APPROACH dx=-268
+[19:18:14] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:18:14] [state] ATTACK 猪猪 dx=-185
+[19:18:14] [state] APPROACH dx=-244
+[19:18:14] [state] ATTACK 猪猪 dx=-155
+[19:18:14] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=1032 Δ=25px
+[19:18:15] [state] APPROACH dx=-246
+[19:18:15] [locate] 滚动视口匹配接管 world=(1032,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=25px
+[19:18:15] [human] 换向 right（间隙 41ms）
+[19:18:15] [state] ATTACK 猪猪 dx=-147
+[19:18:15] [state] APPROACH dx=-244
+[19:18:15] [state] ATTACK 猪猪 dx=-152
+[19:18:15] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=1032 Δ=25px
+[19:18:16] [state] APPROACH dx=-287
+[19:18:16] [human] 换向 right（间隙 55ms）
+[19:18:16] [locate] 滚动视口匹配接管 world=(1049,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=24px
+[19:18:16] [human] 换向 left（间隙 37ms）
+[19:18:17] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=1032 Δ=25px
+[19:18:17] [human] 换向 right（间隙 39ms）
+[19:18:17] [human] 换向 left（间隙 53ms）
+[19:18:17] [rear] 身后有 1 只 → 转身攻击 猪猪
+[19:18:17] [state] ATTACK 猪猪 dx=280
+[19:18:18] [locate] 滚动视口匹配接管 world=(1061,-132) score=0.53 margin=0.53 hint=Y stable=Y Δ=23px
+[19:18:18] [state] APPROACH dx=-344
+[19:18:18] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=1061 Δ=23px
+[19:18:18] [state] ATTACK 猪猪 dx=210
+[19:18:18] [state] APPROACH dx=284
+[19:18:18] [human] 换向 left（间隙 49ms）
+[19:18:18] [state] ATTACK 猪猪 dx=166
+[19:18:18] [state] APPROACH dx=164
+[19:18:18] [human] 换向 left（间隙 58ms）
+[19:18:19] [state] FENCE 回撤中 355 -> 309
+[19:18:19] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=1032 Δ=25px
+[19:18:19] [locate] 滚动视口匹配接管 world=(1032,-132) score=0.52 margin=0.52 hint=Y stable=Y Δ=25px
+[19:18:19] [state] APPROACH dx=0
+[19:18:19] [human] 换向 right（间隙 40ms）
+[19:18:19] [human] 换向 left（间隙 47ms）
+[19:18:19] [state] FENCE 回撤中 360 -> 309
+[19:18:20] [vision] 均值/P95 yolo=44.4/49.2ms  bars=0.3/0.4ms  probe=10.0/11.9ms  platform=10.2/13.2ms  loop=34.5/87.0ms  capture=6.2/10.7ms  anchor=34.2/40.9ms  tracker=12.5/14.5ms  fast=154 slow=513
+[19:18:20] [fence] 目标 猪猪 在围栏外（左 263<354）→ 不追，先回安全区
+[19:18:20] [human] 换向 right（间隙 67ms）
+[19:18:20] [state] POSITION 走向 451（当前 361）
+[19:18:20] [state] FENCE 已回到安全区 x=311
+[19:18:20] [fence] 目标 猪猪 在围栏外（左 263<354）→ 不追，先回安全区
+[19:18:20] [state] POSITION 走向 451（当前 311）
+[19:18:20] [fence] x=311 越过围栏[354,473] -> 撤向 411
+[19:18:20] [state] FENCE 回撤中 311 -> 411
+[19:18:20] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=973 Δ=14px
+[19:18:20] [state] APPROACH dx=-87
+[19:18:20] [human] 换向 left（间隙 46ms）
+[19:18:20] [human] 换向 right（间隙 51ms）
+[19:18:20] [human] 换向 left（间隙 39ms）
+[19:18:21] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=899 Δ=21px
+[19:18:21] [state] FENCE 回撤中 355 -> 411
+[19:18:21] [locate] 滚动视口匹配接管 world=(884,-132) score=0.51 margin=0.51 hint=Y stable=Y Δ=22px
+[19:18:22] [fence] 目标 猪猪 在围栏外（左 333<559）→ 不追，先回安全区
+[19:18:22] [human] 换向 right（间隙 66ms）
+[19:18:22] [state] POSITION 走向 744（当前 559）
+[19:18:22] [fence] 目标 猪猪 在围栏外（左 333<559）→ 不追，先回安全区
+[19:18:22] [fence] 目标 猪猪 在围栏外（左 333<559）→ 不追，先回安全区
+[19:18:22] [fence] 目标 猪猪 在围栏外（左 333<559）→ 不追，先回安全区
+[19:18:22] [state] FENCE 回撤中 559 -> 411
+[19:18:22] [debug] 可视化线程结束 frames=2003 dropped=0
+[19:18:22] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=780 Δ=31px
+[19:18:22] [轨迹] 黄点 nx 采样 2613 次  min=0.4479 max=0.7802 跨度=0.3323
+[19:18:22]    t= 0.1s nx=0.5092 目标=0 状态=IDLE
+[19:18:22]    t=18.9s nx=0.6007 目标=5 状态=APPROACH
+[19:18:22]    t=37.6s nx=0.5590 目标=6 状态=ATTACK
+[19:18:22]    t=56.3s nx=0.5806 目标=7 状态=APPROACH
+[19:18:22]    t=75.0s nx=0.6007 目标=4 状态=APPROACH
+[19:18:22]    t=93.7s nx=0.6424 目标=4 状态=ATTACK
+[19:18:22]    t=112.5s nx=0.7118 目标=7 状态=ATTACK
+[19:18:22]    t=131.2s nx=0.5799 目标=5 状态=APPROACH
+[19:18:22]    t=149.8s nx=0.5729 目标=3 状态=FENCE
+[19:18:22] [结束] 视觉帧=4273 定位失败=0 动作=558 最后状态=FENCE
+[19:18:22] [结束] 位置=(780,-132) 平台=None 目标=3 推理=41.3ms
+[19:18:22] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261130_191550.log

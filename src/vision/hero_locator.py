@@ -1,9 +1,11 @@
 """hero_locator.py - 用「铭牌 + 帽子(左/右)」定位自己，并判定朝向
 
-素材（项目所有者提供，2026-11-28）：
-    assets/templates/nameplate.png   115×50  名字条 + 称号（唯一，用于精确 X/Y）
-    assets/templates/hat_left.png     70×55  帽子朝左
-    assets/templates/hat_right.png    70×55  帽子朝右
+素材（**C-183 起只维护 3 张**，与 `PlayerLocator` 读同一套，换客户端只裁一遍）：
+    assets/templates/player_nametag.png  铭牌/名字条（主）
+    assets/templates/hat_left.png        帽子朝左
+    assets/templates/hat_right.png       帽子朝右
+
+    兼容回落：老目录若还有 nameplate.png，会与 player_nametag.png 一起加载取高分。
 
 定位优先级：
     1. 铭牌匹配成功 → 锚点 = (铭牌中心X, 铭牌顶Y)；同时用帽子辅助校验/判朝向
@@ -45,10 +47,10 @@ class HeroLocator:
         self.hat_threshold = float(hat_threshold)
         self.prev_radius = int(prev_radius)
         self.hat_to_feet = int(hat_to_feet)     # 帽子底边到脚底的像素差
-        # 铭牌可能有多个版本（所有者给的模板是"新手冒险家勋章"，实际称号是
-        # "中级冒险家勋章"）→ 同时加载，取分数最高的那个
-        self.plates = [t for t in (self._load("nameplate.png"),
-                                   self._load("player_namebar.png")) if t is not None]
+        # C-183：与 PlayerLocator 统一到同一套文件名（player_nametag 主、nameplate 兼容回落）。
+        # 原先还加载 player_namebar.png —— 它和铭牌是同一种图像，纯属重复，已并入整合。
+        self.plates = [t for t in (self._load("player_nametag.png"),
+                                   self._load("nameplate.png")) if t is not None]
         self.plate = self.plates[0] if self.plates else None
         self.hat_l = self._load("hat_left.png")
         self.hat_r = self._load("hat_right.png")

@@ -1,0 +1,42 @@
+[2026-12-02 11:49:19] ===== 启动 tools/run_grind.py --seconds 28 --preview =====
+[11:49:19] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[11:49:19] [按键] 攻击=w 跳跃=space
+[11:49:19] [窗口] hwnd=11666988 客户区=1366x768
+[11:49:20] 小地图标题: ['金银岛', '射手训练场1']
+[11:49:20] [地图] 104040000
+[11:49:20] [地图数据] 来源=WZ img 104040000.img
+[11:49:20] [拓扑] 平台=23 梯绳=8
+[11:49:20] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[11:49:21] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[11:49:21] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[11:49:21] [输入] driver=interception mode=interception dry_run=False
+[11:49:21] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[11:49:21] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[11:49:21] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[11:49:21] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[11:49:21] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[11:49:21] [debug] 可视化线程启动 preview=True video=None
+[11:49:21] [state] WAIT 快照过期 81028.04s(>0.75)
+[11:49:21] [locate] 小地图形态=full_thumb inner=144x114 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[11:49:21] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[11:49:21] [bounds] 当帧无边界 → #1 投影 2238px 超屏 → 裁到 [0,1366]（world_x=516 anchor_x=711）
+[11:49:21] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale）
+[11:49:21] [debug] 预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[11:49:21] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[11:49:21] [state] POSITION 走向 641（当前 711）
+[11:49:21] [state] ATTACK 蘑菇仔 dx=40
+[11:49:21] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(516,160) locate_ok=True）
+[11:49:21] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[11:49:22] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[11:49:22] [state] APPROACH dx=12
+[11:49:23] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-270,1967]）
+[11:49:23] [chase] 换边 right→left（TTL 1.0s 已过，目标 红蜗牛 dx=0px）
+[11:49:23] [human] 换向 left（间隙 52ms）
+[11:49:25] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-458,1779]）
+[11:49:25] [state] ATTACK 蓝蜗牛 dx=-268
+[11:49:26] [state] APPROACH dx=22
+[11:49:26] [state] ATTACK 蓝蜗牛 dx=-192
+[11:49:27] [bounds] 长平台 2237px 超屏 → 裁到可见范围 [0,1366]（原 [-343,1894]）
+[11:49:27] [state] APPROACH dx=23
+[11:49:27] [state] ATTACK 蓝蜗牛 dx=-202
+[11:49:27] [state] APPROACH dx=12

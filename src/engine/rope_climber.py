@@ -44,7 +44,12 @@ class RopeClimber:
             import os
             tdir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__)))), "assets", "templates")
-            if os.path.isfile(os.path.join(tdir, "nameplate.png")):
+            # C-183：模板整合 —— 只维护 player_nametag.png + hat_left/right.png 三张，
+            # 与 VisionWorker 的主定位读同一套（换客户端只裁一遍）。
+            # 这里仍用 HeroLocator：它有"铭牌被遮 → 帽子兜底 + 判朝向"两件事，
+            # 爬绳贴在绳上时铭牌经常被绳/UI 遮住，正需要这条兜底。
+            if any(os.path.isfile(os.path.join(tdir, f))
+                   for f in ("player_nametag.png", "nameplate.png")):
                 from src.vision.hero_locator import HeroLocator
                 locator = HeroLocator(tdir)      # 铭牌 + 帽子(左右) 定位
             else:
@@ -61,6 +66,12 @@ class RopeClimber:
         self.world_fn = world_fn
         self.rope_world_x = None      # 当前目标绳的世界 X（外部注入）
         self.graph = None            # 由外部注入，用于判断是否贴近地图边界
+        # C-173：控制环**禁止**同步抓帧。绑定 frame_fn 后一律复用它给的"最新帧"
+        # （由 VisionWorker 产出），只有测试/离线场景 frame_fn 为空时才自己抓。
+        self.frame_fn = None         # 可选：() -> BGR frame 或 None
+        # C-173：可选的后台感知结果（RopeSensor），提供
+        #   latest = (ts, anchor, rope, world, cols_head)
+        self.sensor = None
         # 跳跃物理（所有者实测：高度 75~85px，平地跑跳水平 120~150px）
         self.jump_cfg = {"height_px": 75, "air_sec": 0.555,
                          "span_same_level_px": 120, "span_diagonal_px": 80,
@@ -69,12 +80,39 @@ class RopeClimber:
         self._use_prev = True
 
     # ---------- 观测 ----------
-    def _frame_anchor_rope(self):
-        f = self.cap.capture_frame()
-        if f is None:
+    def grab_frame(self):
+        """取当前帧：优先复用视觉线程的最新帧，绝不在这里抓屏（C-173）。
+
+        控制环 tick 里调用 `cap.capture_frame()` 会与 VisionWorker 抢同一把采集锁，
+        实测一次能阻塞 300ms+（日志 tick 最大=344.51ms），40Hz 控制循环直接被拖死。
+        """
+        fn = self.frame_fn
+        if fn is not None:
+            try:
+                f = fn()
+                if f is not None:
+                    return f
+            except Exception:
+                pass
+        if self.cap is None:
+            return None
+        return self.cap.capture_frame()
+
+    def _frame_anchor_rope(self, frame=None, use_prev=None):
+        """一帧内取 (frame, anchor, rope)。
+
+        `use_prev`（C-201）：显式控制是否用上一帧位置做窗口跟踪。默认跟随
+        `self._use_prev`；后台感知线程在发现"世界坐标在动、锚点却一动不动"
+        （典型是误锁到静态铭牌样式物体）时会传 False，强制走全局多峰值搜索。
+        """
+        if frame is None:
+            frame = self.grab_frame()
+        f = frame
+        if f is None:                        # 采集器未绑定/没帧时降级，不抛异常打断控制线程
             return None, None, None
+        _use_prev = self._use_prev if use_prev is None else bool(use_prev)
         try:
-            a = self.loc.find(f, prev=self._prev_anchor if self._use_prev else None)
+            a = self.loc.find(f, prev=self._prev_anchor if _use_prev else None)
         except TypeError:
             a = self.loc.find(f)
         anchor = a.anchor if a.matched else None
@@ -271,11 +309,30 @@ class RopeClimber:
         finally:
             self.drv.key_up("up")
 
-    def _rope_above_head(self, expect_x=None, tol: int = 34):
-        """检测头顶是否还有绳索列（用当前帧）。爬到绳顶时绳子会从头顶消失。"""
+    def _rope_above_head(self, expect_x=None, tol: int = 34, frame=None):
+        """检测头顶是否还有绳索列（用当前帧）。爬到绳顶时绳子会从头顶消失。
+
+        C-173：优先消费后台感知线程算好的 `cols_head`（纯比较，微秒级）；
+        没有 sensor 时才回退到"拿帧 → 定位 → 列扫描"的同步路径。
+        """
         from src.vision.rope_vision import find_rope_columns
-        f = self.cap.capture_frame()
-        if f is None:
+        cols = None
+        sens = self.sensor
+        if sens is not None and getattr(sens, "latest", None) is not None:
+            try:
+                _ts, _a, _r, _w, cols = sens.latest
+            except Exception:
+                cols = None
+            if cols is not None:
+                if not cols:
+                    return False
+                if expect_x is None:
+                    return True
+                return any(abs(c.x - expect_x) <= tol for c in cols)
+        if frame is None:
+            frame = self.grab_frame()
+        f = frame
+        if f is None:                        # 采集器未绑定/无帧 → 返回未知，交由 FSM 走超时分支
             return None
         a = self.loc.find(f)
         anchor = a.anchor if a.matched else None
@@ -289,13 +346,27 @@ class RopeClimber:
             return True
         return any(abs(c.x - expect_x) <= tol for c in cols)
 
-    def platform_of(self, world):
-        """按 foothold 判定所在平台 id（供非阻塞 FSM 的 VERIFY 相位用）。"""
+    def platform_of(self, world, prefer_pid=None):
+        """按 foothold 判定所在平台 id（供非阻塞 FSM 的 VERIFY 相位用）。
+
+        C-168：改走 `src/engine/platform_resolve.py`，与 `MinimapLocator._resolve_platform()`
+        同一套规则 —— 之前这里**没有最大残差上限**，跳跃/下落途中 y 落在两层之间时会
+        直接翻到相邻层（本图 #6/#7 层高差仅 64px），制造"假掉层"并触发无谓的 RECOVER。
+        现在：残差超限就返回 None，"上一平台还在一两层内"时返回 `prefer_pid`（沿用）。
+        """
         if self.graph is None or world is None:
             return None
         wx, wy = world
-        # 小地图红点标的是身体中心，站立面在其下方约 38px（实测 #18: dot y=-603 vs 面 -565）
-        wy = wy + float(getattr(self, "feet_offset_world", 38.0))
+        foot = float(getattr(self, "feet_offset_world", 38.0))
+        try:
+            from src.engine.platform_resolve import resolve_platform
+            hit = resolve_platform(self.graph, float(wx), float(wy), foot_offset=foot,
+                                   prefer_pid=prefer_pid)
+            return None if hit is None else int(hit.pid)
+        except Exception:
+            pass
+        # 兜底（platform_resolve 不可用）：保持旧语义，但要带上最大残差保护
+        wy = wy + foot
         cands = []
         for n in self.graph.nodes.values():
             if n.x_min - 8 <= wx <= n.x_max + 8:
@@ -303,8 +374,16 @@ class RopeClimber:
                     sy = n.surface_y_at(wx)
                 except Exception:
                     sy = n.y
-                cands.append((abs(sy - wy), n.id))
-        return min(cands)[1] if cands else None
+                span = float(n.x_max - n.x_min)
+                cands.append((abs(sy - wy), -span, n.id))
+        if not cands:
+            return None
+        cands.sort()
+        best = cands[0]
+        if best[0] > 60.0:
+            return None
+        near = [c for c in cands if c[0] <= best[0] + 12.0]
+        return min(near, key=lambda c: (c[1], c[0]))[2]
 
     def grab_and_climb(self, rope=None, mode: str = "auto",
                        max_sec: float = 14.0, stall_sec: float = 1.3,

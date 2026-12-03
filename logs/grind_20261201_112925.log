@@ -1,0 +1,239 @@
+[2026-12-01 11:29:25] ===== 启动 tools/run_grind.py --home-pid 1 --grind-mode patrol --seconds 120 =====
+[11:29:25] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[11:29:25] [按键] 攻击=w 跳跃=space
+[11:29:25] [窗口] hwnd=4720276 客户区=1366x768
+[11:29:27] 小地图标题: ['金银岛', '射手训练场！']
+[11:29:27] [地图] 104040000
+[11:29:27] [拓扑] 平台=23 梯绳=8
+[11:29:27] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=CPUExecutionProvider
+[11:29:27] [输入] driver=interception mode=interception dry_run=False
+[11:29:27] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[11:29:27] [巡逻] 平台固定为 #1（y=215 x=[-489,1749] len=2238）；走不到就先 PathFSM 过去
+[11:29:27] [state] WAIT 快照过期 247170.20s(>0.75)
+[11:29:28] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[11:29:28] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:28] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:28] [state] ATTACK 红蜗牛 dx=-43
+[11:29:28] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[11:29:29] [rear] 身后有 3 只 → 转身攻击 红蜗牛
+[11:29:30] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:30] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[11:29:32] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:32] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[11:29:32] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=60px 画面滚动帧=0 冻结=1.6s，第 1 次）
+[11:29:32] [locate] 滚动匹配试探 matched=1 score=0.48 margin=0.48 hint=0 wx=269 Δ=71px
+[11:29:33] [locate] 滚动视口匹配接管 world=(269,179) pid=1 score=0.48 margin=0.48 hint=N stable=N Δ=71px
+[11:29:33] [locate] 滚动匹配试探 matched=1 score=0.48 margin=0.48 hint=1 wx=269 Δ=71px
+[11:29:34] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:34] [locate] 滚动匹配试探 matched=1 score=0.48 margin=0.48 hint=0 wx=269 Δ=71px
+[11:29:36] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:36] [control] tick 均值=3.44ms P95=1.73ms 最大=508.65ms >30ms=4/300  换向被挡=1  lock=0 switch=0 abort=0 cd=0 cast=1 reach=0
+[11:29:37] [vision] 均值/P95 capture=4.3/6.1ms  tracker=5.5/9.0ms  bars=0.3/0.8ms  anchor=6.0/32.8ms  loop=23.8/66.6ms  yolo=43.2/48.2ms  platform=9.2/10.4ms  probe=9.5/10.4ms  fast=37 slow=6 慢路径占比=14%
+[11:29:37] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存，强制全局重匹配
+[11:29:38] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:40] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:40] [rear] 身后有 2 只 → 转身攻击 蓝蜗牛
+[11:29:41] [rear] 身后有 2 只 → 转身攻击 蓝蜗牛
+[11:29:42] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:43] [rear] 身后有 1 只 → 转身攻击 猪猪
+[11:29:43] [rear] 身后有 1 只 → 转身攻击 猪猪
+[11:29:44] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:44] [state] ATTACK 蘑菇仔 dx=-28
+[11:29:44] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:44] [control] tick 均值=3.46ms P95=2.02ms 最大=101.61ms >30ms=9/300  换向被挡=12  lock=0 switch=0 abort=0 cd=0 cast=12 reach=0
+[11:29:46] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:46] [vision] 均值/P95 yolo=41.9/44.9ms  bars=0.3/0.5ms  probe=9.5/10.5ms  platform=9.2/10.6ms  loop=23.8/66.5ms  capture=4.0/5.2ms  anchor=10.2/34.3ms  tracker=3.3/4.9ms  fast=75 slow=10 慢路径占比=12%
+[11:29:48] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:48] [state] ATTACK 红蜗牛 dx=-19
+[11:29:48] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:49] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:49] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[11:29:49] [state] ATTACK 红蜗牛 dx=254
+[11:29:50] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:52] [control] tick 均值=1.88ms P95=1.60ms 最大=79.85ms >30ms=4/300  换向被挡=12  lock=0 switch=0 abort=0 cd=0 cast=12 reach=0
+[11:29:52] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:52] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:54] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:55] [vision] 均值/P95 yolo=43.1/47.4ms  bars=0.3/0.5ms  probe=9.2/10.2ms  platform=9.2/10.5ms  loop=23.9/65.9ms  capture=4.3/5.7ms  tracker=3.4/6.0ms  anchor=7.5/33.3ms  fast=113 slow=14 慢路径占比=11%
+[11:29:56] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:58] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[11:29:58] [state] ATTACK 红蜗牛 dx=267
+[11:29:58] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:29:58] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:59] [state] ATTACK 猪猪 dx=220
+[11:29:59] [state] IDLE 平台边界不可信 → 原地停稳
+[11:29:59] [control] tick 均值=1.31ms P95=1.37ms 最大=113.83ms >30ms=1/300  换向被挡=12  lock=0 switch=0 abort=0 cd=0 cast=12 reach=0
+[11:30:00] [state] ATTACK 红蜗牛 dx=258
+[11:30:00] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:00] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:01] [state] ATTACK 红蜗牛 dx=258
+[11:30:01] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:01] [rear] 身后有 1 只 → 转身攻击 蓝蜗牛
+[11:30:01] [state] ATTACK 蓝蜗牛 dx=-262
+[11:30:02] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:04] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:04] [vision] 均值/P95 yolo=42.1/46.4ms  bars=0.3/0.6ms  probe=9.4/10.4ms  platform=9.4/10.7ms  loop=23.3/65.5ms  capture=4.2/5.5ms  anchor=6.5/31.6ms  tracker=3.5/5.9ms  fast=150 slow=18 慢路径占比=11%
+[11:30:06] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:06] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:07] [state] ATTACK 猪猪 dx=2
+[11:30:07] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:07] [control] tick 均值=1.37ms P95=1.44ms 最大=73.69ms >30ms=2/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:08] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:09] [state] ATTACK 蓝蜗牛 dx=17
+[11:30:09] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:10] [state] ATTACK 蓝蜗牛 dx=98
+[11:30:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:10] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:10] [state] ATTACK 猪猪 dx=106
+[11:30:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:10] [state] ATTACK 猪猪 dx=112
+[11:30:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:11] [state] ATTACK 蓝蜗牛 dx=82
+[11:30:11] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:12] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:12] [state] ATTACK 猪猪 dx=28
+[11:30:12] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:14] [vision] 均值/P95 yolo=41.9/43.6ms  bars=0.3/0.5ms  probe=9.6/10.5ms  platform=9.3/10.3ms  loop=23.2/64.1ms  capture=4.0/5.2ms  anchor=7.2/32.1ms  tracker=3.3/5.8ms  fast=187 slow=22 慢路径占比=11%
+[11:30:14] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:15] [control] tick 均值=0.89ms P95=1.35ms 最大=2.02ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:16] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:18] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:20] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:22] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:22] [state] ATTACK 蓝蜗牛 dx=268
+[11:30:22] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:22] [state] ATTACK 蓝蜗牛 dx=246
+[11:30:22] [control] tick 均值=0.88ms P95=1.45ms 最大=1.93ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:22] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:23] [vision] 均值/P95 yolo=42.1/46.0ms  bars=0.3/0.5ms  probe=10.6/11.1ms  platform=9.3/10.7ms  loop=22.6/64.2ms  capture=4.0/5.1ms  anchor=4.2/4.6ms  tracker=3.6/6.3ms  fast=222 slow=27 慢路径占比=11%
+[11:30:23] [state] ATTACK 猪猪 dx=245
+[11:30:23] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:24] [state] ATTACK 猪猪 dx=30
+[11:30:24] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:24] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:24] [state] ATTACK 猪猪 dx=27
+[11:30:25] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:26] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:28] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:30] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:30] [control] tick 均值=0.94ms P95=1.46ms 最大=2.14ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:31] [vision] 均值/P95 yolo=41.2/43.6ms  bars=0.3/0.5ms  probe=9.5/10.6ms  platform=9.4/10.7ms  loop=22.3/64.7ms  capture=3.9/5.1ms  tracker=3.5/6.5ms  anchor=5.0/4.6ms  fast=258 slow=32 慢路径占比=11%
+[11:30:32] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:34] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:36] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:38] [control] tick 均值=0.90ms P95=1.38ms 最大=2.50ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:38] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:40] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:40] [vision] 均值/P95 yolo=41.5/43.2ms  bars=0.3/0.5ms  probe=9.4/10.9ms  platform=9.6/11.0ms  loop=22.2/64.1ms  capture=3.9/5.1ms  anchor=3.7/4.3ms  tracker=3.5/6.8ms  fast=293 slow=37 慢路径占比=11%
+[11:30:42] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:44] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:45] [control] tick 均值=0.92ms P95=1.48ms 最大=1.80ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:46] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:48] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:48] [state] ATTACK 蓝蜗牛 dx=262
+[11:30:49] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:49] [state] ATTACK 猪猪 dx=233
+[11:30:49] [vision] 均值/P95 yolo=41.5/43.2ms  bars=0.3/0.4ms  probe=9.4/10.7ms  platform=9.4/10.6ms  loop=22.2/64.4ms  capture=4.0/5.2ms  anchor=4.2/4.6ms  tracker=3.5/6.5ms  fast=328 slow=42 慢路径占比=11%
+[11:30:50] [state] IDLE 平台边界不可信 → 原地停稳
+[11:30:50] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:52] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:53] [control] tick 均值=0.90ms P95=1.43ms 最大=3.29ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:30:54] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:56] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:30:58] [vision] 均值/P95 yolo=40.7/42.7ms  bars=0.3/0.5ms  probe=9.3/10.3ms  platform=9.5/11.0ms  loop=21.9/63.3ms  capture=3.9/5.1ms  anchor=4.2/4.4ms  tracker=3.5/6.3ms  fast=363 slow=47 慢路径占比=11%
+[11:30:58] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:00] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:00] [control] tick 均值=0.88ms P95=1.33ms 最大=1.90ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:31:02] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:04] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:06] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:07] [vision] 均值/P95 yolo=41.1/43.6ms  bars=0.3/0.5ms  probe=9.3/10.6ms  platform=9.4/10.7ms  loop=22.2/63.3ms  capture=4.1/5.6ms  anchor=3.8/4.4ms  tracker=3.4/6.1ms  fast=398 slow=52 慢路径占比=12%
+[11:31:08] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:08] [control] tick 均值=0.87ms P95=1.22ms 最大=1.87ms >30ms=0/300  换向被挡=14  lock=0 switch=0 abort=0 cd=0 cast=14 reach=0
+[11:31:09] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[11:31:09] [state] ATTACK 红蜗牛 dx=-266
+[11:31:09] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[11:31:10] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=16px 画面滚动帧=3 冻结=57.8s，第 2 次）
+[11:31:10] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=0 wx=317 Δ=67px
+[11:31:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:10] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:10] [state] ATTACK 猪猪 dx=-204
+[11:31:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:10] [state] ATTACK 猪猪 dx=-227
+[11:31:10] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.54 margin=0.54 hint=Y stable=Y Δ=67px
+[11:31:10] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:11] [state] ATTACK 蘑菇仔 dx=-64
+[11:31:11] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=317 Δ=67px
+[11:31:11] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:11] [state] ATTACK 红蜗牛 dx=-71
+[11:31:11] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.54 margin=0.54 hint=Y stable=Y Δ=67px
+[11:31:12] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:12] [state] ATTACK 红蜗牛 dx=-132
+[11:31:12] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=317 Δ=67px
+[11:31:12] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:12] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:12] [state] ATTACK 蓝蜗牛 dx=-61
+[11:31:13] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.54 margin=0.54 hint=Y stable=Y Δ=67px
+[11:31:13] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:13] [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=1 wx=317 Δ=67px
+[11:31:14] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.53 margin=0.53 hint=Y stable=Y Δ=67px
+[11:31:14] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:14] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=317 Δ=67px
+[11:31:15] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.53 margin=0.53 hint=Y stable=Y Δ=67px
+[11:31:15] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=317 Δ=67px
+[11:31:16] [control] tick 均值=1.78ms P95=1.45ms 最大=88.39ms >30ms=3/300  换向被挡=15  lock=0 switch=0 abort=0 cd=0 cast=15 reach=0
+[11:31:16] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.53 margin=0.53 hint=Y stable=Y Δ=67px
+[11:31:16] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:16] [vision] 均值/P95 yolo=42.6/51.4ms  bars=0.3/0.5ms  probe=9.5/10.5ms  platform=9.6/10.9ms  loop=23.8/65.8ms  capture=4.0/5.1ms  anchor=5.9/31.6ms  tracker=8.3/11.3ms  fast=409 slow=83 慢路径占比=17%
+[11:31:16] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=317 Δ=67px
+[11:31:17] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.53 margin=0.53 hint=Y stable=Y Δ=67px
+[11:31:17] [locate] 滚动匹配试探 matched=1 score=0.53 margin=0.53 hint=1 wx=317 Δ=67px
+[11:31:18] [rear] 身后有 1 只 → 转身攻击 蘑菇仔
+[11:31:18] [state] ATTACK 蘑菇仔 dx=86
+[11:31:18] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:18] [state] ATTACK 蘑菇仔 dx=42
+[11:31:18] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:18] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:18] [locate] 滚动视口匹配接管 world=(332,176) pid=1 score=0.52 margin=0.52 hint=Y stable=Y Δ=65px
+[11:31:18] [state] ATTACK 红蜗牛 dx=44
+[11:31:18] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:19] [locate] 滚动匹配试探 matched=1 score=0.52 margin=0.52 hint=1 wx=332 Δ=65px
+[11:31:19] [state] ATTACK 猪猪 dx=22
+[11:31:19] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:19] [state] ATTACK 猪猪 dx=20
+[11:31:19] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:19] [locate] 滚动视口匹配接管 world=(332,176) pid=1 score=0.51 margin=0.51 hint=Y stable=Y Δ=65px
+[11:31:20] [locate] 滚动匹配试探 matched=1 score=0.51 margin=0.51 hint=1 wx=332 Δ=65px
+[11:31:20] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:20] [locate] 滚动视口匹配接管 world=(332,176) pid=1 score=0.50 margin=0.50 hint=Y stable=Y Δ=65px
+[11:31:21] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=332 Δ=65px
+[11:31:21] [locate] 滚动视口匹配接管 world=(332,176) pid=1 score=0.50 margin=0.50 hint=Y stable=Y Δ=65px
+[11:31:22] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=346 Δ=80px
+[11:31:22] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:23] [locate] 滚动视口匹配接管 world=(346,176) pid=1 score=0.50 margin=0.50 hint=Y stable=Y Δ=80px
+[11:31:23] [locate] 滚动匹配试探 matched=1 score=0.50 margin=0.50 hint=1 wx=346 Δ=80px
+[11:31:24] [control] tick 均值=1.20ms P95=1.36ms 最大=95.92ms >30ms=1/300  换向被挡=15  lock=0 switch=0 abort=0 cd=0 cast=15 reach=0
+[11:31:24] [locate] 滚动视口匹配接管 world=(346,176) pid=1 score=0.49 margin=0.49 hint=Y stable=Y Δ=80px
+[11:31:24] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:24] [locate] 滚动匹配试探 matched=1 score=0.49 margin=0.49 hint=1 wx=346 Δ=80px
+[11:31:25] [rear] 身后有 1 只 → 转身攻击 红蜗牛
+[11:31:25] [state] ATTACK 红蜗牛 dx=-257
+[11:31:25] [locate] 滚动视口匹配接管 world=(317,176) pid=1 score=0.48 margin=0.48 hint=Y stable=Y Δ=67px
+[11:31:25] [state] IDLE 平台边界不可信 → 原地停稳
+[11:31:25] [locate] 滚动匹配试探 matched=1 score=0.48 margin=0.48 hint=1 wx=332 Δ=81px
+[11:31:25] [vision] 均值/P95 yolo=42.3/47.1ms  bars=0.3/0.5ms  probe=9.6/10.6ms  platform=9.5/11.1ms  loop=24.5/68.4ms  capture=4.1/5.5ms  tracker=10.4/11.7ms  anchor=7.7/35.4ms  fast=409 slow=125 慢路径占比=23%
+[11:31:26] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:31:28] [control] tick 均值=1.45ms P95=1.39ms 最大=81.65ms >30ms=1/153  换向被挡=20  lock=0 switch=0 abort=0 cd=0 cast=20 reach=0
+[11:31:28] [轨迹] 黄点 nx 采样 2372 次  min=0.2465 max=0.3785 跨度=0.1320
+[11:31:28]    t= 0.1s nx=0.3229 目标=0 状态=IDLE
+[11:31:28]    t=15.1s nx=0.2535 目标=8 状态=ATTACK
+[11:31:28]    t=30.1s nx=0.3646 目标=7 状态=IDLE
+[11:31:28]    t=45.1s nx=0.3368 目标=5 状态=IDLE
+[11:31:28]    t=60.0s nx=0.3368 目标=7 状态=IDLE
+[11:31:28]    t=75.0s nx=0.3368 目标=6 状态=IDLE
+[11:31:28]    t=90.0s nx=0.3368 目标=5 状态=IDLE
+[11:31:28]    t=104.9s nx=0.3368 目标=4 状态=IDLE
+[11:31:28]    t=119.9s nx=0.3368 目标=3 状态=IDLE
+[11:31:28] [结束] 视觉帧=3968 定位失败=0 动作=94 最后状态=IDLE
+[11:31:28] [结束] 位置=(246,176) 平台=1 目标=3 推理=42.8ms
+[11:31:28] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261201_112925.log
