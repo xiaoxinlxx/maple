@@ -40,9 +40,22 @@ class ClimbCfg:
     # 从 -312 跳到 -238（5 格 = 80px），而角色物理上**没有**横向位移（屏幕锚点
     # 711→708）。于是"以为对齐了、实际偏 80px"，跳上去抓空后原地等到总超时。
     # 结论：抓空时不能再用世界坐标判"往哪边退"，必须开环左右扫描。
-    grab_retry: int = 6             # 抓空后最多再扫几次（原硬编码 2）
+    grab_retry: int = 3             # 抓空后最多再扫几次（C-205：6 → 3，别再空耗 24s）
     scan_step_sec: float = 0.11     # 每次扫描的按键时长（≈25~30px，含加速段）
-    stand_grab_gap: float = 45.0    # 绳底距脚面 ≤ 此值 → 站立抓（原 25 太严）
+    # C-205：单次扫描的**位移预算**。真机 `logs/_run_c205b.log` 实测：按世界残差
+    # 单向扫（残差 +57）时角色反而越走越远（残差 +205 → +471 → +742 → +1024），
+    # 6 次扫完横穿整张图。世界 x 在起跳/挂绳瞬间本来就跳 5 格（±80px），
+    # 拿它算"该走多远"必然发散。这里把单次扫描夹到 40px 预算，最坏也只是
+    # 3×40=120px 的来回，不会再把角色带到地图另一头。
+    scan_max_px: float = 40.0
+    # C-205：站立抓门槛从 45 收到 18。真机 `logs/_run_c204.log` 实测：`绳底差 34px
+    # ≤45 → 站立抓` 之后 **连续 6 次 rise=0px 抓空、干耗 24s**（`[climb] 抓空
+    # （1.6s 仅上升 0px）→ 扫绳 #1..#6`）。34px 已经超出 ↑ 键的吸附判定框，
+    # 站立按 ↑ 永远抓不到；必须走「起跳抓（↑ + jump）」。18px 以内的绳底
+    # 才是"判定框确实覆盖脚面"。C-202 当初放宽到 45 是为了绳 2（33.6px），
+    # 那条结论是被"跳起来更容易错过判定框"的旧现象误导的 —— 现在抓空后会自动
+    # 切起跳抓（`_force_jump_grab`），不存在"只能站立抓"的死角。
+    stand_grab_gap: float = 18.0
     # 抓空判据用的**瞬时**位移门槛。必须低于跳跃高度（实测 78~79px）：
     # 跳跃本身就会让 best_y 上抬 79px，用 best_y 判"是否在上升"会把
     # "跳起来又落回原地"误判成爬升成功，于是扫绳永远不触发、干等到超时
@@ -107,8 +120,13 @@ class ClimbSession:
         # 上一条绳用掉 6 次扫绳预算，下一条绳还没试就"没额度"了。
         self._grab_retry = 0
         self._recede_hold = 0.12
+        self._scan_prev_resid = None
+        self._scan_prev_dir = None
         self._last_wx = None
         self._last_progress_wx = time.perf_counter()
+        # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
+        self._grab_mode = "jump"
+        self._force_jump_grab = False
         self.result = {}
         self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}"
                  + ("" if top_y is None else f" 绳顶 y={float(top_y):.0f}"))
@@ -458,11 +476,12 @@ class ClimbSession:
                     self._settle_done = True
                     return
             # 站立抓：绳底离脚面 ≤ stand_grab_gap 时判定框能覆盖到，直接按住 ↑
-            # 不跳（所有者提示）。C-202：门槛从 25 放宽到 45 —— 实测绳 2 的
-            # 绳底(y=195)距 #1 局部表面(y=228.6)是 33.6px，卡在 25 外面被迫走
-            # "跳跃抓"，而跳起来反而更容易错过判定框。
+            # 不跳（所有者提示）。C-202 曾放宽到 45；C-205 收回 18 并加"抓空自动
+            # 切起跳抓"—— 34px 站立抓实测 6 次全空，见 `ClimbCfg.stand_grab_gap`。
             gap = getattr(self, "_gap_px", None)
-            if gap is not None and gap <= float(self.cfg.stand_grab_gap):
+            if (gap is not None and gap <= float(self.cfg.stand_grab_gap)
+                    and not getattr(self, "_force_jump_grab", False)):
+                self._grab_mode = "stand"
                 self.log(f"[climb] 绳底差 {gap:.0f}px ≤{self.cfg.stand_grab_gap:.0f} → "
                          f"站立抓（松手后按住 ↑，不跳）")
                 self.rc.drv.key_up("left"); self.rc.drv.key_up("right")
@@ -475,6 +494,11 @@ class ClimbSession:
                 self._settle_done = True
                 self._goto("HOLD", now)
                 return
+            if (gap is not None and gap <= float(self.cfg.stand_grab_gap)
+                    and getattr(self, "_force_jump_grab", False)):
+                self.log(f"[climb] 绳底差 {gap:.0f}px 本来可站立抓，但上一轮抓空 → "
+                         f"强制起跳抓")
+            self._grab_mode = "jump"
             self._settle_done = True
             self._up_at = now + 0.02
         if getattr(self, "_micro_key", None) and now >= getattr(self, "_micro_until", 0):
@@ -639,19 +663,38 @@ class ClimbSession:
             resid = None
             if wp is not None and self.st.rope_world_x is not None:
                 resid = float(wp[0]) - float(self.st.rope_world_x)
+            # C-205：上一次扫描后残差反而变大 → 方向判反了（世界 x 抖动 / 视角
+            # 遮挡都会这样），这一次直接反向，避免"越扫越远"。
+            prev_resid = getattr(self, "_scan_prev_resid", None)
+            flipped = (prev_resid is not None and resid is not None
+                       and abs(resid) > abs(prev_resid) + 8.0)
             if resid is not None and abs(resid) > 40.0:
-                # 单向大步：按住时长按"残差 / 走速(240px/s)"换算，夹到 0.10~0.28s
-                # （≈24~67px）。夹上限是为了不让 ±80px 的定位噪声把角色冲过头。
+                # 单向大步：按"残差 / 走速(240px/s)"换算，但**夹到 scan_max_px
+                # 的位移预算**（≈0.17s），不让 ±80px 的定位噪声把角色冲过头。
                 back = "right" if resid < 0 else "left"
+                budget = max(float(self.cfg.scan_step_sec),
+                             min(0.28, float(self.cfg.scan_max_px) / 240.0))
                 hold = max(float(self.cfg.scan_step_sec),
-                           min(0.28, abs(resid) / 240.0))
+                           min(budget, abs(resid) / 240.0))
                 mode = f"单向（残差 {resid:+.0f}px）"
             else:
                 back = "right" if (n % 2 == 1) else "left"
                 hold = float(self.cfg.scan_step_sec)
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px'}）"
+            if flipped and prev_resid is not None:
+                back = "left" if back == "right" else "right"
+                mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
+            self._scan_prev_resid = resid
+            self._scan_prev_dir = back
             self.log(f"[climb] 抓空（{el:.1f}s 仅上升 {rise:.0f}px）→ 扫绳 #{n} "
                      f"{mode} 往{back} {hold * 1000:.0f}ms 后重抓")
+            # C-205：抓空模式自适应 —— 这一轮若是"站立抓"，说明 ↑ 的吸附框根本没
+            # 覆盖到绳底（`stand_grab_gap` 之外的位形 / 判定框抖动）。下一轮强制
+            # 走「起跳抓」，否则会 6 次都用同一招原地空耗 24s（真机 c204 原样复现）。
+            if getattr(self, "_grab_mode", "jump") == "stand" and \
+                    not getattr(self, "_force_jump_grab", False):
+                self._force_jump_grab = True
+                self.log("[climb] 站立抓抓空 → 后续重抓一律改为起跳抓（↑ + jump）")
             self.rc.drv.key_up("up")
             self.rc.drv.key_up(self.rc.jump_key)
             # C-173：原来是 key_down(back); sleep(0.12); key_up(back); sleep(0.25)
@@ -665,6 +708,14 @@ class ClimbSession:
                 pass
             self._align_fail = 0
             self._goto("RECEDE", now)
+            return
+
+        # C-205：扫绳预算耗尽还是抓不到 → **立刻止损**，交回 PathFSM 重新规划。
+        # 旧行为是继续等总超时（24s），期间角色会被一次次"起跳前修正"带离绳位。
+        if (el > 1.6 and rise_now < float(self.cfg.grab_rise_min)
+                and getattr(self, "_grab_retry", 0) >= int(self.cfg.grab_retry)):
+            self.abort(f"扫绳 {getattr(self, '_grab_retry', 0)} 次仍未抓住"
+                       f"（本段最高上升 {rise:.0f}px）")
             return
 
         # 绳顶已知时，**禁止**用"停滞"判到顶：实测绳 2（长 194px）只爬 56px 就因为

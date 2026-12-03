@@ -20,6 +20,8 @@
   修法：
   · `PathFSM._start_climb()` 的 gap 改用 `surface_y_at(rope_x)`；
   · `ClimbCfg.stand_grab_gap` 25 → 45（覆盖 33.6px）；
+  · **C-205 反转**：45 → 18。真机 `logs/_run_c204.log` 证明 34px 站立抓连续 6 次
+    `rise=0px` 全空（↑ 的吸附框根本覆盖不到），改走"抓空自动切起跳抓"；
   · 抓空改为**开环左右交替扫描**（右/左/右/左…），扫完直接重跳，
     不再跑 WALK/ALIGN（那会用错的 x 把角色拉回错的位置）。
 
@@ -95,27 +97,42 @@ def make_session(world=(-238.0, 148.4), rope_world_x=-316.0, top_y=1.0, gap=None
 def group_a():
     print("\n--- A. gap 口径与站立抓门槛 ---")
     cfg = ClimbCfg()
-    check("A1 stand_grab_gap 已放宽到 45", abs(cfg.stand_grab_gap - 45.0) < 0.01,
-          f"={cfg.stand_grab_gap}")
+    # C-205：门槛从 45 收到 18（34px 站立抓实测 6 次全空），这里断言"收紧到 16~20"
+    check("A1 stand_grab_gap 已收紧到 16~20（C-205）",
+          16.0 <= cfg.stand_grab_gap <= 20.0, f"={cfg.stand_grab_gap}")
     # 绳 2 的真实落差：surface_y_at(-316)=228.6 - 绳底 195 = 33.6
-    check("A2 真实落差 33.6px ≤ 45 → 应走站立抓", 33.6 <= cfg.stand_grab_gap)
-    # 平台平均 y 算出的 102px 会被挡在门外（这就是修复前的行为）
+    check("A2 真实落差 33.6px 超出站立抓门槛 → 改走起跳抓",
+          33.6 > cfg.stand_grab_gap, f"gap=33.6 > {cfg.stand_grab_gap}")
+    # 平台平均 y 算出的 102px 更该被挡在门外
     check("A3 旧的 102px（平均 y）不复用", 102.0 > cfg.stand_grab_gap)
 
-    # 端到端：gap=33.6 时进 JUMP 段应当立刻"站立抓"→ HOLD，且不按跳键
+    # 端到端：gap=33.6 时进 JUMP 段**不能**站立抓，必须按跳键（C-205 反转 C-202）
     sess, rc = make_session(gap=33.6)
     sess.st.phase = "JUMP"
     sess.st.t_phase = 0.0
     t = 0.25          # > settle(0.18)
     sess.tick(t)
     phases = [sess.st.phase]
-    for k in range(1, 6):
+    for k in range(1, 12):
         sess.tick(t + 0.02 * k)
         phases.append(sess.st.phase)
     jumps = [e for e in rc.drv.log if e[1] == "alt"]
-    check("A4 gap=33.6 → 进入 HOLD 且不按跳键",
-          "HOLD" in phases and not jumps, f"phases={phases} jumps={jumps}")
-    check("A5 站立抓时按住 ↑", "up" in rc.drv.held, f"held={sorted(rc.drv.held)}")
+    check("A4 gap=33.6 → 不得走站立抓，且要按跳键",
+          "HOLD" not in phases and bool(jumps), f"phases={phases} jumps={jumps}")
+
+    # 门槛内（gap=10）仍走站立抓：按住 ↑、不按跳
+    sess0, rc0 = make_session(gap=10.0)
+    sess0.st.phase = "JUMP"
+    sess0.st.t_phase = 0.0
+    sess0.tick(0.25)
+    phases0 = [sess0.st.phase]
+    for k in range(1, 6):
+        sess0.tick(0.25 + 0.02 * k)
+        phases0.append(sess0.st.phase)
+    check("A5 gap=10 → 进入 HOLD、按住 ↑ 且不按跳键",
+          "HOLD" in phases0 and "up" in rc0.drv.held
+          and not [e for e in rc0.drv.log if e[1] == "alt"],
+          f"phases={phases0} held={sorted(rc0.drv.held)}")
 
     # 落差 120px（够不到站立抓）仍应走跳跃流程
     sess2, rc2 = make_session(gap=120.0)
@@ -152,9 +169,11 @@ def group_b():
     check("B2 残差 +78 → 第 1 次往 left（朝绳的方向）",
           getattr(sess, "_recede_key", None) == "left",
           f"key={getattr(sess, '_recede_key', None)}")
-    check("B3 单向大步：步长 > scan_step_sec 且夹到 0.28s",
+    # C-205：单次扫描有 40px 位移预算（40/240 ≈ 0.167s），不再夹到 0.28s
+    _budget = ClimbCfg().scan_max_px / 240.0
+    check("B3 单向大步：步长 > scan_step_sec 且夹到 40px 预算",
           float(getattr(sess, "_recede_hold", 0)) > ClimbCfg().scan_step_sec
-          and abs(float(getattr(sess, "_recede_hold", 0)) - 0.28) < 1e-6,
+          and abs(float(getattr(sess, "_recede_hold", 0)) - _budget) < 1e-6,
           f"hold={getattr(sess, '_recede_hold', None)}")
 
     # 走完 RECEDE 后必须直接回 JUMP（跳过 WALK/ALIGN）
@@ -187,8 +206,8 @@ def group_b():
         if len(downs) >= 4:
             break
     keys2 = [e[1] for e in rc2.drv.log if e[0] == "down" and e[1] in ("left", "right")][:4]
-    check("B6 残差 +78px → 连续 4 次往 left（单向推进，不左右交替）",
-          keys2 == ["left"] * 4, f"keys={keys2}")
+    check("B6 残差 +78px → 连续往 left（单向推进，不左右交替）",
+          keys2 == ["left"] * len(keys2) and len(keys2) >= 3, f"keys={keys2}")
 
     # 步长随残差缩放：178px → 夹到上限 0.28s
     sess6, _ = make_session(world=(-494.0, 230.0), rope_world_x=-316.0)   # 残差 -178
@@ -197,9 +216,9 @@ def group_b():
         sess6.tick(1.0 + 0.1 * k)
         if sess6.st.phase == "RECEDE":
             break
-    check("B6b 残差 -178px → 往 right 且步长夹到 0.28s",
+    check("B6b 残差 -178px → 往 right 且步长夹到 40px 预算",
           getattr(sess6, "_recede_key", None) == "right"
-          and abs(float(getattr(sess6, "_recede_hold", 0)) - 0.28) < 1e-6,
+          and abs(float(getattr(sess6, "_recede_hold", 0)) - ClimbCfg().scan_max_px / 240.0) < 1e-6,
           f"key={getattr(sess6, '_recede_key', None)} hold={getattr(sess6, '_recede_hold', None)}")
 
     # 残差很小（已接近）→ 退回左右交替微扫
@@ -227,8 +246,8 @@ def group_b():
     _enter_hold_stuck(sess3)
     for k in range(0, 40):
         sess3.tick(1.0 + 0.1 * k)
-    check("B7 达到 grab_retry 上限后不再扫（等总超时）",
-          sess3.st.phase != "RECEDE", f"phase={sess3.st.phase}")
+    check("B7 预算耗尽 → 立刻止损交回 PathFSM（不再等到总超时）",
+          sess3.st.phase == "FAIL", f"phase={sess3.st.phase}")
 
     # 回归：跳跃 79px 后落回原地 —— best_y 被抬高，但当前 y 回到起点。
     # 旧逻辑用 rise(=79) >= min_rise(55) 判"已经在爬"，扫绳永不触发，

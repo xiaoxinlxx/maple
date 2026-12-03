@@ -128,6 +128,10 @@ def make_worker(driver, clock=None):
     w._key_down = lambda k: driver.key_down(k)
     w._key_up = lambda k: driver.key_up(k)
     w._tap = lambda k, ms=None: driver.press_key(k, ms or 80)
+    # `_patrol_step` → `_tap_nb` → `_tap_async` 会累加 `self.actions`；
+    # `__new__` 造的桩没有 `__init__`，缺这个计数会 AttributeError。
+    w.actions = 0
+    w._tap_nb = lambda k, ms=None: driver.press_key(k, ms or 80)
     return w
 
 

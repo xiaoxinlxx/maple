@@ -632,6 +632,49 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
 
+### 本轮验收（C-205 / D-154 / D-155）：魔法密林底层循环已破 —— `边完成 0~1→4`，从 `#1` 爬到 `#11`（**已验收**）
+
+**背景**：C-204 之后底层仍有两个死结。① 爬绳 `绳底差 34px ≤45 → 站立抓` 抓空后连抓 6 次
+（24s 白烧）；② `5→4` 判"已落地"后 0.2s 又 `WALK 偏离原平台 #4 -> #1` —— 人还在空中。
+进一步实测（`logs/_run_c205d.log`）发现第三层：`#5` 的 `takeoff_x=334` 距右沿 `359` 只有
+25px，WALK 惯性还要滑 ~45px ⇒ 角色冲出边缘掉进 `#5`/`#4` 之间 17px 的缝；
+而 `#5` 其实是 **834px 长、高差 181px 的斜坡**（节点 `y=87`，`surface_y_at(353)=268`），
+规划层用节点 y 把"上跳 130px"看成"下跳 29px"，可跳跃顶点只有 **77px**。
+
+**改了什么**：
+1. `climb_fsm`：`stand_grab_gap` 45→**18**；抓空后**强制转起跳抓**；扫绳加 **40px 预算**
+   + 越扫越远自动反向 + 预算耗尽 `abort`；`grab_retry` 6→3。
+2. `path_fsm._land_diag()`：落地 = 平台 id + 贴面残差 ≤**45px** + Y 在 **0.30s** 窗内幅度
+   ≤16px；`VERIFY` 里 `pid==want` **必须真落地**才算边完成，超时 1.6s 且带人话原因。
+3. `path_fsm._next_edge()` / `_clamp_takeoff()`：起跳点夹进平台「边界内 **50px**」
+   （DROP 边不夹、窄台不夹）。
+4. `path_fsm._feasible()` / `_jump_reach_ok()`：可达性一律用**真实 `surface_y_at`**；
+   起手前再复核一次，不可达就 `JUMP 起手取消` 立刻重规划。
+
+**离线（不需要游戏，约 15 秒）**：
+```text
+.venv\Scripts\python.exe tools\test_climb_grab_mode.py   # 15 项 gap=34 必须起跳抓 / 抓空后强制起跳
+.venv\Scripts\python.exe tools\test_land_confirm.py      # 12 项 空中不完成边 / 残差 & 0.30s 窗
+.venv\Scripts\python.exe tools\test_dj_guard.py          # 12 项 下趴起手取消 + 不粘 down
+.venv\Scripts\python.exe tools\test_takeoff_clamp.py     #  9 项 起跳点夹紧 / DROP 不夹 / 窄台不夹
+.venv\Scripts\python.exe tools\test_jump_reach_guard.py  # 16 项 斜坡高差拦截 / landing_x 用 surface
+.venv\Scripts\python.exe tools\test_climb_scan.py        # 18 项 扫绳预算 & 止损
+```
+
+**实机**（窗口在前台；跑完看这几行）：
+```text
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --map 101000000 --home-pid 87 --seconds 80
+```
+- `[pathfsm] 边完成` **≥ 4**（本轮实测 `2→3` / `1→5` / `5→11` / `11→19`）；
+- `[结束] 位置=` 的世界 y 应**明显小于 164**（本轮 `(622,-491) 平台=11`；改前一直卡在 164）；
+- **不应再出现** `[pathfsm] 边完成 5→4` 紧跟 `WALK 偏离原平台 #4 -> #1`；
+- **不应出现** `[climb] 扫绳 #6`（预算已收到 3 次，且会 `中止 扫绳 3 次仍未抓住`）；
+- `[pathfsm] DOWN_JUMP` 系列应为 **0 行**（本轮 0 次，不再原地下趴）；
+- 允许出现、但要看次数的：`JUMP 起手取消（目标高 …px > 跳跃顶点 77px）`（说明可达性拦截在干活）。
+
+**仍未解决（下一轮）**：① 上层窄台 `#1/#2/#3` 之间走位连续偏离 4 次（`x=1151 目标=1100`
+一类横跳，属走位阻尼）；② `19→25` 与 `11→21` 爬绳各失败 1 次（抓绳吸附，非定位问题）。
+
 ### 本轮验收（C-204 / D-153）：黄点冻结误判治理 —— 定位失败 84→0（**已验收**）
 
 **背景**：C-203 的三层护栏上线后第一次实机跑就暴露"第 3 层反噬"——`[locate] 黄点冻结判定`

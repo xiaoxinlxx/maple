@@ -368,8 +368,10 @@ def _jump_hook(land_pid, land_x=None):
                 s.pos["x"] = land_x
         else:
             # 起跳上升 + 回落：给 FSM 一个真实的 Y 变化曲线
+            # C-205b：上升幅度必须**大于层间落差**（#1 155 → #2 75 差 80px），
+            # 否则"落点比顶点还高"，物理上不成立，也会误触顶点护栏。
             k = (s.t - jumps[-1]) / 0.45
-            s.pos["y"] = Y_ON[1] - 40.0 * (1 - abs(2 * k - 1))
+            s.pos["y"] = Y_ON[1] - 120.0 * (1 - abs(2 * k - 1))
     return hook
 
 
