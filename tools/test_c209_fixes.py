@@ -120,6 +120,7 @@ class _StubFSM:
     _walk_off_hit = _P._walk_off_hit
     _walk_grace_left = _P._walk_grace_left
     WALK_LAND_GRACE = _P.WALK_LAND_GRACE
+    SEAM_SIBLING_PX = _P.SEAM_SIBLING_PX
 
     def __init__(self, graph):
         self.graph = graph

@@ -148,6 +148,7 @@ class ClimbSession:
         self._pending_air_key = None
         self._air_hold_sec = 0.17
         self._jump_release_at = 0.0
+        self._settle_started_at = 0.0
         self._pulse_key = None
         self._pulse_ready_at = 0.0
         self._pulse_up_at = 0.0
@@ -756,6 +757,15 @@ class ClimbSession:
         if getattr(self, "_micro_key", None) is not None or \
                 (time.perf_counter() - float(getattr(self, "_micro_done_at", 0.0)) < 0.25):
             vx = 0.0
+        # C-220：**停稳后起跳前，历史速度已失效**。`settle=0.18s` 停稳且当前没有按住
+        # 方向键时，0.4s 历史里的那段位移是"走过来"的，不是"正在跑"——
+        # 拿它做 obs_lag 前馈会把方向算反（真机 `15→20` 残差 -5、屏幕差 -1，
+        # 却被 vx≈-128px/s 前馈成 right 200ms，直接甩下台）。
+        if (getattr(self, "st", None) is not None
+                and getattr(self.st, "held_dir", None) is None
+                and getattr(self, "_settle_started_at", 0.0) > 0.0
+                and (time.perf_counter() - float(self._settle_started_at)) >= 0.18):
+            vx = 0.0
         lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
         return wx + float(vx) * lag
 
@@ -767,6 +777,8 @@ class ClimbSession:
 
         # 0) 停稳（刚到绳下时角色可能还在滑行，立刻按 UP 容易被吃键）
         if not getattr(self, "_settle_done", False):
+            if not getattr(self, "_settle_started_at", 0.0):
+                self._settle_started_at = now        # C-220：停稳计时起点
             if now - self.st.t_phase < settle:
                 return
             # 起跳前最后一次屏幕微修正：|Δ|>6px 就补一次短按（≤120ms）
@@ -815,6 +827,15 @@ class ClimbSession:
                 _hold_cap = 0.08 if _aligned else 0.18
                 # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
                 _safe = self._pre_adj_dir_ok(dxs, _w)
+                # C-220：绳在台沿外侧（|off_edge_dx| > 15）且世界大致对齐时，
+                # **禁止与台沿方向相反的微修正**（dxs 与 off_edge_dx 异号 = 往背离绳的方向推）。
+                # 否则先往反方向推 80ms，再反向斜跳，等于白跑一趟还容易掉层。
+                _off_edge = float(getattr(self, "_off_edge_dx", 0.0))
+                if (abs(_off_edge) > 15.0 and _safe
+                        and (float(dxs) * _off_edge) < 0):
+                    _safe = False
+                    self.log(f"[climb] 起跳前修正跳过：绳在台沿外侧 {_off_edge:+.0f}px，"
+                             f"不做反向修正（Δ={dxs:+.0f}）")
                 if abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 4 and _safe:
                     self._pre_adj = getattr(self, "_pre_adj", 0) + 1
                     key = "right" if dxs > 0 else "left"
@@ -897,6 +918,17 @@ class ClimbSession:
                     self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
                              f"起跳后保持 {self._air_hold_sec * 1000:.0f}ms）")
                 else:
+                    # C-220：ALIGN 已对准（屏幕差 ≤12 且世界残差在 tol 内）且绳不在台沿外侧
+                    # → **直接纯垂直跳**，不再用历史速度做任何横向判断。
+                    _jd = getattr(self, "_jump_screen_diff", None)
+                    _wr = getattr(self, "_jump_world_resid", None)
+                    _tol = max(8.0, float(self.cfg.walk_tol))
+                    _aligned_here = (_jd is not None and abs(float(_jd)) <= 12.0
+                                     and _wr is not None and abs(float(_wr)) <= _tol
+                                     and abs(_off) <= 15.0)
+                    if _aligned_here:
+                        self.log(f"[climb] ALIGN 已对准且绳在头顶（屏幕差 {float(_jd):+.0f}、"
+                                 f"世界 {float(_wr):+.0f}）→ 纯垂直 ↑+跳")
                     # C-214：绳在头顶（|off| ≤ 15）。分三种处理：
                     #   a) 滞后补偿后已基本在绳下（|resid_eff| ≤ 12）→ **纯垂直 ↑+跳**；
                     #   b) 宽台且助跑空间充足 → **滞后补偿跑跳**（按方向键助跑到 air_release_at）；
@@ -908,7 +940,8 @@ class ClimbSession:
                         _resid_eff = float(self.st.rope_world_x) - float(_eff)
                     _rng = self._plat_x_range(_w)
                     _plat_w = None if _rng is None else (float(_rng[1]) - float(_rng[0]))
-                    if _resid_eff is not None and abs(_resid_eff) > 12.0 and _w is not None:
+                    if (not _aligned_here) and _resid_eff is not None \
+                            and abs(_resid_eff) > 12.0 and _w is not None:
                         key = "right" if _resid_eff > 0 else "left"
                         _room = None
                         if _rng is not None:

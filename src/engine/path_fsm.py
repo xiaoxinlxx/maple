@@ -1057,21 +1057,32 @@ class PathFSM:
             self._wx_vx_at = now
             self._wx_last = wx
 
+    SEAM_SIBLING_PX = 56.0       # C-220：同层接缝判定容差（≈层距 64px 的 7/8）
+
     def _walk_ramp_sibling(self, from_id, pid, wx: float) -> bool:
-        """C-209：`from_id` 与 `pid` 是否为同一段斜坡上的相邻平台（高差 ≤40px）。"""
+        """`from_id` 与 `pid` 是否同层可行走兄弟（斜坡 / 接缝）。
+
+        C-209 起用 40px（斜坡）；C-220 放宽到 **56px** 并把"X 区间相接"也算进来 ——
+        真机 `#61↔#56`、`#59↔#60` 这类接缝平台表面高差 40~56px，40px 判不出来，
+        于是过渡区被反复当成"偏离原平台"，连续 5 次乒乓重规划把可行边记成失败。
+        （层距 64px 仍大于 56px，真掉层不会被误吞。）
+        """
         nodes = getattr(getattr(self, "graph", None), "nodes", None) or {}
         a = nodes.get(from_id)
         b = nodes.get(pid)
         if a is None or b is None:
             return False
         try:
-            if not (float(b.x_min) - 12.0 <= float(wx) <= float(b.x_max) + 12.0):
+            wx = float(wx)
+            # X 区间相接（端点重合 ±12px）或 wx 落在 b 的扩展范围内
+            overlap = (float(b.x_min) - 12.0 <= wx <= float(b.x_max) + 12.0)
+            if not overlap:
                 return False
-            ya = float(a.surface_y_at(float(wx)))
-            yb = float(b.surface_y_at(float(wx)))
+            ya = float(a.surface_y_at(wx))
+            yb = float(b.surface_y_at(wx))
         except Exception:
             return False
-        return abs(ya - yb) <= 40.0
+        return abs(ya - yb) <= self.SEAM_SIBLING_PX
 
     WALK_LAND_GRACE = 0.5        # C-215：刚落地/刚进 WALK 的宽限期
 
@@ -1579,12 +1590,27 @@ class PathFSM:
         from_id = getattr(self.edge, "from_id", None)
         if hit is not None and from_id is not None:
             try:
+                resid = float(getattr(hit, "resid", 0.0))
                 if int(hit.pid) != int(from_id):
-                    return False, (f"自称 #{from_id}，实测 #{hit.pid}"
-                                   f"（残差 {float(hit.resid):.0f}px）")
-                if float(getattr(hit, "resid", 0.0)) > self.DJ_START_RESID_PX:
+                    # C-220：接缝兄弟平台不能一票否决 —— `WALK` 早就允许在
+                    # `#59/#60`、`#54/#53`、`#57/#53` 这类同层接缝上行走，
+                    # 但这里仍严格要求 pid == from_id，于是接缝处频繁"起手取消"。
+                    # 判据改为：pid ∈ 同层兄弟（含斜坡兄弟）且残差在允许范围内。
+                    wx = None if wp is None else float(wp[0])
+                    sib = set(self._walk_sibling_ids(from_id, wx)) if wx is not None else {int(from_id)}
+                    try:
+                        ramp = bool(self._walk_ramp_sibling(from_id, hit.pid, wx)) if wx is not None else False
+                    except Exception:
+                        ramp = False
+                    if int(hit.pid) not in sib and not ramp:
+                        return False, (f"自称 #{from_id}，实测 #{hit.pid}"
+                                       f"（残差 {resid:.0f}px，非同层兄弟）")
+                    if resid > self.DJ_START_RESID_PX:
+                        return False, (f"不在 #{from_id}/#{hit.pid} 面上（残差 "
+                                       f"{resid:.0f}px > {self.DJ_START_RESID_PX:.0f}）")
+                elif resid > self.DJ_START_RESID_PX:
                     return False, (f"不在 #{from_id} 面上（残差 "
-                                   f"{float(hit.resid):.0f}px > {self.DJ_START_RESID_PX:.0f}）")
+                                   f"{resid:.0f}px > {self.DJ_START_RESID_PX:.0f}）")
             except Exception:
                 pass
         lower = self._lower_platform_exists(wp)
