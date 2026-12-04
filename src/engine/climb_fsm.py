@@ -792,6 +792,20 @@ class ClimbSession:
                 self.log(f"[climb] ALIGN 已对准（屏幕差 {self._jump_screen_diff:+.0f}）"
                          f"→ 跳过起跳前修正，直接按住 ↑ 起跳")
                 dxs = None
+            # C-223：**台旁绳一律跳过起跳前微修正**。台沿本身就在安全边界上，
+            # 哪怕 60ms 的同向修正也会把角色推出台沿（`_run_c221.log` 41→48 掉层，
+            # _off_edge_dx=-64px 仍执行了"起跳前修正 #1 left 60ms"）。
+            _off_now = abs(float(getattr(self, "_off_edge_dx", 0.0)))
+            if dxs is not None and _off_now > 15.0:
+                self.log(f"[climb] 台旁绳（偏离台沿 {float(getattr(self, '_off_edge_dx', 0.0)):+.0f}px）"
+                         f"→ 直接跳过起跳前修正（原地停稳后 ↑+斜跳）")
+                dxs = None
+            # C-223：扫绳重抓轮次且视野已近场对准 → 也不要再修，否则会把刚扫出来的位移抵消掉
+            if (dxs is not None and int(getattr(self, "_grab_retry", 0) or 0) > 0
+                    and abs(float(dxs)) <= 20.0):
+                self.log(f"[climb] 扫绳重抓第 {self._grab_retry} 次且视野差仅 {float(dxs):+.0f}px"
+                         f" → 跳过起跳前修正（保住扫绳位移）")
+                dxs = None
             if dxs is not None:
                 # C-209 护栏：世界残差已经对齐（|resid| ≤ walk_tol）时，禁止长按大修正——
                 # 魔法森林窄台上 180ms 的修正会把角色推下台（#19 绳 x=224 掉回 #11）。
@@ -930,6 +944,32 @@ class ClimbSession:
                     self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
                              f"起跳后保持 {self._air_hold_sec * 1000:.0f}ms）")
                 else:
+                    # C-223：扫绳重抓轮次 / 刚做过视野微修正 → **禁止用世界残差触发跑跳**。
+                    # 16px 量化 + 反锚定（单次 60px 上限）让 `_resid_eff` 在"视野已对准"
+                    # 时也报出几十像素（`_run_c221.log` 11→19/11→21/11→15 都是这样甩飞的）。
+                    _scan_round = int(getattr(self, "_grab_retry", 0) or 0) > 0
+                    _just_micro = (time.perf_counter()
+                                   - float(getattr(self, "_micro_done_at", 0.0))) < 0.35
+                    # 注意：step 1 里 anchor/rope 未必已定义 → 这里重新感知一次（非阻塞）
+                    _i_anchor, _i_rope, _i_w = self._sense(now)
+                    _vis_dx = self._visual_dx(_i_anchor, _i_rope, _i_w)
+                    _vis_ok = (_vis_dx is not None and abs(float(_vis_dx)) <= self.VIS_NEAR_PX)
+                    if _scan_round or _just_micro:
+                        if _vis_ok and abs(float(_vis_dx)) > 14.0:
+                            # 视野明确偏得多：按**视野方向**做一次受限斜跳
+                            _k = "right" if float(_vis_dx) > 0 else "left"
+                            self._pending_air_key = _k
+                            self._air_hold_sec = 0.15
+                            self.log(f"[climb] 扫绳/微修正后按视野斜跳 {_k}"
+                                     f"（视野差 {float(_vis_dx):+.0f}px，忽略世界残差）")
+                        else:
+                            self.log(f"[climb] 扫绳/微修正后视野已对准"
+                                     f"（视野差 {'?' if _vis_dx is None else f'{float(_vis_dx):+.0f}px'}）"
+                                     f"→ 纯垂直 ↑+跳（不用世界残差跑跳）")
+                        # 直接进入按跳流程，跳过世界残差的跑跳判定
+                        self._jump_at = now + prehold
+                        self._up_pressed = True
+                        return
                     # C-220：ALIGN 已对准（屏幕差 ≤12 且世界残差在 tol 内）且绳不在台沿外侧
                     # → **直接纯垂直跳**，不再用历史速度做任何横向判断。
                     _jd = getattr(self, "_jump_screen_diff", None)

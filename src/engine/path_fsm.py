@@ -77,7 +77,7 @@ class PathFSM:
     WALK_RECOVER_PAUSE = 0.12     # 停滞第 1 级：松键短停，让角色重新贴回平台
     WALK_RECOVER_BACK = 0.12      # 第 1 级后半段：反向轻退一小步重对齐
     WALK_RECOVER_JUMP = 0.18      # 连续停滞第 2 次才允许"方向 + 小跳"脱困
-    WALK_DROP_PAST_PX = 14.0      # WALK_*_DROP：目标点越过边缘这么多，走出边缘自然下落
+    WALK_DROP_PAST_PX = 8.0      # C-223：14 → 8（越界后额外惯性会冲过紧贴边缘的下层：41→38）      # WALK_*_DROP：目标点越过边缘这么多，走出边缘自然下落
     MAX_WALK_DEVIATIONS = 5       # 连续偏离这么多次仍起不了步 → 才记边失败（防无限重规划）
     # ---- C-207：平台辨识抖动 / 观测滞后 ----
     # 真机 `logs/_run_c205g.log`：`#1↔#2`、`#5↔#11` 之间每 1~2 秒就一次
@@ -165,7 +165,8 @@ class PathFSM:
     JUMP_RETRY_MAX = 2            # "起跳未触发"重按次数
     JUMP_RETRY_TAP_SEC = 0.05     # 重按前的站位微调（短点一下方向键）
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
-    JUMP_TURN_PRE = 0.12          # C-217：转身跳跃的方向预压（同向顺跳仍 0.06s）
+    JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
+                                  # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
     JUMP_BRAKE_PRE = 0.05         # C-221：刚刹车过的短预压（刹车已给初速度，不再叠加）
     JUMP_BRAKE_SEC = 0.06
     # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
@@ -1390,11 +1391,29 @@ class PathFSM:
             _prev_walk = getattr(self, "_last_walk_dir", None)
             _braked = bool(getattr(self, "_jump_brake_done", False))
             _turn = bool(aim) and ((_prev_walk is not None and aim != _prev_walk) or _braked)
+            # C-223：预压前先看"朝 aim 方向还剩多少台面" —— 不足 20px 时预压必须极短，
+            # 否则光是转身就把人送出台沿。
+            _edge_room = None
+            if aim and self._world() is not None:
+                _wp = self._world()
+                _node = (getattr(self.graph, "nodes", None) or {}).get(
+                    getattr(self.edge, "from_id", None))
+                if _node is not None:
+                    try:
+                        _edge_room = ((float(_node.x_max) - float(_wp[0])) if aim == "right"
+                                      else (float(_wp[0]) - float(_node.x_min)))
+                    except (TypeError, ValueError):
+                        _edge_room = None
             # C-221：**刚刹车过就不再叠加完整转身预压** —— 刹车本身已经建立了朝目标方向的
             # 初速度，再压 0.12s 会累计 ~180ms 横移冲出窄台（真机 23→27、25→26 掉层）。
             pre = self.JUMP_TURN_PRE if (_turn and not _braked) else 0.06
             if _braked and aim:
                 pre = self.JUMP_BRAKE_PRE        # 0.05s 短预压
+            if aim and _edge_room is not None and _edge_room < 20.0:
+                # 离台沿不足 20px：预压压到 ≤0.05s（转身够用、不产生可见位移）
+                pre = min(pre, 0.05)
+                self.log(f"[pathfsm] 离{aim}沿仅 {_edge_room:.0f}px → 预压夹紧到 "
+                         f"{pre*1000:.0f}ms（防转身走下台）")
             if aim:
                 self.rc.drv.key_down(aim)
                 self._jump_aim = aim

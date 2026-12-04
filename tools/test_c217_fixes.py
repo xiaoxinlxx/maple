@@ -209,8 +209,9 @@ def group_d():
     check("D2 窗口 > obs_lag + 0.15s 余量",
           PathFSM.JUMP_TAKEOFF_CHECK_SEC > PathFSM.WALK_OBS_LAG + 0.15,
           f"{PathFSM.JUMP_TAKEOFF_CHECK_SEC} vs {PathFSM.WALK_OBS_LAG}")
-    check("D3 JUMP_TURN_PRE 存在且 0.10~0.15",
-          0.10 <= float(getattr(PathFSM, "JUMP_TURN_PRE", 0)) <= 0.15,
+    # C-223：0.12 → 0.055（0.12s 反向预压会走出台沿）
+    check("D3 JUMP_TURN_PRE 收在 0.04~0.08",
+          0.04 <= float(getattr(PathFSM, "JUMP_TURN_PRE", 0)) <= 0.08,
           f"={getattr(PathFSM, 'JUMP_TURN_PRE', None)}")
 
 

@@ -174,8 +174,9 @@ def group_c():
           f"lateral={lateral}")
 
     # 对照：同向修正仍允许
+    # C-223 起：台旁绳一律跳过微修正 → 这里改用"绳在头顶"验证同向修正仍允许
     sess2, rc2 = make_session(rope_x=195.0, wx=230.0)
-    sess2._off_edge_dx = -35.0
+    sess2._off_edge_dx = 0.0
     sess2._settle_done = False
     sess2.st.t_phase = time.perf_counter() - 1.0
     sess2.st.held_dir = None
