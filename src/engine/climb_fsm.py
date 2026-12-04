@@ -143,6 +143,9 @@ class ClimbSession:
         self._air_key = None
         self._air_release_at = 0.0
         self._runup_jump = False
+        self._pending_air_key = None
+        self._air_hold_sec = 0.17
+        self._jump_release_at = 0.0
         self._pulse_key = None
         self._pulse_ready_at = 0.0
         self._pulse_up_at = 0.0
@@ -841,13 +844,14 @@ class ClimbSession:
                 _off = float(getattr(self, "_off_edge_dx", 0.0))
                 if abs(_off) > 15.0:
                     key = "right" if _off > 0 else "left"
-                    self._hold(key)
-                    self._air_key = key
-                    # 补偿 obs_lag（约 0.115s）：空中保持到 0.15~0.20s
-                    _lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
-                    self._air_release_at = now + max(0.15, min(0.20, prehold + _lag))
-                    self.log(f"[climb] 斜跳抓绳 {key}（绳偏离台沿 {_off:+.0f}px，"
-                             f"空中保持 {(self._air_release_at - now) * 1000:.0f}ms）")
+                    # C-215：**预压期（prehold）只按 ↑ 停稳，不提前按方向键** ——
+                    # 旧代码在这里就 `_hold(key)`，等于在窄台上先横走 0.18s 才起跳，
+                    # 人还没跳就先贴到台沿/走下台。方向键改到"按跳键那一刻"再按。
+                    self._pending_air_key = key
+                    self._air_hold_sec = max(0.15, min(0.20, prehold + float(
+                        getattr(self, "obs_lag_sec", 0.115) or 0.115)))
+                    self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
+                             f"起跳后保持 {self._air_hold_sec * 1000:.0f}ms）")
                 else:
                     # C-214：绳在头顶（|off| ≤ 15）。分三种处理：
                     #   a) 滞后补偿后已基本在绳下（|resid_eff| ≤ 12）→ **纯垂直 ↑+跳**；
@@ -869,14 +873,15 @@ class ClimbSession:
                                 else (_wx_now - float(_rng[0]))
                         # 助跑空间 ≥40px 且平台不窄 → 跑跳；否则维持垂直跳（别在窄台上跑飞）
                         if (_plat_w is None or _plat_w >= 120.0) and (_room is None or _room >= 40.0):
-                            self._hold(key)
-                            self._air_key = key
+                            # C-215：同样改成 pending（起跳瞬间再按方向键），
+                            # 预压期只在原地按 ↑ 停稳，避免"还没跳就先横走"。
+                            self._pending_air_key = key
                             _lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
-                            self._air_release_at = now + max(0.15, min(0.20, prehold + _lag))
+                            self._air_hold_sec = max(0.15, min(0.20, prehold + _lag))
                             self._runup_jump = True
                             self.log(f"[climb] 滞后补偿跑跳抓绳 {key}"
                                      f"（残差_eff={_resid_eff:+.0f}px，vx≈{self._wx_velocity() or 0:.0f}px/s，"
-                                     f"空中保持 {(self._air_release_at - now) * 1000:.0f}ms）")
+                                     f"起跳后方向保持 {float(self._air_hold_sec)*1000:.0f}ms）")
                         elif anchor is not None and rope is not None:
                             dx = rope.x - anchor[0]
                             if 16 < abs(dx) <= self.cfg.air_steer_max:
@@ -909,17 +914,35 @@ class ClimbSession:
             self.log(f"[climb] 斜跳横向键 {self._air_key} 松开 → 只保留 ↑")
             self._air_key = None
 
-        # 2) 按跳
+        # 2) 按跳（**同一帧**再按斜跳方向键，两套释放时间戳互不覆盖）
         if not self.st.jump_done:
             if now >= getattr(self, "_jump_at", 0):
                 drv.key_down(self.rc.jump_key)
                 self.st.jump_done = True
-                self._air_release_at = now + self.cfg.jump_hold
+                self._jump_release_at = now + float(self.cfg.jump_hold)
+                # 起跳后 150ms 防误判锁定（HOLD 初期不判抓空）
+                self._grab_lock_until = now + 0.15
+                _pk = getattr(self, "_pending_air_key", None)
+                if _pk:
+                    self._hold(_pk)
+                    self._air_key = _pk
+                    self._pending_air_key = None
+                    self._air_release_at = now + float(getattr(self, "_air_hold_sec", 0.17))
+                    self.log(f"[climb] 起跳同时斜跳 {_pk}"
+                             f"（跳键 {self.cfg.jump_hold*1000:.0f}ms / 方向 "
+                             f"{float(getattr(self, '_air_hold_sec', 0.17))*1000:.0f}ms）")
             return
 
-        # 3) 松跳键与补正方向，进入 HOLD（UP 保持按住）
-        if now >= getattr(self, "_air_release_at", 0):
+        # 3) 各自到点释放：跳键 → 方向键 → 只剩 ↑ 进 HOLD
+        if now >= float(getattr(self, "_jump_release_at", 0)):
             drv.key_up(self.rc.jump_key)
+        if getattr(self, "_air_key", None) and now >= float(getattr(self, "_air_release_at", 0)):
+            drv.key_up(self._air_key)
+            self.log(f"[climb] 斜跳横向键 {self._air_key} 松开 → 只保留 ↑")
+            self._air_key = None
+        _done_at = max(float(getattr(self, "_jump_release_at", 0)),
+                       float(getattr(self, "_air_release_at", 0)))
+        if now >= _done_at:
             self._release_dir()
             wp = self._world()
             self.st.y0_world = None if wp is None else wp[1]

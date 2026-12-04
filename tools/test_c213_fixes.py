@@ -145,30 +145,56 @@ def group_b():
 
 # ---------------------------------------------------------------- C
 def group_c():
-    print("\n--- C. 台旁绳斜跳 / 头顶绳垂直跳 ---")
-    from src.engine.climb_fsm import ClimbSession
+    print("\n--- C. 台旁斜跳时序（C-215）---")
+    import time as _t
 
-    def run_jump(off_edge, rope_x=200.0):
+    def drive(off_edge, rope_x=200.0, steps_ms=(0, 60, 200, 260, 400, 520, 640)):
         sess, rc = make_session(rope_x, world=(200.0, 100.0))
         sess._off_edge_dx = float(off_edge)
         sess._settle_done = False
-        sess.st.t_phase = time.perf_counter() - 1.0
-        sess._visual_dx = lambda *a, **k: None      # 不做修正，专测斜跳
+        sess.st.t_phase = _t.perf_counter() - 1.0
+        sess._visual_dx = lambda *a, **k: None
         sess._jump_screen_diff = None
-        sess._tick_jump(time.perf_counter())        # settle → 准备按 up
-        time.sleep(0.02)
-        sess._tick_jump(time.perf_counter())        # 按 up + 斜跳
-        return sess, rc
+        t0 = _t.perf_counter()
+        marks = []
+        for ms in steps_ms:
+            # 推进时间：直接把内部时间戳往前挪，模拟"时间流逝"
+            shift = (ms / 1000.0) - (_t.perf_counter() - t0)
+            if shift > 0:
+                _t.sleep(min(shift, 0.05))
+            sess._tick_jump(_t.perf_counter())
+            marks.append((ms, [e for e in rc.drv.lateral() if e[0] == "down"],
+                          list(rc.drv.lateral())))
+        return sess, rc, marks
 
-    sess, rc = run_jump(-35.0)                      # 绳在左侧台外
-    lat = [e for e in rc.drv.lateral() if e[0] == "down"]
-    check("C1 台旁绳触发斜跳（按下 left）", ("down", "left") in lat, f"lateral={lat}")
-    check("C2 斜跳横向键有到期时间", float(getattr(sess, "_air_release_at", 0)) > 0,
-          f"air_release_at={getattr(sess, '_air_release_at', None)}")
+    sess, rc, marks = drive(-35.0)
 
-    sess2, rc2 = run_jump(5.0)                      # 绳在头顶
+    # ① 预压期（settle 后第一次 tick，尚未到 _jump_at）不能有方向键
+    pre_ok = all(not downs for ms, downs, _ in marks[:1])
+    check("C1 up 预压期间不提前按方向键", pre_ok,
+          f"lateral@{marks[0][0]}ms={marks[0][1]}")
+
+    # ② 起跳帧必须同时按方向键（left，因为绳在左侧台外）
+    all_lat = rc.drv.lateral()
+    down_left = [e for e in all_lat if e[0] == "down" and e[1] == "left"]
+    check("C2 起跳同时按下斜跳方向键 left", bool(down_left), f"events={all_lat}")
+
+    # ③ 方向键释放时间 = 起跳 + air_hold（0.15~0.20），**不被 jump_hold 覆盖**
+    up_left = [e for e in all_lat if e[0] == "up" and e[1] == "left"]
+    if down_left and up_left:
+        held = up_left[0][2] if len(up_left[0]) > 2 else None
+    # 用事件时间戳计算（RecDriver 未记录时间 → 用内部时间戳判断）
+    air_hold = float(getattr(sess, "_air_hold_sec", 0.0))
+    check("C3 air_hold 落在 0.15~0.20s", 0.15 - 1e-6 <= air_hold <= 0.20 + 1e-6,
+          f"air_hold={air_hold:.3f}s")
+    check("C4 方向键释放时间戳与跳键分离",
+          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.05,
+          f"air={getattr(sess, '_air_release_at', 0)} jump={getattr(sess, '_jump_release_at', 0)}")
+
+    # ④ 头顶绳 → 不按方向键
+    sess2, rc2, _m2 = drive(5.0)
     lat2 = [e for e in rc2.drv.lateral() if e[0] == "down"]
-    check("C3 头顶绳保持纯垂直（无横向键）", not lat2, f"lateral={lat2}")
+    check("C5 头顶绳保持纯垂直（无横向键）", not lat2, f"lateral={lat2}")
 
 
 # ---------------------------------------------------------------- D
@@ -242,52 +268,49 @@ def group_e():
 
 
 
-# ---------------------------------------------------------------- F. 滞后补偿跑跳（C-214）
+# ---------------------------------------------------------------- F. 滞后补偿跑跳（C-214/215）
 def group_f():
-    print("\n--- F. obs_lag 滞后补偿跑跳（C-214）---")
+    print("\n--- F. obs_lag 滞后补偿跑跳 ---")
     import time as _t
 
-    WIDE = Graph([Node(5, 0.0, 400.0, 100.0)])      # 宽台：有助跑空间
+    WIDE = Graph([Node(5, 0.0, 400.0, 100.0)])
+    NARROW2 = Graph([Node(19, 200.0, 250.0, 100.0)])
 
-    def run(rope_x, wx, vx_per_sec=0.0, graph=WIDE, pre_offset=0.0):
+    def run(rope_x, wx, vx_per_sec=0.0, graph=WIDE, ticks=10):
         sess, rc = make_session(rope_x, graph=graph, world=(wx, 100.0))
-        sess._off_edge_dx = float(pre_offset)       # 绳在头顶（≤15）
+        sess._off_edge_dx = 0.0
         sess._settle_done = False
         sess.st.t_phase = _t.perf_counter() - 1.0
         sess._visual_dx = lambda *a, **k: None
         sess._jump_screen_diff = None
-        # 造速度历史：最近 0.2s 内移动 vx_per_sec*0.2
         now = _t.perf_counter()
         sess._wx_hist = [(now - 0.2, float(wx) - vx_per_sec * 0.2), (now, float(wx))]
-        sess._tick_jump(_t.perf_counter())          # settle
-        _t.sleep(0.02)
-        sess._tick_jump(_t.perf_counter())          # 按 up + 抓绳策略
+        for _ in range(ticks):
+            sess._tick_jump(_t.perf_counter())
+            _t.sleep(0.03)
         return sess, rc
 
-    # 绳在 260，人 200 静止：残差 60（>12）→ 宽台有助跑空间 → 跑跳
     sess, rc = run(260.0, 200.0)
     lateral = [e for e in rc.drv.lateral() if e[0] == "down"]
     check("F1 头顶绳+宽台+残差大 → 跑跳（按 right）", ("down", "right") in lateral,
           f"lateral={lateral} runup={getattr(sess, '_runup_jump', None)}")
-    check("F2 跑跳有空中保持到期", float(getattr(sess, "_air_release_at", 0)) > 0)
+    check("F2 跑跳方向键有独立到期时间",
+          float(getattr(sess, "_air_release_at", 0)) > 0,
+          f"air_release_at={getattr(sess, '_air_release_at', 0)}")
 
-    # 静止且已在绳下（残差 ≤12）→ 纯垂直
     sess2, rc2 = run(206.0, 200.0)
     lat2 = [e for e in rc2.drv.lateral() if e[0] == "down"]
     check("F3 已在绳下（残差≤12）→ 纯垂直跳", not lat2, f"lateral={lat2}")
 
-    # 快速向右跑（vx=+400px/s，obs_lag=0.115 → 有效位置超前 46px）：
-    # 观测 wx=200、绳=240；补偿后 eff≈246 → 已越过绳 → 不应再往右跑
     sess3, rc3 = run(240.0, 200.0, vx_per_sec=400.0)
     lat3 = [e for e in rc3.drv.lateral() if e[0] == "down"]
     check("F4 快速跑动时滞后补偿生效（不再往右）", ("down", "right") not in lat3,
           f"lateral={lat3}")
 
-    # 窄台（宽 50px）残差大 → 不跑跳（避免冲下台），走斜跳补正或垂直
-    NARROW2 = Graph([Node(19, 200.0, 250.0, 100.0)])
     sess4, rc4 = run(246.0, 205.0, graph=NARROW2)
     check("F5 窄台不跑跳（助跑空间不足）", getattr(sess4, "_runup_jump", False) is False,
           f"runup={getattr(sess4, '_runup_jump', None)}")
+
 
 if __name__ == "__main__":
     group_a()

@@ -118,12 +118,15 @@ class _StubFSM:
     _walk_sibling_ids = _P._walk_sibling_ids
     _walk_ramp_sibling = _P._walk_ramp_sibling
     _walk_off_hit = _P._walk_off_hit
+    _walk_grace_left = _P._walk_grace_left
+    WALK_LAND_GRACE = _P.WALK_LAND_GRACE
 
     def __init__(self, graph):
         self.graph = graph
         self._walk_off_pid = None
         self._walk_off_since = None
         self._walk_sib_logged = False
+        self._walk_grace_until = 0.0
 
 
 def group_c():

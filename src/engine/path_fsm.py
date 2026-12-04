@@ -816,6 +816,8 @@ class PathFSM:
 
     def _tick_walk(self, now: float):
         self._pulse_tick(now)
+        if getattr(self, "_walk_grace_until", 0.0) <= 0.0:
+            self._walk_grace_until = now + self.WALK_LAND_GRACE
         wp = self._world()
         if wp is None:
             if now - self.t_state > self.WALK_TIMEOUT:
@@ -1018,6 +1020,11 @@ class PathFSM:
             return False
         return abs(ya - yb) <= 40.0
 
+    WALK_LAND_GRACE = 0.5        # C-215：刚落地/刚进 WALK 的宽限期
+
+    def _walk_grace_left(self, now: float) -> float:
+        return max(0.0, float(getattr(self, "_walk_grace_until", 0.0)) - now)
+
     def _walk_off_hit(self, now: float, pid, from_id, wx=None) -> bool:
         """当前平台是否已连续 `WALK_OFF_SEC` 偏离本条边的出发平台。
 
@@ -1027,6 +1034,12 @@ class PathFSM:
         """
         if from_id is None or pid is None:
             self._walk_off_pid = None
+            self._walk_off_since = None
+            return False
+        # C-215：刚落地的 0.5s 内平台判定最容易抖（16px 量化 + obs_lag），
+        # 这段时间只重置计时、不判偏离，避免"刚落地就触发 20 步重规划"。
+        if self._walk_grace_left(now) > 0:
+            self._walk_off_pid = int(pid) if pid is not None else None
             self._walk_off_since = None
             return False
         if int(pid) == int(from_id):
