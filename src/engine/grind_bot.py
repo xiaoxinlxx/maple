@@ -1208,6 +1208,9 @@ class ControlWorker(threading.Thread):
         # C-193：--preview 用的控制快照。只放标量/小元组，控制线程每 tick 直接赋值，
         # 读侧（DebugViewer 线程）只读不写 —— GIL 下 dict 赋值是原子的，不需要锁。
         self.dbg: Dict[str, Any] = {}
+        # C-207：控制 tick 分段耗时（只统计当 tick，超预算时留证）
+        self._prof: Dict[str, float] = {}
+        self._worst_prof: Any = None
         self.human = Humanizer()          # 拟人化节奏
         self.climb_sess = None            # 非阻塞爬绳会话（P0）
         self.path_fsm = None              # 非阻塞跨层路径状态机（P0）
@@ -1615,10 +1618,15 @@ class ControlWorker(threading.Thread):
                 self._stopped.set()
                 break
             snap = self.vision.snapshot()
+            self._prof = {}
             self._tick(snap)
             # C-173：控制环 tick 耗时观测（每 300 tick 一行均值/P95/最大）。
             # 目标 <30ms；以前 CLIMB 相位会同步抓帧，实测出现 344.51ms 尖峰。
-            _buf.append((time.perf_counter() - t0) * 1000.0)
+            _tick_ms = (time.perf_counter() - t0) * 1000.0
+            # C-207：超预算的那一 tick 把"时间花在哪个阶段"留下来
+            if _tick_ms > 30.0:
+                self._worst_prof = (_tick_ms, dict(self._prof))
+            _buf.append(_tick_ms)
             if len(_buf) >= 300:
                 self._log_tick_stats(_buf)
                 _buf = []
@@ -1650,8 +1658,26 @@ class ControlWorker(threading.Thread):
             if _ch is not None:
                 _cs = (f"  换向被挡={self._turn_blocked}"
                        f"  {_ch.stats_text()}")
+            _wp = self._worst_prof
+            _w = ""
+            if _wp is not None:
+                _ms, _pr = _wp
+                if _pr:
+                    _items = sorted(_pr.items(), key=lambda kv: -kv[1])
+                    _parts = [f"{k}={v:.0f}ms" for k, v in _items[:3] if v >= 1.0]
+                    # C-208：PathFSM 的内部相位单独点出来（`pf/CLIMB` 之类），
+                    # 否则只能看到"pathfsm=136ms"，仍然要回代码里找是谁在阻塞。
+                    _sub = [(k[3:], v) for k, v in _items
+                            if k.startswith("pf/") and v >= 3.0 and k != "pf/total"]
+                    if _sub:
+                        _pn, _pv = max(_sub, key=lambda kv: kv[1])
+                        _parts.append(f"相位={_pn}({_pv:.0f}ms)")
+                    _w = f"  最慢tick={_ms:.0f}ms[{' '.join(_parts)}]"
+                else:
+                    _w = f"  最慢tick={_ms:.0f}ms[无可分段]"
             self.log(f"[control] tick 均值={sum(buf) / n:.2f}ms P95={p95:.2f}ms "
-                     f"最大={s[-1]:.2f}ms >30ms={over}/{n}{extra}{_cs}")
+                     f"最大={s[-1]:.2f}ms >30ms={over}/{n}{extra}{_cs}{_w}")
+            self._worst_prof = None
         except Exception:
             pass
 
@@ -1815,6 +1841,7 @@ class ControlWorker(threading.Thread):
         # 否则爬绳 FSM 走到 HOLD 相位会 AttributeError 把控制线程打死（C-163）。
         if rc is not None:
             if getattr(rc, "cap", None) is not None:
+                self._bind_climb_sensing(rc)
                 return rc
             if cap is None:
                 try:
@@ -1830,7 +1857,9 @@ class ControlWorker(threading.Thread):
             if cap is not None:
                 rc.cap = cap
                 self.log("[path] climber 补绑采集器（__init__ 时 cap 为空）")
+                self._bind_climb_sensing(rc)
                 return rc
+            self._bind_climb_sensing(rc)
             return rc          # 仍无采集器：让 rope_climber 内部降级，不再崩溃
         cap = getattr(self.vision, "cap", None)
         if cap is None:
@@ -1907,6 +1936,36 @@ class ControlWorker(threading.Thread):
         except Exception as exc:
             self.log(f"[path] 爬绳定位器构造失败，回退 HeroLocator：{exc}")
             return None
+
+    def _bind_climb_sensing(self, rc):
+        """C-208：给**已存在**的 climber 补挂后台感知（幂等，可在每次取用时调）。
+
+        真机 `logs/_run_c207.log` 的根因就在这里：climber 在视觉线程起好之前
+        就建好了，于是 `_ensure_climber()` 一直走"补绑采集器"的早返回分支，
+        **从未执行到 `_ensure_rope_sensor()`**。连锁后果：
+
+          * `rc.sensor is None` → `ClimbSession._sense()` 退回同步抓帧；
+          * `RopeClimber._rope_above_head()` 没有 sensor 数据，回退到
+            "抓帧 → 铭牌定位 → 绳列扫描"，而 HOLD 相位**每秒**、丢帧分支
+            **每 tick** 都要问它一次。
+
+        实测 `[control] 最慢tick=100~141ms[pathfsm=…]`、`>30ms=11/300`，
+        全部落在 CLIMB/HOLD 段，把 40Hz 打成 7Hz。挂上 sensor 后
+        `_rope_above_head` 变成纯内存比较（微秒级）。
+
+        必须在早返回之前调用：`_ensure_climber` 有三个出口，漏掉任何一个
+        都会让这条老路径继续同步抓帧。
+        """
+        try:
+            fn = getattr(self.vision, "latest_frame", None)
+            if callable(fn) and getattr(rc, "frame_fn", None) is None:
+                rc.frame_fn = fn
+        except Exception:
+            pass
+        try:
+            self._ensure_rope_sensor(rc)
+        except Exception as exc:
+            self.log(f"[path] 补挂绳索感知失败（忽略）：{exc}")
 
     def _ensure_rope_sensor(self, rc):
         """惰性创建后台绳索感知线程，并把结果同时挂到 rc 与后续 ClimbSession。"""
@@ -2472,7 +2531,15 @@ class ControlWorker(threading.Thread):
         self._flush_pending_actions(now)
         self._flush_pending_dir(now)
         if self.path_fsm is not None:
+            _t_seg = time.perf_counter()
             self.path_fsm.tick(now)
+            self._prof["pathfsm"] = self._prof.get("pathfsm", 0.0) + (time.perf_counter() - _t_seg) * 1000.0
+            # C-208：PathFSM 自己的相位分段（PLAN/WALK/JUMP/CLIMB/VERIFY + 寻路 + 爬绳）
+            # 直接并进来，这样"最慢tick"能一路归因到具体相位，不用再靠猜。
+            for _pk, _pv in (getattr(self.path_fsm, "prof", None) or {}).items():
+                if _pv:
+                    _key = "pf/" + str(_pk)
+                    self._prof[_key] = self._prof.get(_key, 0.0) + float(_pv)
             if self.path_fsm.done:
                 self.log(f"[pathfsm] 结束 ok={self.path_fsm.ok}")
                 self.path_fsm = None
@@ -2480,7 +2547,9 @@ class ControlWorker(threading.Thread):
                 self._last_target_at = now
             return
         if self.climb_sess is not None:
+            _t_seg = time.perf_counter()
             ph = self.climb_sess.tick(now)
+            self._prof["climb"] = self._prof.get("climb", 0.0) + (time.perf_counter() - _t_seg) * 1000.0
             if self.climb_sess.done:
                 self.log(f"[climb] 会话结束 ok={self.climb_sess.ok} {self.climb_sess.result}")
                 self.climb_sess = None

@@ -1,0 +1,4 @@
+[2026-12-03 17:00:36] ===== 启动 tools/run_grind.py --no-yolo --dry-run --seconds 5 --no-preview =====
+[17:00:36] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[17:00:36] [按键] 攻击=w 跳跃=alt
+[17:00:36] [失败] 没找到游戏窗口

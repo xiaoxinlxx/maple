@@ -1,13 +1,13 @@
 {
- "frames": 4492,
+ "frames": 4455,
  "locate_fail": 0,
  "actions": 1,
  "state": "RECOVER",
  "dot_norm": [
-  0.6675977653631285,
-  0.46875
+  0.3268156424581006,
+  0.8258928571428571
  ],
  "targets": 0,
  "infer_ms": 0.0,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261203_153704.log"
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261204_080413.log"
 }

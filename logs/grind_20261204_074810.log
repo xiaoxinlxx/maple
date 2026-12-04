@@ -1,0 +1,63 @@
+[2026-12-04 07:48:10] ===== 启动 tools/run_grind.py --no-yolo --map 101000000 --home-pid 87 --seconds 80 --preview =====
+[07:48:10] [预览] 实时双窗预览=开（来源：CLI --preview）
+[07:48:10] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[07:48:10] [按键] 攻击=w 跳跃=alt
+[07:48:10] [窗口] hwnd=11666988 客户区=1366x768
+[07:48:10] [地图] 101000000
+[07:48:11] [地图数据] 来源=WZ img 101000000.img
+[07:48:11] [拓扑] 平台=87 梯绳=37
+[07:48:11] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[07:48:11] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[07:48:11] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[07:48:11] [输入] driver=interception mode=interception dry_run=False
+[07:48:11] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[07:48:11] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[07:48:11] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[07:48:11] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[07:48:11] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[07:48:11] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[07:48:11] [巡逻] 平台固定为 #87（y=-4166 x=[-181,59] len=240）；走不到就先 PathFSM 过去
+[07:48:11] [debug] 可视化线程启动 preview=True video=None
+[07:48:11] [state] WAIT 快照过期 239359.74s(>0.75)
+[07:48:11] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[07:48:11] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，18.1ms）
+[07:48:11] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[07:48:11] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[07:48:11] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[07:48:11] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[07:48:11] [state] IDLE 平台边界不可信 → 原地停稳
+[07:48:11] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[07:48:11] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[07:48:11] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[07:48:12] [state] POSITION 走向 519（当前 711）
+[07:48:12] [state] RECOVER 世界坐标丢失，等待恢复（不计失败）
+[07:48:13] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[07:48:19] [control] tick 均值=1.86ms P95=0.32ms 最大=508.55ms >30ms=1/300  sensor=167.4ms/49次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=509ms[无可分段]
+[07:48:26] [vision] 均值/P95 capture=4.0/5.8ms  tracker=19.1/22.0ms  bars=0.3/0.6ms  anchor=133.7/166.2ms  loop=42.6/161.2ms  platform=4.4/10.0ms  probe=5.8/0.2ms  fast=0 slow=69 慢路径占比=100%  锚点源=none:69,nametag_fast:6 小地图=scrolled
+[07:48:27] [control] tick 均值=0.16ms P95=0.32ms 最大=0.88ms >30ms=0/300  sensor=152.2ms/96次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:48:34] [control] tick 均值=0.16ms P95=0.29ms 最大=1.08ms >30ms=0/300  sensor=165.0ms/143次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:48:41] [vision] 均值/P95 bars=0.3/0.6ms  loop=44.3/164.2ms  capture=3.9/5.1ms  tracker=17.5/20.7ms  anchor=142.9/156.1ms  fast=0 slow=142 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[07:48:42] [control] tick 均值=0.17ms P95=0.38ms 最大=2.26ms >30ms=0/300  sensor=143.7ms/191次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:48:49] [control] tick 均值=0.15ms P95=0.28ms 最大=0.86ms >30ms=0/300  sensor=148.7ms/238次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:48:57] [vision] 均值/P95 bars=0.3/0.6ms  loop=44.5/164.6ms  capture=4.0/5.3ms  anchor=143.9/156.6ms  tracker=16.7/20.1ms  fast=0 slow=216 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[07:48:57] [control] tick 均值=0.16ms P95=0.32ms 最大=0.83ms >30ms=0/300  sensor=161.4ms/285次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:05] [control] tick 均值=0.15ms P95=0.30ms 最大=0.69ms >30ms=0/300  sensor=160.1ms/331次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:12] [control] tick 均值=0.15ms P95=0.27ms 最大=0.69ms >30ms=0/300  sensor=168.4ms/378次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:13] [vision] 均值/P95 tracker=16.8/19.5ms  bars=0.3/0.6ms  loop=44.2/166.2ms  capture=4.0/5.3ms  anchor=142.4/154.4ms  fast=0 slow=291 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[07:49:20] [control] tick 均值=0.17ms P95=0.34ms 最大=0.94ms >30ms=0/300  sensor=165.3ms/423次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:28] [control] tick 均值=0.17ms P95=0.34ms 最大=1.71ms >30ms=0/300  sensor=163.0ms/469次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:28] [vision] 均值/P95 tracker=17.4/20.5ms  bars=0.3/0.6ms  loop=44.9/164.9ms  capture=4.0/5.6ms  anchor=144.4/161.5ms  fast=0 slow=366 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[07:49:31] [debug] 可视化线程结束 frames=793 topo_frames=793 dropped=2
+[07:49:31] [control] tick 均值=0.17ms P95=0.35ms 最大=1.25ms >30ms=0/136  sensor=169.3ms/491次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[07:49:31] [轨迹] 黄点 nx 采样 1584 次  min=0.6788 max=0.6788 跨度=0.0000
+[07:49:31]    t= 0.1s nx=0.6788 目标=0 状态=WAIT
+[07:49:31]    t=10.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=20.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=30.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=40.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=50.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=60.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31]    t=70.1s nx=0.6788 目标=0 状态=RECOVER
+[07:49:31] [结束] 视觉帧=1549 定位失败=0 动作=1 最后状态=RECOVER
+[07:49:31] [结束] 位置=(0,0) 平台=None 目标=0 推理=0.0ms
+[07:49:31] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261204_074810.log

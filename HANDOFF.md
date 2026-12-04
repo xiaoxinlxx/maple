@@ -1,6 +1,6 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-03 ｜ 交接状态：正常（最新为 C-204 / D-153；§2.7 §2.9 §2.10 §2.11 §2.12 与 §3 可信，更早章节按历史读）
+> 最近更新：2026-12-04 ｜ 交接状态：正常（最新为 C-208 / D-158；§3「本轮验收（C-207/C-208）」可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
@@ -631,6 +631,41 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
   确认没有残留进程；进程也没有就是游戏客户端内部状态（内挂/自动），按一次对应功能键或重启客户端。
 - `--check` 显示某键 down，止血后仍 down → 有进程在持续按下它，按上面的进程命令找出来 kill。
 - 事故成因与修法见 **D-127 / C-172**（全表 KEYUP 兜底 + `close()` + `finally` 逐段兜异常）。
+
+### 本轮验收（C-207/C-208 / D-157/D-158）：四类核心缺陷闭环 + 低分定位死锁 + 弹窗自卫
+
+**接手先读这一节**——上一轮（2026-12-04）把 `logs/_run_c205g.log` 点名的四类问题修完，
+实机验收被两个新问题挡了两轮，最终 `logs/_run_c208b.log` 有效验收通过。
+
+**改动一览**（细节见 STATUS C-207/C-208 与 DECISIONS D-157/D-158）：
+- `platform_graph.py`：`seam_peers()` / `walk_siblings()`（接缝兄弟 = 同一可行走域）
+- `path_fsm.py`：走位滞后补偿、起跳前刹车、起跳未触发确认+重按、落点兄弟容差
+  `VERIFY_SIBLING_DY=26`、爬升落点辨识、寻路三层缓存（90ms→6.2ms）、相位耗时埋点
+- `climb_fsm.py`：视野绳反锚定（`_world_bias`）三档互信、HOLD 丢帧容错（6s 盲收尾）
+- `grind_bot.py`：绳索感知线程补绑 `_bind_climb_sensing()`、控制 tick 分段计时
+- `minimap_locator.py`：低分 + prior + 平台残差 ≤60px → 低置信放行（**反闭环死锁**，C-208 核心）
+- `tools/dialog_guard.py`：NPC 弹窗自动检测+ESC（游戏弹窗每约 2 分钟自动弹，80s 实测必中招）
+
+**复测命令**：
+```
+.venv\Scripts\python.exe tools\dialog_guard.py --once --thr 200 --ratio 0.40
+.venv\Scripts\python.exe tools\dialog_guard.py --thr 200 --ratio 0.40   # 常驻守护
+.venv\Scripts\python.exe tools\run_grind.py --no-yolo --map 101000000 --home-pid 87 --seconds 80 --preview
+```
+
+**验收基线（对照 `logs/_run_c208b.log`）**：
+- 世界坐标全程可用：`位置=(-361,164) 平台=1`（不再是 `(0,0)` / 卡 RECOVER）
+- 边完成 ≥5：`2→3`×3、`1→2`×2；`WALK 平台辨识抖动 #1↔#2↔#3 / #1↔#5` 不触发重规划
+- `以视野绳为准并反锚定：世界 x 修正 -417px/+751px`（不再盲信漂移世界坐标）
+- `落点偏差 … 起跳wx=(计划…) Δ=… 空中漂=…`：过冲从单向 -31~-48px 收敛为 -52~+37 双向小量
+- `寻路耗时 8.6~13.5ms`（40Hz 预算 25ms）；tick 均值 ≤2.5ms、>30ms 仅启动期 ≤2 次/300
+- 离线回归 8 套件 135 项全绿
+
+**下一轮待办（按优先级）**：
+1. `WALK 偏离 #3→#1`（x≈1011~1063 目标 920）：真偏离还是兄弟漏判待查（#3↔#1 dy=92 真台阶）。
+2. `VERIFY_SIBLING_DY=26` 覆盖不了 `#2↔#3` 斜坡在某些 x 处表面差 29px——建议提到 32~36。
+3. `JUMP_UP` 起跳未触发（Y幅度=0px）在 VERIFY 才暴露 1 次（stage5 应拦未拦）——查记录窗口。
+4. 弹窗自卫正式集成：`dialog_guard.py` 检测逻辑并入 VisionWorker 或重连 FSM。
 
 ### 本轮验收（C-206 / D-156）：实时预览改成「配置驱动 + CLI 三态覆盖」
 

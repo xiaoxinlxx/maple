@@ -390,8 +390,10 @@ def case_jump_early_verify():
 
 
 def case_verify_fast_fail():
+    # C-207：这一组考的是"真跳了但没跳到"，用 `_jump_hook(1)`（升起 120px 再落回 #1）。
+    # "跳键根本没生效"另立 case_jump_no_takeoff —— 那种情况现在要先重按两次。
     sim = Sim(NODES, {(1, 2): [_edge_1_2()]}, start_x=0.0, start_y=Y_ON[1], target=2,
-              hook=_jump_hook(None))
+              hook=_jump_hook(1))
     ok = sim.run_until(lambda s: bool(s.fsm.stats.failures), max_sec=8.0)
     jump_at = (sim.drv.presses("space") or [None])[0]
     took = None if jump_at is None else sim.t - jump_at
@@ -402,6 +404,25 @@ def case_verify_fast_fail():
           f"took={took if took is None else round(took, 3)}s")
     check("F4 失败后回到 PLAN", sim.fsm.state in ("PLAN", "WALK"), f"state={sim.fsm.state}")
 
+
+
+def case_jump_no_takeoff():
+    """C-207：跳键没生效（世界 Y 一动不动）→ 先重按，次数用完才判失败。"""
+    sim = Sim(NODES, {(1, 2): [_edge_1_2()]}, start_x=0.0, start_y=Y_ON[1], target=2,
+              hook=_jump_hook(None))
+    ok = sim.run_until(lambda s: bool(s.fsm.stats.failures), max_sec=10.0)
+    from src.engine.path_fsm import PathFSM
+    check("H1 跳键没生效最终判失败", ok, f"fails={sim.fsm.stats.failures}")
+    check(f"H2 重按 {PathFSM.JUMP_RETRY_MAX} 次才放弃",
+          sim.fsm.stats.jump_retries == PathFSM.JUMP_RETRY_MAX,
+          f"retries={sim.fsm.stats.jump_retries}")
+    check("H3 失败原因写明'起跳未触发'",
+          any("起跳未触发" in m for m in sim.texts()),
+          "|".join([m for m in sim.texts() if "触发" in m][:2]))
+    check("H4 重按前有站位微调日志",
+          any("次重按" in m for m in sim.texts()),
+          "|".join([m for m in sim.texts() if "重按" in m][:1]))
+    check("H5 退出时方向/跳键都已松开", not sim.drv.held, f"held={sorted(sim.drv.held)}")
 
 def case_landing_diag():
     # 落在目标平台但横向偏离 landing_x_range（0±22 之外）
@@ -419,6 +440,7 @@ def main():
     for case in (case_plan_uses_position, case_walk_deviation, case_deviation_guard,
                  case_sticky_lock,
                  case_stall_recover, case_jump_early_verify, case_verify_fast_fail,
+                 case_jump_no_takeoff,
                  case_landing_diag):
         print(f"\n--- {case.__name__} ---")
         case()

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 
 @dataclass
@@ -127,6 +127,15 @@ class ClimbSession:
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
         self._grab_mode = "jump"
         self._force_jump_grab = False
+        self._no_world_since = None
+        self._noworld_logged = False
+        self._world_bias = 0.0
+        self._wx_hist = []
+        # C-208：每次 start 都必须清掉会话级的一次性标志，否则同一次跑图里
+        # 第 2 条绳开始就再也打不出"视野绳与世界坐标不符"的诊断。
+        self._vis_mismatch_logged = False
+        self._ra_cache = None
+        self._scan_prev_src = None
         self.result = {}
         self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}"
                  + ("" if top_y is None else f" 绳顶 y={float(top_y):.0f}"))
@@ -145,7 +154,7 @@ class ClimbSession:
                 return None
 
     def _visual_dx(self, anchor, rope, world) -> Optional[float]:
-        """视觉绳相对角色的屏幕差；**与"世界坐标预期"矛盾时返回 None**。
+        """视觉绳相对角色的屏幕差；**远场且与世界坐标矛盾时返回 None**。
 
         C-201：`_frame_anchor_rope()` 取的是"视野内离角色最近的那条绳"，不是
         "目标绳"。超高图里角色贴地图左/右边界时目标绳常在屏幕外，于是拿到
@@ -153,8 +162,18 @@ class ClimbSession:
         后续"起跳前修正"就按这个差值把角色往反方向推，越修越偏、必然抓空。
 
         世界坐标在同一张图上是 1:1 投到屏幕的（`bounds` 换算同口径），所以
-        `rope_world_x - world_x` 就是"目标绳应有的屏幕差"。两者差超过 80px
-        只可能是"看到的不是目标绳"，这时**只信世界残差**。
+        `rope_world_x - world_x` 就是"目标绳应有的屏幕差"。
+
+        C-208：但"世界坐标是裁判"这个前提在爬绳期**不成立** —— 101000000 的
+        小地图是 scrolled 视口，角色纵向快速移动时 `world_x` 会被连带打偏
+        600~900px（`_run_c207.log` 21:29:16：视野绳就在角色右侧 +5px，
+        `world_x` 却报 +864px 之外）。真正的判据是**屏幕距离**：
+
+          * `|dx| ≤ VIS_NEAR_PX`：绳就贴在角色身边，不可能是"隔壁那条"
+            （C-201 的误判场景实测是 +183~+326px）→ **无条件以视野绳为准**，
+            并顺手把世界坐标反锚定回来（偏差多大都认，上限 VIS_REANCHOR_MAX）；
+          * 否则才退回旧规则：与世界预期差 ≤ `VIS_REANCHOR_PX`（或世界坐标
+            冻结）→ 重锚后用视野绳，超出则忽略。
         """
         ax = self._anchor_x(anchor)
         if ax is None or rope is None:
@@ -164,18 +183,124 @@ class ClimbSession:
         except Exception:
             return None
         rope_wx = self.st.rope_world_x
+        exp = None
         if world is not None and rope_wx is not None:
             try:
                 exp = float(rope_wx) - float(world[0])
             except Exception:
                 exp = None
-            if exp is not None and abs(dx - exp) > 80.0:
+        # ---- 近场：无条件可信 ----
+        if abs(dx) <= self.VIS_NEAR_PX:
+            if exp is not None:
+                err = float(dx) - float(exp)     # = world_x - world_x_true
+                if (abs(err) > self.VIS_TRUST_PX
+                        and abs(err) <= self.VIS_REANCHOR_MAX):
+                    self._reanchor_world_x(err, dx, exp, "near")
+            return dx
+        # ---- 远场：仍要世界坐标做裁判 ----
+        if exp is not None:
+            err = float(dx) - float(exp)
+            if abs(err) > self.VIS_TRUST_PX:
+                stale = self._world_x_stale()
+                if abs(err) <= self.VIS_REANCHOR_PX or stale:
+                    self._reanchor_world_x(err, dx, exp, "stale" if stale else "window")
+                    return dx
                 if not getattr(self, "_vis_mismatch_logged", False):
                     self._vis_mismatch_logged = True
                     self.log(f"[climb] 视野绳 x={float(rope.x):.0f} 与目标绳预期差 {exp:+.0f}px "
-                             f"不符（实差 {dx:+.0f}）→ 忽略视觉绳，只信世界坐标")
+                             f"不符（实差 {dx:+.0f}，差 {err:+.0f}px 超出重锚窗且离角色"
+                             f" >{self.VIS_NEAR_PX:.0f}px）→ 忽略视觉绳，只信世界坐标")
                 return None
         return dx
+
+    # ---- C-207：世界坐标漂移的重锚窗口 ----
+    # 真机 `logs/_run_c205g.log` 15:38:08：`视野绳 x=728 与目标绳预期差 -61px
+    # 不符（实差 +39）→ 忽略视野绳，只信世界坐标`。问题是那会儿世界坐标**本身
+    # 已经冻结**（紧接着就是 `世界坐标连续 8 次完全相同`），于是"只信世界坐标"
+    # = 拿着一个错坐标去对准绳位，扫绳 3 次上升 0px 后中止。
+    # 视觉绳是**直接观测**（屏幕像素），只要它还认得出目标绳，就该用来救场：
+    # 偏差在窗口内 → 用视野绳引导横移，同时把世界坐标反向锚定回来。
+    HOLD_NOWORLD_GRACE = 1.5      # 丢帧多久开始用视觉证据判断（并打一行日志）
+    HOLD_NOWORLD_MAX = 6.0        # 有视觉证据时最多容忍这么久
+    VIS_TRUST_PX = 80.0           # ≤ 此值：视觉与世界互相印证
+    VIS_REANCHOR_PX = 240.0       # ≤ 此值（或世界坐标疑似冻结）：以视野绳为准并重锚
+    VIS_NEAR_PX = 140.0           # C-208：绳离角色屏幕差 ≤ 此值 → 必是目标绳，无条件可信
+    VIS_REANCHOR_MAX = 1400.0     # C-208：近场重锚的偏差上限（再大说明认错绳/视野脏）
+    WORLD_STALE_SEC = 1.2         # 世界 x 这么久没动过 → 怀疑冻结
+    HOLD_FALL_PX = 130.0          # C-208：HOLD 里世界 y 掉这么多且头顶无绳 → 判掉落
+
+    def _world_x_stale(self, window: Optional[float] = None) -> bool:
+        """世界 x 最近 `WORLD_STALE_SEC` 是否几乎没变（冻结判定）。"""
+        now = time.perf_counter()
+        win = float(self.WORLD_STALE_SEC if window is None else window)
+        hist = [t for t in getattr(self, "_wx_hist", []) if now - t[0] <= win]
+        if len(hist) < 3:
+            return False
+        xs = [x for _, x in hist]
+        return (max(xs) - min(xs)) < 3.0
+
+    def _note_wx_history(self, wx) -> None:
+        try:
+            wx = float(wx)
+        except (TypeError, ValueError):
+            return
+        hist = getattr(self, "_wx_hist", None)
+        if hist is None:
+            hist = self._wx_hist = []
+        now = time.perf_counter()
+        hist.append((now, wx))
+        if len(hist) > 24:
+            del hist[:-24]
+
+    def _reanchor_world_x(self, err: float, dx: float, exp: float,
+                          why: Any = "window") -> None:
+        """C-207/C-208：把世界坐标按视野绳反锚定（`world_x_true = world_x - err`）。
+
+        `why` 只影响日志措辞（"near" 近场直采 / "window" 重锚窗内 / "stale" 冻结）。
+        """
+        old_bias = float(getattr(self, "_world_bias", 0.0) or 0.0)
+        self._world_bias = float(err)
+        near = (why == "near")
+        if abs(self._world_bias - old_bias) < 12.0 and not near and why != "stale":
+            return
+        label = {"near": "绳在近场，直接采信视野",
+                 "stale": "世界坐标疑似冻结",
+                 "window": "偏差在重锚窗内"}.get(str(why), "偏差在重锚窗内")
+        self.log(f"[climb] 视野绳与世界坐标不符（差 {err:+.0f}px，{label}）"
+                 f"→ 以视野绳为准并反锚定：世界 x 修正 {self._world_bias:+.0f}px"
+                 f"（屏幕差 {dx:+.0f} / 原预期 {exp:+.0f}）")
+
+    def _wx(self, wp):
+        """C-207：把反锚定的世界坐标偏差应用到残差计算上。"""
+        if wp is None:
+            return None
+        try:
+            return float(wp[0]) - float(getattr(self, "_world_bias", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return None
+
+    # ---- C-208：`rope_above` 必须带缓存 ----
+    # `RopeClimber._rope_above_head()` 在没有后台 sensor 时会**同步**走
+    # "抓帧 → 铭牌定位 → 绳列扫描"（实测 100~300ms）。HOLD 相位每秒问一次、
+    # 丢帧分支每 tick 问一次 —— 真机 `_run_c207.log` 的 `最慢tick=100~141ms`
+    # 就是这么来的。绳是否存在这一秒内不会变，缓存 0.45s 完全够用。
+    ROPE_ABOVE_TTL = 0.45
+
+    def _rope_above(self, now: float, expect_x) -> Optional[bool]:
+        hit = getattr(self, "_ra_cache", None)
+        if hit is not None and (now - hit[0]) < self.ROPE_ABOVE_TTL:
+            return hit[1]
+        t0 = time.perf_counter()
+        try:
+            val = self.rc._rope_above_head(expect_x)
+        except Exception:
+            val = None
+        cost = (time.perf_counter() - t0) * 1000.0
+        self._ra_cache = (now, val)
+        if cost >= 30.0:
+            self.log(f"[climb] rope_above 检测 {cost:.0f}ms（无后台 sensor，"
+                     f"控制环被同步抓帧阻塞；phase={self.st.phase}）")
+        return val
 
     def abort(self, why: str = ""):
         self._release_all()
@@ -268,10 +393,18 @@ class ClimbSession:
             return self._cache[1], self._cache[2], world_now
         self._sync_at = now
         anchor = rope = None
+        # C-207：同步回退是唯一会"在控制环里抓帧"的地方，实测 150~300ms。
+        # 每次发生都把耗时打出来（含调用方），否则只能靠 `[control] tick 最大=`
+        # 猜是谁把 40Hz 打成 3Hz。
+        _t_sync = time.perf_counter()
         try:
             _f, anchor, rope = self.rc._frame_anchor_rope()
         except Exception:
             pass
+        _sync_ms = (time.perf_counter() - _t_sync) * 1000.0
+        if _sync_ms >= 30.0:
+            self.log(f"[climb] 同步感知回退 {_sync_ms:.0f}ms（抓帧+铭牌+绳扫描，"
+                     f"控制环被阻塞；phase={self.st.phase}）")
         self._cache = (now, anchor, rope, world_now)
         return anchor, rope, world_now
 
@@ -306,9 +439,13 @@ class ClimbSession:
     # ---------------- 各相位 ----------------
     def _world(self):
         try:
-            return self.rc.world_fn() if self.rc.world_fn else None
+            wp = self.rc.world_fn() if self.rc.world_fn else None
         except Exception:
-            return None
+            wp = None
+        # C-207：顺手留一条世界 x 的短历史，用来判断"坐标是不是冻结了"
+        if wp is not None:
+            self._note_wx_history(wp[0])
+        return wp
 
     def _tick_walk(self, now: float):
         _a, _r, wp = self._sense(now)
@@ -328,7 +465,10 @@ class ClimbSession:
                     target_x = max(lo, min(hi, target_x))
         except Exception:
             pass
-        d = target_x - wp[0]
+        _wx = self._wx(wp)
+        if _wx is None:
+            return
+        d = target_x - _wx
         if int(now - self.st.t_phase) != int(getattr(self, "_walk_log_at", -1)):
             self._walk_log_at = now - self.st.t_phase
             self.log(f"[climb] WALK t={now - self.st.t_phase:.0f}s 残差={d:+.0f} "
@@ -399,7 +539,10 @@ class ClimbSession:
         anchor, rope, wp = self._sense(now)
         if wp is None or self.st.rope_world_x is None:
             return
-        resid = self.st.rope_world_x - wp[0]
+        _wx = self._wx(wp)
+        if _wx is None:
+            return
+        resid = self.st.rope_world_x - _wx
         if abs(resid) <= max(8.0, self.cfg.walk_tol):
             self._release_all()
             # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
@@ -580,30 +723,56 @@ class ClimbSession:
         if wp is not None:
             self._last_rise = rise
         el = now - self.st.t_phase
-        # 世界坐标缺失兜底：连续 1.5s 拿不到 → 提前失败（避免干等到总超时）
+        # ---- C-207：HOLD 阶段丢帧容错 ----
+        # 真机 `logs/_run_c205g.log` 15:38:19~22：`11→21`（ladder=10）起跳后
+        # 世界坐标**整段**缺失，3s 到点就 `中止 HOLD 期间世界坐标缺失`，一次
+        # 都没试过"绳还在头上"。小地图黄点偶尔丢 1~3s 是常态，直接判死
+        # 等于把一条好边记黑。改法：先用视觉证据（`rope_above`：屏幕上方还有
+        # 绳/梯）判断"人还在通道里"，有证据就把容忍窗口拉长到 `HOLD_NOWORLD_MAX`，
+        # 真到上限再按"盲收尾"进 TOP_HOLD，让到顶判定自己去核对平台。
         if wp is None:
             if getattr(self, "_no_world_since", None) is None:
                 self._no_world_since = now
-            if now - self._no_world_since > 3.0:
-                last_rise = getattr(self, "_last_rise", 0.0)
-                # 已爬了很长一段（>100px）说明确实在绳上，只是小地图点丢了 → 继续按 ↑ 收尾
-                if max(rise, last_rise) >= 100:
-                    self.log(f"[climb] 世界坐标缺失但已上升 {max(rise, last_rise):.0f}px → 继续按住 ↑ 盲收尾")
+            lost = now - self._no_world_since
+            vis = self._rope_above(now, anchor[0] if anchor is not None else None)
+            last_rise = getattr(self, "_last_rise", 0.0)
+            best = max(rise, last_rise)
+            keep = bool(vis) or best >= 100.0
+            if lost > self.HOLD_NOWORLD_GRACE and not getattr(self, "_noworld_logged", False):
+                self._noworld_logged = True
+                self.log(f"[climb] HOLD 丢帧 {lost:.1f}s（已上升 {best:.0f}px，"
+                         f"rope_above={vis}）→ {'沿用预测继续按住 ↑' if keep else '暂无视觉证据'}")
+            limit = self.HOLD_NOWORLD_MAX if keep else 3.0
+            if lost > limit:
+                if keep:
+                    self.log(f"[climb] 世界坐标缺失 {lost:.1f}s 但视觉仍有绳在上方 → 盲收尾")
                     self._blind_top = True
                     self._goto("TOP_HOLD", now)
                 else:
-                    self.abort("HOLD 期间世界坐标缺失")
+                    self.abort(f"HOLD 期间世界坐标缺失（{lost:.1f}s，"
+                               f"已上升 {best:.0f}px，rope_above={vis}）")
             return
         self._no_world_since = None
+        self._noworld_logged = False
         if self.st.y0_world is None:
             self.st.y0_world = wp[1]
             self.st.best_y_world = wp[1]
             self.st.last_progress = now
             self.log(f"[climb] 起跳坐标缺失 → 用 HOLD 首个坐标做基线 y0={wp[1]:.0f}")
+        # ---- C-208：起跳后掉下去 → 立刻止损 ----
+        # `_run_c207.log` 21:29:07~20：`19→25` 跳起来没抓到绳，实际掉了 214px
+        # （wy -662→-448），但 HOLD 只认 `rise_now < grab_rise_min`（"这跳没上去"），
+        # 于是照着**已经漂掉的**世界 x 连扫 3 次绳（残差 +87→+679→+729，一路往右
+        # 把角色带离绳位），7s 后才中止。掉层是明确的"这次没戏"，交回 PathFSM
+        # 重新走过去比盲扫快得多，也不会把好边记成"爬升失败"。
+        if (el > 0.8 and rise_now < -self.HOLD_FALL_PX
+                and self._rope_above(now, anchor[0] if anchor is not None else None) is False):
+            self.abort(f"起跳后掉落 {-rise_now:.0f}px（头顶已无绳）")
+            return
         # 诊断：每秒打印一次爬升状态
         if int(el) != int(getattr(self, "_last_log_el", -1)):
             self._last_log_el = el
-            vis = self.rc._rope_above_head(anchor[0] if anchor else None)
+            vis = self._rope_above(now, anchor[0] if anchor else None)
             wx_txt = None if wp is None else round(wp[0] - self.st.rope_world_x, 1)
             self.log(f"[climb] HOLD t={el:.0f}s rise={rise:.0f}px（瞬时 {rise_now:+.0f}）"
                      f" anchor=({None if anchor is None else anchor[0]},"
@@ -660,14 +829,36 @@ class ClimbSession:
                 and getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)):
             self._grab_retry = getattr(self, "_grab_retry", 0) + 1
             n = self._grab_retry
+            # ---- C-208：扫绳残差优先用**视野** ----
+            # 扫绳的全部依据就是"角色离绳还有多远、往哪边"。爬绳期的世界 x
+            # 恰恰最不可信（scrolled 视口纵向滚动会把它连带打偏几百 px），
+            # 而视野里那条绳是直接观测。`_run_c207.log` 21:29:16 的对照最刺眼：
+            # 视野绳在角色右侧 +5px（几乎贴着），世界残差却报 +679px，
+            # 于是"扫绳"一路往右，把角色带离真正要抓的那根绳。
+            # 取舍：视野绳在近场（|dx| ≤ VIS_NEAR_PX）就用它算残差，
+            # 否则才退回世界残差。
             resid = None
-            if wp is not None and self.st.rope_world_x is not None:
-                resid = float(wp[0]) - float(self.st.rope_world_x)
+            resid_src = "world"
+            if anchor is not None and _r is not None:
+                try:
+                    _vd = float(_r.x) - float(anchor[0])
+                except Exception:
+                    _vd = None
+                if _vd is not None and abs(_vd) <= self.VIS_NEAR_PX:
+                    resid = -float(_vd)          # 与"世界残差"统一符号：正 = 角色偏右
+                    resid_src = "视野"
+            if resid is None and wp is not None and self.st.rope_world_x is not None:
+                resid = float(self._wx(wp) or wp[0]) - float(self.st.rope_world_x)
             # C-205：上一次扫描后残差反而变大 → 方向判反了（世界 x 抖动 / 视角
             # 遮挡都会这样），这一次直接反向，避免"越扫越远"。
+            # C-208：只有"同一个来源"的两次残差才可比 —— 视野残差与世界残差
+            # 混着比会把"换了个尺子"误判成"越扫越远"。
             prev_resid = getattr(self, "_scan_prev_resid", None)
+            if getattr(self, "_scan_prev_src", None) != resid_src:
+                prev_resid = None
             flipped = (prev_resid is not None and resid is not None
                        and abs(resid) > abs(prev_resid) + 8.0)
+            _src = "" if resid_src == "world" else "/视野"
             if resid is not None and abs(resid) > 40.0:
                 # 单向大步：按"残差 / 走速(240px/s)"换算，但**夹到 scan_max_px
                 # 的位移预算**（≈0.17s），不让 ±80px 的定位噪声把角色冲过头。
@@ -676,15 +867,16 @@ class ClimbSession:
                              min(0.28, float(self.cfg.scan_max_px) / 240.0))
                 hold = max(float(self.cfg.scan_step_sec),
                            min(budget, abs(resid) / 240.0))
-                mode = f"单向（残差 {resid:+.0f}px）"
+                mode = f"单向（残差 {resid:+.0f}px{_src}）"
             else:
                 back = "right" if (n % 2 == 1) else "left"
                 hold = float(self.cfg.scan_step_sec)
-                mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px'}）"
+                mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
             if flipped and prev_resid is not None:
                 back = "left" if back == "right" else "right"
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
             self._scan_prev_resid = resid
+            self._scan_prev_src = resid_src
             self._scan_prev_dir = back
             self.log(f"[climb] 抓空（{el:.1f}s 仅上升 {rise:.0f}px）→ 扫绳 #{n} "
                      f"{mode} 往{back} {hold * 1000:.0f}ms 后重抓")
@@ -742,7 +934,7 @@ class ClimbSession:
         # 返回 False，旧逻辑爬到 30px 就误判"到顶"并松手（正是"爬绳中途误判到顶"）。
         if (self.st.top_y is None and el > self.cfg.warmup and el > 1.0
                 and int(el * 10) % 4 == 0):
-            vis = self.rc._rope_above_head(anchor[0] if anchor else None)
+            vis = self._rope_above(now, anchor[0] if anchor else None)
             if vis is False and rise >= max(30, self.cfg.min_rise // 2):
                 self.log(f"[climb] 绳索消失（上升 {rise:.0f}px）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)

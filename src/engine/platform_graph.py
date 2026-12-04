@@ -651,6 +651,109 @@ class PlatformGraph:
 
         return (snapped_x, snapped_y)
 
+    # ---------------- C-207：平台辨识模糊带（同层兄弟平台） ----------------
+    # 小地图黄点只有 1 canvas px = 16 世界 px 的量化，合并长平台又常在斜坡
+    # 末端上下重叠。实测（`logs/_run_c205g.log` 15:37:07~15:37:24）`#1/#2` 在
+    # x≈1150~1300 处表面只差 40px、`#5/#11` 差 49px —— 角色只是在斜坡上正常
+    # 走，黄点抖动就足以让 `find_player_platform` 在两者间反复切换，于是
+    # `WALK 偏离原平台` 每 1~2 秒触发一次重规划，20 秒里一次都走不到位。
+    # 这里给出"在当前 x 处踩着分不清"的平台集合，供 WALK 判"这是辨识抖动，
+    # 不是真掉层"；**只用于走位域与落点容差，不改平台判定的物理逻辑**。
+    WALK_SIBLING_DY = 56.0        # 同层兄弟：表面高差 ≤ 3.5 canvas px
+    WALK_SIBLING_X_PAD = 48.0     # 角色可站在平台边缘外一点点
+    SEAM_X_TOL = 12.0             # 两条 foothold 链端点"接得上"的 x 容差
+    SEAM_Y_TOL = 60.0             # 接缝处的台阶高差上限（再高就是真掉层）
+
+    def seam_peers(self, pid: int) -> Set[int]:
+        """与 `pid` 端点直接接上的平台（含自身）—— 角色能一脚踩过去的接缝。
+
+        实测 `#1↔#2` 端点 dx=1/dy=39、`#5↔#11` dx=9/dy=49，都是"走过接缝
+        就换了 id"的**同一段可步行走廊**；而 `#1↔#3`/`#1↔#4` 是 dx≈5 但
+        dy=92 的真台阶，不算接缝。
+        """
+        pid = int(pid)
+        cache = self.__dict__.setdefault("_seam_cache", {})
+        hit = cache.get(pid)
+        if hit is not None:
+            return hit
+        base = self.nodes.get(pid)
+        if base is None:
+            return {pid}
+        base_ends = self._node_endpoints(base)
+        out: Set[int] = {pid}
+        for node in self.nodes.values():
+            if int(node.id) == pid:
+                continue
+            for (x1, y1) in base_ends:
+                for (x2, y2) in self._node_endpoints(node):
+                    if abs(x1 - x2) <= self.SEAM_X_TOL and abs(y1 - y2) <= self.SEAM_Y_TOL:
+                        out.add(int(node.id))
+                        break
+                else:
+                    continue
+                break
+        cache[pid] = out
+        return out
+
+    @staticmethod
+    def _node_endpoints(node: PlatformNode) -> List[Tuple[float, float]]:
+        out: List[Tuple[float, float]] = []
+        for line in getattr(node, "raw_lines", []) or []:
+            try:
+                out.append((float(line["x1"]), float(line["y1"])))
+                out.append((float(line["x2"]), float(line["y2"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
+    def walk_siblings(self, pid: Optional[int], x: float,
+                      dy_tol: Optional[float] = None) -> Set[int]:
+        """返回与 `pid` 在 `x` 处"表面高差 ≤ dy_tol"的平台 id 集合（含自身）。
+
+        `pid` 为 None 或 x 非有限值时返回空集（调用方按"无兄弟"处理）。
+        结果按 (pid, x 量化 16px) 缓存 —— 走位时每 tick 都会问一次。
+        """
+        if pid is None:
+            return set()
+        try:
+            pid = int(pid)
+            x = float(x)
+        except (TypeError, ValueError):
+            return set()
+        if not math.isfinite(x):
+            return set()
+        tol = float(self.WALK_SIBLING_DY if dy_tol is None else dy_tol)
+        key = (pid, int(round(x / 16.0)), round(tol, 1))
+        cached = self.__dict__.setdefault("_walk_sib_cache", {}).get(key)
+        if cached is not None:
+            return cached
+        base = self.nodes.get(pid)
+        if base is None:
+            return set()
+        try:
+            base_y = float(base.surface_y_at(x))
+        except Exception:
+            base_y = float(base.y)
+        out: Set[int] = {pid}
+        pad = self.WALK_SIBLING_X_PAD
+        for node in self.nodes.values():
+            if int(node.id) == pid:
+                continue
+            if not (float(node.x_min) - pad <= x <= float(node.x_max) + pad):
+                continue
+            try:
+                surf = float(node.surface_y_at(x))
+            except Exception:
+                surf = float(node.y)
+            if abs(surf - base_y) <= tol:
+                out.add(int(node.id))
+        # 接缝兄弟：走过 dx≈0 的接缝换了 id，物理上仍是同一条走廊
+        out |= self.seam_peers(pid)
+        if len(self.__dict__.get("_walk_sib_cache", {})) > 512:
+            self.__dict__["_walk_sib_cache"] = {}
+        self.__dict__.setdefault("_walk_sib_cache", {})[key] = out
+        return out
+
     def find_player_platform(
         self,
         player_x: int,
@@ -984,9 +1087,27 @@ class PlatformGraph:
         例如环乘区 P17→P19：P19 仅比横跨其上方的 P20 低
         20px；实际两次跳跃都落回 P20。只拒绝上层平台完整覆盖
         目标并留有边距的情况，避免把普通局部交叠误判成遮挡。
+
+        C-207：结论只取决于 `(from_id, to_id, action)` 三者，是**静态**属性，
+        但 `find_path_from_position` 每一次边展开都会调用它，内部还要扫全部
+        平台（87 个）。实测寻路单次 **14~18ms**，其中绝大部分耗在这里 ——
+        40Hz 的控制预算只有 25ms，重规划一来就把按键时序打歪。
+        加一层缓存后同一次寻路里重复的边只算一次（跨调用也一直有效）。
         """
         if not str(edge.action).startswith("JUMP"):
             return False
+        cache = self.__dict__.setdefault("_shadow_cache", {})
+        key = (int(edge.from_id), int(edge.to_id), str(edge.action))
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        result = self._compute_shadowed(edge)
+        if len(cache) > 4096:
+            cache.clear()
+        cache[key] = result
+        return result
+
+    def _compute_shadowed(self, edge: PlatformEdge) -> bool:
         source = self.get_node(edge.from_id)
         target = self.get_node(edge.to_id)
         if source is None or target is None or target.y >= source.y:

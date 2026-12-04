@@ -1033,6 +1033,18 @@ class MinimapLocator:
         pid, residual = self._resolve_platform(wx, wy,
                                               prefer_pid=getattr(self, "_last_pid", None))
         self._last_pid = pid if pid is not None else getattr(self, "_last_pid", None)
+        # C-208：低分 + prior 时若落点几何自洽 → 低置信放行。
+        # 真机 07:48（魔法密林）：视口与 canvas 参考图的渲染差异让匹配分长期
+        # 0.532（阈值 0.55），matched=False → 世界坐标 None → 控制端 RECOVER
+        # 不发键 → 角色不动 → 画面不变 → 分数永远 0.532，闭环死锁 80s+。
+        # 其实 prior offset 换算出的 (wx,wy) 能解析出残差 ≤ accept(60px) 的
+        # 平台（#11，与真机位置吻合），说明 offset 与黄点几何自洽 —— 此时放行
+        # 为低置信匹配（degraded_reason 留痕），比整条链路停摆好。误匹配由
+        # 上层看门狗兜底（世界坐标连续相同 → 强制重匹配；锚动点不动 → 重置缓存）。
+        if (not matched) and pid is not None and residual is not None \
+                and float(residual) <= 60.0:
+            matched = True
+            reason = reason or "match_low_score_prior_used"
         return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason,
                             mode=self.minimap_mode)
 

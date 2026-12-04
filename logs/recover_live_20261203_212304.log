@@ -1,0 +1,127 @@
+[21:23:04] [预览] 实时双窗预览=开（来源：config.json）
+[21:23:04] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[21:23:04] [按键] 攻击=w 跳跃=alt
+[21:23:04] [窗口] hwnd=11666988 客户区=1366x768
+[21:23:06] 小地图标题: ['金银岛', '魔法密林']
+[21:23:06] [地图] 101000000
+[21:23:07] [地图数据] 来源=WZ img 101000000.img
+[21:23:07] [拓扑] 平台=87 梯绳=37
+[21:23:07] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[21:23:07] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[21:23:07] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[21:23:07] [输入] driver=interception mode=interception dry_run=False
+[21:23:07] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[21:23:07] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[21:23:07] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[21:23:07] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[21:23:07] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[21:23:07] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[21:23:07] [debug] 可视化线程启动 preview=True video=None
+[21:23:07] [state] WAIT 快照过期 201855.78s(>0.75)
+[21:23:07] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[21:23:07] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，20.0ms）
+[21:23:07] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[21:23:07] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[21:23:07] [bounds] 当帧无边界 → 用 #2 地图边界投影 [923,1236]（world_x=1163 anchor_x=1004）
+[21:23:07] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[21:23:07] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[21:23:08] [state] POSITION 走向 1105（当前 1004）
+[21:23:08] [recover] 巡逻平台锁定 = #2（pid_now=2 vision=2 world=(1163,260) locate_ok=True）
+[21:23:09] [state] DWELL 到达 x=1134，停留 8.2s
+[21:23:09] [platform] pid 2→1 held=N world=(1299,260) resid=22 cands=[#1(y=320,r=22) #2(y=237,r=62) #22(y=-844,r=1142) #28(y=-956,r=1254)]
+[21:23:09] [bounds] 长平台 2761px 超屏 → 裁到可见范围 [0,1366]（原 [-1367,1394]）
+[21:23:09] [recover] 平台 #1 ≠ #2 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=2 world=(1315,260) path=True cands=[#1(y=323,r=24) #2(y=236,r=62) #22(y=-855,r=1153) #28(y=-953,r=1252)]
+[21:23:09] [state] RECOVER PathFSM 回 #2
+[21:23:09] [pathfsm] 启动 → 目标平台 #2
+[21:23:09] [pathfsm] 规划 #1→#2：1 步 JUMP_UP
+[21:23:11] [pathfsm] WALK 平台辨识抖动 #1↔#2（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[21:23:12] [vision] 均值/P95 capture=4.3/5.8ms  tracker=5.2/4.8ms  bars=0.4/0.8ms  anchor=8.8/20.1ms  loop=8.5/20.7ms  platform=4.3/6.6ms  probe=3.8/5.6ms  fast=26 slow=1 慢路径占比=4%  锚点源=nametag_fast:48,nametag:15,hat:12 小地图=scrolled
+[21:23:12] [pathfsm] 起跳前刹车 left 60ms（残余横速 +137px/s，防起跳点偏移）
+[21:23:13] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #1）→ 第 1 次重按（先 right 50ms 微调站位）
+[21:23:14] [pathfsm] 已落到实体平台 #3 且站稳（0.33s）（wx=1164 wy=196 残差=18px Y幅度=0px）→ 提前 VERIFY
+[21:23:14] [pathfsm] 边失败 (1, 2, 'JUMP_UP', None)：落点不符（期望 #2，实际 #3，已确认落地 0.30s）（wx=1164 wy=196 残差=18px Y幅度=0px）（累计 1 次）→ 重规划
+[21:23:14] [pathfsm] 规划 #3→#2：1 步 DOWN_JUMP
+[21:23:14] [pathfsm] WALK 平台辨识抖动 #3↔#2（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[21:23:15] [control] tick 均值=3.18ms P95=2.40ms 最大=525.60ms >30ms=2/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=105ms[pathfsm=105ms]
+[21:23:15] [pathfsm] DOWN_JUMP 起手取消（不在 #3 面上（残差 33px > 30））→ 判失败重规划
+[21:23:15] [pathfsm] 边失败 (3, 2, 'DOWN_JUMP', None)：DOWN_JUMP 起手取消（不在 #3 面上（残差 33px > 30））（累计 1 次）→ 重规划
+[21:23:15] [pathfsm] 规划 #3→#2：1 步 JUMP_LEFT
+[21:23:16] [pathfsm] 已落到实体平台 #3 且站稳（0.38s）（wx=1200 wy=148 残差=33px Y幅度=16px）→ 提前 VERIFY
+[21:23:16] [pathfsm] 边失败 (3, 2, 'JUMP_LEFT', None)：落点不符（期望 #2，实际 #3，已确认落地 0.30s）（wx=1200 wy=148 残差=33px Y幅度=16px）（累计 1 次）→ 重规划
+[21:23:16] [pathfsm] 规划 #3→#2：2 步 JUMP_CLIMB_ROPE_UP | JUMP_RIGHT_LONG_DROP
+[21:23:17] [climb] 开始 → 目标绳 world x=1143 绳顶 y=-292
+[21:23:17] [climb] WALK t=0s 残差=-22 wx=1159 目标=1136
+[21:23:17] [climb] 横移到位 残差=2 → ALIGN
+[21:23:17] [climb] 精对齐完成 世界残差=+9 屏幕差=5 → JUMP
+[21:23:17] [climb] 起跳完成（y0_world=132.4192546583854）→ HOLD
+[21:23:18] [vision] 均值/P95 bars=0.3/0.5ms  probe=5.8/8.5ms  platform=6.7/9.8ms  loop=7.6/19.6ms  capture=3.8/5.0ms  anchor=5.8/17.0ms  tracker=3.6/4.6ms  fast=51 slow=1 慢路径占比=2%  锚点源=nametag_fast:56,nametag:19 小地图=scrolled
+[21:23:18] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(943,444) rope_above=None Δx=-46.4 wy=132.4
+[21:23:19] [climb] HOLD t=1s rise=80px（瞬时 +0） anchor=(947,499) rope_above=None Δx=-55.7 wy=132.4
+[21:23:19] [climb] 抓空（1.6s 仅上升 80px）→ 扫绳 #1 单向（残差 -48px） 往right 167ms 后重抓
+[21:23:20] [climb] 起跳完成（y0_world=148.40062111801217）→ HOLD
+[21:23:20] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(975,506) rope_above=True Δx=-26.2 wy=148.4
+[21:23:21] [climb] HOLD t=1s rise=0px（瞬时 +0） anchor=(975,506) rope_above=True Δx=-6.5 wy=148.4
+[21:23:21] [climb] 抓空（1.6s 仅上升 0px）→ 扫绳 #2 交替微扫（残差 -9px） 往left 110ms 后重抓
+[21:23:22] [climb] 起跳前修正 #1 right 157ms（Δ=22px > 6）
+[21:23:22] [climb] 起跳完成（y0_world=132.4192546583854）→ HOLD
+[21:23:22] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(956,501) rope_above=True Δx=-22.7 wy=132.4
+[21:23:23] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.9/9.8ms  platform=7.9/10.4ms  loop=7.2/19.1ms  capture=3.8/5.2ms  anchor=2.3/3.2ms  tracker=3.6/4.6ms  fast=76 slow=1 慢路径占比=1%  锚点源=nametag_fast:75 小地图=scrolled
+[21:23:23] [control] tick 均值=1.75ms P95=2.96ms 最大=154.50ms >30ms=2/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=155ms[pathfsm=154ms]
+[21:23:23] [climb] HOLD t=1s rise=0px（瞬时 -32） anchor=(1028,515) rope_above=False Δx=52.2 wy=164.4
+[21:23:24] [climb] 抓空（1.6s 仅上升 0px）→ 扫绳 #3 单向（残差 +130px）［上次 -9→+130 越扫越远→反向］ 往right 167ms 后重抓
+[21:23:24] [climb] 起跳前修正 #1 left 180ms（Δ=-201px > 6）
+[21:23:24] [climb] 起跳完成（y0_world=164.38198757763985）→ HOLD
+[21:23:25] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(1179,531) rope_above=None Δx=197.5 wy=164.4
+[21:23:25] [climb] 同步感知回退 390ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=HOLD）
+[21:23:26] [climb] 同步感知回退 421ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=HOLD）
+[21:23:27] [climb] 同步感知回退 396ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=HOLD）
+[21:23:27] [climb] HOLD 丢帧 1.6s（已上升 8px，rope_above=None）→ 暂无视觉证据
+[21:23:27] [climb] 同步感知回退 413ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=HOLD）
+[21:23:28] [climb] 同步感知回退 405ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=HOLD）
+[21:23:28] [climb] 中止 HOLD 期间世界坐标缺失（3.0s，已上升 8px，rope_above=None）
+[21:23:28] [pathfsm] 边失败 (3, 13, 'JUMP_CLIMB_ROPE_UP', 3)：爬升失败（累计 1 次）→ 重规划
+[21:23:29] [vision] 均值/P95 bars=0.3/0.6ms  probe=7.2/9.6ms  platform=8.6/14.7ms  loop=11.9/27.1ms  capture=4.5/6.4ms  anchor=14.6/21.0ms  tracker=12.2/22.3ms  death=3.2/3.2ms  fast=87 slow=16 慢路径占比=16%  锚点源=nametag:46,nametag_fast:28,none:1 小地图=scrolled
+[21:23:32] [pathfsm] 寻路耗时 16.1ms（38→2，4 步；40Hz 预算 25ms）
+[21:23:32] [pathfsm] 规划 #38→#2：4 步 DOWN_JUMP | DOWN_JUMP | WALK_RIGHT_DROP | JUMP_RIGHT_LONG_DROP
+[21:23:32] [pathfsm] DOWN_JUMP 起手取消（不在 #38 面上（残差 47px > 30））→ 判失败重规划
+[21:23:32] [pathfsm] 边失败 (38, 25, 'DOWN_JUMP', None)：DOWN_JUMP 起手取消（不在 #38 面上（残差 47px > 30））（累计 1 次）→ 重规划
+[21:23:32] [pathfsm] 规划 #38→#2：5 步 DOWN_JUMP | WALK_RIGHT_DROP | WALK_RIGHT_DROP | JUMP_RIGHT | JUMP_RIGHT_LONG_DROP
+[21:23:32] [pathfsm] WALK 偏离原平台 #38 -> #2（持续 0.20s，x=1303 目标=-24，连续第 1 次）→ 立即重规划
+[21:23:32] [pathfsm] 已在目标平台 #2
+[21:23:32] [pathfsm] 结束 ok=True 步数=0 重规划=6 偏离=1 脱困=0 快速失败=2 落点偏差=0 tick 最大=558.66ms
+[21:23:32] [pathfsm] 结束 ok=True
+[21:23:32] [platform] pid 1→2 held=N world=(1303,164) resid=34 cands=[#2(y=236,r=34) #1(y=321,r=119) #22(y=-846,r=1049) #28(y=-956,r=1158)]
+[21:23:32] [recover] 已回到原平台 #2，恢复巡逻
+[21:23:32] [state] POSITION 走向 1207（当前 1134）
+[21:23:32] [state] IDLE 反应延迟 0.10s
+[21:23:32] [state] POSITION 走向 1042（当前 1129）
+[21:23:34] [control] tick 均值=13.42ms P95=14.05ms 最大=558.73ms >30ms=12/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=154ms[pathfsm=154ms]
+[21:23:35] [vision] 均值/P95 bars=0.4/0.6ms  probe=7.0/9.0ms  platform=8.4/13.5ms  loop=11.5/24.4ms  capture=4.6/7.3ms  anchor=13.7/21.0ms  tracker=10.2/19.1ms  death=2.4/2.3ms  fast=101 slow=29 慢路径占比=22%  锚点源=nametag_fast:38,nametag:35,none:2 小地图=scrolled
+[21:23:40] [vision] 均值/P95 bars=0.4/0.6ms  probe=8.0/10.3ms  platform=8.8/12.7ms  loop=7.7/19.7ms  capture=4.1/6.1ms  tracker=3.3/4.6ms  anchor=2.5/3.6ms  fast=126 slow=29 慢路径占比=19%  锚点源=nametag_fast:75 小地图=scrolled
+[21:23:42] [control] tick 均值=2.21ms P95=2.98ms 最大=4.16ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:23:45] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.8/10.3ms  platform=8.8/14.5ms  loop=7.6/20.0ms  capture=4.1/6.3ms  tracker=3.5/5.7ms  anchor=2.5/4.3ms  fast=151 slow=29 慢路径占比=16%  锚点源=nametag_fast:75 小地图=scrolled
+[21:23:49] [control] tick 均值=2.16ms P95=3.01ms 最大=4.37ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:23:50] [vision] 均值/P95 bars=0.4/0.7ms  probe=7.7/10.7ms  platform=8.4/13.1ms  loop=7.5/18.4ms  capture=4.0/5.8ms  tracker=4.0/6.6ms  anchor=2.4/4.2ms  fast=176 slow=29 慢路径占比=14%  锚点源=nametag_fast:75 小地图=scrolled
+[21:23:56] [vision] 均值/P95 bars=0.4/0.6ms  probe=8.0/10.0ms  platform=8.9/11.7ms  loop=7.6/19.8ms  capture=4.0/5.9ms  tracker=3.8/5.8ms  anchor=2.5/3.7ms  fast=201 slow=29 慢路径占比=13%  锚点源=nametag_fast:75 小地图=scrolled
+[21:23:57] [control] tick 均值=2.16ms P95=2.96ms 最大=3.81ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:24:01] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.2/11.3ms  platform=8.1/11.4ms  loop=7.8/19.6ms  capture=4.3/6.7ms  tracker=3.6/4.4ms  anchor=2.6/4.1ms  fast=226 slow=29 慢路径占比=11%  锚点源=nametag_fast:75 小地图=scrolled
+[21:24:04] [control] tick 均值=2.22ms P95=3.02ms 最大=10.65ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:24:06] [vision] 均值/P95 bars=0.4/0.6ms  probe=7.8/9.4ms  platform=8.6/12.2ms  loop=7.7/20.0ms  capture=4.1/6.4ms  tracker=3.7/4.9ms  anchor=2.6/4.3ms  fast=251 slow=29 慢路径占比=10%  锚点源=nametag_fast:75 小地图=scrolled
+[21:24:11] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.9/9.0ms  platform=8.7/12.8ms  loop=7.7/20.2ms  capture=4.2/6.6ms  tracker=3.4/4.4ms  anchor=2.4/4.1ms  fast=276 slow=29 慢路径占比=10%  锚点源=nametag_fast:75 小地图=scrolled
+[21:24:12] [control] tick 均值=2.24ms P95=3.24ms 最大=6.38ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:24:16] [vision] 均值/P95 bars=0.4/0.6ms  probe=7.8/10.1ms  platform=9.0/12.0ms  loop=7.8/21.0ms  capture=4.1/6.1ms  tracker=4.7/5.0ms  anchor=2.6/4.3ms  fast=302 slow=29 慢路径占比=9%  锚点源=nametag_fast:75 小地图=scrolled
+[21:24:17] [debug] 可视化线程结束 frames=691 topo_frames=691 dropped=2
+[21:24:17] [control] tick 均值=2.13ms P95=2.94ms 最大=3.54ms >30ms=0/195  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[21:24:17] [轨迹] 黄点 nx 采样 1381 次  min=0.3464 max=0.9162 跨度=0.5698
+[21:24:17]    t= 0.2s nx=0.8520 目标=0 状态=WAIT
+[21:24:17]    t= 8.9s nx=0.8804 目标=0 状态=RECOVER
+[21:24:17]    t=17.6s nx=0.9134 目标=0 状态=RECOVER
+[21:24:17]    t=26.2s nx=0.8912 目标=0 状态=POSITION
+[21:24:17]    t=35.0s nx=0.8912 目标=0 状态=POSITION
+[21:24:17]    t=43.7s nx=0.8912 目标=0 状态=POSITION
+[21:24:17]    t=52.4s nx=0.8912 目标=0 状态=POSITION
+[21:24:17]    t=61.1s nx=0.8912 目标=0 状态=POSITION
+[21:24:17]    t=69.8s nx=0.8912 目标=0 状态=POSITION
+[21:24:17] [结束] 视觉帧=3928 定位失败=29 动作=3 最后状态=POSITION
+[21:24:17] [结束] 位置=(1276,183) 平台=2 目标=0 推理=0.0ms
+[21:24:17] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261203_212304.log
