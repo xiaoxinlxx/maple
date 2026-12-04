@@ -20,6 +20,7 @@ PY = sys.executable
 
 # (显示名, 脚本相对路径)
 SUITES = [
+    ("tests/test_c228_fixes", "tests/test_c228_fixes.py"),
     ("tests/test_c227_fixes", "tests/test_c227_fixes.py"),
     ("tests/test_c226_fixes", "tests/test_c226_fixes.py"),
     ("tests/test_c225_fixes", "tests/test_c225_fixes.py"),

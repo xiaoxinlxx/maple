@@ -40,6 +40,10 @@ def _surface_at(node, world_x: float) -> float:
         return float(node.y)
 
 
+HYSTERESIS_PX = 25.0        # C-228：与 platform_resolve 的 DEFAULT_HYSTERESIS_PX 同口径
+self_HYST = HYSTERESIS_PX   # 兼容占位（模块内引用）
+
+
 def identify_platform(graph, frame, anchor: Tuple[int, int], world_x: Optional[float],
                       frame_w: int, tol: int = 160,
                       prev_y: Optional[float] = None,
@@ -94,6 +98,16 @@ def identify_platform(graph, frame, anchor: Tuple[int, int], world_x: Optional[f
         if rows:
             rows.sort()
             _band, _dev, best_cost, best = rows[0]
+            # C-228：**prefer_pid 滞回**（与 `platform_resolve` 同口径）——
+            # 上一帧认定的平台若也在候选里、且高度/代价不差太多（≤ HYSTERESIS），
+            # 就优先沿用，避免接缝处上下层来回切换。
+            if prefer_pid is not None:
+                _pref = next((r for r in rows if int(r[3]) == int(prefer_pid)), None)
+                if _pref is not None:
+                    _pband, _pdev, _pcost, _ppid = _pref
+                    if (_pband <= _band and (_pdev - _dev) <= self_HYST) or \
+                            (_pcost - best_cost) <= self_HYST:
+                        _band, _dev, best_cost, best = _pband, _pdev, _pcost, _ppid
             # 没有高度信息时仍沿用旧门槛（防止匹配到完全不相干的平台）；
             # 有高度信息时候选已被 y_tol 收窄，直接取"高度最贴合 + 轮廓最像"的那条。
             if prev_y is not None or best_cost <= 4 * tol:

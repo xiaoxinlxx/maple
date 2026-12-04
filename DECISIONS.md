@@ -3624,6 +3624,33 @@
   各套件单独跑 **exit=0**。
 - **状态**：代码生效（实机对比待跑）
 
+## D-176　脉冲逼近死循环、平台上下层跳变、纵向 offset 乱跳（C-228）
+
+- **日期**：2026-12-04
+- **现场**（`logs/_run_c227.log`，56s）：边完成 0 / 失败 4，**全是 12s 走位超时**；
+  锚点正常（`nametag_fast:53, nametag:20`）、慢路径 13% —— 纯 WALK 逻辑问题。
+- **1. 脉冲逼近死循环**（`path_fsm._tick_walk`）
+  - 命中条件含 `0 < |d| ≤ 30`，而到位交接在其**之后**；`|d|` 一旦落在 `(0, WALK_TOL]`
+    就既不交接、又继续点按 → 永远在"点按↔松开"循环 → 12s 超时。
+  - 修法：① 脉冲条件改为 **`|d| > WALK_TOL`**；② `_is_jump_edge` 收紧为
+    `JUMP_UP/JUMP_LEFT/JUMP_RIGHT` 且**排除 `JUMP_CLIMB*`**（爬绳由 ClimbSession 负责，
+    宽台如 #1 爬绳前不该碎步）。窄台仍保留脉冲（SKILL Phase 3 崖边安全距）。
+- **2. 平走时平台上下层来回切换**
+  - `_pid(world, prefer_pid, allow_to_id=False)`：**只有 VERIFY / 跳跃落地**才把 `to_id`
+    传给 `resolve_platform`；WALK 阶段禁止用目标层绕过滞回。
+  - `_tick_plan` 用新增的 `_stable_pid`（WALK 中最近稳定平台）做 `prefer_pid` 滞回。
+  - `minimap_locator._match_offset` 快路径新增**纵向跳变抑制**：
+    `VY_JUMP_MAX=3.0`（≈48 世界像素）以内直接采纳；超过则需**连续 2 帧一致**
+    （`VY_JUMP_TOL=2.0`）才认，否则只采纳横向、纵向沿用上一帧（计数 `vy_jump_suppressed`）。
+  - `platform_tracker.identify_platform` 第 1 步纳入 `prefer_pid` 滞回
+    （`HYSTERESIS_PX=25`，与 `platform_resolve.DEFAULT_HYSTERESIS_PX` 同口径）。
+- **离线验证**：新增 `tests/test_c228_fixes.py` **15 项全通过**
+  （A 残差 ≤tol 直接交接 / B 宽台爬绳边不脉冲 + 窄台例外 / C WALK 禁用 to_id /
+  D 纵向跳变抑制算术 / E identify_platform 滞回）；
+  `python -m unittest discover -s tests -v` → **Ran 19 tests / OK / exit=0**；
+  19 套单跑全部 exit=0。
+- **状态**：代码生效（实机 #1→#85 复测待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

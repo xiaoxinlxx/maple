@@ -1131,6 +1131,8 @@ class MinimapLocator:
         return padded
 
     MATCH_WINDOW = 20          # 快路径搜索半径（px，画布尺度）
+    VY_JUMP_MAX = 3.0          # C-228：单帧纵向 offset 跳变上限（≈48 世界像素）
+    VY_JUMP_TOL = 2.0          # C-228：连续帧一致容差
     fast_min_score = 0.62      # 快路径命中阈值，低于它就退回全局搜索
 
     def _match_offset(self, frame, bx, by, bw, bh) -> Tuple[Optional[Tuple[float, float]], float, str]:
@@ -1157,6 +1159,24 @@ class MinimapLocator:
                     _, score, _, loc = cv2.minMaxLoc(res)
                     if score >= self.fast_min_score:
                         off = (float(loc[0] + x1 - self.pad_px), float(loc[1] + y1 - self.pad_px))
+                        # C-228：**纵向跳变抑制**。scrolled 地图的周期纹理会让人在平走时
+                        # offset_y 单帧跳几百世界像素（16px/格 → 上下层乱跳）。
+                        # 这里要求：单帧纵向跳变超过 VY_JUMP_MAX 时，必须连续 2 帧一致才采纳，
+                        # 否则沿用上一帧 offset（只更新横向）。
+                        _prev_oy = float(prev_off[1])
+                        _dy = abs(float(off[1]) - _prev_oy)
+                        if _dy > self.VY_JUMP_MAX:
+                            _pend = getattr(self, "_vy_pending", None)
+                            if (_pend is not None
+                                    and abs(float(off[1]) - float(_pend)) <= self.VY_JUMP_TOL):
+                                self._vy_pending = None          # 连续一致 → 认可
+                            else:
+                                self._vy_pending = float(off[1])
+                                off = (float(off[0]), _prev_oy)  # 只采纳横向
+                                self.vy_jump_suppressed = getattr(
+                                    self, "vy_jump_suppressed", 0) + 1
+                        else:
+                            self._vy_pending = None
                         self._last_offset = off
                         self._last_scale_used = scale_guess
                         self.fast_hits = getattr(self, "fast_hits", 0) + 1

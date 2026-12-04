@@ -259,6 +259,7 @@ class PathFSM:
         self._verify_sib_logged = False
         self._wx_last: Optional[float] = None
         self._last_walk_dir: Optional[str] = None      # C-217：上一次走位方向（判"转身跳"）
+        self._stable_pid: Optional[int] = None          # C-228：最近稳定平台（重规划滞回）
         self._rope_down_until = 0.0                    # C-219：下绳时长上限
         self._rope_down_key = None
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
@@ -309,7 +310,8 @@ class PathFSM:
         self._world_at = now
         return w
 
-    def _pid(self, world=None, prefer_pid: Optional[int] = None):
+    def _pid(self, world=None, prefer_pid: Optional[int] = None,
+             allow_to_id: bool = False):
         """当前平台 id。
 
         `prefer_pid` 走 `platform_resolve` 的滞回（残差 25px 内沿用上一平台），
@@ -322,7 +324,10 @@ class PathFSM:
         try:
             if prefer_pid is not None:
                 try:
-                    _to = getattr(getattr(self, "edge", None), "to_id", None)
+                    # C-228：**WALK 阶段禁止用 to_id 绕过滞回** —— 否则平走时目标层会把
+                    # 当前层"抢"过去，出现 `#1↔#2` 上下层来回跳。只有 VERIFY/落地核对
+                    # （`allow_to_id=True`）才把 to_id 传进去。
+                    _to = getattr(getattr(self, "edge", None), "to_id", None) if allow_to_id else None
                     return self.rc.platform_of(w, prefer_pid=int(prefer_pid), to_id=_to)
                 except TypeError:
                     # 老实现/测试桩只接受 world 一个参数
@@ -647,7 +652,8 @@ class PathFSM:
     # ---------------- PLAN ----------------
     def _tick_plan(self, now: float):
         wp = self._world()
-        cur = self._pid(wp)
+        # C-228：重规划时沿用"上一次稳定平台"做滞回，避免在接缝处来回改计划
+        cur = self._pid(wp, prefer_pid=getattr(self, "_stable_pid", None))
         if cur is None:
             if now - self.t_state > 6.0:
                 self.abort("规划阶段拿不到世界坐标")
@@ -891,6 +897,12 @@ class PathFSM:
         # `resolve_platform` 只在残差 25px 内沿用（≈小地图量化抖动），真掉层
         # （本图最小层距 64px）依然会立刻切到新平台。
         pid = self._pid(wp, prefer_pid=from_id) if from_id is not None else self._pid(wp)
+        if pid is not None:
+            # C-228：记录"稳定平台"，供下一次 PLAN 做滞回（接缝处不要来回改计划）
+            if getattr(self, "_stable_pid", None) == int(pid):
+                pass
+            else:
+                self._stable_pid = int(pid)
         self._note_wx(now, wp[0])
         # C-207：观测滞后补偿。方向键按住时真实位置比 `wp[0]` 超前 v*obs_lag，
         # 而"到位→起跳"之间还有 0.16s 停稳 + 按键下发延迟。真机 JUMP_UP 的
@@ -912,12 +924,19 @@ class PathFSM:
         # C-226：短脉冲精逼近扩展到**所有跳跃边**（原来只给 <60px 窄台）——
         # ≥60px 台面在 `_clamp_takeoff` 只留 10px 崖边距时，长按方向键仍会走下台沿
         # （`_run_c225.log` #27→#20、#24→#15）。窄台→窄台要更精、窄台→宽台可放宽。
-        _is_jump_edge = str(getattr(getattr(self, "edge", None), "action", "") or "").startswith("JUMP")
+        # C-228：**排除爬绳边**（`JUMP_CLIMB*` 不是跳跃，抓绳由 ClimbSession 负责）。
+        # 之前 `startswith("JUMP")` 把 `JUMP_CLIMB_ROPE_UP` 也算进来，宽台（如 #1）爬绳前
+        # 会走无谓的脉冲碎步，且残差一旦卡在 tol 附近就在"点按↔松开"之间死循环
+        # （`_run_c227.log` 全边 12s 走位超时）。
+        _act_now = str(getattr(getattr(self, "edge", None), "action", "") or "")
+        _is_jump_edge = (_act_now.startswith(("JUMP_UP", "JUMP_LEFT", "JUMP_RIGHT"))
+                         and not _act_now.startswith("JUMP_CLIMB"))
         _target_narrow = self._is_narrow_platform(getattr(getattr(self, "edge", None), "to_id", None))
         _pulse_gate = 30.0
         if _is_jump_edge and not walk_drop and not _target_narrow:
             _pulse_gate = 28.0            # 窄台→宽台：允许更早松手（落点余量大）
-        if ((0 < abs(d) <= _pulse_gate)
+        # C-228：**已在 WALK_TOL 内就不脉冲**（必须在下面"到位交接"之前返回，否则死循环）
+        if ((abs(d) > self.WALK_TOL and abs(d) <= _pulse_gate)
                 and (self._is_narrow_platform(from_id) or _is_jump_edge)) and not walk_drop:
             if now >= getattr(self, "_pulse_ready_at", 0.0):
                 key = "right" if d > 0 else "left"
@@ -1497,7 +1516,8 @@ class PathFSM:
         # C-205：两个"提前"都必须先过 `_landed_ok()`（够长的 Y 窗口 + 贴面残差），
         # 否则人还在空中穿过目标层判定带时就会宣布落地（真机掉回 #1 的根因）。
         wp = self._world()
-        pid = self._pid(wp) if wp is not None else None
+        # C-228：跳跃落地阶段允许 to_id（落地核对），WALK 阶段禁止
+        pid = self._pid(wp, allow_to_id=True) if wp is not None else None
         if wp is not None:
             self._track_y(now, wp[1])
             try:
@@ -1939,7 +1959,7 @@ class PathFSM:
 
     def _tick_verify(self, now: float):
         wp = self._world()
-        pid = self._pid(wp)
+        pid = self._pid(wp, allow_to_id=True)     # C-228：落地核对才允许 to_id 优先
         want = int(getattr(self.edge, "to_id", -1))
         if wp is not None:
             self._track_y(now, wp[1])
