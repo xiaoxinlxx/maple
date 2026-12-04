@@ -136,6 +136,15 @@ class ClimbSession:
         self._vis_mismatch_logged = False
         self._ra_cache = None
         self._scan_prev_src = None
+        # C-213：窄台 / 台旁绳 相关状态
+        self._clamped_target_x = None
+        self._off_edge_dx = 0.0
+        self._narrow_walk = False
+        self._air_key = None
+        self._air_release_at = 0.0
+        self._pulse_key = None
+        self._pulse_ready_at = 0.0
+        self._pulse_up_at = 0.0
         self.result = {}
         self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}"
                  + ("" if top_y is None else f" 绳顶 y={float(top_y):.0f}"))
@@ -463,16 +472,36 @@ class ClimbSession:
         target_x = self.st.rope_world_x - float(getattr(self, "rope_x_bias", 6.5))
         # 参考 `05_战斗状态机` §walk_to_x：把目标夹进 [x_min+margin, x_max-margin]，
         # 防止因为惯性冲下悬崖
+        raw_target_x = float(target_x)
+        clamped = target_x
         try:
             pid = self.rc.platform_of(wp) if hasattr(self.rc, "platform_of") else None
             node = self.rc.graph.nodes.get(pid) if (pid is not None and getattr(self.rc, "graph", None)) else None
             if node is not None:
-                margin = 25.0
+                # C-213：窄台边距 25 → **10**（`SKILL.md` Phase 3 的 8.5~11.5px 安全边距）。
+                # 25px 会把"绳在台沿外侧"的目标点夹得离绳更远，WALK/ALIGN 来回拉扯。
+                try:
+                    width = float(node.x_max) - float(node.x_min)
+                except (TypeError, ValueError):
+                    width = 1e9
+                narrow_plat = width < 60.0
+                margin = 10.0 if narrow_plat else 25.0
                 lo, hi = node.x_min + margin, node.x_max - margin
                 if hi > lo:
-                    target_x = max(lo, min(hi, target_x))
+                    clamped = max(lo, min(hi, target_x))
+                # 窄台 或 绳在台沿外侧 → 都按"窄台"处理（脉冲逼近 + 斜跳）
+                self._narrow_walk = bool(narrow_plat
+                                         or abs(float(raw_target_x) - float(clamped)) > 25.0)
+                # 绳在台子外侧（或超出安全区）→ 记下偏差，供 ALIGN/JUMP 用
+                self._clamped_target_x = float(clamped)
+                self._off_edge_dx = float(raw_target_x) - float(clamped)
         except Exception:
-            pass
+            self._clamped_target_x = float(clamped)
+            self._off_edge_dx = 0.0
+        if getattr(self, "_clamped_target_x", None) is None:
+            self._clamped_target_x = float(clamped)
+            self._off_edge_dx = float(raw_target_x) - float(clamped)
+        target_x = float(self._clamped_target_x)
         _wx = self._wx(wp)
         if _wx is None:
             return
@@ -485,6 +514,24 @@ class ClimbSession:
             self._release_all()
             self.log(f"[climb] 横移到位 残差={d:.0f} → ALIGN")
             self._goto("ALIGN", now)
+            return
+        # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
+        # 连续长按在 16px 量化下必然过冲，来回震荡永远进不了 tol。
+        if abs(d) <= 24.0 and getattr(self, "_narrow_walk", False):
+            now_p = now
+            if now_p >= getattr(self, "_pulse_ready_at", 0.0):
+                key = "right" if d > 0 else "left"
+                self._release_all()
+                self._pulse_ready_at = now_p + 0.08          # 点按 60~80ms
+                self.rc.drv.key_down(key)
+                self._pulse_key = key
+                self._pulse_up_at = now_p + (0.06 if abs(d) < 12 else 0.08)
+                self.log(f"[climb] 窄台脉冲逼近 {key} {int((self._pulse_up_at-now_p)*1000)}ms（残差 {d:+.0f}）")
+            return
+        if getattr(self, "_pulse_key", None) and now >= getattr(self, "_pulse_up_at", 0):
+            self.rc.drv.key_up(self._pulse_key)
+            self._pulse_key = None
+            self._pulse_ready_at = now + 0.08                 # 短停稳
             return
         if now - self.st.t_phase > self.cfg.walk_timeout:
             self.abort("横移超时")
@@ -550,7 +597,13 @@ class ClimbSession:
         _wx = self._wx(wp)
         if _wx is None:
             return
-        resid = self.st.rope_world_x - _wx
+        # C-213：收敛判据改用**夹紧后的目标点**（绳在台外时，绳坐标永远到不了）
+        _target_x = getattr(self, "_clamped_target_x", None)
+        if _target_x is None:
+            _target_x = self.st.rope_world_x
+        resid = float(_target_x) - _wx
+        # 与绳的真实偏差（用于 JUMP 阶段的斜跳方向判定）
+        self._off_edge_dx = float(self.st.rope_world_x) - float(_target_x)
         if abs(resid) <= max(8.0, self.cfg.walk_tol):
             self._release_all()
             # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
@@ -559,7 +612,13 @@ class ClimbSession:
             near = self._visual_dx(anchor, rope, wp)
             # 绳子必须在视野内（屏幕差 ≤60）；但世界坐标已对齐时反复"先走近"会死循环，
             # 因此最多退回 WALK 2 次，之后强制盲跳（世界残差已 ≤tol，位置是对的）
-            if near is not None and abs(near) > 60:
+            # C-213：绳在台子旁边（|off_edge_dx| > 15）时**禁止**退回 WALK ——
+            # 绳物理上不在台面正上方，WALK 永远走不到，会 WALK↔ALIGN 死循环。
+            _side_rope = abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0
+            if near is not None and abs(near) > 60 and _side_rope:
+                self.log(f"[climb] 绳在台旁（偏离台沿 {self._off_edge_dx:+.0f}px），"
+                         f"屏幕差 {near:+.0f} 不再退回 WALK → 直接斜跳抓")
+            elif near is not None and abs(near) > 60:
                 self._align_fail = getattr(self, "_align_fail", 0) + 1
                 if self._align_fail <= 1:
                     self.log(f"[climb] 绳不在视野（屏幕差 {near:+.0f}）→ 先走近（第 {self._align_fail} 次）")
@@ -744,13 +803,27 @@ class ClimbSession:
                 drv.key_down("up")
                 self._up_pressed = True
                 self._jump_at = now + prehold
-                # 斜跳补正（仅当残差 16~30px）
-                anchor, rope, _w = self._sense(now)
-                if anchor is not None and rope is not None:
-                    dx = rope.x - anchor[0]
-                    if 16 < abs(dx) <= self.cfg.air_steer_max:
-                        self._hold("right" if dx > 0 else "left")
-                        self.log(f"[climb] 斜跳补正 {self.st.held_dir} dx={dx:.0f}")
+                # C-213：绳在台子旁边（|off_edge_dx| > 15）→ **带方向的斜跳抓**。
+                # 参考 `SKILL.md` Phase 3："朝绳方向斜跳，空中保持到 ~0.15-0.20s 再松"。
+                # 绳就在头顶（|off_edge_dx| ≤ 15）时保持纯垂直跳，不破坏原稳定性。
+                _off = float(getattr(self, "_off_edge_dx", 0.0))
+                if abs(_off) > 15.0:
+                    key = "right" if _off > 0 else "left"
+                    self._hold(key)
+                    self._air_key = key
+                    # 补偿 obs_lag（约 0.115s）：空中保持到 0.15~0.20s
+                    _lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
+                    self._air_release_at = now + max(0.15, min(0.20, prehold + _lag))
+                    self.log(f"[climb] 斜跳抓绳 {key}（绳偏离台沿 {_off:+.0f}px，"
+                             f"空中保持 {(self._air_release_at - now) * 1000:.0f}ms）")
+                else:
+                    # 斜跳补正（仅当残差 16~30px）
+                    anchor, rope, _w = self._sense(now)
+                    if anchor is not None and rope is not None:
+                        dx = rope.x - anchor[0]
+                        if 16 < abs(dx) <= self.cfg.air_steer_max:
+                            self._hold("right" if dx > 0 else "left")
+                            self.log(f"[climb] 斜跳补正 {self.st.held_dir} dx={dx:.0f}")
             return
 
         # 梯子：跳完 0.12s 再按 ↑，之后进入 HOLD
@@ -766,6 +839,12 @@ class ClimbSession:
                 self.log(f"[climb] 梯子起跳完成（y0_world={self.st.y0_world}）→ HOLD")
                 self._goto("HOLD", now)
             return
+
+        # C-213：斜跳的横向键保持到 air_release_at 再松
+        if getattr(self, "_air_key", None) and now >= getattr(self, "_air_release_at", 0):
+            self.rc.drv.key_up(self._air_key)
+            self.log(f"[climb] 斜跳横向键 {self._air_key} 松开 → 只保留 ↑")
+            self._air_key = None
 
         # 2) 按跳
         if not self.st.jump_done:
@@ -1019,7 +1098,8 @@ class ClimbSession:
 
         # C-205：扫绳预算耗尽还是抓不到 → **立刻止损**，交回 PathFSM 重新规划。
         # 旧行为是继续等总超时（24s），期间角色会被一次次"起跳前修正"带离绳位。
-        if (el > 1.6 and rise_now < float(self.cfg.grab_rise_min)
+        _locked = now < float(getattr(self, "_grab_lock_until", 0.0))
+        if (el > 1.6 and not _locked and rise_now < float(self.cfg.grab_rise_min)
                 and getattr(self, "_grab_retry", 0) >= int(self.cfg.grab_retry)):
             self.abort(f"扫绳 {getattr(self, '_grab_retry', 0)} 次仍未抓住"
                        f"（本段最高上升 {rise:.0f}px）")

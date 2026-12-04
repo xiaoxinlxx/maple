@@ -996,12 +996,15 @@ class MinimapLocator:
             return None
 
         dot = getattr(tracker_result, "subpixel_pos", None)
+        _int_fallback = False
         if dot is None:
             # 退化路径：只有整数像素时也接受，但精度会掉一半（记录在 reason 里）
             dot = getattr(tracker_result, "pixel_pos", None)
             if dot is None:
                 return None
             dot = (float(dot[0]), float(dot[1]))
+            # C-213：整数索引是"格"不是"点" → 需要 +0.5 补到像素中心
+            _int_fallback = True
         lx, ly = float(dot[0]), float(dot[1])
 
         # C-187：先判形态再选算法。整图缩略图（如 104040000 的 144×114）直接线性换算，
@@ -1027,7 +1030,8 @@ class MinimapLocator:
             self._last_offset = offset
 
         s = float(getattr(self, "_last_scale_used", 1.0))
-        wx, wy = self._canvas_to_world((offset[0] + lx) / s, (offset[1] + ly) / s)
+        wx, wy = self._canvas_to_world((offset[0] + lx) / s, (offset[1] + ly) / s,
+                                       half_px=_int_fallback)
         # C-168：带上上一帧平台做滞回。重叠平台（#6/#7 层距 64px、阈值 60px）上，
         # y 抖 5px 就会在"判 None ↔ 判 #7"之间来回，围栏跟着抖。
         pid, residual = self._resolve_platform(wx, wy,
@@ -1187,7 +1191,14 @@ class MinimapLocator:
         return offset, score, ""
 
     # ---------- 换算 ----------
-    def _canvas_to_world(self, cx: float, cy: float) -> Tuple[float, float]:
+    def _canvas_to_world(self, cx: float, cy: float, half_px: bool = False) -> Tuple[float, float]:
+        """canvas 像素 → 世界坐标。
+
+        C-213（`SKILL.md` Phase 2）：像素索引是**格**不是**点** —— 索引 `i` 覆盖
+        `[i, i+1)`，中心在 `i+0.5`。亚像素定位（`find_player_dot` / `subpixel_pos`）
+        返回的已经是"中心"，所以默认 `half_px=False`；只有走**整数索引**兜底
+        （`MinimapTracker.pixel_pos`）时才需要 `half_px=True` 补半格。
+        """
         meta = self._meta
         w_wz = float(meta.get("width", 0) or 0)
         h_wz = float(meta.get("height", 0) or 0)
@@ -1201,8 +1212,10 @@ class MinimapLocator:
         # C-202：y_offset 同理 —— 超高图的 `miniMap.height/centerY` 与 foothold
         # 平台 bounds 不是同一套坐标系（101000000 差 465px），纵向整体错位会
         # 让平台判定落到上一层。标定见 `tools/whereami.py --calib-y`。
-        return (cx * w_wz / cw - center_x - self.resolve_x_offset(),
-                cy * h_wz / ch - center_y - self.resolve_y_offset())
+        _hx = 0.5 if half_px else 0.0
+        _hy = 0.5 if half_px else 0.0
+        return ((float(cx) + _hx) * w_wz / cw - center_x - self.resolve_x_offset(),
+                (float(cy) + _hy) * h_wz / ch - center_y - self.resolve_y_offset())
 
     def _resolve_platform_hit(self, wx: float, wy: float,
                               prefer_pid: Optional[int] = None):

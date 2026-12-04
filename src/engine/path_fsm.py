@@ -795,7 +795,27 @@ class PathFSM:
         return max(lo2, min(hi2, tx))
 
     # ---------------- WALK ----------------
+    def _is_narrow_platform(self, pid) -> bool:
+        """C-213：该平台是否窄台（宽度 < 60px）。"""
+        node = (getattr(self.graph, "nodes", None) or {}).get(pid)
+        if node is None:
+            return False
+        try:
+            return (float(node.x_max) - float(node.x_min)) < 60.0
+        except (TypeError, ValueError):
+            return False
+
+    def _pulse_tick(self, now: float) -> None:
+        """到点松掉脉冲键。"""
+        if getattr(self, "_pulse_key", None) and now >= getattr(self, "_pulse_up_at", 0.0):
+            try:
+                self.rc.drv.key_up(self._pulse_key)
+            except Exception:
+                pass
+            self._pulse_key = None
+
     def _tick_walk(self, now: float):
+        self._pulse_tick(now)
         wp = self._world()
         if wp is None:
             if now - self.t_state > self.WALK_TIMEOUT:
@@ -825,6 +845,24 @@ class PathFSM:
             self.log(f"[pathfsm] 走出边缘已落到 #{pid} → VERIFY")
             self._goto("VERIFY", now)
             return
+        # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
+        # 连续长按在 16px 量化下会反复过冲（101000000 #19 宽仅 ~130px）。
+        if (0 < abs(d) <= 24.0 and self._is_narrow_platform(from_id)) and not walk_drop:
+            if now >= getattr(self, "_pulse_ready_at", 0.0):
+                key = "right" if d > 0 else "left"
+                if getattr(self, "_pulse_key", None) and self._pulse_key != key:
+                    self.rc.drv.key_up(self._pulse_key)
+                self._release_walk_key()
+                hold = 0.06 if abs(d) < 12.0 else 0.08
+                self.rc.drv.key_down(key)
+                self._pulse_key = key
+                self._pulse_up_at = now + hold
+                self._pulse_ready_at = now + hold + 0.08      # 点按后短停稳
+                if not getattr(self, "_pulse_logged", False):
+                    self._pulse_logged = True
+                    self.log(f"[pathfsm] 窄台脉冲逼近（残差 {d:+.0f}，点按 {int(hold*1000)}ms + 停稳 80ms）")
+            return
+
         # 到位 → 交给下一阶段
         if abs(d) <= self.WALK_TOL:
             self._release_walk_key()

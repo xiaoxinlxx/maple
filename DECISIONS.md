@@ -3158,6 +3158,39 @@
   这条也解释了此前 `#5→#19` 长期"抓不住绳"的真实原因（不是吸附框，是修正被限死）。
 - **状态**：生效（已真机验证到达 #19）
 
+## D-163　窄台/台旁绳：夹紧边距 10px、斜跳抓绳、脉冲逼近、半格中心补偿（C-213）
+
+- **日期**：2026-12-04
+- **一、WALK/ALIGN 目标点统一（`climb_fsm`）**
+  - 窄台（宽 < 60px）夹紧边距 **25 → 10px**（`SKILL.md` Phase 3：8.5~11.5px 安全边距）；
+    宽台仍用 25px。
+  - 记录 `_clamped_target_x` 与 `_off_edge_dx = 有效目标 − 夹紧点`（有效目标已含 `rope_x_bias`）。
+  - `_tick_align` 的收敛判据改用 **`_clamped_target_x`**，不再用未夹紧的 `rope_world_x`
+    —— 绳在台外时后者永远到不了，这就是"来回走动"的根源。
+  - `|_off_edge_dx| > 15` 时**禁止**因 `abs(near) > 60` 退回 WALK，消除 WALK↔ALIGN 死循环。
+- **二、台旁绳斜跳抓（`_tick_jump`）**
+  - `|_off_edge_dx| > 15`：按住 `up` + `jump` 时同步按住朝绳方向键，空中保持到
+    `air_release_at = now + clamp(prehold + obs_lag, 0.15, 0.20)` 再松，之后只留 `↑` 进 HOLD；
+  - 绳在头顶（≤15px）保持**纯垂直跳**，不改变既有稳定性；
+  - 起跳后 `_grab_lock_until = now + 0.15`，obs_lag 窗口内不判抓空。
+- **三、窄台防过冲**
+  - `ClimbSession._tick_walk` 与 `PathFSM._tick_walk`：残差 ∈ (walk_tol, 24] 且窄台时，
+    改 **短脉冲点按 60~80ms + 停稳 80ms** 逼近（连续长按在 16px 量化下必然过冲）。
+- **四、小地图半格中心补偿（`minimap_locator`）**
+  - 核查结论：`_canvas_to_world` **原本没有** `+0.5` 补偿，但黄点走的是**亚像素中心**
+    （`find_player_dot` 返回 `102.5` 这类值），直接加会**重复补偿 8px** 并破坏既有标定
+    （`104040000` 的 `x_offset=-7.8` 就是按无补偿公式标定的）。
+  - 因此实现为 `_canvas_to_world(..., half_px=False)`：只有走**整数索引兜底**
+    （`MinimapTracker.pixel_pos`）时才传 `half_px=True`。既不破坏标定，又补齐了物理口径。
+- **离线验证**：`tools/test_c213_fixes.py` **15 项全通过**；全套回归绿：
+  c211 27/27、c209 19/19、climb_scan 18/18、grab_mode 15/15、visual_guard 10/10、
+  tall_map_scroll 47/47、bounds_fence_sim、down_jump_sim 全通过。
+- **真机（101000000，#19 窄台，150s）**：爬绳 **4 成功 / 0 失败**、边完成 7、扫绳 15、
+  **全程留在 #19**（结束 `平台=19`）。本轮四条新分支（脉冲/斜跳/台旁）**均未触发** ——
+  说明这次所有绳都在头顶、且 WALK 残差都 ≤ walk_tol 直接进 ALIGN；新逻辑属于
+  "只在几何确实需要时才生效"的保护，需要"绳在台沿外侧"的位形才能看到。
+- **状态**：生效（侧绳位形待后续在位复测）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

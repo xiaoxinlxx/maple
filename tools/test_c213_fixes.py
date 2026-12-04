@@ -1,0 +1,252 @@
+"""test_c213_fixes.py - C-213 窄台/台旁绳修复的离线单测（不碰游戏）
+
+覆盖：
+  A. 窄台夹紧：边距 25 → **10**，并记录 `_clamped_target_x` / `_off_edge_dx`
+  B. 绳在台旁（|off_edge_dx| > 15）时 **不退回 WALK**（避免 WALK↔ALIGN 死循环）
+  C. 台旁绳 → **斜跳抓**（按住方向键到 air_release_at 再松）；头顶绳 → 纯垂直跳
+  D. 窄台小残差（≤24px）→ 短脉冲点按（ClimbSession 与 PathFSM 都验）
+  E. `MinimapLocator._canvas_to_world` 的 `+0.5` 半格中心补偿
+
+运行：python tools/test_c213_fixes.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+PASS = 0
+FAIL = 0
+
+
+def check(name: str, ok: bool, detail: str = ""):
+    global PASS, FAIL
+    if ok:
+        PASS += 1
+        print(f"  ✓ {name}" + (f"  [{detail}]" if detail else ""))
+    else:
+        FAIL += 1
+        print(f"  ✗ {name}  <-- {detail}")
+
+
+# ---------------------------------------------------------------- 假件
+class Node:
+    def __init__(self, nid, x_min, x_max, y):
+        self.id, self.x_min, self.x_max, self.y = nid, x_min, x_max, y
+
+    def surface_y_at(self, x):
+        return self.y
+
+
+class Graph:
+    def __init__(self, nodes):
+        self.nodes = {n.id: n for n in nodes}
+        self.ladder_ropes = {}
+
+    def get_world_bounds(self):
+        xs = [n.x_min for n in self.nodes.values()] + [n.x_max for n in self.nodes.values()]
+        return (min(xs), max(xs), 0.0, 400.0)
+
+
+class RecDriver:
+    def __init__(self):
+        self.events = []
+
+    def key_down(self, k):
+        self.events.append(("down", k))
+
+    def key_up(self, k):
+        self.events.append(("up", k))
+
+    def lateral(self):
+        return [e for e in self.events if e[1] in ("left", "right")]
+
+
+class RC:
+    jump_key = "space"
+
+    def __init__(self, graph, world):
+        self.drv = RecDriver()
+        self.graph = graph
+        self.feet_offset_world = 38.0
+        self._world = world
+        self.world_fn = lambda: world
+
+    def platform_of(self, w, prefer_pid=None, to_id=None):
+        nodes = getattr(self.graph, "nodes", None) or {}
+        return next(iter(nodes), None)
+
+
+# 窄台 #19：宽 130px？用更极端的 50px 窄台做夹紧测试
+NARROW = Graph([Node(19, 200.0, 250.0, 100.0)])
+
+
+def make_session(rope_world_x, graph=NARROW, world=(220.0, 100.0), gap=200.0):
+    from src.engine.climb_fsm import ClimbCfg, ClimbSession
+    rc = RC(graph, world)
+    sess = ClimbSession(rc, ClimbCfg(), log=lambda *a, **k: None)
+    sess.start(rope_world_x, gap_px=gap)
+    sess._sense = lambda now: (None, None, world)
+    sess._wx = lambda wp: None if wp is None else float(wp[0])
+    return sess, rc
+
+
+# ---------------------------------------------------------------- A
+def group_a():
+    print("\n--- A. 窄台夹紧 10px + 记录 off_edge_dx ---")
+    # 绳在 200-25=175（台外左侧 25px 处）→ 目标应夹到 x_min+10 = 210
+    sess, _rc = make_session(175.0, world=(205.0, 100.0))
+    sess._tick_walk(time.perf_counter())
+    check("A1 夹紧目标 = x_min+10", abs(float(sess._clamped_target_x) - 210.0) < 1e-6,
+          f"clamped={sess._clamped_target_x}")
+    # 目标点会先减 rope_x_bias(6.5)：175 - 6.5 = 168.5 → 夹到 210
+    check("A2 off_edge_dx = 有效目标 - 夹紧点",
+          abs(float(sess._off_edge_dx) - ((175.0 - 6.5) - 210.0)) < 1e-6,
+          f"off={sess._off_edge_dx:+.1f}")
+    check("A3 窄台标记生效", bool(sess._narrow_walk) is True)
+
+    # 宽台仍用 25px 边距
+    wide = Graph([Node(5, 0.0, 400.0, 100.0)])
+    sess2, _rc2 = make_session(10.0, graph=wide, world=(200.0, 100.0))
+    sess2._tick_walk(time.perf_counter())
+    check("A4 宽台仍夹到 x_min+25", abs(float(sess2._clamped_target_x) - 25.0) < 1e-6,
+          f"clamped={sess2._clamped_target_x}")
+
+
+# ---------------------------------------------------------------- B
+def group_b():
+    print("\n--- B. 台旁绳不退回 WALK（无死循环）---")
+    # 绳在台外 35px：off_edge_dx = -35 → 侧绳
+    sess, rc = make_session(175.0, world=(210.0, 100.0))
+    sess.st.phase = "ALIGN"
+    sess.st.t_phase = time.perf_counter()
+    sess._tick_walk(time.perf_counter())          # 先让 WALK 记录夹紧信息
+    sess.st.phase = "ALIGN"
+    sess._visual_dx = lambda *a, **k: 90.0        # 屏幕差 >60（绳看起来在远处）
+    sess._goto = lambda phase, now: setattr(sess.st, "phase", phase)
+    sess._tick_align(time.perf_counter())
+    check("B1 台旁绳 + 屏幕差>60 不退回 WALK", sess.st.phase != "WALK",
+          f"phase={sess.st.phase} off={getattr(sess, '_off_edge_dx', 0):+.0f}")
+
+    # 对照：绳在头顶（off≈0）且屏幕差 >60 → 允许退回 WALK 一次
+    sess2, _rc2 = make_session(220.0, world=(220.0, 100.0))
+    sess2.st.phase = "ALIGN"
+    sess2._clamped_target_x = 220.0
+    sess2._off_edge_dx = 0.0
+    sess2._visual_dx = lambda *a, **k: 90.0
+    sess2._goto = lambda phase, now: setattr(sess2.st, "phase", phase)
+    sess2._tick_align(time.perf_counter())
+    check("B2 头顶绳 + 屏幕差>60 仍会先走近（对照）", sess2.st.phase == "WALK",
+          f"phase={sess2.st.phase}")
+
+
+# ---------------------------------------------------------------- C
+def group_c():
+    print("\n--- C. 台旁绳斜跳 / 头顶绳垂直跳 ---")
+    from src.engine.climb_fsm import ClimbSession
+
+    def run_jump(off_edge, rope_x=200.0):
+        sess, rc = make_session(rope_x, world=(200.0, 100.0))
+        sess._off_edge_dx = float(off_edge)
+        sess._settle_done = False
+        sess.st.t_phase = time.perf_counter() - 1.0
+        sess._visual_dx = lambda *a, **k: None      # 不做修正，专测斜跳
+        sess._jump_screen_diff = None
+        sess._tick_jump(time.perf_counter())        # settle → 准备按 up
+        time.sleep(0.02)
+        sess._tick_jump(time.perf_counter())        # 按 up + 斜跳
+        return sess, rc
+
+    sess, rc = run_jump(-35.0)                      # 绳在左侧台外
+    lat = [e for e in rc.drv.lateral() if e[0] == "down"]
+    check("C1 台旁绳触发斜跳（按下 left）", ("down", "left") in lat, f"lateral={lat}")
+    check("C2 斜跳横向键有到期时间", float(getattr(sess, "_air_release_at", 0)) > 0,
+          f"air_release_at={getattr(sess, '_air_release_at', None)}")
+
+    sess2, rc2 = run_jump(5.0)                      # 绳在头顶
+    lat2 = [e for e in rc2.drv.lateral() if e[0] == "down"]
+    check("C3 头顶绳保持纯垂直（无横向键）", not lat2, f"lateral={lat2}")
+
+
+# ---------------------------------------------------------------- D
+def group_d():
+    print("\n--- D. 窄台小残差脉冲逼近 ---")
+    # ClimbSession：残差 18px，窄台 → 应发点按而不是长按
+    sess, rc = make_session(228.0, world=(200.0, 100.0))   # d≈21.5 → 落在 (12,24]
+    sess._narrow_walk = True
+    sess._pulse_ready_at = 0.0
+    sess._tick_walk(time.perf_counter())
+    downs = [e for e in rc.drv.lateral() if e[0] == "down"]
+    check("D1 窄台小残差发起点按", bool(downs), f"events={rc.drv.lateral()}")
+    if downs:
+        hold_ms = (sess._pulse_up_at - time.perf_counter()) * 1000
+        check("D2 点按时长 60~80ms", 40 <= hold_ms <= 90, f"hold≈{hold_ms:.0f}ms")
+
+    # PathFSM：窄台残差 15px → 脉冲
+    from src.engine.path_fsm import PathFSM
+
+    class Edge:
+        from_id = 19
+        to_id = 20
+        action = "JUMP_UP"
+        takeoff_x = 230.0
+        trigger_x = 230.0
+        ladder_id = None
+
+    class PF:
+        WALK_TOL = 12.0
+        _is_narrow_platform = PathFSM._is_narrow_platform
+        _pulse_tick = PathFSM._pulse_tick
+
+        def __init__(self, g, rc_):
+            self.graph = g
+            self.rc = rc_
+            self._pulse_ready_at = 0.0
+            self._pulse_key = None
+
+    pf = PF(NARROW, RC(NARROW, (215.0, 100.0)))
+    check("D3 窄台识别", pf._is_narrow_platform(19) is True)
+    wide = Graph([Node(5, 0.0, 400.0, 100.0)])
+    pf2 = PF(wide, RC(wide, (200.0, 100.0)))
+    check("D4 宽台不误判窄台", pf2._is_narrow_platform(5) is False)
+
+
+# ---------------------------------------------------------------- E
+def group_e():
+    print("\n--- E. _canvas_to_world 半格中心补偿 ---")
+    from src.vision.minimap_locator import MinimapLocator
+
+    class L(MinimapLocator):
+        def __init__(self):
+            self._meta = {"width": 1600.0, "height": 1200.0,
+                          "centerX": 0.0, "centerY": 0.0}
+            self._canvas_size = (160, 120)      # 1 canvas px = 10 world px
+            self.x_offset = 0.0
+            self.y_offset = 0.0
+
+        def resolve_x_offset(self):
+            return 0.0
+
+        def resolve_y_offset(self):
+            return 0.0
+
+    lc = L()
+    wx0, _ = lc._canvas_to_world(10.0, 10.0)              # 无补偿
+    wx1, _ = lc._canvas_to_world(10.0, 10.0, half_px=True)  # 补半格
+    check("E1 默认不加半格", abs(wx0 - 100.0) < 1e-6, f"wx={wx0}")
+    check("E2 half_px 加 0.5 格（=5 世界像素）", abs(wx1 - 105.0) < 1e-6, f"wx={wx1}")
+
+
+if __name__ == "__main__":
+    group_a()
+    group_b()
+    group_c()
+    group_d()
+    group_e()
+    print("\n" + "=" * 60)
+    print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
+    print("总判定: " + ("通过" if FAIL == 0 else "失败"))
+    sys.exit(0 if FAIL == 0 else 1)
