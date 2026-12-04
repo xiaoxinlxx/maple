@@ -89,10 +89,10 @@
   "costume_verification": true,
   "grind": {
     "attack": {
-      "front": 250,
-      "back": 40,
-      "up": 140,
-      "down": 140,
+      "front": 150,
+      "back": 150,
+      "up": 100,
+      "down": 100,
       "two_way": false,
       "min_targets": 1,
       "mode": "aabb"

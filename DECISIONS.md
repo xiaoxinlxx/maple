@@ -3895,6 +3895,24 @@
   `python -m unittest discover -s tests -v` → **Ran 27 tests / OK / exit=0**。
 - **状态**：代码生效；单层真机实测待跑（先 `--dry-run --preview`）
 
+## D-185　攻击盒标定为 150/150/100/100，并开放 CLI 自定义（C-237）
+
+- **日期**：2026-12-04
+- **标定值**（由项目所有者给定）：`grind.attack = {front:150, back:150, up:100, down:100}`
+  - 原值 `front:250, back:40, up:140, down:140` → 改为对称盒 **300×200**（视口像素，
+    以角色脚底锚点为中心；`build_box` 会按 `frame_w/1366` 等比缩放）。
+  - **注意**：`front == back` 时 `build_box` 的左右分支给出同一个盒子
+    → **等价于双向判定**，`facing` 不再影响命中。若要"偏向朝向"，必须给 front/back 不同值。
+- **可自定义**（"后面弄成自定义"的落地）：
+  - `config.json` 的 `grind.attack` 仍是默认来源；
+  - `tools/run_grind.py` 新增 CLI 覆盖：`--attack-front / --attack-back / --attack-up /
+    --attack-down`，生效时会打印 `[攻击盒] CLI 覆盖：front=180 back=60 …（其余取 config.json）`。
+- **离线验证**：新增 `tests/test_c237_attack_box.py` **17 项全通过**
+  （A1~A4 config 数值；B1~B8 盒宽 300/高 200/左右对称/身前身后 120px 命中、260px 不命中、
+  上方 80px 命中、180px 不命中；C1~C3 对称盒与朝向无关 / 非对称示例；D1~D2 CLI 解析）。
+  `python -m unittest discover -s tests -v` → **Ran 28 tests / OK / exit=0**。
+- **状态**：生效（下次实跑即用新盒）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

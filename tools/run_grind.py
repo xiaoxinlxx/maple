@@ -166,6 +166,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--model", default="")
     ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
                     help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
+    # C-237：攻击盒范围支持命令行覆盖（不写死进代码，config.json 仍是默认值）
+    for _k, _d, _h in (("attack-front", None, "攻击盒前向像素（默认取 config.json）"),
+                       ("attack-back", None, "攻击盒身后像素"),
+                       ("attack-up", None, "攻击盒上方像素"),
+                       ("attack-down", None, "攻击盒下方像素")):
+        ap.add_argument(f"--{_k}", type=int, default=_d, help=_h)
     ap.add_argument("--seconds", type=float, default=30.0,
                     help="运行秒数；**<=0 表示不限时**（只受 F12 急停 / Ctrl+C / --stop-on-arrive 控制）")
     ap.add_argument("--stop-on-arrive", action="store_true",
@@ -229,6 +235,20 @@ def main():
         grind["attack_key"] = args.attack_key.strip().lower()
     if args.jump_key:
         grind["jump_key"] = args.jump_key.strip().lower()
+    # C-237：攻击盒范围可由 CLI 覆盖（`--attack-front 150 --attack-back 150 …`）
+    _abox = dict(grind.get("attack") or {})
+    _abox_changed = []
+    for _name, _arg in (("front", getattr(args, "attack_front", None)),
+                        ("back", getattr(args, "attack_back", None)),
+                        ("up", getattr(args, "attack_up", None)),
+                        ("down", getattr(args, "attack_down", None))):
+        if _arg is not None:
+            _abox[_name] = int(_arg)
+            _abox_changed.append(f"{_name}={int(_arg)}")
+    if _abox_changed:
+        grind["attack"] = _abox
+        log(f"[攻击盒] CLI 覆盖：{' '.join(_abox_changed)}"
+            f"（其余取 config.json）")
 
     # 键名校验：直接用 InputDriver 的扫描码表，避免"配了但发不出去"
     try:
