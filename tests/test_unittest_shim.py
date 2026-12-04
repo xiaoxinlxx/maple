@@ -1,0 +1,69 @@
+"""test_unittest_shim.py - 把 `tools/` 与 `tests/` 下的脚本式单测接入 unittest 发现
+
+项目的单测是"脚本 + `__main__` + 退出码"风格（`PASS/FAIL` 计数、`sys.exit`），
+`python -m unittest discover -s tests` 默认只会找 `TestCase`，会一个都发现不到。
+这里给每个脚本生成一个 `TestCase`，断言它的退出码为 0 —— 这样：
+
+    python -m unittest discover -s tests -v
+
+就能把**全部 18 套**离线单测跑一遍，且失败时能定位到具体套件。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PY = sys.executable
+
+# (显示名, 脚本相对路径)
+SUITES = [
+    ("tests/test_c227_fixes", "tests/test_c227_fixes.py"),
+    ("tests/test_c226_fixes", "tests/test_c226_fixes.py"),
+    ("tests/test_c225_fixes", "tests/test_c225_fixes.py"),
+    ("tests/test_c224_run_grind", "tests/test_c224_run_grind.py"),
+    ("tests/test_c223_fixes", "tests/test_c223_fixes.py"),
+    ("tests/test_c221_fixes", "tests/test_c221_fixes.py"),
+    ("tools/test_c220_fixes", "tools/test_c220_fixes.py"),
+    ("tools/test_c219_fixes", "tools/test_c219_fixes.py"),
+    ("tools/test_c217_fixes", "tools/test_c217_fixes.py"),
+    ("tools/test_c213_fixes", "tools/test_c213_fixes.py"),
+    ("tools/test_c211_fixes", "tools/test_c211_fixes.py"),
+    ("tools/test_c209_fixes", "tools/test_c209_fixes.py"),
+    ("tools/test_climb_scan", "tools/test_climb_scan.py"),
+    ("tools/test_climb_grab_mode", "tools/test_climb_grab_mode.py"),
+    ("tools/test_climb_visual_guard", "tools/test_climb_visual_guard.py"),
+    ("tools/test_tall_map_scroll", "tools/test_tall_map_scroll.py"),
+    ("tools/test_bounds_fence_sim", "tools/test_bounds_fence_sim.py"),
+    ("tools/test_down_jump_sim", "tools/test_down_jump_sim.py"),
+]
+
+
+def _run(path: str) -> subprocess.CompletedProcess:
+    return subprocess.run([PY, os.path.join(ROOT, path)],
+                          cwd=ROOT, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=300)
+
+
+class TestSuiteRunner(unittest.TestCase):
+    maxDiff = None
+
+
+def _make_test(path: str):
+    def _t(self):
+        proc = _run(path)
+        if proc.returncode != 0:
+            tail = (proc.stdout or "")[-2500:] + (proc.stderr or "")[-1500:]
+            self.fail(f"{path} 退出码={proc.returncode}\n{tail}")
+    return _t
+
+
+for _name, _path in SUITES:
+    _attr = "test_" + os.path.basename(_path).replace(".py", "")
+    setattr(TestSuiteRunner, _attr, _make_test(_path))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

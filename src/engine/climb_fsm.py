@@ -246,6 +246,7 @@ class ClimbSession:
     VIS_TRUST_PX = 45.0           # ≤ 此值：视觉与世界互相印证（C-209/212：80 太松，树干易误锁）
     VIS_REANCHOR_PX = 240.0       # ≤ 此值（或世界坐标疑似冻结）：以视野绳为准并重锚
     VIS_NEAR_PX = 140.0           # C-208：绳离角色屏幕差 ≤ 此值 → 必是目标绳，无条件可信
+    REANCHOR_CALM_SEC = 0.4       # C-227：刚松键/扫绳/起跳后的停稳窗（窗内不锚定）
     REANCHOR_SANE_MAX = 120.0     # C-225：超过这个偏差一律不采信（视野认错绳/世界冻结）
     REANCHOR_STEP_MAX = 60.0      # C-211：单次反锚定上限
     REANCHOR_TOTAL_MAX = 240.0    # C-211：反锚定累计上限
@@ -297,6 +298,18 @@ class ClimbSession:
         _phase = str(getattr(getattr(self, "st", None), "phase", "") or "")
         _on_rope = bool(getattr(self, "_on_rope", False))
         if not (_phase in ("WALK", "ALIGN") or _on_rope):
+            self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+            return
+        # C-227：**停稳窗** —— 刚松键/刚扫绳/刚起跳的 0.4s 内，位置仍在惯性里，
+        # 此时任何"世界 vs 视野"的偏差都不可信（真机表现为连续 ±60px 来回拉）。
+        try:
+            _now = time.perf_counter()
+            _calm_after = max(float(getattr(self, "_micro_done_at", 0.0)),
+                              float(getattr(self, "_jump_release_at", 0.0)),
+                              float(getattr(self, "_recede_done_at", 0.0)))
+        except (TypeError, ValueError):
+            _now, _calm_after = 0.0, 0.0
+        if _now and (_now - _calm_after) < float(getattr(self, "REANCHOR_CALM_SEC", 0.4)):
             self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
             return
         if abs(float(err)) > float(getattr(self, "REANCHOR_SANE_MAX", 120.0)):
@@ -741,6 +754,13 @@ class ClimbSession:
         except Exception:
             return None
 
+    def _is_wide_platform(self, world) -> bool:
+        """C-227：当前平台是否宽台（宽度 ≥ 120px）。拿不到就当真（保守）。"""
+        rng = self._plat_x_range(world)
+        if rng is None:
+            return True
+        return (float(rng[1]) - float(rng[0])) >= 120.0
+
     def _pre_adj_room(self, dxs: float, world) -> Optional[float]:
         """该修正方向还剩多少安全空间（px）；拿不到边界返回 None（=不限制）。"""
         rng = self._plat_x_range(world)
@@ -846,6 +866,18 @@ class ClimbSession:
                 self.log(f"[climb] 台旁绳（偏离台沿 {float(getattr(self, '_off_edge_dx', 0.0)):+.0f}px）"
                          f"→ 直接跳过起跳前修正（原地停稳后 ↑+斜跳）")
                 dxs = None
+            # C-227：扫绳重抓轮次里，**禁止与上次扫绳方向相反**的微修正 ——
+            # `RECEDE` 刚把角色往 `_scan_prev_dir` 挪出去，起跳前又按反方向修回来，
+            # 等于原地踏步（真机表现为"绳下反复来回走动"）。微修正直接交给起跳阶段的
+            # 受限斜跳接管，不再用 `_pre_adj` 抵消扫绳位移。
+            _scan_dir = getattr(self, "_scan_prev_dir", None)
+            if (dxs is not None and int(getattr(self, "_grab_retry", 0) or 0) > 0
+                    and _scan_dir is not None):
+                _want = "right" if float(dxs) > 0 else "left"
+                if _want != _scan_dir:
+                    self.log(f"[climb] 扫绳重抓第 {self._grab_retry} 次：微修正方向 {_want} "
+                             f"与扫绳方向 {_scan_dir} 相反 → 跳过（避免拉回原地）")
+                    dxs = None
             # C-223：扫绳重抓轮次且视野已近场对准 → 也不要再修，否则会把刚扫出来的位移抵消掉
             if (dxs is not None and int(getattr(self, "_grab_retry", 0) or 0) > 0
                     and abs(float(dxs)) <= 20.0):
@@ -900,7 +932,12 @@ class ClimbSession:
                     _safe = False
                     self.log(f"[climb] 起跳前修正跳过：绳在台沿外侧 {_off_edge:+.0f}px，"
                              f"不做反向修正（Δ={dxs:+.0f}）")
-                if abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 4 and _safe:
+                # C-227：宽台且偏差已很小（≤8px）→ 不再微调，直接按住 ↑ 起跳（少一步碎步）
+                if abs(float(dxs)) <= 8.0 and self._is_wide_platform(_w):
+                    self.log(f"[climb] 宽台且 Δ={float(dxs):+.1f}px ≤8 → 跳过微调，直接起跳")
+                    dxs = None
+                # C-227：微修正次数 4 → **2**（小碎步过多主因）
+                if dxs is not None and abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 2 and _safe:
                     self._pre_adj = getattr(self, "_pre_adj", 0) + 1
                     key = "right" if dxs > 0 else "left"
                     hold = max(0.06, min(_hold_cap, abs(dxs) / 140.0))
@@ -915,7 +952,7 @@ class ClimbSession:
                     self._micro_key = key
                     self._settle_done = True
                     return
-                if abs(dxs) > 6 and not _safe:
+                if dxs is not None and abs(dxs) > 6 and not _safe:
                     # C-211：这里**只打日志**，绝不落到下面的微修正分支去推——
                     # 旧代码在 `not _safe` / `_pre_adj >= 4` 之后还有一段
                     # `if 6 < abs(dxs) <= 40:` 的兜底微修正，会"打印跳过却照样推"，
@@ -1504,6 +1541,7 @@ class ClimbSession:
             self._release_all()
             self._recede_released = False
             self._align_fail = 0
+            self._recede_done_at = now          # C-227：扫绳收尾时刻（停稳窗起点）
             self._goto(self._next_after_recede(), now)
 
     def _next_after_recede(self) -> str:
