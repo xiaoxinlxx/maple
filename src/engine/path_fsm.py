@@ -70,6 +70,7 @@ class PathFSM:
     WALK_STALL_SEC = 1.1          # 走位停滞判定
     WALK_TIMEOUT = 12.0           # 单段走位超时
     WALK_NO_COORD_SEC = 2.5       # C-226：拿不到世界坐标多久就止损
+    EDGE_TIMEOUT = 32.0           # C-233：单条边总耗时兜底（WALK/JUMP/VERIFY 相位）
     # ---- C-198：WALK 平台偏离 / 分级脱困 ----
     WALK_OFF_SEC = 0.35           # 当前平台连续偏离这么久（≈14 帧）→ 重规划
                               # C-209：0.18s 在斜坡/起伏平台（101000000 #1/#2/#3）会被
@@ -616,6 +617,13 @@ class PathFSM:
                 self.log("[pathfsm] 地图已切换（传送入口）→ 完成")
                 self._finish(True)
                 return
+        # C-233：**单边全局兜底 EDGE_TIMEOUT**。相位内部的超时（WALK_TIMEOUT=12s 等）
+        # 一旦被某个无条件 return 的分支绕过，整条边会无限拖时间
+        # （`_run_c232.log` 的 21→25 卡了近 12 分钟）。这里做最后一道闸。
+        if st in ("WALK", "JUMP", "VERIFY") and getattr(self, "edge", None) is not None:
+            if (now - float(getattr(self, "t_state", now))) > self.EDGE_TIMEOUT:
+                self._fail_edge(now, f"{st} 相位超时 {self.EDGE_TIMEOUT:.0f}s（全局兜底）")
+                return
         if st == "PLAN":
             self._prof_phase("PLAN", self._tick_plan, now)
         elif st == "WALK":
@@ -747,6 +755,18 @@ class PathFSM:
             self.rc.drv.key_up("down")
         except Exception:
             pass
+        # C-233：**切边必须清掉脉冲状态**。`_pulse_key` 残留会让下一条边一开始就
+        # "像在按键"，脉冲闭环永远等不到 `_pulse_ready_at`，或残留键把角色一直推着走
+        # （`_run_c232.log` 的 21→25 卡 12 分钟）。
+        try:
+            if getattr(self, "_pulse_key", None):
+                self.rc.drv.key_up(self._pulse_key)
+        except Exception:
+            pass
+        self._pulse_key = None
+        self._pulse_up_at = 0.0
+        self._pulse_ready_at = 0.0
+        self._pulse_logged = False
         self._dj_down_at = 0.0
         if not self.path:
             self._finish(True)
@@ -977,8 +997,15 @@ class PathFSM:
         if _is_jump_edge and not walk_drop and not _target_narrow:
             _pulse_gate = 28.0            # 窄台→宽台：允许更早松手（落点余量大）
         # C-228：**已在 WALK_TOL 内就不脉冲**（必须在下面"到位交接"之前返回，否则死循环）
+        # C-233：**只在窄台（出发台或目标台）才脉冲**；宽台→宽台绝不碎步。
+        _narrow_ok = (self._is_narrow_platform(from_id) or bool(_target_narrow))
         if ((abs(d) > self.WALK_TOL and abs(d) <= _pulse_gate)
-                and (self._is_narrow_platform(from_id) or _is_jump_edge)) and not walk_drop:
+                and _narrow_ok) and not walk_drop:
+            # C-233：脉冲前先推进"超时 / 停滞脱困"，否则这里会无条件 return
+            # 绕过 WALK_TIMEOUT 与脱困逻辑，把整条边拖到 12 分钟卡死
+            # （`_run_c232.log` 的 21→25）。
+            if self._walk_deadlock_guard(now, wp, d):
+                return
             if now >= getattr(self, "_pulse_ready_at", 0.0):
                 key = "right" if d > 0 else "left"
                 if getattr(self, "_pulse_key", None) and self._pulse_key != key:
@@ -1162,6 +1189,67 @@ class PathFSM:
         self._walk_dir = key
         self._last_walk_dir = key
         self._hold_until = now + hold
+
+    def _walk_deadlock_guard(self, now: float, wp, d: float) -> bool:
+        """C-233：走位"卡死守卫"。脉冲分支里也必须能推进停滞/超时。
+
+        返回 True 表示本 tick 已被守卫处理（调用方应直接 return）。
+        """
+        # ① 走位超时（硬失败）
+        if now - self.t_state > self.WALK_TIMEOUT:
+            self._fail_edge(now, "走位超时")
+            return True
+        # ② 分级脱困（pause/back 相位）
+        if getattr(self, "_walk_mode", "drive") == "pause":
+            if now < self._recover_until:
+                return True
+            back = "left" if d > 0 else "right"
+            self.rc.drv.key_down(back)
+            self._walk_dir = back
+            self._last_walk_dir = back
+            self._recover_until = now + self.WALK_RECOVER_BACK
+            self._walk_mode = "back"
+            return True
+        if getattr(self, "_walk_mode", "drive") == "back":
+            if now < self._recover_until:
+                return True
+            self._release_walk_key()
+            if self._walk_stalls >= 2:
+                key = "right" if d > 0 else "left"
+                self.rc.drv.key_down(key)
+                self.rc.drv.key_down(self.rc.jump_key)
+                self.rc.drv.key_up(self.rc.jump_key)
+                self._walk_dir = key
+                self._last_walk_dir = key
+                self._hold_until = now + self.WALK_RECOVER_JUMP
+                self.log(f"[pathfsm] 连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} "
+                         f"目标={self._walk_target:.0f}）→ 方向+小跳脱困")
+            self._walk_mode = "drive"
+            self._walk_last_x = wp[0]
+            self._walk_progress_at = now
+            return True
+        # ③ 停滞判定（>WALK_STALL_SEC 无实质接近 → 松键短停）
+        ad = abs(d)
+        if getattr(self, "_walk_best_d", None) is None:
+            self._walk_best_d = ad
+        elif ad < float(self._walk_best_d) - 4.0:
+            self._walk_best_d = ad
+            self._walk_stalls = 0
+        if self._walk_last_x is None or abs(float(wp[0]) - float(self._walk_last_x)) > 3.0:
+            self._walk_last_x = float(wp[0])
+            self._walk_progress_at = now
+        elif now - float(getattr(self, "_walk_progress_at", now)) > self.WALK_STALL_SEC:
+            self._walk_stalls += 1
+            self.stats.stall_recoveries += 1
+            self._release_walk_key()
+            self._walk_mode = "pause"
+            self._recover_until = now + self.WALK_RECOVER_PAUSE
+            self._walk_progress_at = now
+            tail = "，随后小跳" if self._walk_stalls >= 2 else "（不盲跳）"
+            self.log(f"[pathfsm] 走位停滞第 {self._walk_stalls} 次（x={wp[0]:.0f} "
+                     f"目标={self._walk_target:.0f}）→ 松键短停重对齐{tail}")
+            return True
+        return False
 
     def _walk_sibling_ids(self, pid, wx) -> set:
         """C-207：`pid` 在当前 x 处的"同层兄弟"集合（含自身）。"""

@@ -3782,6 +3782,36 @@
   `python -m unittest discover -s tests -v` → **Ran 23 tests / OK / exit=0**；23 套单跑全部 exit=0。
 - **状态**：代码生效（实机复测待跑）
 
+## D-181　窄台脉冲绕死锁、切边脉冲残留、单边全局超时、STEP_OFF 假踏出（C-233）
+
+- **日期**：2026-12-04
+- **现场**（`logs/_run_c232.log`，15.5 分钟）：`11→21` 爬梯完成后，`21→25` 在 `_tick_walk`
+  的窄台脉冲分支里**卡了近 12 分钟**——边完成只有 22 条、日志量骤降到 97KB。
+- **1. `_tick_walk` 脉冲分支绕过超时/脱困**（`path_fsm`）
+  - 脉冲分支末尾是**无条件 `return`**，位置在"偏离检测 / 停滞脱困 / `WALK_TIMEOUT`"
+    之前 → 残差一旦卡在 `(WALK_TOL, pulse_gate]` 且 `wx` 不动，永远走不到超时与脱困。
+  - 修法：抽出 `_walk_deadlock_guard(now, wp, d)`（超时 → `_fail_edge`；pause/back 相位推进；
+    停滞 ≥`WALK_STALL_SEC` → 松键短停脱困），**脉冲分支内先调用它**再发脉冲。
+  - 同时按 `SKILL.md` Phase 3 收紧：脉冲仅在**出发台或目标台为窄台**时启用
+    （`_is_narrow_platform(from_id) or _target_narrow`），宽台→宽台不再碎步。
+- **2. 切边残留脉冲键**（`_next_edge`）
+  - `_pulse_key / _pulse_up_at / _pulse_ready_at / _pulse_logged` 不重置 → 新边一开始
+    "像在按键"，或残留键把角色一直推着走。修法：切边时先 `key_up(_pulse_key)` 再全部归零。
+- **3. 单边全局超时兜底**（`_tick_inner`）
+  - 新增 `EDGE_TIMEOUT = 32.0s`：`WALK/JUMP/VERIFY` 相位超过该时长直接
+    `_fail_edge(f"{st} 相位超时 …（全局兜底）")`。即使某个相位内的 `return` 绕过自身超时，
+    也不会再出现"单边卡 12 分钟"。
+- **4. `STEP_OFF` 日志说踏出但没按**（`climb_fsm._tick_step_off`）
+  - `VERIFY` 打了 `到平台后踏出：按住 right 0.22s`，但 stage 0 只 `_release_all()` 就跳
+    stage 1 → 角色仍吸附在梯/绳边缘，静置检查必然判"没站上平台"，白耗一次补跳。
+  - 修法：stage 0 **真的 `key_down(step_dir)`**，`0.22s` 到期松键进 stage 0.5→1 静置。
+- **离线验证**：新增 `tests/test_c233_fixes.py` **19 项全通过**
+  （A1~A4 卡死 12.3s 内触发脱困 + 走位超时 + 脉冲仅 1 次；B1~B5 切边归零并释放键；
+  C1~C3 宽台不脉冲 / 窄台仍脉冲；D1~D2 全局 32s 兜底；E1~E5 STEP_OFF 真踏出 0.22s）。
+  未连带破坏任何既有套件。
+  `python -m unittest discover -s tests -v` → **Ran 24 tests / OK / exit=0**；24 套单跑全部 exit=0。
+- **状态**：代码生效（实机复测待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

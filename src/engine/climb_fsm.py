@@ -131,6 +131,8 @@ class ClimbSession:
         self._start_wy = None
         self._on_rope = False
         self._hold_verified = False
+        self._so_dir = None
+        self._so_step_until = 0.0
         self._anchor_y_prev = None
         self._anchor_y_since = 0.0
         self._hold_miss = 0
@@ -1768,7 +1770,31 @@ class ClimbSession:
         el = now - self.st.t_phase
         drv = self.rc.drv
         if not getattr(self, "_so_stage", None):
+            # C-233：**日志说"按住 step_dir 0.22s"就必须真的按**。原来 stage 0 只
+            # `_release_all()` 就跳 stage 1，角色仍吸附在梯/绳边缘，静置检查自然判
+            # "没站上平台"，白耗一次补跳。
+            _sd = getattr(self.st, "step_dir", None) or "right"
             self._release_all()
+            self._so_step_until = now + 0.22
+            try:
+                drv.key_down(_sd)
+                self._so_dir = _sd
+            except Exception:
+                self._so_dir = None
+            self._so_stage = 0.5
+            self._so_at = now
+            return
+        if self._so_stage == 0.5:
+            # 轻踏阶段：到期松键 → 进静置观察
+            if now < float(getattr(self, "_so_step_until", now)):
+                return
+            _sd = getattr(self, "_so_dir", None)
+            if _sd:
+                try:
+                    drv.key_up(_sd)
+                except Exception:
+                    pass
+            self._so_dir = None
             self._so_stage = 1
             self._so_at = now
             return
