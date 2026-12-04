@@ -142,6 +142,7 @@ class ClimbSession:
         self._narrow_walk = False
         self._air_key = None
         self._air_release_at = 0.0
+        self._runup_jump = False
         self._pulse_key = None
         self._pulse_ready_at = 0.0
         self._pulse_up_at = 0.0
@@ -681,6 +682,37 @@ class ClimbSession:
         room = self._pre_adj_room(dxs, world)
         return True if room is None else room >= 8.0
 
+    def _wx_velocity(self, win: float = 0.4) -> Optional[float]:
+        """最近 `win` 秒内的世界 x 速度（px/s）；样本不足返回 None。"""
+        try:
+            now = time.perf_counter()
+            hist = [t for t in getattr(self, "_wx_hist", []) if now - t[0] <= win]
+            if len(hist) < 2:
+                return None
+            (t0, x0), (t1, x1) = hist[0], hist[-1]
+            dt = float(t1) - float(t0)
+            if dt <= 1e-3:
+                return None
+            return (float(x1) - float(x0)) / dt
+        except Exception:
+            return None
+
+    def _eff_wx(self, wp) -> Optional[float]:
+        """C-214：滞后补偿位置 `wx + vx * obs_lag_sec`（`SKILL.md` Phase 3）。
+
+        按住方向键时真实位置**超前** `wp[0]` 约 `v * obs_lag`（本图实测 ≈0.115s）。
+        用它判断"是否已经在绳下方"，可以避免"看着还差 12px、其实已经跑过绳"的抓空。
+        """
+        if wp is None:
+            return None
+        try:
+            wx = float(wp[0])
+        except (TypeError, ValueError):
+            return None
+        vx = self._wx_velocity() or 0.0
+        lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
+        return wx + float(vx) * lag
+
     def _tick_jump(self, now: float):
         """按时间戳分步：**先停稳 → 按住 UP → 跳**（斜跳补正可选）。"""
         drv = self.rc.drv
@@ -817,9 +849,40 @@ class ClimbSession:
                     self.log(f"[climb] 斜跳抓绳 {key}（绳偏离台沿 {_off:+.0f}px，"
                              f"空中保持 {(self._air_release_at - now) * 1000:.0f}ms）")
                 else:
-                    # 斜跳补正（仅当残差 16~30px）
+                    # C-214：绳在头顶（|off| ≤ 15）。分三种处理：
+                    #   a) 滞后补偿后已基本在绳下（|resid_eff| ≤ 12）→ **纯垂直 ↑+跳**；
+                    #   b) 宽台且助跑空间充足 → **滞后补偿跑跳**（按方向键助跑到 air_release_at）；
+                    #   c) 其它（窄台小偏差）→ 只做既有的小幅斜跳补正。
                     anchor, rope, _w = self._sense(now)
-                    if anchor is not None and rope is not None:
+                    _eff = self._eff_wx(_w)
+                    _resid_eff = None
+                    if _eff is not None and self.st.rope_world_x is not None:
+                        _resid_eff = float(self.st.rope_world_x) - float(_eff)
+                    _rng = self._plat_x_range(_w)
+                    _plat_w = None if _rng is None else (float(_rng[1]) - float(_rng[0]))
+                    if _resid_eff is not None and abs(_resid_eff) > 12.0 and _w is not None:
+                        key = "right" if _resid_eff > 0 else "left"
+                        _room = None
+                        if _rng is not None:
+                            _wx_now = float(_w[0])
+                            _room = (float(_rng[1]) - _wx_now) if key == "right" \
+                                else (_wx_now - float(_rng[0]))
+                        # 助跑空间 ≥40px 且平台不窄 → 跑跳；否则维持垂直跳（别在窄台上跑飞）
+                        if (_plat_w is None or _plat_w >= 120.0) and (_room is None or _room >= 40.0):
+                            self._hold(key)
+                            self._air_key = key
+                            _lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
+                            self._air_release_at = now + max(0.15, min(0.20, prehold + _lag))
+                            self._runup_jump = True
+                            self.log(f"[climb] 滞后补偿跑跳抓绳 {key}"
+                                     f"（残差_eff={_resid_eff:+.0f}px，vx≈{self._wx_velocity() or 0:.0f}px/s，"
+                                     f"空中保持 {(self._air_release_at - now) * 1000:.0f}ms）")
+                        elif anchor is not None and rope is not None:
+                            dx = rope.x - anchor[0]
+                            if 16 < abs(dx) <= self.cfg.air_steer_max:
+                                self._hold("right" if dx > 0 else "left")
+                                self.log(f"[climb] 斜跳补正 {self.st.held_dir} dx={dx:.0f}")
+                    elif anchor is not None and rope is not None:
                         dx = rope.x - anchor[0]
                         if 16 < abs(dx) <= self.cfg.air_steer_max:
                             self._hold("right" if dx > 0 else "left")

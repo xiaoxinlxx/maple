@@ -240,12 +240,62 @@ def group_e():
     check("E2 half_px 加 0.5 格（=5 世界像素）", abs(wx1 - 105.0) < 1e-6, f"wx={wx1}")
 
 
+
+
+# ---------------------------------------------------------------- F. 滞后补偿跑跳（C-214）
+def group_f():
+    print("\n--- F. obs_lag 滞后补偿跑跳（C-214）---")
+    import time as _t
+
+    WIDE = Graph([Node(5, 0.0, 400.0, 100.0)])      # 宽台：有助跑空间
+
+    def run(rope_x, wx, vx_per_sec=0.0, graph=WIDE, pre_offset=0.0):
+        sess, rc = make_session(rope_x, graph=graph, world=(wx, 100.0))
+        sess._off_edge_dx = float(pre_offset)       # 绳在头顶（≤15）
+        sess._settle_done = False
+        sess.st.t_phase = _t.perf_counter() - 1.0
+        sess._visual_dx = lambda *a, **k: None
+        sess._jump_screen_diff = None
+        # 造速度历史：最近 0.2s 内移动 vx_per_sec*0.2
+        now = _t.perf_counter()
+        sess._wx_hist = [(now - 0.2, float(wx) - vx_per_sec * 0.2), (now, float(wx))]
+        sess._tick_jump(_t.perf_counter())          # settle
+        _t.sleep(0.02)
+        sess._tick_jump(_t.perf_counter())          # 按 up + 抓绳策略
+        return sess, rc
+
+    # 绳在 260，人 200 静止：残差 60（>12）→ 宽台有助跑空间 → 跑跳
+    sess, rc = run(260.0, 200.0)
+    lateral = [e for e in rc.drv.lateral() if e[0] == "down"]
+    check("F1 头顶绳+宽台+残差大 → 跑跳（按 right）", ("down", "right") in lateral,
+          f"lateral={lateral} runup={getattr(sess, '_runup_jump', None)}")
+    check("F2 跑跳有空中保持到期", float(getattr(sess, "_air_release_at", 0)) > 0)
+
+    # 静止且已在绳下（残差 ≤12）→ 纯垂直
+    sess2, rc2 = run(206.0, 200.0)
+    lat2 = [e for e in rc2.drv.lateral() if e[0] == "down"]
+    check("F3 已在绳下（残差≤12）→ 纯垂直跳", not lat2, f"lateral={lat2}")
+
+    # 快速向右跑（vx=+400px/s，obs_lag=0.115 → 有效位置超前 46px）：
+    # 观测 wx=200、绳=240；补偿后 eff≈246 → 已越过绳 → 不应再往右跑
+    sess3, rc3 = run(240.0, 200.0, vx_per_sec=400.0)
+    lat3 = [e for e in rc3.drv.lateral() if e[0] == "down"]
+    check("F4 快速跑动时滞后补偿生效（不再往右）", ("down", "right") not in lat3,
+          f"lateral={lat3}")
+
+    # 窄台（宽 50px）残差大 → 不跑跳（避免冲下台），走斜跳补正或垂直
+    NARROW2 = Graph([Node(19, 200.0, 250.0, 100.0)])
+    sess4, rc4 = run(246.0, 205.0, graph=NARROW2)
+    check("F5 窄台不跑跳（助跑空间不足）", getattr(sess4, "_runup_jump", False) is False,
+          f"runup={getattr(sess4, '_runup_jump', None)}")
+
 if __name__ == "__main__":
     group_a()
     group_b()
     group_c()
     group_d()
     group_e()
+    group_f()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))
