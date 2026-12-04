@@ -3096,6 +3096,34 @@
   以及单次 tree 过大被 GitHub 拒（上一轮已加 40 个/批的分块提交）。
 - **状态**：生效
 
+## D-161　climb 残留卡点（穿透/误扫/脏偏移）+ 拓扑窗脚底口径 + scrolled 横向共识（C-211）
+
+- **日期**：2026-12-04
+- **一、`climb_fsm` 残留卡点**
+  1. **`_tick_jump` 穿透 Bug**：`not _safe` 之后仍有一段 `if 6 < abs(dxs) <= 40:` 的兜底微修正，
+     于是"打印跳过、实际照推"——窄台（#19 绳 x=224）就是这样被推下 #11 的。**该兜底分支已删除**，
+     `not _safe` 只打日志，随后直接走站立抓/起跳。
+  2. **ALIGN 已对准就别再动**：`_jump_screen_diff` 非空且 `|·| ≤ 12` 时，settle 后**跳过大步修正**
+     （10Hz 视觉抖动会把已对准的角色推走）。
+  3. **已上绳禁止再扫**：扫绳条件抽成 `_scan_allowed()`，其中"已成功上绳"的判据是
+     **`rise ≥ 50 且 `rise_now` ≥ 50**（只看 `rise` 会把"跳起 79px 又落回"误判成已上绳，
+     那是老单测 B8 的场景）；不满足时不再松手扫绳，交给超时/abort 回 `PathFSM`。
+  4. **反锚定夹幅**：`_reanchor_world_x()` 单次 ≤ **±60px**、累计 ≤ **±240px**
+     （scrolled 半空匹配漂移会给出几百像素脏偏移，写进 `_world_bias` 会污染后续全部动作）。
+- **二、拓扑窗与 scrolled 稳定性**
+  1. **`draw_minimap_topo` 玩家点口径**：世界 y 是**身体中心**，拓扑线段是**站立面** →
+     绘制十字/坐标时改用 `wy + foot_offset`（优先 `extra["foot_offset_px"]`，其次 `snap.foot_offset_px`，
+     默认 45.0）；信息条改为 `wy=... (feet=...)` 同时保留原始值便于排错。
+  2. **scrolled 横向共识**：新增 `_scrolled_jump_consensus()` —— 单帧横向跳变 > **260px** 先挂起，
+     **连续 2 帧一致（±60px 内）** 才采纳，否则沿用上一帧坐标。**只管横向**：纵向已有
+     `>600px / 1.5s` 的专用护栏（C-189），重复拦截会误伤"先验过期后正常采纳"。
+  3. **爬绳钉位加门控**：`filter_world_x(..., climbing=True, rope_x=...)` 追加 `dir_cmd == 0` 条件 ——
+     有横向按键指令时（主动横移/斜跳补正）不再把 world_x 钉到绳位。
+- **离线验证**：新增 `tools/test_c211_fixes.py` **24 项全通过**；回归全绿：
+  `test_c209_fixes 19/19`、`test_climb_scan 18/18`、`test_climb_grab_mode 15/15`、
+  `test_climb_visual_guard 10/10`、`test_bounds_fence_sim`、`test_tall_map_scroll 47/47`。
+- **状态**：生效（真机复测待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

@@ -250,6 +250,47 @@ class VisionWorker(threading.Thread):
         except (TypeError, IndexError, ValueError):
             return False
 
+    # C-211：scrolled 模式下的大跳变必须有**连续帧共识**才采纳
+    SCROLLED_JUMP_PX = 260.0        # 单帧跳变超过此值 → 可疑
+    SCROLLED_CONSENSUS_N = 2        # 连续 N 帧一致才采纳
+    SCROLLED_CONSENSUS_TOL = 60.0   # 连续帧之间允许的偏差
+
+    def _scrolled_jump_consensus(self, x, y, prev, ts: float):
+        """C-211：scrolled 视口的"周期纹理"会让单帧位置乱跳几十~几百像素。
+
+        返回 `(adopt, info)`：
+          · `adopt=True`  → 这次读数可信（没跳变 / 已连续 N 帧一致 / 已换平台）
+          · `adopt=False` → 只是第一帧大跳变，先挂起，调用方应沿用上一帧坐标
+        """
+        prev_x = prev_y = None
+        if isinstance(prev, (tuple, list)) and len(prev) >= 2:
+            try:
+                prev_x, prev_y = float(prev[0]), float(prev[1])
+            except (TypeError, ValueError):
+                prev_x = prev_y = None
+        if prev_x is None:
+            self._scrolled_pending = None
+            return True, {"reason": "no_prev"}
+        dx = abs(float(x) - prev_x)
+        dy = abs(float(y) - prev_y)
+        # 只对**横向**做共识：纵向另有 `>600px / 1.5s` 的专用护栏（C-189），
+        # 在这里重复拦截会把"先验过期后正常采纳"的场景一起挡掉。
+        if dx <= self.SCROLLED_JUMP_PX:
+            self._scrolled_pending = None
+            return True, {"reason": "small", "dx": dx, "dy": dy}
+        pend = getattr(self, "_scrolled_pending", None)
+        if (pend is not None
+                and abs(float(x) - float(pend[0])) <= self.SCROLLED_CONSENSUS_TOL
+                and (ts - float(pend[2])) < 1.5):
+            n = int(pend[3]) + 1
+        else:
+            n = 1
+        self._scrolled_pending = (float(x), float(y), float(ts), n)
+        if n >= int(self.SCROLLED_CONSENSUS_N):
+            self._scrolled_pending = None
+            return True, {"reason": "consensus", "n": n, "dx": dx, "dy": dy}
+        return False, {"reason": "pending", "n": n, "dx": dx, "dy": dy}
+
     def _adopt_scrolled(self, loc, _rs, inner_box, prev_scrolled=None, now=None) -> dict:
         """把一次滚动匹配结果合进当前读数（C-189）。
 
@@ -270,6 +311,10 @@ class VisionWorker(threading.Thread):
         """
         info = {"allow_y": False, "y_source": "kept", "y_rejected": False,
                 "prev_pid": None, "new_pid": None, "hit": None, "error": ""}
+        try:
+            ts = float(now) if now is not None else time.perf_counter()
+        except (TypeError, ValueError):
+            ts = time.perf_counter()
         allow_y = self._scrolled_vertical_free(_rs, inner_box)
         if allow_y:
             prev = prev_scrolled if prev_scrolled is not None else getattr(
@@ -295,6 +340,24 @@ class VisionWorker(threading.Thread):
             info["y_source"] = "observed"
         elif loc is not None and getattr(loc, "matched", False):
             _rs.world_y = float(loc.world_y)
+
+        # ---- C-211：大跳变要连续帧共识（scrolled 周期纹理会造成单帧乱跳）----
+        _prev = prev_scrolled if prev_scrolled is not None else getattr(
+            self, "_scrolled_prev", None)
+        _ts2 = ts
+        try:
+            _adopt, _jinfo = self._scrolled_jump_consensus(
+                float(_rs.world_x), float(_rs.world_y), _prev, float(_ts2))
+        except Exception as _je:
+            _adopt, _jinfo = True, {"reason": f"err:{_je}"}
+        info["jump"] = _jinfo
+        if not _adopt:
+            info["jump_pending"] = True
+            if isinstance(_prev, (tuple, list)) and len(_prev) >= 2:
+                # 先沿用上一帧：宁可用旧坐标，也不让角色跟着乱跳的读数走
+                _rs.world_x = float(_prev[0])
+                _rs.world_y = float(_prev[1])
+            return info
 
         prev_pid = getattr(loc, "platform_id", None) if loc is not None else None
         if prev_pid is None:

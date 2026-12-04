@@ -1081,7 +1081,8 @@ class MinimapLocator:
         # ---- 爬绳吸附：横向误差小就钉在绳位上 ----
         # 判据用**本帧测量值**（而不是滤波后的值）：滤波有惯性，先平滑再判断会
         # 让吸附晚好几帧；爬绳时"脚下就是那根绳"是强先验，按观测判定更可靠。
-        if climbing and rope_x is not None:
+        # C-211：只有"爬绳且没有横向按键指令"时才钉绳位；否则会和主动横移/斜跳补正打架
+        if climbing and rope_x is not None and int(dir_cmd or 0) == 0:
             try:
                 rx = float(rope_x)
             except (TypeError, ValueError):

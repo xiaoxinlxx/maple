@@ -225,6 +225,8 @@ class ClimbSession:
     VIS_TRUST_PX = 80.0           # ≤ 此值：视觉与世界互相印证
     VIS_REANCHOR_PX = 240.0       # ≤ 此值（或世界坐标疑似冻结）：以视野绳为准并重锚
     VIS_NEAR_PX = 140.0           # C-208：绳离角色屏幕差 ≤ 此值 → 必是目标绳，无条件可信
+    REANCHOR_STEP_MAX = 60.0      # C-211：单次反锚定上限
+    REANCHOR_TOTAL_MAX = 240.0    # C-211：反锚定累计上限
     VIS_REANCHOR_MAX = 1400.0     # C-208：近场重锚的偏差上限（再大说明认错绳/视野脏）
     WORLD_STALE_SEC = 1.2         # 世界 x 这么久没动过 → 怀疑冻结
     HOLD_FALL_PX = 130.0          # C-208：HOLD 里世界 y 掉这么多且头顶无绳 → 判掉落
@@ -259,7 +261,13 @@ class ClimbSession:
         `why` 只影响日志措辞（"near" 近场直采 / "window" 重锚窗内 / "stale" 冻结）。
         """
         old_bias = float(getattr(self, "_world_bias", 0.0) or 0.0)
-        self._world_bias = float(err)
+        # C-211：单次反锚定幅度必须夹住 —— scrolled 视口在半空匹配漂移时会给出
+        # 几百像素的脏偏移，直接写进 `_world_bias` 会污染后续所有动作
+        # （爬绳方向、起跳点判断全跟着错）。单次 ≤ ±60px，绝对值 ≤ ±240px。
+        _step_max = float(getattr(self, "REANCHOR_STEP_MAX", 60.0))
+        _total_max = float(getattr(self, "REANCHOR_TOTAL_MAX", 240.0))
+        _err = max(-_step_max, min(_step_max, float(err)))
+        self._world_bias = max(-_total_max, min(_total_max, _err))
         near = (why == "near")
         if abs(self._world_bias - old_bias) < 12.0 and not near and why != "stale":
             return
@@ -627,6 +635,14 @@ class ClimbSession:
             # 起跳前最后一次屏幕微修正：|Δ|>6px 就补一次短按（≤120ms）
             anchor, rope, _w = self._sense(now)
             dxs = self._visual_dx(anchor, rope, _w)
+            # C-211：进 JUMP 前 ALIGN 已经对准（|屏幕差| ≤ 12），settle 后就不再动横向——
+            # 10Hz 的视觉抖动会把已经站好的角色又推走。
+            _pre_aligned = (getattr(self, "_jump_screen_diff", None) is not None
+                            and abs(float(self._jump_screen_diff)) <= 12.0)
+            if dxs is not None and _pre_aligned:
+                self.log(f"[climb] ALIGN 已对准（屏幕差 {self._jump_screen_diff:+.0f}）"
+                         f"→ 跳过起跳前修正，直接按住 ↑ 起跳")
+                dxs = None
             if dxs is not None:
                 # C-209 护栏：世界残差已经对齐（|resid| ≤ walk_tol）时，禁止长按大修正——
                 # 魔法森林窄台上 180ms 的修正会把角色推下台（#19 绳 x=224 掉回 #11）。
@@ -652,16 +668,11 @@ class ClimbSession:
                     self._settle_done = True
                     return
                 if abs(dxs) > 6 and not _safe:
+                    # C-211：这里**只打日志**，绝不落到下面的微修正分支去推——
+                    # 旧代码在 `not _safe` / `_pre_adj >= 4` 之后还有一段
+                    # `if 6 < abs(dxs) <= 40:` 的兜底微修正，会"打印跳过却照样推"，
+                    # 窄台（#19 绳 x=224）就是这样被推下 #11 的。
                     self.log(f"[climb] 起跳前修正 跳过（Δ={dxs:.0f}px 该方向会走出平台边界）→ 直接起跳")
-                if 6 < abs(dxs) <= 40:
-                    key = "right" if dxs > 0 else "left"
-                    hold = max(0.05, min(0.12, abs(dxs) / 140.0))
-                    self.log(f"[climb] 起跳前微修正 {key} {hold*1000:.0f}ms（Δ={dxs:.0f}px）")
-                    self.rc.drv.key_down(key)
-                    self._micro_until = now + hold
-                    self._micro_key = key
-                    self._settle_done = True
-                    return
             # 站立抓：绳底离脚面 ≤ stand_grab_gap 时判定框能覆盖到，直接按住 ↑
             # 不跳（所有者提示）。C-202 曾放宽到 45；C-205 收回 18 并加"抓空自动
             # 切起跳抓"—— 34px 站立抓实测 6 次全空，见 `ClimbCfg.stand_grab_gap`。
@@ -748,6 +759,29 @@ class ClimbSession:
             self.st.last_progress = now
             self.log(f"[climb] 起跳完成（y0_world={self.st.y0_world}）→ HOLD")
             self._goto("HOLD", now)
+
+    def _scan_allowed(self, rise: float, rise_now: float, el: float, now: float) -> bool:
+        """C-211：是否可以松手扫绳（抓空重试）。
+
+        四条同时满足才允许：
+          1. 已进 HOLD 超过 1.6s；
+          2. `rise_now`（瞬时高度）低于 `grab_rise_min` —— 人此刻不在高处；
+          3. **`rise`（历史最高）< 50px** —— 说明从来没成功上过绳。
+             一旦 `rise >= 50` 就禁止扫绳：那等于主动从绳上跳下去，
+             旧代码就是这么把"已经爬到一半"的角色甩回地面的；
+          4. 距上次有进展 > 1.2s 且扫绳预算没用完。
+        """
+        if el <= 1.6:
+            return False
+        if float(rise_now) >= float(self.cfg.grab_rise_min):
+            return False
+        # `rise` 是历史最高点，但"跳起 79px 又落回"同样会让它 ≥50（老单测 B8 就是这一场景）。
+        # 真正的判据是**当前仍在高处**：`rise_now` 也 ≥50 才说明人挂在绳上。
+        if float(rise) >= 50.0 and float(rise_now) >= 50.0:
+            return False
+        if (now - self.st.last_progress) <= 1.2:
+            return False
+        return getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
@@ -869,9 +903,11 @@ class ClimbSession:
         #     早期版本这里是"左/右/左/右"交替，实测净位移≈0：真机一次偏左
         #     178px，交替扫 6 次后仍停在原点附近，永远抓不到。
         #   · 残差 ≤ 40px：已经很接近，只差最后几像素 → 左右交替微扫。
-        if (el > 1.6 and rise_now < float(self.cfg.grab_rise_min)
-                and (now - self.st.last_progress) > 1.2
-                and getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)):
+        # C-211：`rise >= 50` 说明**已经成功抓上过绳**（跳跃本身只有 78~79px，
+        # 但抓上后的持续上升会稳步累积）。此时再松手扫绳 = 主动从绳上跳下去，
+        # 之前就是这么把"已经爬到一半"的角色甩回地面的。已上绳后只允许
+        # 继续爬 / 到顶，长时间无进展就 abort 交回 PathFSM。
+        if self._scan_allowed(rise, rise_now, el, now):
             self._grab_retry = getattr(self, "_grab_retry", 0) + 1
             n = self._grab_retry
             # ---- C-208：扫绳残差优先用**视野** ----

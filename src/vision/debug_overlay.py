@@ -558,8 +558,16 @@ def draw_minimap_topo(base_canvas: Any = None, graph: Any = None, snap: Any = No
         # 玩家实时世界坐标
         wx = _fnum(getattr(snap, "world_x", None), None) if snap is not None else None
         wy = _fnum(getattr(snap, "world_y", None), None) if snap is not None else None
-        if wx is not None and wy is not None:
-            px, py = _topo_px(g, wx, wy)
+        # C-211：世界 y 是**身体中心**，拓扑线段是**站立面** —— 不加脚底偏移就会
+        # 稳定浮在平台上方 45~55px（`SKILL.md` Phase 7 / `platform_resolve` 同口径）。
+        _foot = _fnum((extra or {}).get("foot_offset_px"), None)
+        if _foot is None:
+            _foot = _fnum(getattr(snap, "foot_offset_px", None), None)
+        if _foot is None:
+            _foot = 45.0
+        wy_feet = None if wy is None else float(wy) + float(_foot)
+        if wx is not None and wy_feet is not None:
+            px, py = _topo_px(g, wx, wy_feet)
             if 0 <= px < img.shape[1] and 0 <= py < plot_h:
                 cv2.drawMarker(img, (px, py), _TOPO_PLAYER, cv2.MARKER_CROSS, 14, 2)
                 cv2.circle(img, (px, py), 7, _TOPO_PLAYER, 1, cv2.LINE_AA)
@@ -585,7 +593,8 @@ def draw_minimap_topo(base_canvas: Any = None, graph: Any = None, snap: Any = No
              (0, 255, 255) if mode != "scrolled" else (130, 220, 255), 0.36)
         wx_txt = "?" if wx is None else f"{wx:.0f}"
         wy_txt = "?" if wy is None else f"{wy:.0f}"
-        _put(img, f"wx={wx_txt} wy={wy_txt} plat=#{now_pid} target=#{tgt_pid}",
+        _feet_txt = "?" if wy is None else f"{float(wy) + float(_foot):.0f}"
+        _put(img, f"wx={wx_txt} wy={wy_txt}(feet={_feet_txt}) plat=#{now_pid} target=#{tgt_pid}",
              (6, y_info + 31), (0, 255, 0), 0.38)
         edge = getattr(path_fsm, "edge", None) if path_fsm is not None else None
         if edge is None:
