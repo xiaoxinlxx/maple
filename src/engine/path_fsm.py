@@ -166,6 +166,13 @@ class PathFSM:
                                   # 0.22s 会把"刚起跳"误判成"没离地"→ 原地连跳重试）
     JUMP_RETRY_MAX = 2            # "起跳未触发"重按次数
     JUMP_RETRY_TAP_SEC = 0.05     # 重按前的站位微调（短点一下方向键）
+    FAIL_PENALTY_1 = 18.0         # C-234：失败 1 次（偶发）
+    FAIL_PENALTY_2 = 45.0         # C-234：失败 2 次
+    FAIL_PENALTY_3 = 120.0        # C-234：失败 3 次
+    FAIL_PENALTY_MAX = 5000.0     # C-234：失败 ≥4 次视为拉黑
+    NARROW_DEPART_SETTLE = 0.18   # C-234：窄台落地后的泄速静置
+    NARROW_LATERAL_SETTLE = 0.12  # C-234：窄台起跳的最短停稳
+    JUMP_TAP_EDGE_SAFE_PX = 25.0  # C-234：贴边安全距（不足则禁止向外点按）
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
     JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
                                   # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
@@ -267,6 +274,7 @@ class PathFSM:
         self._last_climb_edge_key = None                # C-229：刚完成的边（踩空检测）
         self._last_climb_at = 0.0
         self._climb_land_fails: dict = {}
+        self._settle_until = 0.0                        # C-234：窄台落地泄速窗口
         self._rope_down_until = 0.0                    # C-219：下绳时长上限
         self._rope_down_key = None
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
@@ -418,7 +426,20 @@ class PathFSM:
         pen = 0.0
         if not self._feasible(edge):
             pen += 1000.0
-        pen += 120.0 * self._fails.get(key, 0)
+        # C-234：**分级惩罚**。旧的 `120 * fails` 让关键绳边偶发失败 1 次就被踢出规划
+        # （`(25,41)` 3 次扫绳抓空 → 360s 惩罚 → 整条主绳路线被弃用，改走 5~7 连跳窄台）。
+        _f = int(self._fails.get(key, 0))
+        if _f <= 0:
+            pass
+        elif _f == 1:
+            pen += self.FAIL_PENALTY_1          # 18s：偶发一次先保留
+        elif _f == 2:
+            pen += self.FAIL_PENALTY_2          # 45s
+        elif _f == 3:
+            pen += self.FAIL_PENALTY_3          # 120s
+        else:
+            pen += self.FAIL_PENALTY_MAX        # 5000：拉黑
+
         pen += self._layer_switch_penalty(edge)
         self._pen_cache[ck] = pen
         return pen
@@ -470,7 +491,9 @@ class PathFSM:
             except Exception:
                 width = None
             if width is not None and width < self.NARROW_LANDING_PX:
-                pen += min(0.40, (self.NARROW_LANDING_PX - width) * self.NARROW_LANDING_PENALTY)
+                # C-234：上限 0.40 → **2.5s**，让 A* 宁可多走平路/爬主绳，
+                # 也不轻易规划 5~7 连跳的窄台绕行链路。
+                pen += min(2.50, (self.NARROW_LANDING_PX - width) * self.NARROW_LANDING_PENALTY * 3.0)
         return pen
 
     def _feasible(self, edge) -> bool:
@@ -767,6 +790,28 @@ class PathFSM:
         self._pulse_up_at = 0.0
         self._pulse_ready_at = 0.0
         self._pulse_logged = False
+        # C-234：**窄台/短台落地后强制泄速**。刚跳完落在 <120px 的短台上时，
+        # 残余横速还在，直接连跳会带着惯性冲下台（`_run_c233.log` 连续短台横跳掉层）。
+        # 这里给 180ms 全松键静置窗口，`_tick_walk` 里先等它。
+        try:
+            _done_edge = getattr(self, "edge", None)
+            _done_act = str(getattr(_done_edge, "action", "") or "")
+            _done_from = getattr(_done_edge, "from_id", None)
+            _narrow_dep = False
+            if _done_act.startswith("JUMP") and not _done_act.startswith("JUMP_CLIMB") and _done_from is not None:
+                _nd = (getattr(self.graph, "nodes", None) or {}).get(int(_done_from))
+                _w = None if _nd is None else float(_nd.x_max) - float(_nd.x_min)
+                _narrow_dep = bool(self._is_narrow_platform(_done_from)
+                                   or (_w is not None and _w < 120.0))
+            if _narrow_dep:
+                self._settle_until = now + self.NARROW_DEPART_SETTLE
+                self._release_jump_keys()
+                self.log(f"[pathfsm] 刚在窄台 #{_done_from} 落地 → 松键静置 "
+                         f"{self.NARROW_DEPART_SETTLE*1000:.0f}ms 泄速后再走位")
+            else:
+                self._settle_until = 0.0
+        except Exception:
+            self._settle_until = 0.0
         self._dj_down_at = 0.0
         if not self.path:
             self._finish(True)
@@ -940,6 +985,10 @@ class PathFSM:
 
     def _tick_walk(self, now: float):
         self._pulse_tick(now)
+        # C-234：窄台落地泄速窗口内 → 全松键静置（不发任何方向键）
+        if now < float(getattr(self, "_settle_until", 0.0)):
+            self._release_walk_key()
+            return
         if getattr(self, "_walk_grace_until", 0.0) <= 0.0:
             self._walk_grace_until = now + self.WALK_LAND_GRACE
         wp = self._world()
@@ -1585,8 +1634,20 @@ class PathFSM:
             # 跳距不够（真机"跳太早/跨度不够"）。
             _act_now = str(getattr(self.edge, "action", "") or "")
             _lateral = _act_now.startswith(("JUMP_LEFT", "JUMP_RIGHT"))
+            # C-234：**窄台出发的横跳，停稳至少 0.12s**（0.06s 还带着上一跳的残余横速）
+            _narrow_dep2 = False
+            try:
+                _fid = getattr(self.edge, "from_id", None)
+                if _fid is not None:
+                    _nd2 = (getattr(self.graph, "nodes", None) or {}).get(int(_fid))
+                    _w2 = None if _nd2 is None else float(_nd2.x_max) - float(_nd2.x_min)
+                    _narrow_dep2 = bool(self._is_narrow_platform(_fid)
+                                        or (_w2 is not None and _w2 < 120.0))
+            except Exception:
+                _narrow_dep2 = False
             if _lateral:
-                self._jump_at = now + self.JUMP_LATERAL_SETTLE
+                self._jump_at = now + (max(self.JUMP_LATERAL_SETTLE, self.NARROW_LATERAL_SETTLE)
+                                       if _narrow_dep2 else self.JUMP_LATERAL_SETTLE)
             else:
                 self._jump_at = now + self.JUMP_SETTLE
             self._jump_stage = 1
@@ -1736,13 +1797,44 @@ class PathFSM:
                         tap = "right" if float(_to.center_x) >= float(wp[0]) else "left"
                 except Exception:
                     pass
+            # C-234：**贴边不许往崖外点**。`_run_c233.log` 里"离left沿仅 3px / -15px"
+            # 还点 left 50ms，直接把角色推下台掉回 #1。这里先算朝 tap 方向的剩余台面，
+            # <25px 就改成"向台内退 50ms"，退不了就直接跳过微调重试。
+            _tap = tap
+            _tap_hold = self.JUMP_RETRY_TAP_SEC
+            try:
+                _fid = getattr(self.edge, "from_id", None)
+                _nd = (getattr(self.graph, "nodes", None) or {}).get(int(_fid)) if _fid is not None else None
+                _wx_now = float(wp[0]) if wp is not None else None
+            except (TypeError, ValueError):
+                _nd, _wx_now = None, None
+            if _nd is not None and _wx_now is not None:
+                try:
+                    _room = ((float(_nd.x_max) - _wx_now) if _tap == "right"
+                             else (_wx_now - float(_nd.x_min)))
+                except (TypeError, ValueError):
+                    _room = None
+                if _room is not None and float(_room) < self.JUMP_TAP_EDGE_SAFE_PX:
+                    _inward = "left" if _tap == "right" else "right"
+                    _in_room = ((_wx_now - float(_nd.x_min)) if _inward == "left"
+                                else (float(_nd.x_max) - _wx_now))
+                    if _in_room is not None and float(_in_room) >= 12.0:
+                        _tap = _inward
+                        _tap_hold = 0.05
+                        self.log(f"[pathfsm] 贴边（离{('right' if aim=='right' else 'left')}沿仅 "
+                                 f"{_room:.0f}px）→ 禁止向外点按，改为向台内 {_tap} 50ms 退回安全区")
+                    else:
+                        _tap = None
+                        self.log(f"[pathfsm] 贴边且台内无余量（离沿 {_room:.0f}px，"
+                                 f"内侧 {_in_room:.0f}px）→ 跳过站位微调，直接重试起跳")
             self._jump_brake_done = True
-            self._jump_brake_key = tap
-            self._jump_brake_at = now + self.JUMP_RETRY_TAP_SEC
+            self._jump_brake_key = _tap
+            self._jump_brake_at = (now + _tap_hold) if _tap else 0.0
             self._jump_stage = 0
             self.log(f"[pathfsm] 起跳未触发（世界 Y 起伏 {_spread:.0f}px，仍在 "
                      f"#{getattr(self.edge, 'from_id', None)}）→ 第 {self._jump_retry} 次重按"
-                     f"（先 {tap} {self.JUMP_RETRY_TAP_SEC * 1000:.0f}ms 微调站位）")
+                     + (f"（先 {_tap} {_tap_hold * 1000:.0f}ms 微调站位）" if _tap else
+                        "（跳过站位微调）"))
             return
         if self._landed_ok(now, wp, want, pid):
             self.log(f"[pathfsm] 已落到目标平台 #{pid} 且站稳 "

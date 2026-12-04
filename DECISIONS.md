@@ -3812,6 +3812,34 @@
   `python -m unittest discover -s tests -v` → **Ran 24 tests / OK / exit=0**；24 套单跑全部 exit=0。
 - **状态**：代码生效（实机复测待跑）
 
+## D-182　窄台落地泄速、贴边重按不点崖外、失败惩罚分级（C-234）
+
+- **日期**：2026-12-04
+- **现场**（`logs/_run_c233.log`）：48 边完成 / 27 失败，最高 `wy=-1594`（#41~#48）；
+  两个显著问题：① 连续短台横跳带惯性掉层；② `(25,41)` 这条主绳边偶发失败 1 次后
+  被 `120 × fails` 重罚踢出规划，改走 5~7 连跳窄台死亡路线。
+- **1. 窄台/短台落地强制泄速**（`path_fsm`）
+  - `_next_edge`：刚完成的边是 `JUMP_*`（非 `JUMP_CLIMB`）且出发台宽度 <120px/窄台
+    → `_settle_until = now + NARROW_DEPART_SETTLE(0.18)` + 松跳键，并打日志
+    `刚在窄台 #N 落地 → 松键静置 180ms 泄速后再走位`。
+  - `_tick_walk`：`now < _settle_until` 时只松方向键并 return（不推进、不发键）。
+  - `_tick_jump` stage 0：窄台出发的横跳停稳 `max(JUMP_LATERAL_SETTLE, NARROW_LATERAL_SETTLE=0.12)`。
+- **2. 贴边重按不往崖外点**（`_tick_jump` stage 5）
+  - "起跳未触发"重按前先算朝 `tap` 方向的剩余台面：`< JUMP_TAP_EDGE_SAFE_PX(25px)` 时
+    改为**向台内**点 50ms（内侧余量 ≥12px），内侧也不足就**跳过微调直接重试**。
+    对应现场 `离left沿仅 3px / -15px` 仍点 `left 50ms` 掉回 #1。
+- **3. 失败惩罚分级 + 窄落点重罚**（`edge_penalty` / `_layer_switch_penalty`）
+  - 旧 `pen += 120.0 * fails` → 分级：1 次 `FAIL_PENALTY_1=18s`、2 次 `45s`、
+    3 次 `120s`、≥4 次 `5000`（等同拉黑）。关键绳边偶发一次不再被踢出规划。
+  - 窄落点（`width < NARROW_LANDING_PX`）惩罚从 `min(0.40, …)` → `min(2.50, …×3.0)`，
+    让 A* 宁可多走平路/爬主绳，也不轻易排 5~7 连跳窄台链路。
+- **离线验证**：新增 `tests/test_c234_fixes.py` **21 项全通过**
+  （A1~A6 泄速窗口三态；B1~B2 窄台 120ms / 宽台 60ms；C1~C5 贴边不点崖外/跳过微调；
+  D1~D6 分级惩罚 18/45/120/5000；E1~E2 窄落点 ≥1.0s 且 ≤2.5s+基础）。
+  未连带破坏既有套件。`python -m unittest discover -s tests -v` → **Ran 25 tests / OK / exit=0**；
+  25 套单跑全部 exit=0。
+- **状态**：代码生效（实机复测待跑）；`(25,41)` 的"起跳站位总偏 3 次扫绳抓空"待日志确认
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
