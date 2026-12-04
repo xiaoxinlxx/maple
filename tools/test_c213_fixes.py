@@ -284,7 +284,9 @@ def group_f():
         sess._visual_dx = lambda *a, **k: None
         sess._jump_screen_diff = None
         now = _t.perf_counter()
-        sess._wx_hist = [(now - 0.2, float(wx) - vx_per_sec * 0.2), (now, float(wx))]
+        sess._wx_hist = [(now - 0.20, float(wx) - vx_per_sec * 0.20),
+                         (now - 0.10, float(wx) - vx_per_sec * 0.10),
+                         (now, float(wx))]
         for _ in range(ticks):
             sess._tick_jump(_t.perf_counter())
             _t.sleep(0.03)
@@ -302,10 +304,10 @@ def group_f():
     lat2 = [e for e in rc2.drv.lateral() if e[0] == "down"]
     check("F3 已在绳下（残差≤12）→ 纯垂直跳", not lat2, f"lateral={lat2}")
 
-    sess3, rc3 = run(240.0, 200.0, vx_per_sec=400.0)
+    sess3, rc3 = run(225.0, 200.0, vx_per_sec=200.0)
     lat3 = [e for e in rc3.drv.lateral() if e[0] == "down"]
     check("F4 快速跑动时滞后补偿生效（不再往右）", ("down", "right") not in lat3,
-          f"lateral={lat3}")
+          f"lateral={lat3} vx_used=200（C-219 限幅内）")
 
     sess4, rc4 = run(246.0, 205.0, graph=NARROW2)
     check("F5 窄台不跑跳（助跑空间不足）", getattr(sess4, "_runup_jump", False) is False,

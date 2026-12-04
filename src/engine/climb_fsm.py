@@ -127,6 +127,8 @@ class ClimbSession:
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
         self._grab_mode = "jump"
         self._force_jump_grab = False
+        # C-219：记录进入会话时的世界 Y，用于"掉层后禁止盲扫"
+        self._start_wy = None
         self._no_world_since = None
         self._noworld_logged = False
         self._world_bias = 0.0
@@ -311,6 +313,30 @@ class ClimbSession:
         hit = getattr(self, "_ra_cache", None)
         if hit is not None and (now - hit[0]) < self.ROPE_ABOVE_TTL:
             return hit[1]
+        # C-219：有后台 sensor 时**绝不**同步抓帧（实测 140ms/次，直接卡死控制环）。
+        # sensor 的 `cols` 里就有绳列信息，直接据此判"头上还有没有绳"。
+        sens = getattr(self, "sensor", None)
+        if sens is not None:
+            latest = getattr(sens, "latest", None)
+            if isinstance(latest, (tuple, list)) and len(latest) >= 5:
+                try:
+                    ts = float(latest[0])
+                    cols = latest[4] or []
+                except (TypeError, ValueError):
+                    cols = None
+                if cols is not None and abs(now - ts) <= 1.2:
+                    try:
+                        ex = None if expect_x is None else float(expect_x)
+                    except (TypeError, ValueError):
+                        ex = None
+                    val = None
+                    if ex is not None:
+                        val = any(abs(float(getattr(c, "x", ex)) - ex) <= 12.0 for c in cols)
+                    self._ra_cache = (now, val)
+                    return val
+            # sensor 存在但数据过期：宁可用缓存/None，也不再同步抓帧
+            self._ra_cache = (now, None)
+            return None
         t0 = time.perf_counter()
         try:
             val = self.rc._rope_above_head(expect_x)
@@ -685,18 +711,30 @@ class ClimbSession:
         room = self._pre_adj_room(dxs, world)
         return True if room is None else room >= 8.0
 
+    VX_MAX = 200.0          # C-219：世界 x 速度限幅（走速 125px/s，±200 已含冲刺余量）
+
     def _wx_velocity(self, win: float = 0.4) -> Optional[float]:
-        """最近 `win` 秒内的世界 x 速度（px/s）；样本不足返回 None。"""
+        """最近 `win` 秒内的世界 x 速度（px/s，**已限幅/去毛刺**）。
+
+        16px 量化下，单帧跳一格（16px）除以小 dt 会算出 ±400px/s 的假速度
+        （日志实测 -424 / +395），直接用会让 `_eff_wx` 反向误判斜跳方向。
+        做法：
+          1. 至少 3 个样本、跨度 ≥0.12s 才计算；
+          2. 用首尾中点差（抗单点毛刺）；
+          3. 限幅到 ±VX_MAX。
+        """
         try:
             now = time.perf_counter()
             hist = [t for t in getattr(self, "_wx_hist", []) if now - t[0] <= win]
-            if len(hist) < 2:
+            if len(hist) < 3:
                 return None
             (t0, x0), (t1, x1) = hist[0], hist[-1]
             dt = float(t1) - float(t0)
-            if dt <= 1e-3:
+            if dt < 0.12:
                 return None
-            return (float(x1) - float(x0)) / dt
+            v = (float(x1) - float(x0)) / dt
+            lim = float(getattr(self, "VX_MAX", 200.0))
+            return max(-lim, min(lim, v))
         except Exception:
             return None
 
@@ -713,6 +751,11 @@ class ClimbSession:
         except (TypeError, ValueError):
             return None
         vx = self._wx_velocity() or 0.0
+        # C-219：刚做过起跳前微修正（`_micro_key`）→ 那一段的速度是"修正动作"造成的，
+        # 拿它做 obs_lag 补偿会把斜跳方向算反。此时只信位置、不信速度。
+        if getattr(self, "_micro_key", None) is not None or \
+                (time.perf_counter() - float(getattr(self, "_micro_done_at", 0.0)) < 0.25):
+            vx = 0.0
         lag = float(getattr(self, "obs_lag_sec", 0.115) or 0.115)
         return wx + float(vx) * lag
 
@@ -823,6 +866,7 @@ class ClimbSession:
             self.rc.drv.key_up(self._micro_key)
             self._micro_key = None
             self.rc.drv.key_up("left"); self.rc.drv.key_up("right")   # 松手停稳再按 ↑
+            self._micro_done_at = now                                  # C-219
             # C-209：obs_lag(~0.115s) + 键位下发延迟，停稳 ≥80ms 再按 ↑，避免带横向速度冲下窄台
             self._up_at = now + max(0.08, 0.12)
 
@@ -954,6 +998,24 @@ class ClimbSession:
             self.log(f"[climb] 起跳完成（y0_world={self.st.y0_world}）→ HOLD")
             self._goto("HOLD", now)
 
+    def _dropped_layer(self) -> bool:
+        """C-219：世界 y 比进入会话时低超过 72px（≈3 个地图像素/一层）→ 已掉层。"""
+        wp = None
+        try:
+            wp = self._world()
+        except Exception:
+            wp = None
+        if wp is None:
+            return False
+        try:
+            wy = float(wp[1])
+        except (TypeError, ValueError):
+            return False
+        if self._start_wy is None:
+            self._start_wy = wy            # 首个有效样本作为基准
+            return False
+        return (wy - float(self._start_wy)) > 72.0
+
     def _scan_allowed(self, rise: float, rise_now: float, el: float, now: float) -> bool:
         """C-211：是否可以松手扫绳（抓空重试）。
 
@@ -979,6 +1041,9 @@ class ClimbSession:
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
+        if self._dropped_layer():                 # C-219：掉层后不再盲目爬/扫
+            self.abort("起跳/扫绳掉层")
+            return
         rise_now = 0.0
         if wp is not None and self.st.y0_world is not None:
             wy = wp[1]
@@ -1101,6 +1166,9 @@ class ClimbSession:
         # 但抓上后的持续上升会稳步累积）。此时再松手扫绳 = 主动从绳上跳下去，
         # 之前就是这么把"已经爬到一半"的角色甩回地面的。已上绳后只允许
         # 继续爬 / 到顶，长时间无进展就 abort 交回 PathFSM。
+        if self._dropped_layer():
+            self.abort("起跳/扫绳掉层")
+            return
         if self._scan_allowed(rise, rise_now, el, now):
             self._grab_retry = getattr(self, "_grab_retry", 0) + 1
             n = self._grab_retry

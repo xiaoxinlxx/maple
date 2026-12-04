@@ -115,7 +115,9 @@ class PathFSM:
     # 真机症状：底层 `#1` 上来回按 down+jump（原地下趴），因为平台归属靠
     # `DEFAULT_ACCEPT_PX=60` 判定，角色站在 #1 上、但 #3/#4 的判定带也覆盖到，
     # 于是 `from_id` 被认成 #3/#4 → 规划出 DOWN_JUMP → 底下根本没东西可穿。
-    DJ_START_RESID_PX = 30.0      # 起手前"确实站在这条边的出发平台面上"的残差上限
+    DJ_START_RESID_PX = 45.0      # C-219：30 → 45（与 LAND_RESID_PX 对齐）。
+                                  # 16px 量化 + scrolled Y 抖动下，正常站在面上残差就有 31~39px，
+                                  # 30 会把正常站位误判成"不在出发面"→ DOWN_JUMP 起手被取消。
     DJ_LOWER_MIN_PX = 40.0        # 该 x 处更低的平台至少要低这么多才算"有下层可穿"
     # ---- VERIFY：落点低于目标平台时快速判失败（不等满 1.2s）----
     VERIFY_BELOW_DY = 40.0        # 当前平台比目标平台低这么多 = 明显穿过目标层
@@ -251,6 +253,8 @@ class PathFSM:
         self._verify_sib_logged = False
         self._wx_last: Optional[float] = None
         self._last_walk_dir: Optional[str] = None      # C-217：上一次走位方向（判"转身跳"）
+        self._rope_down_until = 0.0                    # C-219：下绳时长上限
+        self._rope_down_key = None
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
         self._wx_vx_at: Optional[float] = None
         self._dj_stage = 0
@@ -600,6 +604,8 @@ class PathFSM:
         elif st == "WALK":
             self._prof_phase("WALK", self._tick_walk, now)
         elif st == "CLIMB":
+            if self._tick_rope_down(now):
+                return
             self._prof_phase("CLIMB", self._tick_climb, now)
         elif st == "JUMP":
             self._prof_phase("JUMP", self._tick_jump, now)
@@ -817,6 +823,41 @@ class PathFSM:
                 pass
             self._pulse_key = None
 
+    def _start_rope_down(self, now: float):
+        """C-219：`CLIMB_ROPE_DOWN` —— 按住 `down` 沿绳下降，非阻塞。
+
+        进入 CLIMB 相位，用 `_rope_down_until` 做时长上限；`VERIFY` 核对是否落到 to_id。
+        """
+        self._release_walk_key()
+        rope_world_x = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
+        try:
+            self.rc.drv.key_down("down")
+        except Exception:
+            pass
+        self._rope_down_key = "down"
+        # 绳长未知：给 2.4s 上限（层距 64px / 下绳速度 ≈ 100px/s，留足余量）
+        self._rope_down_until = now + 2.4
+        self.log(f"[pathfsm] 下绳 #{getattr(self.edge, 'ladder_id', None)} "
+                 f"x={rope_world_x:.0f} → 按住 ↓（上限 2.4s）")
+        self._goto("CLIMB", now)
+
+    def _tick_rope_down(self, now: float) -> bool:
+        """返回 True 表示仍在下绳。"""
+        until = float(getattr(self, "_rope_down_until", 0.0))
+        if until <= 0.0:
+            return False
+        if now >= until:
+            try:
+                self.rc.drv.key_up("down")
+            except Exception:
+                pass
+            self._rope_down_key = None
+            self._rope_down_until = 0.0
+            self.log("[pathfsm] 下绳到时 → VERIFY 核对落点")
+            self._goto("VERIFY", now)
+            return True
+        return True
+
     def _tick_walk(self, now: float):
         self._pulse_tick(now)
         if getattr(self, "_walk_grace_until", 0.0) <= 0.0:
@@ -877,8 +918,14 @@ class PathFSM:
                 self.log(f"[pathfsm] 走出边缘（x={wp[0]:.0f}）→ VERIFY 核对落点")
                 self._goto("VERIFY", now)
                 return
-            if act.startswith("JUMP_CLIMB"):
+            # C-219：`CLIMB_ROPE_UP` / `CLIMB_ROPE_DOWN` 不是跳跃动作！
+            # 旧代码只认 `JUMP_CLIMB` 前缀，这两种会掉进 `_tick_jump()` 里
+            # 按一次跳键然后判"起跳未触发"→ 整条边白跑。
+            if act.startswith("JUMP_CLIMB") or act in ("CLIMB_ROPE_UP", "CLIMB_ROPE"):
                 self._start_climb(now)
+            elif act == "CLIMB_ROPE_DOWN":
+                # 下绳：按住 down 沿绳下滑，由 VERIFY 核对落点（非阻塞、时间戳驱动）
+                self._start_rope_down(now)
             else:
                 self._dj_stage = 0
                 self._dj_retry = 0
@@ -1030,6 +1077,43 @@ class PathFSM:
 
     def _walk_grace_left(self, now: float) -> float:
         return max(0.0, float(getattr(self, "_walk_grace_until", 0.0)) - now)
+
+    LOC_FREEZE_HEAL_AT = 2        # C-219：第 2 次"定位冻结"就尝试自愈
+
+    def _loc_freeze_heal(self, now: float, reason: str = "") -> bool:
+        """全动作零位移时的最小自愈：重新聚焦窗口 → 全松键 → 点一次 ESC。
+
+        真机 `logs/_run_c217.log`：NPC 弹窗/窗口失焦时，所有按键都没响应，
+        表现为"世界坐标纹丝不动"。这里做一次可复现的自救，并把结论写进日志。
+        返回 True 表示这次已执行自愈（调用方可跳过本 tick）。
+        """
+        self._loc_freeze_hits = getattr(self, "_loc_freeze_hits", 0) + 1
+        if self._loc_freeze_hits < self.LOC_FREEZE_HEAL_AT:
+            return False
+        self._loc_freeze_hits = 0
+        if now < getattr(self, "_loc_freeze_next", 0.0):
+            return False
+        self._loc_freeze_next = now + 3.0
+        self._loc_heals = getattr(self, "_loc_heals", 0) + 1
+        self.log("[pathfsm] 疑似窗口失焦/游戏内弹窗或角色受限导致按键无响应"
+                 f"（全动作零位移 ×{self._loc_heals}）→ 自愈：重新聚焦 + 全松键 + ESC")
+        try:
+            driver = getattr(self.rc, "drv", None)
+            drv = getattr(driver, "drv", driver)
+            self._release_all()
+            fn = getattr(drv, "ensure_focus", None)
+            if callable(fn):
+                try:
+                    fn(True)
+                except TypeError:
+                    fn()
+            try:
+                drv.press_key("esc", 60)
+            except Exception:
+                pass
+        except Exception as exc:
+            self.log(f"[pathfsm] 自愈失败：{exc}")
+        return True
 
     def _walk_off_hit(self, now: float, pid, from_id, wx=None) -> bool:
         """当前平台是否已连续 `WALK_OFF_SEC` 偏离本条边的出发平台。
@@ -1926,6 +2010,8 @@ class PathFSM:
         n_keys = len({k for _a, _b, k in self._fail_pos})
         self.loc_freeze_hits += 1
         self._freeze_streak += 1
+        # C-219：连续第 2 次冻结 → 做一次最小自愈（重新聚焦 + 全松键 + ESC）
+        self._loc_freeze_heal(now, why)
         self.stats.failures["loc_freeze"] = self.loc_freeze_hits
         # 关键：同一位置上记下的失败都是"人没动"造成的假失败，必须回滚，
         # 否则 3 条边各背 1 次、再来一轮就都被拉黑了（旧行为正是这样把好边清空的）。
