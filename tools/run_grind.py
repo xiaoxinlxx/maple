@@ -136,6 +136,29 @@ def resolve_preview(cli_preview, cfg: dict):
     return bool(cli_preview), ("CLI --preview" if cli_preview else "CLI --no-preview")
 
 
+def should_stop_on_arrive(now, arrived_at, pid, target_pid, need_sec=0.5,
+                          path_fsm=None):
+    """C-224：是否已到达目标平台并站稳（纯函数，便于离线单测）。
+
+    返回 `(stop, arrived_at)`：
+      · `pid == target_pid` 起开始计时（`arrived_at` 为 None 时写入 now）；
+      · 连续 `need_sec` 仍是同一平台 → `stop=True`；
+      · PathFSM 已 `done and ok` 也算到达；
+      · pid 一变就重置计时。
+    """
+    pf_ok = bool(path_fsm is not None and getattr(path_fsm, "done", False)
+                 and getattr(path_fsm, "ok", False))
+    if pf_ok:
+        return True, arrived_at
+    if target_pid is None or pid is None or int(pid) != int(target_pid):
+        return False, None
+    if arrived_at is None:
+        return False, now
+    if (now - arrived_at) >= float(need_sec):
+        return True, arrived_at
+    return False, arrived_at
+
+
 def build_parser() -> argparse.ArgumentParser:
     """C-206：把参数表独立出来，方便离线单测直接验证预览三态解析。"""
     ap = argparse.ArgumentParser()
@@ -143,7 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--model", default="")
     ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
                     help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
-    ap.add_argument("--seconds", type=float, default=30.0)
+    ap.add_argument("--seconds", type=float, default=30.0,
+                    help="运行秒数；**<=0 表示不限时**（只受 F12 急停 / Ctrl+C / --stop-on-arrive 控制）")
+    ap.add_argument("--stop-on-arrive", action="store_true",
+                    help="到达 --home-pid 目标平台并站稳后自动退出（需配合 --home-pid）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--input-mode", default="foreground", choices=("background", "foreground"),
                     help="foreground=SendInput（推荐，需要窗口可聚焦）；background=PostMessage")
@@ -466,7 +492,31 @@ def main():
     t0 = time.time()
     samples = []
     try:
-        while time.time() - t0 < args.seconds and control.is_alive():
+        _unlimited = float(args.seconds) <= 0.0
+        _arrived_at = None
+        while control.is_alive():
+            if not _unlimited and (time.time() - t0) >= float(args.seconds):
+                log(f"[停止] 到达时长上限 {args.seconds:.0f}s")
+                break
+            # C-224：到点自动停 —— 目标平台站稳（PathFSM 结束 ok=True 或已稳居 home_pid）
+            if args.stop_on_arrive and getattr(args, "home_pid", None):
+                _snap0 = vision.snapshot()
+                _pid = getattr(_snap0, "map_platform_id", None)
+                _tgt = int(args.home_pid)
+                _pf = getattr(control, "path_fsm", None)
+                _pf_done_ok = bool(_pf is not None and getattr(_pf, "done", False)
+                                   and getattr(_pf, "ok", False))
+                _stop, _arrived_at = should_stop_on_arrive(
+                    time.time(), _arrived_at, _pid, _tgt, need_sec=0.5, path_fsm=_pf)
+                _settled = bool(_stop and not _pf_done_ok)
+                if _settled or _pf_done_ok:
+                    _elapsed = time.time() - t0
+                    _st = getattr(getattr(control, "path_fsm", None), "stats", None)
+                    log(f"[到达] 已到目标平台 #{_tgt}（pid={_pid}，PathFSM ok={_pf_done_ok}）"
+                        f"→ 自动退出，用时 {_elapsed:.1f}s"
+                        + (f"，边完成={getattr(_st, 'edges_done', '?')}"
+                           f"，重规划={getattr(_st, 'replans', '?')}" if _st else ""))
+                    break
             time.sleep(0.05)
             if _viewer is not None:
                 try:

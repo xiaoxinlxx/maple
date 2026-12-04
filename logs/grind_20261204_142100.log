@@ -1,0 +1,15 @@
+[2026-12-04 14:21:00] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --no-yolo --map 101000000 --home-pid 85 --seconds 0 --stop-on-arrive --dry-run =====
+[14:21:00] [预览] 实时双窗预览=开（来源：config.json）
+[14:21:00] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[14:21:00] [按键] 攻击=w 跳跃=alt
+[14:21:00] [窗口] hwnd=11666988 客户区=1366x768
+[14:21:00] [地图] 101000000
+[14:21:00] [地图数据] 来源=WZ img 101000000.img
+[14:21:00] [拓扑] 平台=87 梯绳=37
+[14:21:00] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[14:21:00] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[14:21:00] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[14:21:00] [输入] driver=interception mode=interception dry_run=True
+[14:21:00] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[14:21:00] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[14:21:00] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）

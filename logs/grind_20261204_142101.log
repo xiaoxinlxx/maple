@@ -1,0 +1,76 @@
+[2026-12-04 14:21:01] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --no-yolo --map 101000000 --home-pid 85 --seconds 10 --stop-on-arrive --input-driver interception =====
+[14:21:01] [预览] 实时双窗预览=开（来源：config.json）
+[14:21:01] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[14:21:01] [按键] 攻击=w 跳跃=alt
+[14:21:01] [窗口] hwnd=11666988 客户区=1366x768
+[14:21:01] [地图] 101000000
+[14:21:01] [地图数据] 来源=WZ img 101000000.img
+[14:21:01] [拓扑] 平台=87 梯绳=37
+[14:21:01] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[14:21:01] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[14:21:01] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[14:21:01] [输入] driver=interception mode=interception dry_run=False
+[14:21:01] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[14:21:01] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[14:21:01] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[14:21:01] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[14:21:01] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[14:21:01] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[14:21:01] [巡逻] 平台固定为 #85（y=-3985 x=[232,458] len=226）；走不到就先 PathFSM 过去
+[14:21:01] [debug] 可视化线程启动 preview=True video=None
+[14:21:01] [state] WAIT 快照过期 262929.89s(>0.75)
+[14:21:01] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[14:21:01] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[14:21:01] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[14:21:01] [bounds] 当帧无边界 → 用 #25 地图边界投影 [221,960]（world_x=537 anchor_x=711）
+[14:21:01] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，15.7ms）
+[14:21:01] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[14:21:01] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[14:21:01] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[14:21:02] [state] POSITION 走向 443（当前 711）
+[14:21:02] [recover] 平台 #25 ≠ #85 → PathFSM 回位（第 1 次） cur_pid=25 home_pid=85 world=(537,-986) path=True cands=[#25(y=-913,r=35) #41(y=-1296,r=347) #11(y=-410,r=539) #47(y=-1675,r=727)]
+[14:21:02] [state] RECOVER PathFSM 回 #85
+[14:21:02] [pathfsm] 启动 → 目标平台 #85
+[14:21:02] [pathfsm] 寻路耗时 23.2ms（25→85，12 步；40Hz 预算 25ms）
+[14:21:02] [pathfsm] 规划 #25→#85：12 步 JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[14:21:04] [climb] 开始 → 目标绳 world x=206 绳顶 y=-1194
+[14:21:04] [climb] WALK t=0s 残差=-14 wx=214 目标=200
+[14:21:05] [climb] WALK t=1s 残差=+16 wx=183 目标=200
+[14:21:06] [climb] WALK t=2s 残差=-70 wx=270 目标=200
+[14:21:07] [vision] 均值/P95 capture=3.3/4.7ms  tracker=4.1/4.3ms  bars=0.3/0.5ms  anchor=11.9/19.6ms  loop=8.6/19.1ms  platform=6.0/9.2ms  probe=6.2/8.3ms  fast=26 slow=1 慢路径占比=4%  锚点源=nametag_fast:57,nametag:11,none:4,hat:3 小地图=scrolled
+[14:21:07] [climb] 横移到位 残差=-5 → ALIGN
+[14:21:07] [climb] 精对齐完成 世界残差=-5 屏幕差=27 → JUMP
+[14:21:07] [climb] 视野绳与世界坐标不符（差 -56px，绳在近场，直接采信视野）→ 以视野绳为准并反锚定：世界 x 修正 -56px（屏幕差 -26 / 原预期 +30）
+[14:21:07] [climb] 起跳前修正 #1 left 80ms（Δ=-26px > 6，世界已对齐→限 80ms）
+[14:21:07] [climb] 视野绳与世界坐标不符（差 -56px，绳在近场，直接采信视野）→ 以视野绳为准并反锚定：世界 x 修正 -56px（屏幕差 -26 / 原预期 +30）
+[14:21:07] [climb] 滞后补偿跑跳抓绳 right（残差_eff=+30px，vx≈-155px/s，起跳后方向保持 200ms）
+[14:21:07] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[14:21:08] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[14:21:08] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[14:21:08] [climb] HOLD t=0s rise=48px（瞬时 +48） anchor=(625,369) rope_above=False Δx=-60.4 wy=-1082.2
+[14:21:09] [climb] HOLD t=1s rise=96px（瞬时 +96） anchor=(675,362) rope_above=False Δx=-13.4 wy=-1130.1
+[14:21:09] [control] tick 均值=2.26ms P95=1.49ms 最大=417.37ms >30ms=1/300  sensor=6.6ms/76次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=417ms[无可分段]
+[14:21:09] [climb] 到顶（爬升 184px ≥ 绳长 199×0.85）→ TOP_HOLD
+[14:21:09] [climb] TOP_HOLD 首段 0.70s（保持按住 ↑）
+[14:21:10] [climb] 还没站上平台（平台 #41, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.00s）
+[14:21:10] [climb] TOP_HOLD 1.01s 到位（平台 #41，y 稳定）→ VERIFY
+[14:21:10] [climb] 到平台后踏出：按住 right 0.22s
+[14:21:11] [climb] 静置检查：平台 25→41 ok=True
+[14:21:11] [climb] 结束 ok=True
+[14:21:11] [pathfsm] 边完成 25→41 (JUMP_CLIMB_ROPE_UP)
+[14:21:11] [停止] 到达时长上限 10s
+[14:21:11] [debug] 可视化线程结束 frames=100 topo_frames=100 dropped=0
+[14:21:11] [control] tick 均值=0.35ms P95=1.19ms 最大=1.71ms >30ms=0/81  sensor=23.2ms/97次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[14:21:11] [轨迹] 黄点 nx 采样 198 次  min=0.5000 max=0.6341 跨度=0.1341
+[14:21:11]    t= 0.1s nx=0.6341 目标=0 状态=WAIT
+[14:21:11]    t= 1.3s nx=0.6117 目标=0 状态=RECOVER
+[14:21:11]    t= 2.5s nx=0.5615 目标=0 状态=RECOVER
+[14:21:11]    t= 3.7s nx=0.5112 目标=0 状态=RECOVER
+[14:21:11]    t= 4.9s nx=0.5503 目标=0 状态=RECOVER
+[14:21:11]    t= 6.1s nx=0.5000 目标=0 状态=RECOVER
+[14:21:11]    t= 7.3s nx=0.5168 目标=0 状态=RECOVER
+[14:21:11]    t= 8.5s nx=0.5140 目标=0 状态=RECOVER
+[14:21:11]    t= 9.7s nx=0.5140 目标=0 状态=RECOVER
+[14:21:11] [结束] 视觉帧=550 定位失败=0 动作=1 最后状态=RECOVER
+[14:21:11] [结束] 位置=(192,-1266) 平台=41 目标=0 推理=0.0ms
+[14:21:11] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261204_142101.log
