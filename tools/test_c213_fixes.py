@@ -292,6 +292,10 @@ def group_f():
                          (now - 0.10, float(wx) - vx_per_sec * 0.10),
                          (now, float(wx))]
         for _ in range(ticks):
+            # C-232：停稳后不再用历史速度前馈 —— 要测"滞后补偿"就必须模拟
+            # "仍在按住方向键跑动"（held_dir 有值），否则 settle 会把 vx 归零。
+            if vx_per_sec:
+                sess.st.held_dir = "right"
             sess._tick_jump(_t.perf_counter())
             _t.sleep(0.03)
         return sess, rc

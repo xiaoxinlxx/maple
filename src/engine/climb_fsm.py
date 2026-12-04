@@ -131,6 +131,8 @@ class ClimbSession:
         self._start_wy = None
         self._on_rope = False
         self._hold_verified = False
+        self._anchor_y_prev = None
+        self._anchor_y_since = 0.0
         self._hold_miss = 0
         self._reanchor_skip = 0
         self._reanchor_prev_err = None
@@ -606,20 +608,26 @@ class ClimbSession:
         # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
         # 连续长按在 16px 量化下必然过冲，来回震荡永远进不了 tol。
         if abs(d) <= 24.0 and getattr(self, "_narrow_walk", False):
-            now_p = now
-            if now_p >= getattr(self, "_pulse_ready_at", 0.0):
+            # C-232：**脉冲必须走完"按下 → 松键 → 停稳"闭环**。
+            # 旧实现每次都直接 `key_down` 再 `return`，`_pulse_key` 从不被清空，
+            # 松键分支（在 return 之后）永远走不到 → 连续推着角色走，把窄台推下去
+            # （`_run_c231.log` 里 #19→#11、#20→#30 反复掉层）。
+            _pk = getattr(self, "_pulse_key", None)
+            if _pk is not None:
+                if now < float(getattr(self, "_pulse_up_at", 0.0)):
+                    return                                    # 还没按满 → 等
+                self.rc.drv.key_up(_pk)
+                self._pulse_key = None
+                self._pulse_ready_at = now + 0.10             # 停稳 + 小地图刷新窗口
+                return
+            if now >= float(getattr(self, "_pulse_ready_at", 0.0)):
                 key = "right" if d > 0 else "left"
                 self._release_all()
-                self._pulse_ready_at = now_p + 0.08          # 点按 60~80ms
                 self.rc.drv.key_down(key)
                 self._pulse_key = key
-                self._pulse_up_at = now_p + (0.06 if abs(d) < 12 else 0.08)
-                self.log(f"[climb] 窄台脉冲逼近 {key} {int((self._pulse_up_at-now_p)*1000)}ms（残差 {d:+.0f}）")
-            return
-        if getattr(self, "_pulse_key", None) and now >= getattr(self, "_pulse_up_at", 0):
-            self.rc.drv.key_up(self._pulse_key)
-            self._pulse_key = None
-            self._pulse_ready_at = now + 0.08                 # 短停稳
+                self._pulse_up_at = now + (0.06 if abs(d) < 12 else 0.08)
+                self.log(f"[climb] 窄台脉冲逼近 {key} "
+                         f"{int((self._pulse_up_at-now)*1000)}ms（残差 {d:+.0f}）")
             return
         if now - self.st.t_phase > self.cfg.walk_timeout:
             self.abort("横移超时")
@@ -837,7 +845,14 @@ class ClimbSession:
         # 方向键时，0.4s 历史里的那段位移是"走过来"的，不是"正在跑"——
         # 拿它做 obs_lag 前馈会把方向算反（真机 `15→20` 残差 -5、屏幕差 -1，
         # 却被 vx≈-128px/s 前馈成 right 200ms，直接甩下台）。
+        # C-232：**只要停稳过就一律不前馈**（`_settle_done` 且没按左右键）。
+        # 原来只靠 `_settle_started_at` 计时，`_settle_done` 之后该时间戳仍停在旧值，
+        # 一旦有新的历史速度就会被算成 +100~+149px 假残差 → 200ms 跑跳甩飞。
         if (getattr(self, "st", None) is not None
+                and getattr(self.st, "held_dir", None) is None
+                and getattr(self, "_settle_done", False)):
+            vx = 0.0
+        elif (getattr(self, "st", None) is not None
                 and getattr(self.st, "held_dir", None) is None
                 and getattr(self, "_settle_started_at", 0.0) > 0.0
                 and (time.perf_counter() - float(self._settle_started_at)) >= 0.18):
@@ -1048,12 +1063,16 @@ class ClimbSession:
                         self._jump_stage = 2
                         self._up_pressed = True
                         return
-                    # 方向以视野为准；有效距离取两者较小值（防世界坐标漂移按过头）
+                    # C-232：**方向以 `_off` 的几何符号为准**（绳在台沿哪一侧是拓扑事实）。
+                    # 视野只在**同号**时参与有效距离缩放；异号说明视野抖偏/锁错列，
+                    # 忽略它的方向，否则会往台内反跳（`_run_c231.log` R12 那一串）。
                     _eff_off = abs(float(_off))
-                    if _vis0 is not None:
+                    if _vis0 is not None and (float(_vis0) * float(_off)) > 0.0:
                         _eff_off = min(_eff_off, abs(float(_vis0)))
-                    key = ("right" if float(_vis0) > 0 else "left") if _vis0 is not None \
-                        else ("right" if _off > 0 else "left")
+                    elif _vis0 is not None:
+                        self.log(f"[climb] 视野差 {float(_vis0):+.0f}px 与绳侧 {_off:+.0f}px 异号"
+                                 f" → 忽略视野方向，按几何侧起跳")
+                    key = "right" if _off > 0 else "left"
                     # C-215：**预压期（prehold）只按 ↑ 停稳，不提前按方向键** ——
                     # 旧代码在这里就 `_hold(key)`，等于在窄台上先横走 0.18s 才起跳，
                     # 人还没跳就先贴到台沿/走下台。方向键改到"按跳键那一刻"再按。
@@ -1068,7 +1087,8 @@ class ClimbSession:
                     if _aoff <= 30.0:
                         self._air_hold_sec = max(0.045, min(0.065, _aoff / 450.0))
                     elif _aoff <= 50.0:
-                        self._air_hold_sec = max(0.08, min(0.115, _aoff / 430.0))
+                        # C-232：85~115ms（R12 偏 -40px 用 45ms 太短，直接抓空）
+                        self._air_hold_sec = max(0.085, min(0.115, _aoff / 400.0))
                     else:
                         self._air_hold_sec = max(0.115, min(0.14, _aoff / 450.0))
                     self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
@@ -1579,6 +1599,32 @@ class ClimbSession:
                          f"{rise / span:.0%}）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)
                 return
+        # C-232：**冻结/停滞止损**。`world_y` 在 scrolled 视口会整段不动，旧逻辑只能
+        # 等满 24s 总超时（每段白耗 20s+）。这里用**屏幕锚点 y** 做第二判据：
+        # 锚点 y 也停住 = 人真的没在动。
+        try:
+            _ay = None if anchor is None else float(anchor[1])
+        except (TypeError, ValueError, IndexError):
+            _ay = None
+        if _ay is not None:
+            _prev_ay = getattr(self, "_anchor_y_prev", None)
+            _ay_since = float(getattr(self, "_anchor_y_since", 0.0))
+            if _prev_ay is None or abs(_ay - float(_prev_ay)) > 1.0 or _ay_since <= 0.0:
+                self._anchor_y_since = now
+                self._anchor_y_prev = _ay
+            elif now - _ay_since >= 2.5:
+                # 锚点 2.5s 没动 + world_y 3.5s 没新高 + 已上绳
+                if (el > 3.5 and rise >= 50.0
+                        and (now - self.st.last_progress) >= 3.5):
+                    _vis_chk = self._rope_above(now, anchor[0] if anchor is not None else None)
+                    if _vis_chk is False:
+                        if rise >= 120.0:
+                            self.log(f"[climb] 冻结停滞（rise={rise:.0f}px，锚点 2.5s 未动）"
+                                     f"→ 尝试 TOP_HOLD 核对是否已到顶")
+                            self._goto("TOP_HOLD", now)
+                            return
+                        self.abort(f"爬升长期停滞（rise={rise:.0f}px，锚点/world_y 双冻结）")
+                        return
         # 绳是否已从头顶消失（物理到顶）。C-201：只在**不知道绳顶世界坐标**时
         # 才用它兜底 —— 角色贴边时目标绳常在屏幕外，`_rope_above_head` 会一直
         # 返回 False，旧逻辑爬到 30px 就误判"到顶"并松手（正是"爬绳中途误判到顶"）。
