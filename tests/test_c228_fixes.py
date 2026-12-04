@@ -184,7 +184,8 @@ def group_b():
     f2, _g2 = make_fsm("JUMP_CLIMB_ROPE_UP", wx=480.0, target=500.0)
     f2._is_narrow_platform = lambda pid: True
     f2._tick_walk(time.perf_counter())
-    check("B3 窄台爬绳边仍可脉冲（安全例外）", getattr(f2, "_pulse_key", None) is not None,
+    # C-235 起：脉冲只给「跳跃边 + 窄台→窄台」，爬绳边一律不脉冲
+    check("B3 窄台爬绳边也不脉冲（C-235 收紧）", getattr(f2, "_pulse_key", None) is None,
           f"pulse_key={getattr(f2, '_pulse_key', None)}")
 
 

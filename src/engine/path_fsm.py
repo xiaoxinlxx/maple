@@ -170,6 +170,8 @@ class PathFSM:
     FAIL_PENALTY_2 = 45.0         # C-234：失败 2 次
     FAIL_PENALTY_3 = 120.0        # C-234：失败 3 次
     FAIL_PENALTY_MAX = 5000.0     # C-234：失败 ≥4 次视为拉黑
+    WALK_TOL_NARROW = 9.0         # C-235：窄台→窄台的高精度到位容差
+    WALK_TOL_WIDE = 15.0          # C-235：其它组合放宽到 1 个量化像素
     NARROW_DEPART_SETTLE = 0.18   # C-234：窄台落地后的泄速静置
     NARROW_LATERAL_SETTLE = 0.12  # C-234：窄台起跳的最短停稳
     JUMP_TAP_EDGE_SAFE_PX = 25.0  # C-234：贴边安全距（不足则禁止向外点按）
@@ -275,6 +277,10 @@ class PathFSM:
         self._last_climb_at = 0.0
         self._climb_land_fails: dict = {}
         self._settle_until = 0.0                        # C-234：窄台落地泄速窗口
+        self._walk_last_d_sign = 0                      # C-235：反转跟踪
+        self._walk_idle_dir = None                      # C-235：松键后的平滑前馈方向
+        self._walk_idle_at = 0.0
+        self._walk_reversals = 0
         self._rope_down_until = 0.0                    # C-219：下绳时长上限
         self._rope_down_key = None
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
@@ -790,6 +796,8 @@ class PathFSM:
         self._pulse_up_at = 0.0
         self._pulse_ready_at = 0.0
         self._pulse_logged = False
+        self._walk_last_d_sign = 0        # C-235：临跳点反转跟踪
+        self._walk_reversals = 0
         # C-234：**窄台/短台落地后强制泄速**。刚跳完落在 <120px 的短台上时，
         # 残余横速还在，直接连跳会带着惯性冲下台（`_run_c233.log` 连续短台横跳掉层）。
         # 这里给 180ms 全松键静置窗口，`_tick_walk` 里先等它。
@@ -1019,10 +1027,27 @@ class PathFSM:
         # 起跳点系统性偏 31~48px（#1→#5 计划 331 实际 289），就是拿滞后坐标
         # 判"到位"、人其实已经滑过起跳点造成的。
         wx_est = float(wp[0])
-        if self._walk_dir is not None:
-            sign = 1.0 if self._walk_dir == "right" else -1.0
+        # C-235：刚松键（`_walk_dir` 从按住切到 None）时，前馈不能**立刻消失** ——
+        # 否则 `wx_est` 会瞬间回退 ~14px，残差反号 → 触发一次反向补步（乒乓）。
+        # 这里用 `_walk_idle_dir` 在松键后继续沿用 0.15s 的方向前馈。
+        _ff_dir = self._walk_dir
+        if _ff_dir is None:
+            _idle_at = float(getattr(self, "_walk_idle_at", 0.0))
+            if _idle_at and (now - _idle_at) <= 0.15:
+                _ff_dir = getattr(self, "_walk_idle_dir", None)
+        if _ff_dir is not None:
+            sign = 1.0 if _ff_dir == "right" else -1.0
             wx_est += sign * self.WALK_SPEED * self.WALK_OBS_LAG
         d = self._walk_target - wx_est
+        # C-235：**临近窗口内的符号翻转计数**（>28px 的来回是正常走位，不计）
+        _sign = 0
+        if abs(d) > 1e-6:
+            _sign = 1 if d > 0 else -1
+        if abs(d) <= 28.0 and _sign != 0:
+            _prev_sign = getattr(self, "_walk_last_d_sign", 0)
+            if _prev_sign and _sign != _prev_sign:
+                self._walk_reversals = int(getattr(self, "_walk_reversals", 0)) + 1
+            self._walk_last_d_sign = _sign
         # WALK_*_DROP：走过边缘后平台必然变化，落点由 VERIFY 核对
         if walk_drop and pid is not None and int(pid) == int(getattr(edge, "to_id", -1)):
             self._release_walk_key()
@@ -1046,9 +1071,13 @@ class PathFSM:
         if _is_jump_edge and not walk_drop and not _target_narrow:
             _pulse_gate = 28.0            # 窄台→宽台：允许更早松手（落点余量大）
         # C-228：**已在 WALK_TOL 内就不脉冲**（必须在下面"到位交接"之前返回，否则死循环）
-        # C-233：**只在窄台（出发台或目标台）才脉冲**；宽台→宽台绝不碎步。
-        _narrow_ok = (self._is_narrow_platform(from_id) or bool(_target_narrow))
-        if ((abs(d) > self.WALK_TOL and abs(d) <= _pulse_gate)
+        # C-235：**严格收窄到"跳跃边 + 窄台→窄台"**（`SKILL.md` Phase 3）。
+        # 宽台→宽台、窄台→宽台、宽台→窄台 一律跳过脉冲微调 —— 真机上这三种组合
+        # 的脉冲只会在临跳点来回碎步（16px 量化下永远进不了 tol）。
+        _narrow_ok = bool(_is_jump_edge and self._is_narrow_platform(from_id)
+                          and _target_narrow)
+        _tol_p = self._walk_tol_now(from_id, _target_narrow)
+        if ((abs(d) > _tol_p and abs(d) <= _pulse_gate)
                 and _narrow_ok) and not walk_drop:
             # C-233：脉冲前先推进"超时 / 停滞脱困"，否则这里会无条件 return
             # 绕过 WALK_TIMEOUT 与脱困逻辑，把整条边拖到 12 分钟卡死
@@ -1070,8 +1099,12 @@ class PathFSM:
                     self.log(f"[pathfsm] 窄台脉冲逼近（残差 {d:+.0f}，点按 {int(hold*1000)}ms + 停稳 80ms）")
             return
 
+        # C-235：临跳点已过冲反转 → 直接提交（不再来回修正）
+        if self._walk_reversal_commit(now, d, wp, pid, from_id, walk_drop):
+            return
         # 到位 → 交给下一阶段
-        if abs(d) <= self.WALK_TOL:
+        _tol_now = self._walk_tol_now(from_id, _target_narrow)
+        if abs(d) <= _tol_now:
             if walk_drop:
                 # C-221：`d` 用的是**带 obs_lag 前馈**的估计位置，提前量在 16px 量化下
                 # 会让"还没走出边沿"看起来已经过了，于是提前松键停在原平台/中间层
@@ -1238,6 +1271,77 @@ class PathFSM:
         self._walk_dir = key
         self._last_walk_dir = key
         self._hold_until = now + hold
+
+    def _walk_tol_now(self, from_id=None, target_narrow=None) -> float:
+        """C-235：**按平台宽度分级**的到位容差（`SKILL.md` Phase 3）。
+
+        只有「窄台→窄台」需要高精度（16px 量化下 8~10px 已接近极限）；
+        其它组合把容差放宽到 14~16px（覆盖 1 个量化像素），避免在临跳点被卡死。
+        """
+        try:
+            _narrow_ok = bool(self._is_narrow_platform(from_id) and target_narrow)
+        except Exception:
+            _narrow_ok = False
+        if _narrow_ok:
+            return float(self.WALK_TOL_NARROW)
+        return float(self.WALK_TOL_WIDE)
+
+    def _walk_reversal_commit(self, now: float, d: float, wp, pid,
+                              from_id, walk_drop: bool) -> bool:
+        """C-235：**临跳点过冲反转阻尼**。
+
+        在临近窗口内 `d` 的符号反复翻转 = 已在目标附近来回抖（16px 量化必然如此）。
+        只要此刻处于安全起跳区间（没掉层、距崖沿 ≥10px），就**直接提交下一步动作**，
+        不再来回反向修正。返回 True 表示本 tick 已提交。
+        """
+        if walk_drop or wp is None or from_id is None:
+            return False
+        if not self._is_jump_edge_action():
+            return False
+        # 安全起跳区间：距出发台沿 ≥10px
+        _node = (getattr(self.graph, "nodes", None) or {}).get(int(from_id))
+        if _node is None:
+            return False
+        try:
+            _wx = float(wp[0])
+            _room = min(_wx - float(_node.x_min), float(_node.x_max) - _wx)
+        except (TypeError, ValueError):
+            return False
+        if _room < 10.0:
+            return False
+        _rev = int(getattr(self, "_walk_reversals", 0))
+        _target_narrow = self._is_narrow_platform(getattr(self.edge, "to_id", None))
+        _both_narrow = self._is_narrow_platform(from_id) and _target_narrow
+        _need = 2 if _both_narrow else 1
+        if _rev < _need:
+            return False
+        if _both_narrow and abs(d) > 18.0:
+            return False
+        if abs(d) > 28.0:
+            return False
+        self._release_walk_key()
+        self._walk_mode = "drive"
+        self.log(f"[pathfsm] 临跳点过冲反转 {_rev} 次（残差 {d:+.0f}px，台沿余量 {_room:.0f}px）"
+                 f"→ 停止修正，直接提交下一步动作")
+        self._commit_next_action(now)
+        return True
+
+    def _is_jump_edge_action(self) -> bool:
+        act = str(getattr(getattr(self, "edge", None), "action", "") or "")
+        return act.startswith(("JUMP_UP", "JUMP_LEFT", "JUMP_RIGHT")) and not act.startswith("JUMP_CLIMB")
+
+    def _commit_next_action(self, now: float) -> None:
+        """C-235：走位结束 → 按边类型切入下一相位（与"到位"分支同一套分派）。"""
+        act = str(getattr(self.edge, "action", "") or "")
+        if act.startswith("JUMP_CLIMB") or act in ("CLIMB_ROPE_UP", "CLIMB_ROPE"):
+            self._start_climb(now)
+        elif act == "CLIMB_ROPE_DOWN":
+            self._start_rope_down(now)
+        else:
+            self._dj_stage = 0
+            self._dj_retry = 0
+            self._goto("JUMP", now)
+            self._jump_stage = 0
 
     def _walk_deadlock_guard(self, now: float, wp, d: float) -> bool:
         """C-233：走位"卡死守卫"。脉冲分支里也必须能推进停滞/超时。
@@ -1454,6 +1558,10 @@ class PathFSM:
     def _release_walk_key(self):
         if self._walk_dir is not None:
             self.rc.drv.key_up(self._walk_dir)
+            # C-235：记下"刚松键的方向与时刻"，让 `wx_est` 的前馈平滑衰减
+            # （否则残差瞬间反号 → 反向补步 → 乒乓）
+            self._walk_idle_dir = self._walk_dir
+            self._walk_idle_at = time.perf_counter()
             self._walk_dir = None
 
     # ---------------- CLIMB ----------------

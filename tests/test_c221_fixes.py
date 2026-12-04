@@ -235,6 +235,8 @@ def _drive_walk_drop(wx_true, walk_dir="left", tol=20.0):
             self._walk_best_d = None
             self.stats = type("S", (), {"walk_deviations": 0, "stall_recoveries": 0})()
             self.WALK_TOL = tol
+            self.WALK_TOL_WIDE = tol      # C-235：分级容差 → 覆盖宽档
+            self.WALK_TOL_NARROW = tol
             self._world = lambda: (wx_true, 100.0)
             self._pid = lambda w=None, prefer_pid=None: 1
             self._is_narrow_platform = lambda pid: False
