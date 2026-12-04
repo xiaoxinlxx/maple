@@ -330,6 +330,38 @@ def group_g():
           f"wx={loc2.world_x}")
 
 
+
+
+# ---------------------------------------------------------------- H. 世界/视野一致性
+def group_h():
+    print("\n--- H. 世界残差与视野矛盾时不限 80ms（C-212）---")
+
+    def run_case(world_resid, visual_dx):
+        sess, rc = make_session()
+        sess.start(-316.0, gap_px=200.0)
+        sess._settle_done = False
+        sess.st.t_phase = time.perf_counter() - 1.0
+        sess._jump_screen_diff = 40.0          # ALIGN 未对准 → 允许修正
+        sess._visual_dx = lambda *a, **k: visual_dx
+        sess._pre_adj_dir_ok = lambda *a, **k: True
+        sess._pre_adj_room = lambda *a, **k: 300.0
+        sess._jump_world_resid = world_resid
+        sess._tick_jump(time.perf_counter())
+        hold = None
+        if getattr(sess, "_micro_key", None):
+            hold = sess._micro_until - time.perf_counter()
+        return bool(rc.drv.lateral()), hold
+
+    pushed, hold = run_case(-11.0, 23.0)       # 真机同款：世界说对齐、视野说偏 34px
+    check("H1 世界/视野矛盾 → 仍做修正", pushed is True, f"pushed={pushed}")
+    check("H2 矛盾时不被限到 80ms", hold is not None and hold > 0.085,
+          f"hold={None if hold is None else round(hold*1000)}ms")
+
+    pushed2, hold2 = run_case(-5.0, 4.0)       # 真对齐（差 9px）
+    check("H3 世界与视野一致且已对齐 → 限 ≤80ms", 
+          (not pushed2) or (hold2 is not None and hold2 <= 0.085),
+          f"pushed={pushed2} hold={None if hold2 is None else round(hold2*1000)}ms")
+
 if __name__ == "__main__":
     group_a()
     group_b()
@@ -338,6 +370,7 @@ if __name__ == "__main__":
     group_e()
     group_f()
     group_g()
+    group_h()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))

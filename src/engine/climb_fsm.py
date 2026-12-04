@@ -222,7 +222,7 @@ class ClimbSession:
     # 偏差在窗口内 → 用视野绳引导横移，同时把世界坐标反向锚定回来。
     HOLD_NOWORLD_GRACE = 1.5      # 丢帧多久开始用视觉证据判断（并打一行日志）
     HOLD_NOWORLD_MAX = 6.0        # 有视觉证据时最多容忍这么久
-    VIS_TRUST_PX = 80.0           # ≤ 此值：视觉与世界互相印证
+    VIS_TRUST_PX = 45.0           # ≤ 此值：视觉与世界互相印证（C-209/212：80 太松，树干易误锁）
     VIS_REANCHOR_PX = 240.0       # ≤ 此值（或世界坐标疑似冻结）：以视野绳为准并重锚
     VIS_NEAR_PX = 140.0           # C-208：绳离角色屏幕差 ≤ 此值 → 必是目标绳，无条件可信
     REANCHOR_STEP_MAX = 60.0      # C-211：单次反锚定上限
@@ -647,8 +647,34 @@ class ClimbSession:
                 # C-209 护栏：世界残差已经对齐（|resid| ≤ walk_tol）时，禁止长按大修正——
                 # 魔法森林窄台上 180ms 的修正会把角色推下台（#19 绳 x=224 掉回 #11）。
                 _wresid = getattr(self, "_jump_world_resid", None)
-                _aligned = (_wresid is not None
-                            and abs(float(_wresid)) <= max(8.0, float(self.cfg.walk_tol)))
+                _wtol = max(8.0, float(self.cfg.walk_tol))
+                # C-212：**"世界已对齐"必须同时满足"世界与视野不矛盾"**。
+                # 101000000 真机（`logs/grind_20261204_103702.log` 10:37:12）：
+                # 世界残差 -11（看起来对齐），视野屏幕差却是 +23，起跳后 Δx 摆到 -38~-52，
+                # 人根本没在绳上 → 抓空。此处若只信世界坐标，就会把修正限到 80ms，
+                # 40px 的偏差永远补不回来。判定改为：
+                #   世界残差 ≤ walk_tol  **且**  |视野-世界| ≤ VIS_TRUST_PX 才算真对齐。
+                try:
+                    _wv_gap = None if _wresid is None else abs(float(dxs) - float(_wresid))
+                except (TypeError, ValueError):
+                    _wv_gap = None
+                _world_ok = (_wresid is not None and abs(float(_wresid)) <= _wtol)
+                # 符号也要一致：世界说"绳在左 -11"、视野说"绳在右 +23" 是**互相矛盾**，
+                # 不能因为 |差值| 34 < 45 就当成一致（真机就是这么抓空的）。
+                _sign_ok = True
+                if (_wresid is not None and abs(float(_wresid)) > 6.0
+                        and abs(float(dxs)) > 6.0):
+                    _sign_ok = (float(_wresid) * float(dxs)) > 0
+                _agree = bool((_wv_gap is None or _wv_gap <= float(self.VIS_TRUST_PX))
+                              and _sign_ok)
+                _aligned = bool(_world_ok and _agree)
+                if (not _aligned and _wv_gap is not None
+                        and _wv_gap > float(self.VIS_TRUST_PX)
+                        and not getattr(self, "_wv_gap_logged", False)):
+                    self._wv_gap_logged = True
+                    self.log(f"[climb] 世界与视野不一致（world={float(_wresid):+.0f} "
+                             f"视野={float(dxs):+.0f}，差 {_wv_gap:.0f}px > "
+                             f"{self.VIS_TRUST_PX:.0f}）→ 以视野为准，允许完整修正")
                 _hold_cap = 0.08 if _aligned else 0.18
                 # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
                 _safe = self._pre_adj_dir_ok(dxs, _w)

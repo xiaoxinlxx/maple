@@ -1,0 +1,423 @@
+[2026-12-04 10:45:15] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --no-yolo --map 101000000 --home-pid 19 --seconds 180 --input-driver interception --grind-mode map --preview =====
+[10:45:15] [预览] 实时双窗预览=开（来源：CLI --preview）
+[10:45:15] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[10:45:15] [按键] 攻击=w 跳跃=alt
+[10:45:15] [窗口] hwnd=11666988 客户区=1366x768
+[10:45:15] [地图] 101000000
+[10:45:16] [地图数据] 来源=WZ img 101000000.img
+[10:45:16] [拓扑] 平台=87 梯绳=37
+[10:45:16] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[10:45:16] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[10:45:16] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[10:45:16] [输入] driver=interception mode=interception dry_run=False
+[10:45:16] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[10:45:16] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[10:45:16] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[10:45:16] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[10:45:16] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[10:45:16] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[10:45:16] [巡逻] 平台固定为 #19（y=-690 x=[235,364] len=129）；走不到就先 PathFSM 过去
+[10:45:16] [debug] 可视化线程启动 preview=True video=None
+[10:45:16] [state] WAIT 快照过期 249984.45s(>0.75)
+[10:45:16] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[10:45:16] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，14.9ms）
+[10:45:16] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[10:45:16] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[10:45:16] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[10:45:16] [bounds] 当帧无边界 → 用 #11 地图边界投影 [-94,1405]（world_x=265 anchor_x=655）
+[10:45:16] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[10:45:16] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[10:45:16] [state] POSITION 走向 681（当前 655）
+[10:45:16] [recover] 平台 #11 ≠ #19 → PathFSM 回位（第 1 次） cur_pid=11 home_pid=19 world=(265,-379) path=True cands=[#11(y=-305,r=36) #9(y=-39,r=302) #19(y=-692,r=351) #5(y=220,r=561)]
+[10:45:16] [state] RECOVER PathFSM 回 #19
+[10:45:16] [pathfsm] 启动 → 目标平台 #19
+[10:45:16] [pathfsm] 规划 #11→#19：1 步 JUMP_CLIMB_ROPE_UP
+[10:45:17] [climb] 开始 → 目标绳 world x=322 绳顶 y=-692
+[10:45:17] [climb] WALK t=0s 残差=+12 wx=303 目标=316
+[10:45:17] [climb] 横移到位 残差=-11 → ALIGN
+[10:45:17] [climb] 精对齐完成 世界残差=-5 屏幕差=-36 → JUMP
+[10:45:17] [climb] 世界与视野不一致（world=-5 视野=-53，差 48px > 45）→ 以视野为准，允许完整修正
+[10:45:17] [climb] 起跳前修正 #1 left 180ms（Δ=-53px > 6）
+[10:45:17] [climb] 起跳完成（y0_world=-378.98447204968943）→ HOLD
+[10:45:18] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(713,426) rope_above=False Δx=41.6 wy=-379.0
+[10:45:19] [climb] HOLD t=1s rise=128px（瞬时 +128） anchor=(679,345) rope_above=True Δx=-2.9 wy=-506.8
+[10:45:19] [climb] HOLD t=2s rise=240px（瞬时 +240） anchor=(679,338) rope_above=False Δx=-12.8 wy=-618.7
+[10:45:20] [climb] 到顶（爬升 304px ≥ 绳长 341×0.85）→ TOP_HOLD
+[10:45:20] [climb] TOP_HOLD 首段 0.85s（保持按住 ↑）
+[10:45:21] [climb] 还没站上平台（平台 #19, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.15s）
+[10:45:21] [vision] 均值/P95 capture=3.5/4.7ms  tracker=4.5/4.3ms  bars=0.3/0.6ms  anchor=6.4/17.7ms  loop=7.5/19.0ms  platform=6.6/9.2ms  probe=6.6/9.1ms  fast=25 slow=1 慢路径占比=4%  锚点源=nametag_fast:58,hat:11,nametag:6 小地图=scrolled
+[10:45:21] [climb] TOP_HOLD 1.17s 到位（平台 #19，y 稳定）→ VERIFY
+[10:45:21] [climb] 到平台后踏出：按住 right 0.22s
+[10:45:22] [climb] 静置检查：平台 11→19 ok=True
+[10:45:22] [climb] 结束 ok=True
+[10:45:22] [pathfsm] 边完成 11→19 (JUMP_CLIMB_ROPE_UP)
+[10:45:22] [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.64ms
+[10:45:22] [pathfsm] 结束 ok=True
+[10:45:22] [platform] pid 11→19 held=N world=(313,-763) resid=30 cands=[#19(y=-694,r=30) #25(y=-974,r=249) #35(y=-1075,r=351) #11(y=-307,r=417)]
+[10:45:22] [recover] 已回到原平台 #19，恢复巡逻
+[10:45:22] [state] DWELL 到达 x=679，停留 6.1s
+[10:45:22] [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(99.5, 52.5, 24)] 当前点=(99.5,52.5) scene_diff=13.2）
+[10:45:23] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=31px(纵向) 画面滚动帧=7 冻结=1.5s y固=1，第 1 次）
+[10:45:23] [locate] 滚动匹配试探 matched=1 score=0.69 margin=0.69 hint=0 wx=321 Δ=8px
+[10:45:23] [locate] 小地图纵向可滚动（canvas 322px × 1.00 > 视口 112px）→ 接管时采用匹配出来的 world_y
+[10:45:23] [locate] 快/慢路径连续 3 次一致（Δ=0px≤20）→ 提前退出滚动匹配窗口（第 1 次）
+[10:45:24] [control] tick 均值=2.37ms P95=3.89ms 最大=418.39ms >30ms=1/300  sensor=25.7ms/77次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=418ms[无可分段]
+[10:45:26] [human] 停留中转身观望（left）
+[10:45:27] [vision] 均值/P95 bars=0.4/0.7ms  probe=9.2/13.2ms  platform=9.3/14.6ms  loop=11.5/25.4ms  capture=3.7/6.1ms  anchor=17.4/21.1ms  tracker=7.3/23.4ms  fast=51 slow=3 慢路径占比=6% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[10:45:28] [state] POSITION 走向 625（当前 677）
+[10:45:28] [state] IDLE 反应延迟 0.06s
+[10:45:28] [state] POSITION 走向 625（当前 676）
+[10:45:29] [state] DWELL 到达 x=623，停留 6.7s
+[10:45:29] [wfence] world x=250 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:29] [state] FENCE 世界围栏 #19 250→300
+[10:45:30] [state] DWELL 停留至 5.6s
+[10:45:31] [wfence] world x=327 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:31] [state] FENCE 世界围栏 #19 327→300
+[10:45:31] [state] DWELL 停留至 4.6s
+[10:45:31] [control] tick 均值=3.03ms P95=4.41ms 最大=5.69ms >30ms=0/300  sensor=7.6ms/152次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:32] [wfence] world x=272 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:32] [state] FENCE 世界围栏 #19 272→300
+[10:45:32] [state] DWELL 停留至 3.5s
+[10:45:32] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.7/12.3ms  platform=8.6/15.1ms  loop=10.2/25.4ms  capture=3.9/6.8ms  anchor=13.2/21.4ms  tracker=4.0/5.1ms  fast=78 slow=3 慢路径占比=4% 提前退窗=1  锚点源=nametag:50,nametag_fast:24,hat:1 小地图=scrolled
+[10:45:32] [human] 停留中转身观望（left）
+[10:45:34] [human] 停留中转身观望（left）
+[10:45:36] [state] IDLE 反应延迟 0.04s
+[10:45:36] [state] DWELL 停留至 4.4s
+[10:45:37] [human] 停留中转身观望（left）
+[10:45:38] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.7/12.7ms  platform=9.9/15.7ms  loop=11.6/26.5ms  capture=3.9/6.9ms  anchor=17.9/22.1ms  tracker=4.0/6.0ms  fast=105 slow=3 慢路径占比=3% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[10:45:38] [human] 停留中转身观望（left）
+[10:45:39] [control] tick 均值=3.20ms P95=4.37ms 最大=5.17ms >30ms=0/300  sensor=20.9ms/227次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:40] [state] IDLE 反应延迟 0.09s
+[10:45:40] [state] DWELL 停留至 5.1s
+[10:45:42] [human] 停留中转身观望（left）
+[10:45:44] [vision] 均值/P95 bars=0.4/0.6ms  probe=8.7/12.5ms  platform=9.3/16.5ms  loop=11.3/25.4ms  capture=3.8/6.8ms  anchor=17.2/21.6ms  tracker=4.0/6.4ms  fast=133 slow=3 慢路径占比=2% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[10:45:44] [human] 停留中转身观望（left）
+[10:45:45] [state] POSITION 走向 720（当前 680）
+[10:45:45] [state] IDLE 反应延迟 0.04s
+[10:45:45] [state] POSITION 走向 720（当前 680）
+[10:45:46] [state] DWELL 到达 x=730，停留 6.3s
+[10:45:46] [wfence] world x=341 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:46] [state] FENCE 世界围栏 #19 341→300
+[10:45:46] [bounds] 当帧无有效平台边界 → 回退缓存 [-89,1409]（0.03s 前）
+[10:45:46] [path] 世界坐标不可用 → 平台回退视觉值 #11
+[10:45:46] [state] DWELL 停留至 5.6s
+[10:45:46] [control] tick 均值=3.16ms P95=4.43ms 最大=7.78ms >30ms=0/300  sensor=17.6ms/301次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:47] [platform] pid 19→11 held=N world=(404,-384) resid=23 cands=[#11(y=-323,r=23) #7(y=-45,r=301) #4(y=185,r=532) #25(y=-974,r=628)]
+[10:45:47] [recover] 平台 #11 ≠ #19 → PathFSM 回位（第 1 次） cur_pid=11 home_pid=19 world=(404,-384) path=True cands=[#11(y=-323,r=23) #7(y=-45,r=301) #4(y=185,r=532) #25(y=-974,r=628)]
+[10:45:47] [state] RECOVER PathFSM 回 #19
+[10:45:47] [pathfsm] 启动 → 目标平台 #19
+[10:45:47] [pathfsm] 规划 #11→#19：1 步 JUMP_CLIMB_ROPE_UP
+[10:45:48] [climb] 开始 → 目标绳 world x=322 绳顶 y=-692
+[10:45:48] [climb] WALK t=0s 残差=-27 wx=342 目标=316
+[10:45:48] [climb] 横移到位 残差=1 → ALIGN
+[10:45:48] [climb] 精对齐完成 世界残差=+8 屏幕差=22 → JUMP
+[10:45:48] [climb] 起跳前修正 #1 right 80ms（Δ=40px > 6，世界已对齐→限 80ms）
+[10:45:48] [climb] 起跳完成（y0_world=-368.44949167207506）→ HOLD
+[10:45:48] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(645,453) rope_above=True Δx=-54.8 wy=-368.4
+[10:45:49] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.1/12.7ms  platform=8.3/13.3ms  loop=9.2/24.4ms  capture=3.7/5.9ms  anchor=10.4/20.5ms  tracker=3.8/4.9ms  fast=159 slow=3 慢路径占比=2% 提前退窗=1  锚点源=nametag_fast:44,nametag:29,hat:1,none:1 小地图=scrolled
+[10:45:49] [climb] HOLD t=1s rise=80px（瞬时 +80） anchor=(669,391) rope_above=True Δx=-29.7 wy=-448.0
+[10:45:50] [climb] HOLD t=2s rise=191px（瞬时 +191） anchor=(669,345) rope_above=False Δx=-14.2 wy=-559.3
+[10:45:51] [climb] HOLD t=3s rise=286px（瞬时 +286） anchor=(669,338) rope_above=False Δx=-15.8 wy=-654.7
+[10:45:52] [climb] 到顶（爬升 318px ≥ 绳长 341×0.85）→ TOP_HOLD
+[10:45:52] [climb] TOP_HOLD 首段 0.70s（保持按住 ↑）
+[10:45:52] [climb] TOP_HOLD 0.71s 到位（平台 #19，y 稳定）→ VERIFY
+[10:45:52] [climb] 到平台后踏出：按住 right 0.22s
+[10:45:53] [climb] 静置检查：平台 11→19 ok=True
+[10:45:53] [climb] 结束 ok=True
+[10:45:53] [pathfsm] 边完成 11→19 (JUMP_CLIMB_ROPE_UP)
+[10:45:53] [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=3.28ms
+[10:45:53] [pathfsm] 结束 ok=True
+[10:45:53] [platform] pid 11→19 held=N world=(305,-750) resid=18 cands=[#19(y=-694,r=18) #25(y=-974,r=262) #35(y=-1075,r=363) #11(y=-307,r=405)]
+[10:45:53] [recover] 已回到原平台 #19，恢复巡逻
+[10:45:53] [state] POSITION 走向 633（当前 669）
+[10:45:53] [state] IDLE 反应延迟 0.05s
+[10:45:53] [state] POSITION 走向 633（当前 669）
+[10:45:54] [state] DWELL 到达 x=637，停留 4.6s
+[10:45:54] [wfence] world x=267 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:54] [state] FENCE 世界围栏 #19 267→300
+[10:45:54] [control] tick 均值=1.01ms P95=3.81ms 最大=11.18ms >30ms=0/300  sensor=9.8ms/375次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:45:55] [state] DWELL 停留至 3.6s
+[10:45:55] [vision] 均值/P95 bars=0.3/0.6ms  probe=7.1/8.8ms  platform=8.3/14.9ms  loop=8.0/22.4ms  capture=3.6/5.2ms  anchor=6.7/17.8ms  tracker=3.6/4.8ms  fast=185 slow=3 慢路径占比=2% 提前退窗=1  锚点源=nametag_fast:51,nametag:23,hat:1 小地图=scrolled
+[10:45:55] [wfence] world x=333 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:55] [state] FENCE 世界围栏 #19 333→300
+[10:45:56] [state] DWELL 停留至 2.6s
+[10:45:56] [human] 停留中转身观望（left）
+[10:45:56] [wfence] world x=264 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:56] [state] FENCE 世界围栏 #19 264→300
+[10:45:57] [state] DWELL 停留至 1.4s
+[10:45:57] [human] 停留中转身观望（left）
+[10:45:57] [wfence] world x=342 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:57] [state] FENCE 世界围栏 #19 342→300
+[10:45:58] [state] DWELL 停留至 0.1s
+[10:45:58] [state] IDLE 反应延迟 0.09s
+[10:45:58] [state] DWELL 停留至 6.4s
+[10:45:59] [wfence] world x=261 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:45:59] [state] FENCE 世界围栏 #19 261→300
+[10:45:59] [state] DWELL 停留至 5.4s
+[10:46:00] [wfence] world x=340 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:00] [state] FENCE 世界围栏 #19 340→300
+[10:46:00] [vision] 均值/P95 bars=0.3/0.6ms  probe=9.1/13.0ms  platform=8.9/13.2ms  loop=8.9/23.9ms  capture=3.8/5.9ms  anchor=8.2/19.8ms  tracker=3.8/5.3ms  fast=211 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:47,nametag:25,hat:3 小地图=scrolled
+[10:46:01] [state] DWELL 停留至 4.2s
+[10:46:01] [wfence] world x=262 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:01] [state] FENCE 世界围栏 #19 262→300
+[10:46:02] [state] DWELL 停留至 3.1s
+[10:46:02] [human] 停留中转身观望（left）
+[10:46:02] [control] tick 均值=2.60ms P95=4.08ms 最大=4.95ms >30ms=0/300  sensor=23.8ms/450次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:04] [human] 停留中转身观望（left）
+[10:46:05] [state] POSITION 走向 656（当前 709）
+[10:46:05] [state] IDLE 反应延迟 0.08s
+[10:46:05] [state] POSITION 走向 656（当前 709）
+[10:46:05] [state] DWELL 到达 x=646，停留 5.0s
+[10:46:06] [wfence] world x=262 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:06] [state] FENCE 世界围栏 #19 262→300
+[10:46:06] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.7/13.9ms  platform=9.3/13.9ms  loop=11.0/27.8ms  capture=4.0/6.9ms  anchor=15.5/25.2ms  tracker=4.3/7.3ms  fast=238 slow=3 慢路径占比=1% 提前退窗=1  锚点源=hat:40,nametag_fast:19,nametag:16 小地图=scrolled
+[10:46:06] [state] DWELL 停留至 4.1s
+[10:46:07] [wfence] world x=333 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:07] [state] FENCE 世界围栏 #19 333→300
+[10:46:07] [state] DWELL 停留至 3.1s
+[10:46:07] [human] 停留中转身观望（left）
+[10:46:08] [wfence] world x=268 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:08] [state] FENCE 世界围栏 #19 268→300
+[10:46:09] [state] DWELL 停留至 1.6s
+[10:46:09] [human] 停留中转身观望（left）
+[10:46:09] [control] tick 均值=3.11ms P95=4.45ms 最大=5.90ms >30ms=0/300  sensor=25.1ms/525次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:10] [wfence] world x=327 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:10] [state] FENCE 世界围栏 #19 327→300
+[10:46:11] [state] DWELL 停留至 5.7s
+[10:46:11] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.4/12.8ms  platform=9.1/14.1ms  loop=9.8/24.2ms  capture=4.0/7.0ms  anchor=11.2/21.1ms  tracker=4.0/4.7ms  fast=264 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:44,nametag_fast:31 小地图=scrolled
+[10:46:13] [human] 停留中转身观望（left）
+[10:46:16] [human] 停留中转身观望（left）
+[10:46:16] [state] POSITION 走向 655（当前 675）
+[10:46:16] [state] IDLE 反应延迟 0.08s
+[10:46:16] [vision] 均值/P95 bars=0.4/0.6ms  probe=7.7/12.0ms  platform=8.0/14.1ms  loop=7.4/18.3ms  capture=3.9/6.5ms  anchor=2.7/5.7ms  tracker=3.8/5.5ms  fast=289 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:75 小地图=scrolled
+[10:46:16] [state] POSITION 走向 655（当前 674）
+[10:46:17] [state] DWELL 到达 x=664，停留 6.8s
+[10:46:17] [control] tick 均值=3.28ms P95=4.35ms 最大=8.16ms >30ms=0/300  sensor=7.5ms/600次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:17] [wfence] world x=276 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:17] [state] FENCE 世界围栏 #19 276→300
+[10:46:17] [state] DWELL 停留至 6.1s
+[10:46:19] [human] 停留中转身观望（left）
+[10:46:21] [human] 停留中转身观望（left）
+[10:46:22] [vision] 均值/P95 bars=0.4/0.5ms  probe=8.6/13.2ms  platform=9.6/16.4ms  loop=10.9/26.1ms  capture=3.8/6.6ms  tracker=4.7/6.6ms  anchor=15.3/22.1ms  fast=316 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:64,nametag_fast:11 小地图=scrolled
+[10:46:23] [state] POSITION 走向 729（当前 705）
+[10:46:23] [state] IDLE 反应延迟 0.11s
+[10:46:24] [state] POSITION 走向 724（当前 707）
+[10:46:24] [state] DWELL 到达 x=712，停留 4.9s
+[10:46:24] [wfence] world x=327 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:24] [state] FENCE 世界围栏 #19 327→300
+[10:46:24] [control] tick 均值=3.21ms P95=4.53ms 最大=5.77ms >30ms=0/300  sensor=23.5ms/675次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:25] [state] DWELL 停留至 4.1s
+[10:46:25] [wfence] world x=270 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:25] [state] FENCE 世界围栏 #19 270→300
+[10:46:25] [state] DWELL 停留至 3.3s
+[10:46:26] [human] 停留中转身观望（left）
+[10:46:27] [wfence] world x=324 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:27] [state] FENCE 世界围栏 #19 324→300
+[10:46:27] [state] DWELL 停留至 2.0s
+[10:46:28] [vision] 均值/P95 bars=0.4/0.7ms  probe=9.4/14.1ms  platform=9.3/14.0ms  loop=11.0/26.3ms  capture=3.9/6.6ms  tracker=3.8/5.6ms  anchor=15.8/22.4ms  fast=344 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:61,nametag_fast:12,hat:2 小地图=scrolled
+[10:46:29] [state] POSITION 走向 663（当前 681）
+[10:46:29] [state] IDLE 反应延迟 0.08s
+[10:46:29] [state] POSITION 走向 663（当前 681）
+[10:46:29] [state] DWELL 到达 x=668，停留 6.2s
+[10:46:29] [wfence] world x=274 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:29] [state] FENCE 世界围栏 #19 274→300
+[10:46:30] [state] DWELL 停留至 5.3s
+[10:46:31] [wfence] world x=325 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:31] [state] FENCE 世界围栏 #19 325→300
+[10:46:31] [state] DWELL 停留至 4.3s
+[10:46:32] [human] 停留中转身观望（left）
+[10:46:32] [control] tick 均值=3.06ms P95=4.48ms 最大=5.53ms >30ms=0/300  sensor=9.3ms/750次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:33] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.5/13.7ms  platform=8.9/16.9ms  loop=9.3/24.8ms  capture=3.9/6.5ms  anchor=8.9/19.7ms  tracker=4.5/7.3ms  fast=370 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:42,nametag:33 小地图=scrolled
+[10:46:35] [human] 停留中转身观望（left）
+[10:46:35] [state] POSITION 走向 701（当前 675）
+[10:46:35] [state] IDLE 反应延迟 0.04s
+[10:46:35] [state] POSITION 走向 701（当前 675）
+[10:46:36] [state] DWELL 到达 x=716，停留 5.5s
+[10:46:38] [wfence] world x=334 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:38] [state] FENCE 世界围栏 #19 334→300
+[10:46:38] [state] DWELL 停留至 3.2s
+[10:46:39] [vision] 均值/P95 bars=0.5/0.9ms  probe=7.6/9.7ms  platform=9.7/16.1ms  loop=10.1/25.7ms  capture=3.9/6.5ms  anchor=11.6/22.0ms  tracker=4.4/6.9ms  fast=396 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:44,nametag_fast:30,hat:1 小地图=scrolled
+[10:46:39] [wfence] world x=265 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:39] [state] FENCE 世界围栏 #19 265→300
+[10:46:39] [state] DWELL 停留至 1.9s
+[10:46:39] [human] 停留中转身观望（left）
+[10:46:40] [control] tick 均值=3.25ms P95=4.62ms 最大=5.64ms >30ms=0/300  sensor=24.2ms/824次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:41] [state] IDLE 反应延迟 0.08s
+[10:46:41] [state] DWELL 停留至 6.0s
+[10:46:44] [human] 停留中转身观望（left）
+[10:46:45] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.1/12.3ms  platform=9.7/16.0ms  loop=11.7/25.5ms  capture=3.8/6.9ms  anchor=18.1/21.8ms  tracker=4.8/7.6ms  fast=424 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[10:46:47] [control] tick 均值=3.39ms P95=4.67ms 最大=8.28ms >30ms=0/300  sensor=26.3ms/899次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:47] [state] POSITION 走向 637（当前 690）
+[10:46:47] [state] IDLE 反应延迟 0.13s
+[10:46:48] [state] POSITION 走向 638（当前 688）
+[10:46:48] [state] DWELL 到达 x=639，停留 5.7s
+[10:46:48] [wfence] world x=269 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:48] [state] FENCE 世界围栏 #19 269→300
+[10:46:49] [state] DWELL 停留至 4.7s
+[10:46:49] [wfence] world x=324 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:49] [state] FENCE 世界围栏 #19 324→300
+[10:46:50] [state] DWELL 停留至 3.9s
+[10:46:50] [vision] 均值/P95 bars=0.3/0.6ms  probe=10.0/14.9ms  platform=9.2/16.2ms  loop=10.8/26.2ms  capture=3.9/6.4ms  anchor=14.8/21.4ms  tracker=3.8/5.6ms  fast=451 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:59,nametag_fast:15,hat:1 小地图=scrolled
+[10:46:50] [human] 停留中转身观望（left）
+[10:46:51] [wfence] world x=273 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:51] [state] FENCE 世界围栏 #19 273→300
+[10:46:51] [state] DWELL 停留至 2.7s
+[10:46:51] [wfence] world x=329 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:51] [state] FENCE 世界围栏 #19 329→300
+[10:46:52] [state] DWELL 停留至 1.4s
+[10:46:52] [human] 停留中转身观望（left）
+[10:46:52] [wfence] world x=270 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:52] [state] FENCE 世界围栏 #19 270→300
+[10:46:53] [state] DWELL 停留至 0.4s
+[10:46:54] [human] 停留中转身观望（left）
+[10:46:54] [state] POSITION 走向 679（当前 723）
+[10:46:54] [wfence] world x=327 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:54] [state] FENCE 世界围栏 #19 327→300
+[10:46:54] [state] POSITION 走向 603（当前 654）
+[10:46:55] [wfence] world x=275 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:55] [state] FENCE 世界围栏 #19 275→300
+[10:46:55] [control] tick 均值=2.63ms P95=4.37ms 最大=5.50ms >30ms=0/300  sensor=8.1ms/974次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:46:56] [human] 换向 left（间隙 42ms）
+[10:46:56] [state] POSITION 走向 691（当前 722）
+[10:46:56] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.1/11.4ms  platform=8.8/15.0ms  loop=9.8/24.4ms  capture=3.8/6.1ms  anchor=12.0/22.4ms  tracker=4.0/5.6ms  fast=477 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:43,nametag_fast:27,hat:5 小地图=scrolled
+[10:46:56] [wfence] world x=326 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:56] [state] FENCE 世界围栏 #19 326→300
+[10:46:56] [state] POSITION 走向 606（当前 658）
+[10:46:57] [state] DWELL 到达 x=621，停留 6.7s
+[10:46:57] [wfence] world x=258 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:46:57] [state] FENCE 世界围栏 #19 258→300
+[10:46:57] [platform] pid 19→18 held=N world=(217,-671) resid=36 cands=[#18(y=-597,r=36) #25(y=-973,r=340) #11(y=-262,r=371) #41(y=-1196,r=564)]
+[10:46:57] [wfence] world x=217 越过平台 #18 硬边界 [-81,251] → 朝中心 85 走
+[10:46:57] [state] DWELL 停留至 6.2s
+[10:46:57] [recover] 平台 #18 ≠ #19 → PathFSM 回位（第 1 次） cur_pid=18 home_pid=19 world=(182,-655) path=True cands=[#18(y=-595,r=22) #25(y=-971,r=354) #11(y=-240,r=377) #41(y=-1188,r=571)]
+[10:46:57] [state] RECOVER PathFSM 回 #19
+[10:46:57] [pathfsm] 启动 → 目标平台 #19
+[10:46:58] [pathfsm] 规划 #18→#19：2 步 WALK_RIGHT_DROP | JUMP_CLIMB_ROPE_UP
+[10:46:59] [pathfsm] 走出边缘（x=248）→ VERIFY 核对落点
+[10:46:59] [pathfsm] 落点偏差 WALK_RIGHT_DROP #18→#11 预期 [233,277]（landing_x=255） 实际 wx=315 偏差=+38px（仅诊断）
+[10:46:59] [pathfsm] 边完成 18→11 (WALK_RIGHT_DROP)
+[10:46:59] [climb] 开始 → 目标绳 world x=322 绳顶 y=-692
+[10:46:59] [climb] WALK t=0s 残差=+0 wx=315 目标=316
+[10:46:59] [climb] 横移到位 残差=0 → ALIGN
+[10:46:59] [climb] 精对齐完成 世界残差=+7 屏幕差=-7 → JUMP
+[10:47:00] [climb] ALIGN 已对准（屏幕差 -7）→ 跳过起跳前修正，直接按住 ↑ 起跳
+[10:47:00] [climb] 起跳完成（y0_world=-368.44949167207506）→ HOLD
+[10:47:00] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(726,500) rope_above=True Δx=20.4 wy=-368.4
+[10:47:01] [climb] HOLD t=1s rise=143px（瞬时 +143） anchor=(711,369) rope_above=True Δx=-11.8 wy=-511.6
+[10:47:01] [vision] 均值/P95 bars=0.4/0.9ms  probe=7.4/9.2ms  platform=7.7/13.3ms  loop=8.1/22.7ms  capture=3.6/5.1ms  anchor=6.9/21.1ms  tracker=4.0/5.7ms  fast=503 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:55,hat:13,nametag:7 小地图=scrolled
+[10:47:02] [climb] HOLD t=2s rise=254px（瞬时 +254） anchor=(711,342) rope_above=False Δx=-18.9 wy=-622.9
+[10:47:02] [control] tick 均值=1.30ms P95=4.16ms 最大=5.46ms >30ms=0/300  sensor=8.3ms/1049次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:02] [climb] 到顶（爬升 318px ≥ 绳长 341×0.85）→ TOP_HOLD
+[10:47:02] [climb] TOP_HOLD 首段 1.06s（保持按住 ↑）
+[10:47:04] [climb] 还没站上平台（平台 #19, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.36s）
+[10:47:04] [climb] TOP_HOLD 1.37s 到位（平台 #19，y 稳定）→ VERIFY
+[10:47:04] [climb] 到平台后踏出：按住 right 0.22s
+[10:47:04] [climb] 静置检查：平台 11→19 ok=True
+[10:47:04] [climb] 结束 ok=True
+[10:47:05] [pathfsm] 边完成 11→19 (JUMP_CLIMB_ROPE_UP)
+[10:47:05] [pathfsm] 结束 ok=True 步数=2 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=1 tick 最大=3.16ms
+[10:47:05] [pathfsm] 结束 ok=True
+[10:47:05] [platform] pid 18→19 held=N world=(305,-750) resid=18 cands=[#19(y=-694,r=18) #25(y=-974,r=262) #35(y=-1075,r=363) #11(y=-307,r=405)]
+[10:47:05] [recover] 已回到原平台 #19，恢复巡逻
+[10:47:05] [state] POSITION 走向 674（当前 711）
+[10:47:05] [state] IDLE 反应延迟 0.09s
+[10:47:05] [state] POSITION 走向 674（当前 709）
+[10:47:05] [state] DWELL 到达 x=676，停留 7.0s
+[10:47:05] [wfence] world x=280 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:05] [state] FENCE 世界围栏 #19 280→300
+[10:47:06] [state] DWELL 停留至 6.1s
+[10:47:06] [wfence] world x=322 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:06] [state] FENCE 世界围栏 #19 322→300
+[10:47:06] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.6/9.6ms  platform=7.8/12.9ms  loop=8.4/22.3ms  capture=3.5/4.8ms  anchor=8.9/19.2ms  tracker=3.9/5.6ms  fast=528 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:41,nametag:34 小地图=scrolled
+[10:47:07] [state] DWELL 停留至 5.1s
+[10:47:07] [wfence] world x=274 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:07] [state] FENCE 世界围栏 #19 274→300
+[10:47:08] [state] DWELL 停留至 4.3s
+[10:47:08] [wfence] world x=323 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:08] [state] FENCE 世界围栏 #19 323→300
+[10:47:09] [state] DWELL 停留至 3.4s
+[10:47:09] [wfence] world x=278 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:09] [state] FENCE 世界围栏 #19 278→300
+[10:47:10] [state] DWELL 停留至 2.4s
+[10:47:10] [human] 停留中转身观望（left）
+[10:47:10] [control] tick 均值=1.91ms P95=4.13ms 最大=5.01ms >30ms=0/300  sensor=20.8ms/1124次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:10] [wfence] world x=318 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:10] [state] FENCE 世界围栏 #19 318→300
+[10:47:11] [state] DWELL 停留至 1.1s
+[10:47:11] [wfence] world x=281 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:11] [state] FENCE 世界围栏 #19 281→300
+[10:47:12] [vision] 均值/P95 bars=0.3/0.5ms  probe=9.1/14.0ms  platform=9.5/15.5ms  loop=10.0/25.1ms  capture=3.9/6.4ms  anchor=11.4/21.7ms  tracker=4.1/5.1ms  fast=555 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag:35,nametag_fast:33,hat:7 小地图=scrolled
+[10:47:12] [state] DWELL 停留至 0.1s
+[10:47:12] [human] 停留中转身观望（left）
+[10:47:12] [state] POSITION 走向 774（当前 731）
+[10:47:12] [state] IDLE 反应延迟 0.08s
+[10:47:12] [state] POSITION 走向 769（当前 742）
+[10:47:12] [wfence] world x=333 越过平台 #19 硬边界 [235,364] → 朝中心 300 走
+[10:47:12] [state] FENCE 世界围栏 #19 333→300
+[10:47:13] [human] 换向 right（间隙 35ms）
+[10:47:13] [human] 长距离走动中短跳一次
+[10:47:13] [state] POSITION 走向 1257（当前 734）
+[10:47:13] [platform] pid 19→11 held=N world=(375,-400) resid=48 cands=[#11(y=-314,r=48) #7(y=-48,r=315) #4(y=198,r=560) #25(y=-979,r=617)]
+[10:47:13] [recover] 平台 #11 ≠ #19 → PathFSM 回位（第 1 次） cur_pid=11 home_pid=19 world=(375,-400) path=True cands=[#11(y=-314,r=48) #7(y=-48,r=315) #4(y=198,r=560) #25(y=-979,r=617)]
+[10:47:13] [state] RECOVER PathFSM 回 #19
+[10:47:13] [pathfsm] 启动 → 目标平台 #19
+[10:47:13] [pathfsm] 规划 #11→#19：1 步 JUMP_CLIMB_ROPE_UP
+[10:47:14] [climb] 开始 → 目标绳 world x=322 绳顶 y=-692
+[10:47:14] [climb] WALK t=0s 残差=+12 wx=304 目标=316
+[10:47:14] [climb] 横移到位 残差=12 → ALIGN
+[10:47:15] [climb] 精对齐完成 世界残差=+2 屏幕差=-41 → JUMP
+[10:47:15] [climb] 世界与视野不一致（world=+2 视野=-52，差 54px > 45）→ 以视野为准，允许完整修正
+[10:47:15] [climb] 起跳前修正 #1 left 180ms（Δ=-52px > 6）
+[10:47:15] [climb] 起跳完成（y0_world=-368.44949167207506）→ HOLD
+[10:47:15] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(693,477) rope_above=True Δx=33.5 wy=-368.4
+[10:47:16] [climb] HOLD t=1s rise=143px（瞬时 +143） anchor=(660,357) rope_above=True Δx=-15.4 wy=-511.6
+[10:47:17] [climb] HOLD t=2s rise=239px（瞬时 +239） anchor=(660,340) rope_above=False Δx=-21.4 wy=-607.0
+[10:47:17] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.5/10.5ms  platform=7.9/13.6ms  loop=7.7/21.6ms  capture=3.6/5.2ms  anchor=5.3/19.6ms  tracker=3.8/4.5ms  fast=580 slow=3 慢路径占比=1% 提前退窗=1  锚点源=nametag_fast:62,nametag:7,hat:6 小地图=scrolled
+[10:47:18] [control] tick 均值=1.40ms P95=4.27ms 最大=8.09ms >30ms=0/300  sensor=8.1ms/1200次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:18] [climb] 到顶（爬升 302px ≥ 绳长 341×0.85）→ TOP_HOLD
+[10:47:18] [climb] TOP_HOLD 首段 0.77s（保持按住 ↑）
+[10:47:18] [climb] TOP_HOLD 0.78s 到位（平台 #19，y 稳定）→ VERIFY
+[10:47:19] [climb] 到平台后踏出：按住 right 0.22s
+[10:47:19] [climb] 静置检查：平台 11→19 ok=True
+[10:47:19] [climb] 结束 ok=True
+[10:47:19] [pathfsm] 边完成 11→19 (JUMP_CLIMB_ROPE_UP)
+[10:47:19] [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=3.21ms
+[10:47:19] [pathfsm] 结束 ok=True
+[10:47:19] [platform] pid 11→19 held=N world=(305,-750) resid=18 cands=[#19(y=-694,r=18) #25(y=-974,r=262) #35(y=-1075,r=363) #11(y=-307,r=405)]
+[10:47:19] [recover] 已回到原平台 #19，恢复巡逻
+[10:47:19] [state] POSITION 走向 683（当前 660）
+[10:47:23] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=49px(纵向) 画面滚动帧=10 冻结=3.9s y固=1，第 2 次）
+[10:47:23] [locate] 滚动匹配试探 matched=1 score=0.69 margin=0.69 hint=0 wx=305 Δ=8px
+[10:47:23] [vision] 均值/P95 bars=0.3/0.5ms  probe=9.5/14.9ms  platform=8.6/15.1ms  loop=10.6/25.9ms  capture=3.7/6.2ms  anchor=14.7/21.8ms  tracker=5.6/6.4ms  fast=607 slow=4 慢路径占比=1% 提前退窗=1  锚点源=nametag:58,nametag_fast:17 小地图=scrolled
+[10:47:23] [locate] 快/慢路径连续 3 次一致（Δ=0px≤20）→ 提前退出滚动匹配窗口（第 2 次）
+[10:47:25] [control] tick 均值=2.73ms P95=4.47ms 最大=5.71ms >30ms=0/300  sensor=23.6ms/1274次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:29] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.0/14.7ms  platform=8.6/14.8ms  loop=11.8/27.4ms  capture=4.0/6.9ms  tracker=5.9/7.7ms  anchor=18.2/22.2ms  fast=635 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:47:33] [control] tick 均值=3.35ms P95=4.62ms 最大=5.75ms >30ms=0/300  sensor=21.5ms/1349次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:34] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.4/16.7ms  platform=8.4/15.8ms  loop=11.5/25.0ms  capture=4.0/6.9ms  anchor=17.8/21.2ms  tracker=3.7/4.5ms  fast=663 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:47:40] [vision] 均值/P95 bars=0.3/0.5ms  probe=9.3/13.9ms  platform=9.4/15.4ms  loop=11.6/26.6ms  capture=4.0/6.7ms  anchor=17.9/22.5ms  tracker=4.3/6.6ms  fast=690 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:47:40] [control] tick 均值=3.34ms P95=4.56ms 最大=6.08ms >30ms=0/300  sensor=25.6ms/1424次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:46] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.1/14.3ms  platform=9.7/15.0ms  loop=11.5/26.1ms  capture=3.8/7.0ms  anchor=17.5/21.3ms  tracker=4.5/7.2ms  fast=718 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:47:48] [control] tick 均值=3.35ms P95=4.56ms 最大=5.14ms >30ms=0/300  sensor=25.9ms/1498次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:52] [vision] 均值/P95 bars=0.4/0.7ms  probe=8.9/15.5ms  platform=9.0/16.5ms  loop=11.6/26.3ms  capture=4.1/7.3ms  anchor=17.7/21.7ms  tracker=4.0/6.1ms  fast=745 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:47:56] [control] tick 均值=3.42ms P95=4.68ms 最大=6.07ms >30ms=0/300  sensor=27.5ms/1572次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:47:57] [vision] 均值/P95 bars=0.4/0.6ms  probe=9.6/16.7ms  platform=9.4/16.2ms  loop=11.7/26.4ms  capture=3.9/6.8ms  anchor=18.2/22.3ms  tracker=4.3/6.4ms  fast=772 slow=4 慢路径占比=1% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:48:03] [vision] 均值/P95 tracker=4.0/7.5ms  bars=0.4/0.6ms  probe=8.9/14.2ms  platform=9.5/15.8ms  loop=11.7/27.2ms  capture=3.8/6.2ms  anchor=18.7/23.5ms  fast=800 slow=4 慢路径占比=0% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:48:03] [control] tick 均值=3.35ms P95=4.70ms 最大=5.24ms >30ms=0/300  sensor=22.4ms/1647次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:48:09] [vision] 均值/P95 bars=0.4/1.1ms  probe=9.1/13.3ms  platform=9.3/16.8ms  loop=11.7/26.4ms  capture=3.9/6.9ms  anchor=18.1/23.1ms  tracker=3.9/6.0ms  fast=827 slow=4 慢路径占比=0% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:48:11] [control] tick 均值=3.34ms P95=4.46ms 最大=5.44ms >30ms=0/300  sensor=27.5ms/1721次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:48:15] [vision] 均值/P95 tracker=4.2/5.9ms  bars=0.4/0.7ms  probe=9.5/14.8ms  platform=8.7/14.5ms  loop=11.5/25.7ms  capture=3.9/6.4ms  anchor=17.6/21.9ms  fast=855 slow=4 慢路径占比=0% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[10:48:16] [debug] 可视化线程结束 frames=1779 topo_frames=1779 dropped=0
+[10:48:16] [control] tick 均值=3.36ms P95=4.48ms 最大=10.90ms >30ms=0/189  sensor=29.2ms/1769次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[10:48:16] [轨迹] 黄点 nx 采样 3555 次  min=0.5028 max=0.5894 跨度=0.0866
+[10:48:16]    t= 0.2s nx=0.5391 目标=0 状态=WAIT
+[10:48:16]    t=22.6s nx=0.5503 目标=0 状态=DWELL
+[10:48:16]    t=45.1s nx=0.5447 目标=0 状态=DWELL
+[10:48:16]    t=67.5s nx=0.5503 目标=0 状态=DWELL
+[10:48:16]    t=90.1s nx=0.5559 目标=0 状态=DWELL
+[10:48:16]    t=112.5s nx=0.5615 目标=0 状态=DWELL
+[10:48:16]    t=135.0s nx=0.5559 目标=0 状态=POSITION
+[10:48:16]    t=157.4s nx=0.5559 目标=0 状态=POSITION
+[10:48:16]    t=179.9s nx=0.5559 目标=0 状态=POSITION
+[10:48:16] [结束] 视觉帧=9649 定位失败=0 动作=920 最后状态=POSITION
+[10:48:16] [结束] 位置=(305,-750) 平台=19 目标=0 推理=0.0ms
+[10:48:16] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261204_104515.log
