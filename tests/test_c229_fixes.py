@@ -241,7 +241,7 @@ def group_c():
     sess2._world = lambda: (210.0, 100.0)
     sess2._off_edge_dx = -55.0
     sess2._sense = lambda now: (Anchor(300.0, 400.0), Rope(340.0), (210.0, 100.0))
-    sess2._visual_dx = lambda a, r, w: 40.0
+    sess2._visual_dx = lambda a, r, w: None      # C-231：无视野 → 回退 off_edge_dx
     sess2._grab_retry = 0
     sess2._settle_done = False
     sess2.st.t_phase = time.perf_counter() - 1.0
@@ -254,7 +254,8 @@ def group_c():
             break
         time.sleep(0.03)
     lat2 = rc2.drv.lateral_down()
-    check("C3 首次起跳仍按 off_edge_dx 跳 left（对照）", "left" in lat2, f"lateral={lat2}")
+    check("C3 无视野时首次起跳回退 off_edge_dx 跳 left（对照）", "left" in lat2,
+          f"lateral={lat2}")
 
 
 if __name__ == "__main__":

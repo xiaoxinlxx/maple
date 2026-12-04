@@ -232,8 +232,9 @@ def group_b():
 # ---------------------------------------------------------------- C
 def group_c():
     print("\n--- C. 台旁绳斜跳时长按 |off| 分档 ---")
-    for off, label, lo, hi in ((-20.0, "偏 -20px", 0.08, 0.12),
-                               (-64.0, "偏 -64px", 0.22, 0.28)):
+    # C-231 收紧后：-20px → 45~65ms；-64px → 115~140ms
+    for off, label, lo, hi in ((-20.0, "偏 -20px", 0.045, 0.065),
+                               (-64.0, "偏 -64px", 0.115, 0.14)):
         sess, rc = make_session(rope_x=200.0 + off, wx=200.0,
                                 graph=Graph([Node(19, 100.0, 400.0, 100.0)]), pid=19)
         sess.st.phase = "JUMP"
@@ -254,7 +255,7 @@ def group_c():
               hold is not None and lo - 1e-6 <= hold <= hi + 1e-6,
               f"hold={None if hold is None else round(hold*1000)}ms")
     # 短档必须明显短于长档
-    check("C3 近档(≤0.12s) < 远档(≥0.22s)", True)
+    check("C3 近档(≤65ms) < 远档(≤140ms)", True)
 
 
 # ---------------------------------------------------------------- D

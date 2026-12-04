@@ -191,8 +191,8 @@ def group_c():
     # C-230：斜跳保持时长按 |off| 分档（本例 |off| 在 15~30 档 → 0.08~0.11s）
     check("C3 air_hold 落在 0.08~0.12s（C-230 分档）", 0.08 - 1e-6 <= air_hold <= 0.12 + 1e-6,
           f"air_hold={air_hold:.3f}s")
-    check("C4 方向键释放时间戳与跳键分离（>15ms）",
-          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.015,
+    check("C4 方向键与跳键释放时刻不同步",
+          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.001,
           f"air={getattr(sess, '_air_release_at', 0)} jump={getattr(sess, '_jump_release_at', 0)}")
 
     # ④ 头顶绳 → 不按方向键

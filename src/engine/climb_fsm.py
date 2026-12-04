@@ -1034,7 +1034,26 @@ class ClimbSession:
                 # `_scan_round` 分支（那里严格按 `_vis_dx` 符号决定）。
                 _scan_round_pre = int(getattr(self, "_grab_retry", 0) or 0) > 0
                 if abs(_off) > 15.0 and not _scan_round_pre:
-                    key = "right" if _off > 0 else "left"
+                    # C-231：**先看近场视野**。真机 `#19→R11`（屏幕差 0）、`#41→R16`
+                    # （屏幕差 -12）本来就已经在吸附框内，再斜跳必然飞过绳子。
+                    _a0, _r0, _w0 = self._sense(now)
+                    _vis0 = self._visual_dx(_a0, _r0, _w0)
+                    if _vis0 is None:
+                        _vis0 = getattr(self, "_jump_screen_diff", None)
+                    if _vis0 is not None and abs(float(_vis0)) <= 12.0:
+                        self.log(f"[climb] 台旁绳但视野已在吸附框内（差 {float(_vis0):+.0f}px）"
+                                 f"→ 纯垂直 ↑+跳（不斜跳）")
+                        self._pending_air_key = None
+                        self._jump_at = now + prehold
+                        self._jump_stage = 2
+                        self._up_pressed = True
+                        return
+                    # 方向以视野为准；有效距离取两者较小值（防世界坐标漂移按过头）
+                    _eff_off = abs(float(_off))
+                    if _vis0 is not None:
+                        _eff_off = min(_eff_off, abs(float(_vis0)))
+                    key = ("right" if float(_vis0) > 0 else "left") if _vis0 is not None \
+                        else ("right" if _off > 0 else "left")
                     # C-215：**预压期（prehold）只按 ↑ 停稳，不提前按方向键** ——
                     # 旧代码在这里就 `_hold(key)`，等于在窄台上先横走 0.18s 才起跳，
                     # 人还没跳就先贴到台沿/走下台。方向键改到"按跳键那一刻"再按。
@@ -1043,13 +1062,15 @@ class ClimbSession:
                     #   · 15 < |off| ≤ 30（如 #66→R28 偏 -20px）→ 80~110ms，防飞过绳子；
                     #   · 30 < |off| ≤ 45 → 120~160ms；
                     #   · |off| > 45（如 #41→R16 偏 -64px）→ 220~280ms，够飞到吸附框。
-                    _aoff = abs(float(_off))
+                    # C-231：冒险岛**空中无横向阻尼**（按住方向就一直加速），
+                    # 所以时长必须按距离给，不再给 220~280ms 的长保持。
+                    _aoff = float(_eff_off)
                     if _aoff <= 30.0:
-                        self._air_hold_sec = max(0.08, min(0.11, _aoff / 220.0))
-                    elif _aoff <= 45.0:
-                        self._air_hold_sec = max(0.12, min(0.16, _aoff / 300.0))
+                        self._air_hold_sec = max(0.045, min(0.065, _aoff / 450.0))
+                    elif _aoff <= 50.0:
+                        self._air_hold_sec = max(0.08, min(0.115, _aoff / 430.0))
                     else:
-                        self._air_hold_sec = max(0.22, min(0.28, _aoff / 260.0))
+                        self._air_hold_sec = max(0.115, min(0.14, _aoff / 450.0))
                     self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
                              f"起跳后保持 {self._air_hold_sec * 1000:.0f}ms）")
                 else:
@@ -1545,6 +1566,15 @@ class ClimbSession:
             # 交给 TOP_HOLD 继续按住 ↑ 踏上平台。60% 这个门槛专门防止老 bug
             # 重演（只爬 56/194=29% 就被判到顶）。
             if (now - self.st.last_progress) >= self.cfg.stall_sec:
+                # C-231：**`world_y` 冻结 ≠ 到顶**。小地图纵向匹配在 scrolled 视口里
+                # 会整段不动（真机爬到 60~85% 就"停住"），此时头顶明明还有绳。
+                # 只要 `rope_above=True` 就继续按住 ↑ 爬，别切 TOP_HOLD。
+                _vis_top = self._rope_above(now, anchor[0] if anchor is not None else None)
+                if _vis_top is True:
+                    self.st.last_progress = now
+                    self.log(f"[climb] 停滞 {rise:.0f}px/{span:.0f}px 但绳仍在头顶"
+                             f"（rope_above=True，疑似 world_y 冻结）→ 继续按住 ↑ 爬升")
+                    return
                 self.log(f"[climb] 爬到顶（停滞在 {rise:.0f}px ≈ 绳长 {span:.0f} 的 "
                          f"{rise / span:.0%}）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)
@@ -1672,7 +1702,7 @@ class ClimbSession:
                 return
             if self._th_ext < 3:
                 self._th_ext += 1
-                extra = self.cz(0.3, 0.7, 0.3, 0.2)
+                extra = self.cz(0.3, 0.6, 0.3, 0.2)      # C-231：hi 0.7 → 0.6（原上下界写反）
                 self._th_need += extra
                 self.log(f"[climb] 还没站上平台（平台 #{pid_now}, 稳定={stable}）→ 再按住 ↑ {extra:.2f}s "
                          f"（第 {self._th_ext} 次延长，总需 {self._th_need:.2f}s）")
