@@ -312,6 +312,78 @@ def group_f():
           f"runup={getattr(sess4, '_runup_jump', None)}")
 
 
+
+
+# ---------------------------------------------------------------- G. 扫绳重抓 / 起跳基线（C-216）
+def group_g():
+    print("\n--- G. 扫绳重抓会重新起跳 & y0 取地面（C-216）---")
+    import time as _t
+
+    # 测试 1：首次抓空 → RECEDE → 重抓必须再次按下 jump_key
+    sess, rc = make_session(210.0, world=(205.0, 100.0))
+    sess._grab_retry = 1                      # 已经扫过一次
+    sess.st.phase = "RECEDE"
+    sess.st.t_phase = _t.perf_counter() - 1.0
+    sess._recede_hold = 0.05
+    sess._recede_released = True              # 让 RECEDE 立刻收尾
+    sess.st.jump_done = True                  # 上一轮已跳过（这就是旧 bug 的现场）
+    sess._tick_recede(_t.perf_counter())
+    nxt = sess.st.phase
+    check("G1 扫绳后重回 JUMP", nxt == "JUMP", f"phase={nxt}")
+    check("G2 st.jump_done 已复位", sess.st.jump_done is False,
+          f"jump_done={sess.st.jump_done}")
+    check("G3 斜跳时序字段已清空",
+          sess._pending_air_key is None and sess._air_key is None
+          and float(sess._air_release_at) == 0.0 and float(sess._jump_release_at) == 0.0,
+          f"pending={sess._pending_air_key} air={sess._air_key} "
+          f"airRel={sess._air_release_at} jumpRel={sess._jump_release_at}")
+
+    # 走完 JUMP：必须真的按下 jump_key
+    sess._settle_done = False
+    sess.st.t_phase = _t.perf_counter() - 1.0
+    sess._visual_dx = lambda *a, **k: None
+    saw_jump = False
+    for _ in range(12):
+        sess._tick_jump(_t.perf_counter())
+        if any(k == "space" and act == "down" for act, k in rc.drv.events):
+            saw_jump = True
+            break
+        _t.sleep(0.03)
+    check("G4 重抓确实按下 jump_key", saw_jump, f"events={rc.drv.events[-6:]}")
+
+    # 测试 2：y0_world 必须是起跳瞬间的地面高度，而不是 0.17s 后的半空高度
+    sess2, rc2 = make_session(210.0, world=(205.0, 100.0))
+    y_ground = 100.0
+    state = {"y": y_ground}
+
+    def world_fn():
+        return (205.0, state["y"])
+
+    sess2._world = world_fn
+    sess2.st.y0_world = None
+    sess2._off_edge_dx = 0.0
+    sess2._pending_air_key = "left"
+    sess2._air_hold_sec = 0.17
+    sess2._settle_done = False
+    sess2.st.t_phase = _t.perf_counter() - 1.0
+    sess2._visual_dx = lambda *a, **k: None
+    sess2._jump_screen_diff = None
+    t0 = _t.perf_counter()
+    recorded = None
+    for _ in range(20):
+        # 起跳后 0.10s 开始"人往上升"（模拟真实跳跃）
+        if _t.perf_counter() - t0 > 0.25:
+            state["y"] = y_ground - 80.0
+        sess2._tick_jump(_t.perf_counter())
+        if sess2.st.y0_world is not None and recorded is None:
+            recorded = float(sess2.st.y0_world)
+        _t.sleep(0.03)
+    check("G5 y0_world 记录的是地面高度", recorded is not None and abs(recorded - y_ground) < 1e-6,
+          f"y0={recorded}")
+    check("G6 进 HOLD 后 y0 未被半空值覆盖",
+          sess2.st.y0_world is not None and abs(float(sess2.st.y0_world) - y_ground) < 1e-6,
+          f"y0={sess2.st.y0_world}")
+
 if __name__ == "__main__":
     group_a()
     group_b()
@@ -319,6 +391,7 @@ if __name__ == "__main__":
     group_d()
     group_e()
     group_f()
+    group_g()
     print("\n" + "=" * 60)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("总判定: " + ("通过" if FAIL == 0 else "失败"))

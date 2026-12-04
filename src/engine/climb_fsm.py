@@ -908,18 +908,20 @@ class ClimbSession:
                 self._goto("HOLD", now)
             return
 
-        # C-213：斜跳的横向键保持到 air_release_at 再松
-        if getattr(self, "_air_key", None) and now >= getattr(self, "_air_release_at", 0):
-            self.rc.drv.key_up(self._air_key)
-            self.log(f"[climb] 斜跳横向键 {self._air_key} 松开 → 只保留 ↑")
-            self._air_key = None
-
         # 2) 按跳（**同一帧**再按斜跳方向键，两套释放时间戳互不覆盖）
         if not self.st.jump_done:
             if now >= getattr(self, "_jump_at", 0):
                 drv.key_down(self.rc.jump_key)
                 self.st.jump_done = True
                 self._jump_release_at = now + float(self.cfg.jump_hold)
+                # C-216：**起跳同一帧**记录地面基线。旧代码在进 HOLD 时（0.15~0.20s 后）
+                # 才采样，那时人已经跳起来 80px，`y0_world` 变成半空高度 → `rise`
+                # 永远从半空起算，判"有没有往上爬"全错。
+                wp0 = self._world()
+                if wp0 is not None:
+                    self.st.y0_world = float(wp0[1])
+                    self.st.best_y_world = self.st.y0_world
+                    self.st.last_progress = now
                 # 起跳后 150ms 防误判锁定（HOLD 初期不判抓空）
                 self._grab_lock_until = now + 0.15
                 _pk = getattr(self, "_pending_air_key", None)
@@ -944,9 +946,10 @@ class ClimbSession:
                        float(getattr(self, "_air_release_at", 0)))
         if now >= _done_at:
             self._release_dir()
-            wp = self._world()
-            self.st.y0_world = None if wp is None else wp[1]
-            self.st.best_y_world = self.st.y0_world
+            if self.st.y0_world is None:            # C-216：只兜底，不覆盖起跳瞬间的基线
+                wp = self._world()
+                self.st.y0_world = None if wp is None else wp[1]
+                self.st.best_y_world = self.st.y0_world
             self.st.last_progress = now
             self.log(f"[climb] 起跳完成（y0_world={self.st.y0_world}）→ HOLD")
             self._goto("HOLD", now)
@@ -1260,10 +1263,22 @@ class ClimbSession:
         if getattr(self, "_grab_retry", 0) > 0:
             self._settle_done = False
             self._up_pressed = False
-            self._jump_done = False
+            # C-216：必须复位**状态机里的** jump_done（旧代码写的是 self._jump_done，
+            # 而真正拦路的是 `st.jump_done`）——之前扫绳重抓时它一直是 True，
+            # 于是"按跳"分支整段被跳过，角色只按住 ↑ 不跳，rise 恒为 0px。
+            self.st.jump_done = False
             self._micro_key = None
             self._pre_adj = 0
             self._up_at = 0.0
+            # 每次重抓都要把斜跳/跑跳的残留状态清干净，保证能完整走
+            # prehold → 按跳 → 空中保持 → HOLD
+            self._pending_air_key = None
+            self._air_key = None
+            self._air_release_at = 0.0
+            self._jump_release_at = 0.0
+            self._runup_jump = False
+            self._grab_lock_until = 0.0
+            self._jump_at = 0.0
             return "JUMP"
         return "WALK"
 

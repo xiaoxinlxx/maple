@@ -3264,6 +3264,44 @@
 - **顺带修**：跑跳日志曾打印 `空中保持 -252900781ms`（起跳前 `_air_release_at` 还是 0）→ 改打 `air_hold_sec`。
 - **状态**：生效
 
+## D-166　扫绳重抓不跳（`_jump_done` 写错变量）+ `y0_world` 采样过晚（C-216）
+
+- **日期**：2026-12-04
+- **Bug 1：扫绳重抓永远不跳**（`_next_after_recede`）
+  - 旧代码复位的是 `self._jump_done`，而真正拦路的是**状态机字段** `self.st.jump_done`。
+    它一直是 `True`，于是 `_tick_jump` 里 `if not self.st.jump_done:` 整段被跳过 ——
+    角色只按住 `↑` 不按跳，`rise` 恒为 **0px**，白耗扫绳预算。
+  - 修法：`self.st.jump_done = False`，并一并清理 `_pending_air_key / _air_key /
+    _air_release_at / _jump_release_at / _runup_jump / _grab_lock_until / _jump_at`，
+    保证每次重抓都能完整走 **prehold → 按跳 → 空中保持 → HOLD**。
+- **Bug 2：`y0_world` 采样过晚**（`_tick_jump`）
+  - 旧代码在进 HOLD 时（按跳后 0.15~0.20s）才采样，那时人已经跳起 ~80px，
+    `y0_world` 记的是**半空高度** → `rise` 从半空起算，"有没有往上爬"全错
+    （也解释了历史日志里 `rise=0px / rise=80px` 的诡异组合）。
+  - 修法：**按 `jump_key` 的同一帧**采样 `y0_world/best_y_world`；进 HOLD 时
+    仅当 `y0_world is None` 才兜底，绝不覆盖。
+  - 顺带删掉 `_tick_jump` 里重复的 `_air_key` 松键判断，统一保留"到点释放"一处。
+- **离线验证**：`test_c213_fixes.py` 扩到 **28 项全通过**，新增 G 组 6 项：
+  G1 扫绳后重回 JUMP、G2 `st.jump_done` 已复位、G3 时序字段清空、
+  G4 重抓确实按下 `jump_key`、G5 `y0_world` 记地面高度、G6 进 HOLD 后未被半空值覆盖。
+  全套回归 9 套全绿。
+- **实机（101000000，`--home-pid 87 --no-yolo --grind-mode map --preview`，240s）**：
+  日志 `logs/_run_c216.log`（stdout）+ `logs/_run_c216_full.log`（引擎完整日志）。
+  | 指标 | 上一轮（C-215） | **本轮（C-216）** |
+  | :--- | ---: | ---: |
+  | `WALK 偏离原平台` | 3 | **0** |
+  | 爬绳成功 / 失败 | 7 / 1 | **9 / 0** |
+  | 抓空里 `仅上升 0px` | 多次 | **0 次** |
+  | 扫绳次数 | — | 14（每次都能重新起跳） |
+  | 边完成 / 失败 | 14 / 10 | 20 / 20 |
+  证据：`[11:51:34] 抓空（1.6s 仅上升 79px）→ 扫绳 #1 … 往right 167ms 后重抓` 紧接着
+  `[11:51:35] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）` —— **重抓确实重新起跳了**。
+- **未解决（待确认）**：
+  1. `HOLD` 期 `Δx` 仍有 -62~-70px 漂移（世界 x 在爬绳时被滚动画布带偏）；
+  2. 边失败 20 次里 11 次是**落点不符**（`期望 #30 实际 #20`、`期望 #1 实际 #6` 这类），
+     3 次 `DOWN_JUMP 起手取消（残差 31~39px > 30）`，5 次爬升失败。
+- **状态**：生效
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
