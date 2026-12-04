@@ -157,10 +157,12 @@ class PathFSM:
     # 旧实现直接记边失败 → 重规划 → 换条边再来一次，白烧十几秒。
     # 现在：先确认"有没有离开地面"，没离开就重按（最多 JUMP_RETRY_MAX 次）。
     JUMP_NO_TAKEOFF_PX = 6.0      # 起跳后世界 Y 起伏小于此值 = 根本没离地（<0.4 canvas px）
-    JUMP_TAKEOFF_CHECK_SEC = 0.22 # 跳键按下后看这么久再下结论（≥ obs_lag + 2 帧）
+    JUMP_TAKEOFF_CHECK_SEC = 0.30 # C-217：0.22 → 0.30（obs_lag 0.115 + 16px 量化延迟，
+                                  # 0.22s 会把"刚起跳"误判成"没离地"→ 原地连跳重试）
     JUMP_RETRY_MAX = 2            # "起跳未触发"重按次数
     JUMP_RETRY_TAP_SEC = 0.05     # 重按前的站位微调（短点一下方向键）
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
+    JUMP_TURN_PRE = 0.12          # C-217：转身跳跃的方向预压（同向顺跳仍 0.06s）
     JUMP_BRAKE_SEC = 0.06
     # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
     LAYER_SWITCH_PENALTY = 0.25   # 任何跳跃动作的基础切层代价
@@ -248,6 +250,7 @@ class PathFSM:
         self._walk_sib_logged = False
         self._verify_sib_logged = False
         self._wx_last: Optional[float] = None
+        self._last_walk_dir: Optional[str] = None      # C-217：上一次走位方向（判"转身跳"）
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
         self._wx_vx_at: Optional[float] = None
         self._dj_stage = 0
@@ -916,6 +919,7 @@ class PathFSM:
             back = "left" if d > 0 else "right"
             self.rc.drv.key_down(back)
             self._walk_dir = back
+            self._last_walk_dir = back
             self._recover_until = now + self.WALK_RECOVER_BACK
             self._walk_mode = "back"
             return
@@ -929,6 +933,7 @@ class PathFSM:
                 self.rc.drv.key_down(self.rc.jump_key)
                 self.rc.drv.key_up(self.rc.jump_key)
                 self._walk_dir = key
+                self._last_walk_dir = key
                 self._hold_until = now + self.WALK_RECOVER_JUMP
                 self.log(f"[pathfsm] 连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} "
                          f"目标={self._walk_target:.0f}）→ 方向+小跳脱困")
@@ -972,6 +977,7 @@ class PathFSM:
         hold = max(self.WALK_STEP_MIN, min(self.WALK_STEP_MAX, abs(d) / 140.0))
         self.rc.drv.key_down(key)
         self._walk_dir = key
+        self._last_walk_dir = key
         self._hold_until = now + hold
 
     def _walk_sibling_ids(self, pid, wx) -> set:
@@ -1067,6 +1073,15 @@ class PathFSM:
             self._walk_off_since = now
             return False
         return (now - self._walk_off_since) >= self.WALK_OFF_SEC
+
+    def _set_walk_dir(self, direction: str) -> None:
+        """C-217：按方向键走位时记录方向（供转身跳判定）。"""
+        if getattr(self, "_walk_dir", None) != direction:
+            if getattr(self, "_walk_dir", None):
+                self.rc.drv.key_up(self._walk_dir)
+            self.rc.drv.key_down(direction)
+            self._walk_dir = direction
+        self._last_walk_dir = direction
 
     def _release_walk_key(self):
         if self._walk_dir is not None:
@@ -1218,16 +1233,24 @@ class PathFSM:
             # C-207：JUMP_UP 本身不带方向键，但角色身上往往还留着走位的横向惯性
             # —— 真机 1→5 计划起跳 331.5 实际 289（-42px），落点因此总偏 -31~-48px。
             # 起跳前反点一下把残余速度消掉；每条边只做一次，避免左右来回抖。
-            if (aim is None and not self._jump_brake_done
-                    and self._wx_vx is not None
-                    and abs(self._wx_vx) > self.JUMP_BRAKE_VX):
-                brake = "left" if self._wx_vx > 0 else "right"
+            # C-217：**转身跳跃也要刹车**。旧逻辑只在 `aim is None` 时刹，
+            # 于是"先向右走、再 JUMP_LEFT"会带着右向惯性起跳 → 原地垂直跳/落点偏。
+            _vx = self._wx_vx
+            _reverse = (aim is not None and _vx is not None
+                        and abs(float(_vx)) > self.JUMP_BRAKE_VX
+                        and ((aim == "left" and float(_vx) > 0)
+                             or (aim == "right" and float(_vx) < 0)))
+            if ((aim is None or _reverse) and not self._jump_brake_done
+                    and _vx is not None
+                    and abs(float(_vx)) > self.JUMP_BRAKE_VX):
+                brake = "left" if float(_vx) > 0 else "right"
                 self._jump_brake_done = True
                 self._jump_brake_key = brake
                 self.rc.drv.key_down(brake)
                 self._jump_brake_at = now + self.JUMP_BRAKE_SEC
                 self.log(f"[pathfsm] 起跳前刹车 {brake} {self.JUMP_BRAKE_SEC * 1000:.0f}ms"
-                         f"（残余横速 {self._wx_vx:+.0f}px/s，防起跳点偏移）")
+                         f"（残余横速 {float(_vx):+.0f}px/s，"
+                         f"{'转身反向' if _reverse else '纵向惯性'}，防起跳点偏移）")
                 return
             self._jump_at = now + self.JUMP_SETTLE
             self._jump_stage = 1
@@ -1235,10 +1258,19 @@ class PathFSM:
         if stage == 1:
             if now < self._jump_at:
                 return
+            _prev_walk = getattr(self, "_last_walk_dir", None)
+            # C-217：转身跳跃（aim 与上次走位方向相反，或刚做过刹车）→ 方向预压 0.12s，
+            # 先把身体转过去、建立水平初速度，否则按跳键时只是原地垂直跳。
+            _turn = bool(aim) and ((_prev_walk is not None and aim != _prev_walk)
+                                   or getattr(self, "_jump_brake_done", False))
+            pre = self.JUMP_TURN_PRE if _turn else 0.06
             if aim:
                 self.rc.drv.key_down(aim)
                 self._jump_aim = aim
-            self._jump_at = now + 0.06
+                if _turn:
+                    self.log(f"[pathfsm] 转身跳跃预压 {aim} {pre*1000:.0f}ms"
+                             f"（上次走位 {_prev_walk or '-'}）")
+            self._jump_at = now + pre
             self._jump_stage = 2
             return
         if stage == 2:
@@ -1254,6 +1286,9 @@ class PathFSM:
                 _vx = float(self._wx_vx or 0.0)
                 self._jump_takeoff_wx = float(_wp[0]) + _vx * self.WALK_OBS_LAG
             self.rc.drv.key_down(self.rc.jump_key)
+            if aim:
+                # C-217：起跳后记下这次的方向，供下一次"转身跳跃"判定
+                self._last_walk_dir = aim
             self._jump_at = now + self.JUMP_HOLD
             self._jump_stage = 3
             return

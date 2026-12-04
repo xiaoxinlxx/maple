@@ -513,6 +513,38 @@ class VisionWorker(threading.Thread):
     def stop(self):
         self._stopped.set()
 
+    # ---- C-218：NPC 弹窗守护（真机实测：弹窗一出，所有按键都被吃掉）----
+    DIALOG_ROI = (460, 270, 960, 480)      # 对话框区域（C-218 实测标定：白占比 0.30→0.53）
+    DIALOG_THR = 225                       # 白色灰度阈值
+    DIALOG_RATIO = 0.42                    # 白色占比
+
+    def _dialog_guard_once(self, frame, now: float) -> bool:
+        """检测到 NPC 弹窗 → 发 ESC。返回是否处于弹窗态。"""
+        if frame is None:
+            return False
+        try:
+            x1, y1, x2, y2 = self.DIALOG_ROI
+            roi = frame[y1:y2, x1:x2]
+            if roi.size == 0:
+                return False
+            gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            ratio = float((gray >= self.DIALOG_THR).mean())
+            if ratio < self.DIALOG_RATIO:
+                self._dialog_hits = 0
+                return False
+            # 连续 2 次命中才算（防雪地/白光误判）
+            self._dialog_hits = getattr(self, "_dialog_hits", 0) + 1
+            if self._dialog_hits >= 1 and now >= getattr(self, "_dialog_next_esc", 0.0):
+                # 视觉线程没有 driver（属 ControlWorker）→ 只置标记，由控制线程按 ESC
+                self._dialog_need_esc = True
+                self._dialog_next_esc = now + 1.5
+                self._dialog_total = getattr(self, "_dialog_total", 0) + 1
+                self.log(f"[dialog] 检测到 NPC 弹窗（白占比 {ratio:.2f}）→ 请求 ESC "
+                         f"×{self._dialog_total}")
+            return True
+        except Exception:
+            return False
+
     def _vision_stage(self, name: str, dt_ms: float):
         """分项耗时统计（每 300 帧打印均值/P95），用于定位下一块瓶颈。"""
         import collections
@@ -1084,6 +1116,8 @@ class VisionWorker(threading.Thread):
                     if _pls:
                         self._players_seen = getattr(self, "_players_seen", 0) + len(_pls)
                 self._vision_stage("yolo", (time.perf_counter() - _t2) * 1000)
+            if n % 10 == 0:
+                self._dialog_guard_once(frame, time.perf_counter())
             _tb = time.perf_counter()
             hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
             self._vision_stage("bars", (time.perf_counter() - _tb) * 1000)
@@ -2593,6 +2627,20 @@ class ControlWorker(threading.Thread):
         self._flush_pending_release(now)
         self._flush_pending_actions(now)
         self._flush_pending_dir(now)
+        # C-218：NPC 弹窗会吃掉所有按键（真机实测整局卡死：世界坐标纹丝不动、
+        # 跳键按 3 次 Y 起伏 0px）→ 视觉线程置标记，这里立刻发 ESC 并让出本 tick。
+        if getattr(self.vision, "_dialog_need_esc", False):
+            try:
+                self.vision._dialog_need_esc = False
+                self._release_moves()
+                self._flush_pending_release(now)
+                self.driver.press_key("esc", 60)
+                self._dialog_esc_total = getattr(self, "_dialog_esc_total", 0) + 1
+                self.log(f"[dialog] 已发送 ESC 关闭弹窗 ×{self._dialog_esc_total}")
+            except Exception:
+                pass
+            self._set_state("DIALOG", "NPC 弹窗 → ESC")
+            return
         if self.path_fsm is not None:
             _t_seg = time.perf_counter()
             self.path_fsm.tick(now)

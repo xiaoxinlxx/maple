@@ -1,0 +1,340 @@
+[2026-12-04 12:14:50] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --no-yolo --map 101000000 --home-pid 87 --seconds 150 --input-driver interception --grind-mode map --preview =====
+[12:14:50] [预览] 实时双窗预览=开（来源：CLI --preview）
+[12:14:50] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[12:14:50] [按键] 攻击=w 跳跃=alt
+[12:14:50] [窗口] hwnd=11666988 客户区=1366x768
+[12:14:50] [地图] 101000000
+[12:14:50] [地图数据] 来源=WZ img 101000000.img
+[12:14:50] [拓扑] 平台=87 梯绳=37
+[12:14:50] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[12:14:50] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[12:14:50] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[12:14:50] [输入] driver=interception mode=interception dry_run=False
+[12:14:50] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[12:14:50] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[12:14:50] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[12:14:50] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[12:14:50] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[12:14:50] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[12:14:50] [巡逻] 平台固定为 #87（y=-4166 x=[-181,59] len=240）；走不到就先 PathFSM 过去
+[12:14:50] [debug] 可视化线程启动 preview=True video=None
+[12:14:50] [state] WAIT 快照过期 255359.00s(>0.75)
+[12:14:50] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[12:14:50] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，16.0ms）
+[12:14:50] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[12:14:50] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[12:14:50] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[12:14:50] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[12:14:50] [state] PATROL dir=right
+[12:14:50] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[12:14:51] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[12:14:51] [dialog] 检测到 NPC 弹窗（白占比 0.53）→ 请求 ESC ×1
+[12:14:51] [dialog] 已发送 ESC 关闭弹窗 ×1
+[12:14:51] [state] DIALOG NPC 弹窗 → ESC
+[12:14:51] [recover] 平台 #5 ≠ #87 → PathFSM 回位（第 1 次） cur_pid=5 home_pid=87 world=(-329,-75) path=True cands=[#5(y=-2,r=35) #11(y=-89,r=52) #1(y=229,r=266) #15(y=-388,r=350)]
+[12:14:51] [state] RECOVER PathFSM 回 #87
+[12:14:51] [pathfsm] 启动 → 目标平台 #87
+[12:14:51] [pathfsm] 寻路耗时 44.3ms（5→87，18 步；40Hz 预算 25ms）
+[12:14:51] [pathfsm] 规划 #5→#87：18 步 JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:14:51] [pathfsm] 转身跳跃预压 left 120ms（上次走位 right）
+[12:14:52] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 left 50ms 微调站位）
+[12:14:52] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:14:53] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 left 50ms 微调站位）
+[12:14:53] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:14:54] [pathfsm] 边失败 (5, 11, 'JUMP_LEFT', None)：起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px）（累计 1 次）→ 重规划
+[12:14:54] [pathfsm] 寻路耗时 11.0ms（5→87，18 步；40Hz 预算 25ms）
+[12:14:54] [pathfsm] 规划 #5→#87：18 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:14:55] [pathfsm] 走位停滞第 1 次（x=-329 目标=-424）→ 松键短停重对齐（不盲跳）
+[12:14:56] [pathfsm] 走位停滞第 2 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:14:56] [pathfsm] 连续停滞 2 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:14:56] [vision] 均值/P95 capture=3.8/5.6ms  tracker=18.1/21.1ms  bars=0.3/0.6ms  anchor=23.8/118.8ms  loop=13.9/28.5ms  platform=7.8/12.4ms  probe=7.8/11.4ms  fast=0 slow=30 慢路径占比=100%  锚点源=nametag:70,none:4,hat:1 小地图=scrolled
+[12:14:58] [pathfsm] 走位停滞第 3 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:14:58] [pathfsm] 连续停滞 3 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:14:58] [control] tick 均值=2.73ms P95=1.70ms 最大=419.11ms >30ms=3/300  sensor=24.1ms/75次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=46ms[pathfsm=46ms pf/total=46ms pf/PLAN=46ms 相位=PLAN(46ms)]
+[12:14:59] [pathfsm] 走位停滞第 4 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:14:59] [pathfsm] 连续停滞 4 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:15:00] [pathfsm] 走位停滞第 5 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:15:01] [pathfsm] 连续停滞 5 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:15:02] [pathfsm] 走位停滞第 6 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:15:02] [pathfsm] 连续停滞 6 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:15:02] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.0/12.4ms  platform=8.3/13.6ms  loop=11.9/26.1ms  capture=3.5/4.7ms  anchor=16.8/20.1ms  tracker=17.3/20.4ms  fast=0 slow=58 慢路径占比=100%  锚点源=nametag:75 小地图=scrolled
+[12:15:03] [pathfsm] 走位停滞第 7 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:15:03] [pathfsm] 连续停滞 7 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:15:04] [pathfsm] 走位停滞第 8 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:15:05] [pathfsm] 连续停滞 8 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:15:06] [pathfsm] 边失败 (5, 11, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[12:15:06] [pathfsm] 寻路耗时 9.2ms（5→87，19 步；40Hz 预算 25ms）
+[12:15:06] [pathfsm] 规划 #5→#87：19 步 JUMP_LEFT | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:06] [control] tick 均值=1.12ms P95=1.57ms 最大=11.43ms >30ms=0/300  sensor=21.8ms/150次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:07] [pathfsm] 走位停滞第 1 次（x=-329 目标=-425）→ 松键短停重对齐（不盲跳）
+[12:15:08] [vision] 均值/P95 bars=0.3/0.7ms  probe=7.8/9.9ms  platform=8.7/15.8ms  loop=12.0/25.5ms  capture=3.6/4.9ms  anchor=17.1/20.5ms  tracker=17.1/20.5ms  fast=0 slow=85 慢路径占比=100%  锚点源=nametag:75 小地图=scrolled
+[12:15:08] [pathfsm] 走位停滞第 2 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:08] [pathfsm] 连续停滞 2 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:10] [pathfsm] 走位停滞第 3 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:10] [pathfsm] 连续停滞 3 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:11] [pathfsm] 走位停滞第 4 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:11] [pathfsm] 连续停滞 4 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:12] [pathfsm] 走位停滞第 5 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:13] [pathfsm] 连续停滞 5 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:13] [control] tick 均值=1.07ms P95=1.51ms 最大=2.31ms >30ms=0/300  sensor=23.0ms/226次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:14] [pathfsm] 走位停滞第 6 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:14] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.8/12.0ms  platform=8.5/13.7ms  loop=12.0/25.6ms  capture=3.6/4.9ms  anchor=16.9/19.8ms  tracker=16.7/19.5ms  fast=0 slow=113 慢路径占比=100%  锚点源=nametag:75 小地图=scrolled
+[12:15:14] [pathfsm] 连续停滞 6 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:15] [pathfsm] 走位停滞第 7 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:15] [pathfsm] 连续停滞 7 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:16] [pathfsm] 走位停滞第 8 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:17] [pathfsm] 连续停滞 8 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:18] [pathfsm] 连续 3 条不同边都在 world=(-329,-75) 零位移失败（走位超时）→ 判为**定位冻结**，回滚这些假失败、不拉黑边，重置定位后原地重试（第 1 次）
+[12:15:18] [locate] 收到重置定位请求（pathfsm 连续失败@-329,-75）→ 拉黑当前黄点 (59.5, 77.5) 并强制全局重匹配（第 1 次）
+[12:15:18] [pathfsm] 寻路耗时 12.3ms（5→87，19 步；40Hz 预算 25ms）
+[12:15:18] [pathfsm] 规划 #5→#87：19 步 JUMP_LEFT | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:18] [locate] 滚动匹配试探 matched=1 score=0.56 margin=0.56 hint=0 wx=-317 Δ=11px
+[12:15:18] [locate] 小地图纵向可滚动（canvas 322px × 1.00 > 视口 112px）→ 接管时采用匹配出来的 world_y
+[12:15:18] [locate] 快/慢路径连续 3 次一致（Δ=11px≤20）→ 提前退出滚动匹配窗口（第 1 次）
+[12:15:20] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.2/10.5ms  platform=8.5/13.0ms  loop=12.4/28.0ms  capture=3.6/4.8ms  anchor=17.1/21.3ms  tracker=20.3/36.6ms  fast=0 slow=142 慢路径占比=100% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[12:15:21] [pathfsm] 走位停滞第 1 次（x=-321 目标=-425）→ 松键短停重对齐（不盲跳）
+[12:15:21] [control] tick 均值=1.14ms P95=1.56ms 最大=14.17ms >30ms=0/300  sensor=21.6ms/300次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:22] [pathfsm] 走位停滞第 2 次（x=-321 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:22] [pathfsm] 连续停滞 2 次（x=-321 目标=-425）→ 方向+小跳脱困
+[12:15:23] [pathfsm] 走位停滞第 3 次（x=-321 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:24] [pathfsm] 连续停滞 3 次（x=-321 目标=-425）→ 方向+小跳脱困
+[12:15:25] [pathfsm] 走位停滞第 4 次（x=-321 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:25] [pathfsm] 连续停滞 4 次（x=-321 目标=-425）→ 方向+小跳脱困
+[12:15:25] [vision] 均值/P95 bars=0.3/0.6ms  probe=9.7/15.4ms  platform=9.1/15.1ms  loop=12.0/26.1ms  capture=3.6/4.9ms  anchor=16.4/20.2ms  tracker=17.0/20.7ms  fast=0 slow=169 慢路径占比=100% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[12:15:27] [pathfsm] 走位停滞第 1 次（x=-330 目标=-425）→ 松键短停重对齐（不盲跳）
+[12:15:29] [control] tick 均值=1.10ms P95=1.50ms 最大=3.07ms >30ms=0/300  sensor=29.1ms/375次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:29] [pathfsm] 走位停滞第 2 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:15:29] [pathfsm] 连续停滞 2 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:15:30] [pathfsm] 边失败 (5, 8, 'JUMP_LEFT', None)：走位超时（累计 1 次）→ 重规划
+[12:15:30] [pathfsm] 寻路耗时 8.1ms（5→87，22 步；40Hz 预算 25ms）
+[12:15:30] [pathfsm] 规划 #5→#87：22 步 CLIMB_ROPE_DOWN | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:31] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 right 50ms 微调站位）
+[12:15:31] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.5/9.0ms  platform=9.2/17.2ms  loop=12.1/27.5ms  capture=3.5/4.9ms  anchor=16.8/20.2ms  tracker=18.0/21.7ms  fast=0 slow=197 慢路径占比=100% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[12:15:32] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 right 50ms 微调站位）
+[12:15:32] [pathfsm] 边失败 (5, 1, 'CLIMB_ROPE_DOWN', 2)：起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px）（累计 1 次）→ 重规划
+[12:15:32] [pathfsm] 寻路耗时 9.9ms（5→87，22 步；40Hz 预算 25ms）
+[12:15:32] [pathfsm] 规划 #5→#87：22 步 DOWN_JUMP | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:33] [pathfsm] 走位停滞第 1 次（x=-329 目标=159）→ 松键短停重对齐（不盲跳）
+[12:15:35] [pathfsm] 走位停滞第 2 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:35] [pathfsm] 连续停滞 2 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:36] [pathfsm] 走位停滞第 3 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:36] [control] tick 均值=0.94ms P95=1.50ms 最大=11.68ms >30ms=0/300  sensor=27.9ms/450次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:36] [pathfsm] 连续停滞 3 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:37] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.9/16.8ms  platform=8.5/13.9ms  loop=11.9/27.6ms  capture=3.5/4.7ms  anchor=16.7/20.8ms  tracker=17.5/21.8ms  fast=0 slow=225 慢路径占比=100% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[12:15:38] [pathfsm] 走位停滞第 4 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:38] [pathfsm] 连续停滞 4 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:39] [pathfsm] 走位停滞第 5 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:39] [pathfsm] 连续停滞 5 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:40] [pathfsm] 走位停滞第 6 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:41] [pathfsm] 连续停滞 6 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:42] [pathfsm] 走位停滞第 7 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:42] [pathfsm] 连续停滞 7 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:43] [vision] 均值/P95 bars=0.3/0.7ms  probe=7.8/11.4ms  platform=8.7/13.3ms  loop=11.8/24.9ms  capture=3.5/4.6ms  anchor=16.7/19.9ms  tracker=16.8/20.1ms  fast=0 slow=252 慢路径占比=100% 提前退窗=1  锚点源=nametag:75 小地图=scrolled
+[12:15:43] [pathfsm] 走位停滞第 8 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:43] [pathfsm] 连续停滞 8 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:44] [control] tick 均值=1.06ms P95=1.55ms 最大=2.04ms >30ms=0/300  sensor=18.7ms/526次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:44] [pathfsm] 连续 3 条不同边都在 world=(-329,-75) 零位移失败（走位超时）→ 判为**定位冻结**，回滚这些假失败、不拉黑边，重置定位后原地重试（第 2 次）
+[12:15:44] [locate] 收到重置定位请求（pathfsm 连续失败@-329,-75）→ 拉黑当前黄点 (59.5, 77.5) 并强制全局重匹配（第 2 次）
+[12:15:44] [pathfsm] 寻路耗时 8.3ms（5→87，22 步；40Hz 预算 25ms）
+[12:15:44] [pathfsm] 规划 #5→#87：22 步 DOWN_JUMP | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:44] [locate] 滚动匹配试探 matched=1 score=0.56 margin=0.56 hint=0 wx=-317 Δ=11px
+[12:15:45] [locate] 快/慢路径连续 3 次一致（Δ=11px≤20）→ 提前退出滚动匹配窗口（第 2 次）
+[12:15:47] [pathfsm] 走位停滞第 1 次（x=-321 目标=159）→ 松键短停重对齐（不盲跳）
+[12:15:49] [vision] 均值/P95 bars=0.3/0.7ms  probe=8.4/11.2ms  platform=8.1/11.4ms  loop=12.0/25.9ms  capture=3.6/4.9ms  tracker=18.6/36.0ms  anchor=16.6/19.6ms  fast=0 slow=280 慢路径占比=100% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[12:15:49] [pathfsm] 走位停滞第 2 次（x=-321 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:49] [pathfsm] 连续停滞 2 次（x=-321 目标=159）→ 方向+小跳脱困
+[12:15:50] [pathfsm] 走位停滞第 3 次（x=-321 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:50] [pathfsm] 连续停滞 3 次（x=-321 目标=159）→ 方向+小跳脱困
+[12:15:51] [pathfsm] 走位停滞第 4 次（x=-321 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:51] [control] tick 均值=1.13ms P95=1.72ms 最大=9.76ms >30ms=0/300  sensor=19.2ms/601次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:52] [pathfsm] 连续停滞 4 次（x=-321 目标=159）→ 方向+小跳脱困
+[12:15:54] [pathfsm] 走位停滞第 5 次（x=-330 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:54] [vision] 均值/P95 bars=0.3/0.5ms  probe=9.5/14.7ms  platform=8.5/11.7ms  loop=12.0/24.9ms  capture=3.6/4.9ms  anchor=16.6/20.2ms  tracker=17.1/19.9ms  fast=0 slow=308 慢路径占比=100% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[12:15:54] [pathfsm] 连续停滞 5 次（x=-330 目标=159）→ 方向+小跳脱困
+[12:15:55] [pathfsm] 走位停滞第 6 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:15:56] [pathfsm] 连续停滞 6 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:15:56] [pathfsm] 边失败 (5, 1, 'DOWN_JUMP', None)：走位超时（累计 1 次）→ 重规划
+[12:15:56] [pathfsm] 寻路耗时 8.6ms（5→87，22 步；40Hz 预算 25ms）
+[12:15:56] [pathfsm] 规划 #5→#87：22 步 JUMP_RIGHT | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:15:58] [pathfsm] 走位停滞第 1 次（x=-329 目标=259）→ 松键短停重对齐（不盲跳）
+[12:15:59] [pathfsm] 走位停滞第 2 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:15:59] [control] tick 均值=1.15ms P95=1.64ms 最大=9.96ms >30ms=0/300  sensor=22.6ms/676次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:15:59] [pathfsm] 连续停滞 2 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:00] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.0/10.7ms  platform=8.9/15.8ms  loop=12.1/26.3ms  capture=3.6/5.0ms  anchor=17.0/20.5ms  tracker=17.2/20.6ms  fast=0 slow=336 慢路径占比=100% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[12:16:00] [pathfsm] 走位停滞第 3 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:01] [pathfsm] 连续停滞 3 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:02] [pathfsm] 走位停滞第 4 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:02] [pathfsm] 连续停滞 4 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:03] [pathfsm] 走位停滞第 5 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:03] [pathfsm] 连续停滞 5 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:04] [pathfsm] 走位停滞第 6 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:05] [pathfsm] 连续停滞 6 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:06] [pathfsm] 走位停滞第 7 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:06] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.8/12.1ms  platform=9.1/13.8ms  loop=12.2/26.0ms  capture=3.6/4.8ms  anchor=17.3/21.3ms  tracker=17.0/21.3ms  fast=0 slow=364 慢路径占比=100% 提前退窗=2  锚点源=nametag:75 小地图=scrolled
+[12:16:06] [pathfsm] 连续停滞 7 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:07] [control] tick 均值=1.12ms P95=1.61ms 最大=3.03ms >30ms=0/300  sensor=19.9ms/751次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:07] [pathfsm] 走位停滞第 8 次（x=-329 目标=259）→ 松键短停重对齐，随后小跳
+[12:16:07] [pathfsm] 连续停滞 8 次（x=-329 目标=259）→ 方向+小跳脱困
+[12:16:08] [pathfsm] 边失败 (5, 1, 'JUMP_RIGHT', None)：走位超时（累计 1 次）→ 重规划
+[12:16:08] [pathfsm] 寻路耗时 9.1ms（5→87，18 步；40Hz 预算 25ms）
+[12:16:08] [pathfsm] 规划 #5→#87：18 步 JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:09] [pathfsm] 转身跳跃预压 left 120ms（上次走位 right）
+[12:16:10] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 left 50ms 微调站位）
+[12:16:10] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:16:10] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 left 50ms 微调站位）
+[12:16:10] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:16:11] [pathfsm] 连续 3 条不同边都在 world=(-329,-75) 零位移失败（起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px））→ 判为**定位冻结**，回滚这些假失败、不拉黑边，重置定位后原地重试（第 3 次）
+[12:16:11] [locate] 收到重置定位请求（pathfsm 连续失败@-329,-75）→ 拉黑当前黄点 (59.5, 77.5) 并强制全局重匹配（第 3 次）
+[12:16:11] [pathfsm] 寻路耗时 10.2ms（5→87，18 步；40Hz 预算 25ms）
+[12:16:11] [pathfsm] 规划 #5→#87：18 步 JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:11] [locate] 滚动匹配试探 matched=1 score=0.56 margin=0.56 hint=0 wx=-317 Δ=11px
+[12:16:12] [pathfsm] 转身跳跃预压 left 120ms（上次走位 right）
+[12:16:12] [locate] 快/慢路径连续 3 次一致（Δ=11px≤20）→ 提前退出滚动匹配窗口（第 3 次）
+[12:16:12] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.8/11.6ms  platform=8.6/12.9ms  loop=12.2/27.8ms  capture=3.5/4.6ms  anchor=16.7/19.6ms  tracker=19.5/35.5ms  fast=0 slow=392 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:12] [pathfsm] 已落到实体平台 #5 且站稳（0.33s）（wx=-317 wy=-67 残差=28px Y幅度=0px）→ 提前 VERIFY
+[12:16:12] [pathfsm] 边失败 (5, 11, 'JUMP_LEFT', None)：落点不符（期望 #11，实际 #5，已确认落地 0.30s）（wx=-317 wy=-67 残差=28px Y幅度=0px）（累计 1 次）→ 重规划
+[12:16:12] [pathfsm] 寻路耗时 8.2ms（5→87，18 步；40Hz 预算 25ms）
+[12:16:12] [pathfsm] 规划 #5→#87：18 步 JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:13] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 left 50ms 微调站位）
+[12:16:13] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:16:14] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 left 50ms 微调站位）
+[12:16:14] [pathfsm] 转身跳跃预压 left 120ms（上次走位 left）
+[12:16:14] [control] tick 均值=0.96ms P95=1.58ms 最大=62.82ms >30ms=1/300  sensor=24.5ms/826次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=63ms[pathfsm=63ms pf/total=63ms pf/VERIFY=63ms 相位=VERIFY(63ms)]
+[12:16:15] [pathfsm] 边失败 (5, 11, 'JUMP_LEFT', None)：起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px）（累计 2 次）→ 重规划
+[12:16:15] [pathfsm] 寻路耗时 11.3ms（5→87，18 步；40Hz 预算 25ms）
+[12:16:15] [pathfsm] 规划 #5→#87：18 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:16] [pathfsm] 走位停滞第 1 次（x=-321 目标=-424）→ 松键短停重对齐（不盲跳）
+[12:16:18] [pathfsm] 走位停滞第 2 次（x=-321 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:18] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.1/10.4ms  platform=10.8/16.8ms  loop=12.2/25.6ms  capture=3.6/4.8ms  anchor=16.7/20.2ms  tracker=16.6/19.7ms  fast=0 slow=420 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:18] [pathfsm] 连续停滞 2 次（x=-321 目标=-424）→ 方向+小跳脱困
+[12:16:19] [pathfsm] 走位停滞第 3 次（x=-321 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:19] [pathfsm] 连续停滞 3 次（x=-321 目标=-424）→ 方向+小跳脱困
+[12:16:21] [pathfsm] 走位停滞第 1 次（x=-330 目标=-424）→ 松键短停重对齐（不盲跳）
+[12:16:22] [control] tick 均值=1.05ms P95=1.50ms 最大=13.54ms >30ms=0/300  sensor=20.2ms/902次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:22] [pathfsm] 走位停滞第 2 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:22] [pathfsm] 连续停滞 2 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:23] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.3/10.7ms  platform=8.3/11.9ms  loop=12.0/24.6ms  capture=3.6/4.7ms  anchor=16.7/20.2ms  tracker=17.6/20.8ms  fast=0 slow=448 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:24] [pathfsm] 走位停滞第 3 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:24] [pathfsm] 连续停滞 3 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:25] [pathfsm] 走位停滞第 4 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:25] [pathfsm] 连续停滞 4 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:26] [pathfsm] 走位停滞第 5 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:27] [pathfsm] 连续停滞 5 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:27] [pathfsm] 边失败 (5, 11, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[12:16:27] [pathfsm] 寻路耗时 12.1ms（5→87，18 步；40Hz 预算 25ms）
+[12:16:27] [pathfsm] 规划 #5→#87：18 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:28] [pathfsm] 走位停滞第 1 次（x=-329 目标=-424）→ 松键短停重对齐（不盲跳）
+[12:16:29] [vision] 均值/P95 bars=0.3/0.7ms  probe=8.2/10.8ms  platform=8.6/14.5ms  loop=11.9/25.5ms  capture=3.6/4.9ms  anchor=16.6/19.8ms  tracker=16.7/20.7ms  fast=0 slow=475 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:30] [control] tick 均值=1.12ms P95=1.50ms 最大=13.64ms >30ms=0/300  sensor=25.2ms/977次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:30] [pathfsm] 走位停滞第 2 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:30] [pathfsm] 连续停滞 2 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:31] [pathfsm] 走位停滞第 3 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:31] [pathfsm] 连续停滞 3 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:32] [pathfsm] 走位停滞第 4 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:33] [pathfsm] 连续停滞 4 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:34] [pathfsm] 走位停滞第 5 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:34] [pathfsm] 连续停滞 5 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:35] [vision] 均值/P95 bars=0.3/0.5ms  probe=8.6/11.6ms  platform=8.7/13.4ms  loop=11.9/27.0ms  capture=3.6/5.0ms  anchor=16.9/21.0ms  tracker=16.0/19.7ms  fast=0 slow=503 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:35] [pathfsm] 走位停滞第 6 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:35] [pathfsm] 连续停滞 6 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:36] [pathfsm] 走位停滞第 7 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:37] [pathfsm] 连续停滞 7 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:37] [control] tick 均值=1.07ms P95=1.63ms 最大=2.01ms >30ms=0/300  sensor=21.0ms/1052次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:38] [pathfsm] 走位停滞第 8 次（x=-329 目标=-424）→ 松键短停重对齐，随后小跳
+[12:16:38] [pathfsm] 连续停滞 8 次（x=-329 目标=-424）→ 方向+小跳脱困
+[12:16:39] [pathfsm] 边失败 (5, 11, 'JUMP_UP', None)：走位超时（累计 2 次）→ 重规划
+[12:16:39] [pathfsm] 寻路耗时 9.6ms（5→87，19 步；40Hz 预算 25ms）
+[12:16:39] [pathfsm] 规划 #5→#87：19 步 JUMP_LEFT | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:40] [pathfsm] 走位停滞第 1 次（x=-329 目标=-425）→ 松键短停重对齐（不盲跳）
+[12:16:41] [vision] 均值/P95 bars=0.3/0.6ms  probe=7.8/11.7ms  platform=9.0/15.0ms  loop=12.0/26.2ms  capture=3.6/4.9ms  anchor=16.8/19.8ms  tracker=16.7/19.6ms  fast=0 slow=530 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:42] [pathfsm] 走位停滞第 2 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:42] [pathfsm] 连续停滞 2 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:43] [pathfsm] 走位停滞第 3 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:43] [pathfsm] 连续停滞 3 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:44] [pathfsm] 走位停滞第 4 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:45] [pathfsm] 连续停滞 4 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:45] [control] tick 均值=1.12ms P95=1.58ms 最大=11.16ms >30ms=0/300  sensor=25.4ms/1127次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:46] [pathfsm] 走位停滞第 5 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:46] [pathfsm] 连续停滞 5 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:46] [vision] 均值/P95 bars=0.4/0.8ms  probe=8.5/12.1ms  platform=8.2/13.3ms  loop=12.0/25.2ms  capture=3.6/4.9ms  tracker=16.6/19.2ms  anchor=16.7/19.9ms  fast=0 slow=558 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:47] [pathfsm] 走位停滞第 6 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:47] [pathfsm] 连续停滞 6 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:48] [pathfsm] 走位停滞第 7 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:49] [pathfsm] 连续停滞 7 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:50] [pathfsm] 走位停滞第 8 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:50] [pathfsm] 连续停滞 8 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:51] [pathfsm] 边失败 (5, 8, 'JUMP_LEFT', None)：走位超时（累计 1 次）→ 重规划
+[12:16:51] [pathfsm] 寻路耗时 9.5ms（5→87，19 步；40Hz 预算 25ms）
+[12:16:51] [pathfsm] 规划 #5→#87：19 步 JUMP_LEFT | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:16:52] [vision] 均值/P95 bars=0.4/0.7ms  probe=9.0/16.9ms  platform=8.3/14.7ms  loop=11.8/25.3ms  capture=3.6/4.9ms  anchor=16.3/19.7ms  tracker=16.6/19.6ms  fast=0 slow=584 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:52] [pathfsm] 走位停滞第 1 次（x=-329 目标=-425）→ 松键短停重对齐（不盲跳）
+[12:16:52] [control] tick 均值=1.12ms P95=1.67ms 最大=11.62ms >30ms=0/300  sensor=22.8ms/1202次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:16:54] [pathfsm] 走位停滞第 2 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:54] [pathfsm] 连续停滞 2 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:55] [pathfsm] 走位停滞第 3 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:55] [pathfsm] 连续停滞 3 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:56] [pathfsm] 走位停滞第 4 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:57] [pathfsm] 连续停滞 4 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:58] [vision] 均值/P95 tracker=16.4/19.1ms  bars=0.3/0.6ms  probe=8.8/17.8ms  platform=8.9/15.4ms  loop=12.0/26.3ms  capture=3.5/4.8ms  anchor=16.8/20.6ms  fast=0 slow=612 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:16:58] [pathfsm] 走位停滞第 5 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:58] [pathfsm] 连续停滞 5 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:16:59] [pathfsm] 走位停滞第 6 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:16:59] [pathfsm] 连续停滞 6 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:17:00] [control] tick 均值=1.10ms P95=1.57ms 最大=2.95ms >30ms=0/300  sensor=22.8ms/1277次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:17:01] [pathfsm] 走位停滞第 7 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:17:01] [pathfsm] 连续停滞 7 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:17:02] [pathfsm] 走位停滞第 8 次（x=-329 目标=-425）→ 松键短停重对齐，随后小跳
+[12:17:02] [pathfsm] 连续停滞 8 次（x=-329 目标=-425）→ 方向+小跳脱困
+[12:17:03] [pathfsm] 边失败 (5, 8, 'JUMP_LEFT', None)：走位超时（累计 2 次）→ 重规划
+[12:17:03] [pathfsm] 寻路耗时 9.4ms（5→87，22 步；40Hz 预算 25ms）
+[12:17:03] [pathfsm] 规划 #5→#87：22 步 CLIMB_ROPE_DOWN | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:17:03] [vision] 均值/P95 bars=0.3/0.6ms  probe=7.7/11.3ms  platform=8.3/12.1ms  loop=11.8/25.5ms  capture=3.7/5.0ms  anchor=16.4/19.6ms  tracker=16.2/19.1ms  fast=0 slow=639 慢路径占比=100% 提前退窗=3  锚点源=nametag:75 小地图=scrolled
+[12:17:04] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 right 50ms 微调站位）
+[12:17:05] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 right 50ms 微调站位）
+[12:17:06] [pathfsm] 连续 3 条不同边都在 world=(-329,-75) 零位移失败（起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px））→ 判为**定位冻结**，回滚这些假失败、不拉黑边，重置定位后原地重试（第 4 次）
+[12:17:06] [locate] 收到重置定位请求（pathfsm 连续失败@-329,-75）→ 拉黑当前黄点 (59.5, 77.5) 并强制全局重匹配（第 4 次）
+[12:17:06] [pathfsm] 寻路耗时 8.6ms（5→87，22 步；40Hz 预算 25ms）
+[12:17:06] [pathfsm] 规划 #5→#87：22 步 CLIMB_ROPE_DOWN | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:17:06] [locate] 滚动匹配试探 matched=1 score=0.56 margin=0.56 hint=0 wx=-317 Δ=11px
+[12:17:06] [locate] 快/慢路径连续 3 次一致（Δ=11px≤20）→ 提前退出滚动匹配窗口（第 4 次）
+[12:17:07] [pathfsm] 已落到实体平台 #5 且站稳（0.33s）（wx=-316 wy=-67 残差=28px Y幅度=0px）→ 提前 VERIFY
+[12:17:07] [pathfsm] 边失败 (5, 1, 'CLIMB_ROPE_DOWN', 2)：落点不符（期望 #1，实际 #5，已确认落地 0.30s）（wx=-316 wy=-67 残差=28px Y幅度=0px）（累计 1 次）→ 重规划
+[12:17:07] [pathfsm] 寻路耗时 10.2ms（5→87，22 步；40Hz 预算 25ms）
+[12:17:07] [pathfsm] 规划 #5→#87：22 步 CLIMB_ROPE_DOWN | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:17:08] [control] tick 均值=1.19ms P95=1.56ms 最大=111.04ms >30ms=1/300  sensor=25.1ms/1353次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=111ms[pathfsm=111ms pf/total=111ms pf/VERIFY=111ms 相位=VERIFY(111ms)]
+[12:17:08] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 1 次重按（先 right 50ms 微调站位）
+[12:17:09] [pathfsm] 起跳未触发（世界 Y 起伏 0px，仍在 #5）→ 第 2 次重按（先 right 50ms 微调站位）
+[12:17:09] [vision] 均值/P95 bars=0.4/0.5ms  probe=8.6/10.7ms  platform=9.3/16.6ms  loop=12.7/29.7ms  capture=3.7/4.7ms  anchor=16.8/20.2ms  tracker=18.8/36.4ms  fast=0 slow=669 慢路径占比=100% 提前退窗=4  锚点源=nametag:75 小地图=scrolled
+[12:17:09] [pathfsm] 边失败 (5, 1, 'CLIMB_ROPE_DOWN', 2)：起跳未触发（跳键 3 次均未离地，世界 Y 起伏 0px）（累计 2 次）→ 重规划
+[12:17:10] [pathfsm] 寻路耗时 12.5ms（5→87，22 步；40Hz 预算 25ms）
+[12:17:10] [pathfsm] 规划 #5→#87：22 步 DOWN_JUMP | JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_LEFT | JUMP_UP | JUMP_UP
+[12:17:11] [pathfsm] 走位停滞第 1 次（x=-321 目标=159）→ 松键短停重对齐（不盲跳）
+[12:17:12] [pathfsm] 走位停滞第 2 次（x=-321 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:12] [pathfsm] 连续停滞 2 次（x=-321 目标=159）→ 方向+小跳脱困
+[12:17:13] [pathfsm] 走位停滞第 3 次（x=-321 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:14] [pathfsm] 连续停滞 3 次（x=-321 目标=159）→ 方向+小跳脱困
+[12:17:15] [vision] 均值/P95 bars=0.3/0.6ms  probe=8.3/10.7ms  platform=8.6/13.5ms  loop=11.9/26.3ms  capture=3.6/4.8ms  anchor=17.1/20.5ms  tracker=16.1/19.8ms  fast=0 slow=696 慢路径占比=100% 提前退窗=4  锚点源=nametag:75 小地图=scrolled
+[12:17:15] [control] tick 均值=1.02ms P95=1.55ms 最大=14.41ms >30ms=0/300  sensor=22.3ms/1428次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:17:16] [pathfsm] 走位停滞第 4 次（x=-330 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:16] [pathfsm] 连续停滞 4 次（x=-330 目标=159）→ 方向+小跳脱困
+[12:17:17] [pathfsm] 走位停滞第 5 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:17] [pathfsm] 连续停滞 5 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:17:18] [pathfsm] 走位停滞第 6 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:19] [pathfsm] 连续停滞 6 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:17:20] [pathfsm] 走位停滞第 7 次（x=-329 目标=159）→ 松键短停重对齐，随后小跳
+[12:17:20] [pathfsm] 连续停滞 7 次（x=-329 目标=159）→ 方向+小跳脱困
+[12:17:20] [debug] 可视化线程结束 frames=1487 topo_frames=1487 dropped=0
+[12:17:20] [control] tick 均值=1.10ms P95=1.53ms 最大=2.31ms >30ms=0/195  sensor=24.2ms/1477次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[12:17:20] [轨迹] 黄点 nx 采样 2966 次  min=0.3324 max=0.3352 跨度=0.0028
+[12:17:20]    t= 0.2s nx=0.3324 目标=0 状态=PATROL
+[12:17:20]    t=18.9s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=37.6s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=56.3s nx=0.3352 目标=0 状态=RECOVER
+[12:17:20]    t=75.0s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=93.7s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=112.4s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=131.1s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20]    t=149.8s nx=0.3324 目标=0 状态=RECOVER
+[12:17:20] [结束] 视觉帧=7767 定位失败=0 动作=1 最后状态=RECOVER
+[12:17:20] [结束] 位置=(-329,-75) 平台=5 目标=0 推理=0.0ms
+[12:17:20] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261204_121450.log

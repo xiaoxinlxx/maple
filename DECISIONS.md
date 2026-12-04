@@ -3302,6 +3302,46 @@
      3 次 `DOWN_JUMP 起手取消（残差 31~39px > 30）`，5 次爬升失败。
 - **状态**：生效
 
+## D-167　转身跳跃惯性刹车 + 预压延长 + 起跳判定窗口放宽；实机验证先被 NPC 弹窗挡死（C-217/C-218）
+
+- **日期**：2026-12-04
+- **任务 1（`climb_fsm` 两 Bug）**：C-216 已完成并复核 ——
+  `_next_after_recede` 改 `self.st.jump_done = False` 并清空 `_pending_air_key/_air_key/
+  _air_release_at/_jump_release_at/_runup_jump/_grab_lock_until/_jump_at`；
+  `_tick_jump` 在**按跳同帧**采样 `y0_world`（HOLD 只兜底不覆盖），重复的 `_air_key`
+  释放判断已删除。
+- **任务 2（`path_fsm` 转身跳跃）**：
+  1. 新增 `_last_walk_dir`（`start()` 重置；三处按方向键处更新）；
+  2. `stage==0` 刹车条件从"仅 `aim is None`"扩展为**"或 vx 与 aim 反向"** ——
+     先向右走再 `JUMP_LEFT` 会带着右向惯性起跳，落点必偏；
+  3. `stage==1` 新增**转身预压** `JUMP_TURN_PRE = 0.12s`（同向顺跳仍 0.06s），
+     并在 `stage==2` 按跳后把 `_last_walk_dir = aim`，防止"没转过身就跳"变成原地垂直跳；
+  4. `JUMP_TAKEOFF_CHECK_SEC` **0.22 → 0.30**（obs_lag 0.115 + 16px 量化延迟，
+     0.22s 会把刚起跳误判成"没离地"→ 原地连跳）。
+- **离线验证**：新增 `tools/test_c217_fixes.py` **14 项全通过**
+  （A 转身先刹车+预压≥0.10s、B 同向不刹车、C 垂直跳无方向键、D 窗口 0.30/余量/`JUMP_TURN_PRE`、
+  E 扫绳重抓再次按 `jump_key`）；全套 **10 套回归全绿**（c217 14、c213 28、c211 27、c209 19、
+  climb_scan 18、grab_mode 15、visual_guard 10、tall_map_scroll 47、bounds_fence_sim、down_jump_sim）。
+- **实机验证：被环境问题挡住，未拿到有效结论**
+  - 现象：开局即 `起跳未触发（世界 Y 起伏 0px，仍在 #5）` ×18、`边完成 0 / 边失败 17`、
+    `走位停滞（x=-329 目标=-424）` 反复，`world` 恒定 `(-329,-75)`；
+  - 截图定位：**屏幕中央有一个 NPC/任务弹窗**（白占比 0.53），弹窗吃掉全部按键 →
+    角色不动、世界坐标不动 → 起跳判定把它误读成"跳键无效"。
+  - **为此新增 C-218 弹窗守护**：`VisionWorker._dialog_guard_once()`（ROI 标定
+    `(460,270)-(960,480)`、白≥225 占比 ≥0.42）检测到弹窗 → 置 `_dialog_need_esc`；
+    `ControlWorker._tick()` 消费标记后 `press_key("esc")` 并让出本 tick（`state=DIALOG`）。
+    实测：`[dialog] 已发送 ESC 关闭弹窗 ×1`，白占比 **0.53 → 0.027**，弹窗确实关掉。
+  - 关掉弹窗后角色仍不动：`world` 继续恒定 `(-329,-75)`、`慢路径占比=100%`、
+    `锚点源=nametag:70`（视觉锚点正常）→ **世界坐标读取器疑似冻结**，
+    于是"世界 Y 起伏 0px"是**假阴性**，不是角色没跳。
+- **待确认 / 下一步**：
+  1. `JUMP_TAKEOFF_CHECK` 只用世界 Y 起伏判"是否离地"——世界坐标冻结时会无限重按。
+     应加**视觉兜底**（铭牌 anchor y 下移 >25px 也算离地）或先判"世界坐标冻结"再跳过判定；
+  2. 世界读取器在本图 `scrolled` 模式下会长期 `fast=0 / slow=100%`，需要按 Phase 2
+     把静止期 X 锚定到 `rope.x` + 冻结检测；
+  3. 实机验收需在**无弹窗、世界坐标正常**的位形重跑（`--home-pid 87 --no-yolo`）。
+- **状态**：代码与单测完成；实机验收受阻于环境（弹窗 + 世界坐标冻结），结论待补
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
