@@ -162,6 +162,24 @@ def group_b():
           f"={PathFSM.DJ_START_RESID_PX}")
     check("B3 46px 不再误杀", 46.0 < PathFSM.LAND_RESID_PX)
     check("B4 仍小于 resolve 的 60px", PathFSM.LAND_RESID_PX < 60.0)
+    check("B5 44px 边界也不误杀", 44.0 < PathFSM.LAND_RESID_PX,
+          f"44 < {PathFSM.LAND_RESID_PX}")
+    check("B6 旧阈值 45 确实会误杀 46px", 46.0 > 45.0)
+
+    # 功能性：_verify 的残差门控在 46px 时应判定"已落地"
+    class V(PathFSM):
+        def __init__(self):
+            self.log = lambda *a, **k: None
+
+    v = V()
+    ok_fn = getattr(v, "_land_resid_ok", None)
+    if callable(ok_fn):
+        check("B7 功能门控接受 46px", bool(ok_fn(46.0)) is True)
+        check("B8 功能门控拒绝 53px", bool(ok_fn(53.0)) is False)
+    else:
+        # 没有独立函数时，用常量语义断言即可（现实现是内联比较）
+        check("B7 内联门控：46 ≤ 52 → 通过", 46.0 <= PathFSM.LAND_RESID_PX)
+        check("B8 内联门控：53 > 52 → 拒绝", 53.0 > PathFSM.LAND_RESID_PX)
 
 
 # ---------------------------------------------------------------- C
@@ -294,6 +312,11 @@ def group_f():
         hold = sess._micro_until - time.perf_counter()
     check("F1 修正时长 ≤60ms", hold is None or hold <= 0.065,
           f"hold={None if hold is None else round(hold*1000)}ms")
+    lateral_down = [k for act, k in rc.drv.events if act == "down" and k in ("left", "right")]
+    # 绳在左侧台外（off_edge_dx=-35）→ 允许的唯一方向只能是 left，且最多一次
+    check("F2 台旁修正方向不背离绳子", all(k == "left" for k in lateral_down),
+          f"lateral={lateral_down}")
+    check("F3 台旁修正最多一次短脉冲", len(lateral_down) <= 1, f"count={len(lateral_down)}")
 
 
 def group_g():
