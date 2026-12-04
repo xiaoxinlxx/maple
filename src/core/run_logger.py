@@ -26,6 +26,7 @@ class RunLogger:
         self.echo = echo
         self._log = log
         self._t0 = time.time()
+        self._lines = 0
         if path:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             try:
@@ -48,6 +49,7 @@ class RunLogger:
         if self._fh:
             self._fh.write(line + "\n")
             self._fh.flush()
+            self._lines += 1
         if self.echo and self._log:
             self._log(f"[log] {line}")
 
@@ -58,3 +60,10 @@ class RunLogger:
             except Exception:
                 pass
             self._fh = None
+        # C-210：一行没写的日志文件直接删掉 —— 0B 文件进仓库只会误导阅读者
+        if self.path and self._lines == 0:
+            try:
+                if os.path.isfile(self.path) and os.path.getsize(self.path) == 0:
+                    os.remove(self.path)
+            except Exception:
+                pass

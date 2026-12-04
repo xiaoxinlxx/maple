@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 API = "https://api.github.com"
@@ -42,9 +43,57 @@ SKIP_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".mp4", ".avi", ".exe",
 
 def is_skipped(path: str) -> bool:
     p = path.replace("\\", "/").lstrip("./")
+    # 0 字节文件（多为早退的测试留下的空日志）不进仓库：只会让人误判"日志丢了"
+    try:
+        full = os.path.join(ROOT, p)
+        if os.path.isfile(full) and os.path.getsize(full) == 0:
+            return True
+    except Exception:
+        pass
     if any(p.startswith(d) for d in SKIP_DIRS):
         return True
     return os.path.splitext(p)[1].lower() in SKIP_EXTS
+
+
+def write_log_index(top: int = 30) -> None:
+    """C-210：生成 logs/INDEX.md —— 按时间倒序列出最近日志与体积。
+
+    起因：GitHub 文件列表是按**文件名**排序的，`_run_*.log` 会排在 `grind_*.log`
+    前面，导致"最新完整日志"看起来像是几天前那个；另外 0B 的空日志更误导人。
+    """
+    logs_dir = os.path.join(ROOT, "logs")
+    if not os.path.isdir(logs_dir):
+        return
+    items = []
+    for name in os.listdir(logs_dir):
+        full = os.path.join(logs_dir, name)
+        if not os.path.isfile(full) or name in (".gitkeep", "INDEX.md"):
+            continue
+        if os.path.splitext(name)[1].lower() not in (".log", ".jsonl", ".json"):
+            continue
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        if st.st_size <= 0:
+            continue
+        items.append((st.st_mtime, name, st.st_size))
+    items.sort(reverse=True)
+    lines = ["# 运行日志索引（自动生成，勿手改）", "",
+             f"- 生成时间：{time.strftime('%Y-%m-%d %H:%M:%S')}",
+             f"- 本地日志文件：{len(items)} 个（0 字节文件不入库）", "",
+             "| 修改时间 | 文件 | 大小 |", "| :--- | :--- | ---: |"]
+    for mt, name, size in items[:top]:
+        ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(mt))
+        kb = f"{size/1024:.1f} KB" if size < 1024 * 1024 else f"{size/1048576:.2f} MB"
+        lines.append(f"| {ts} | `{name}` | {kb} |")
+    if len(items) > top:
+        lines.append(f"| … | 其余 {len(items) - top} 个更早日志省略 | |")
+    try:
+        with open(os.path.join(logs_dir, "INDEX.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
 
 
 # ---------------- 基础设施 ----------------
@@ -169,6 +218,20 @@ def stage_and_index() -> dict:
     return index
 
 
+def deleted_paths() -> list[str]:
+    """本地相对 HEAD 被删除、但远端可能还存在的路径。"""
+    out = subprocess.run([GIT, "-C", ROOT, "status", "--porcelain", "-uall"],
+                         capture_output=True, check=True)
+    paths = []
+    for line in out.stdout.decode("utf-8", "replace").splitlines():
+        if line[:2].strip() == "D":
+            p = line[3:].strip().strip('"')
+            if " -> " in p:
+                p = p.split(" -> ", 1)[1]
+            paths.append(p.replace("\\", "/"))
+    return paths
+
+
 def changed_paths() -> list[str]:
     """相对本地 HEAD 的改动文件（含未跟踪的新文件）。"""
     out = subprocess.run([GIT, "-C", ROOT, "status", "--porcelain", "-uall"],
@@ -245,6 +308,7 @@ def main():
         if args.init_token:
             return 0
 
+    write_log_index()
     index = stage_and_index()
     files = sorted(index.keys())
     skipped = []
@@ -273,6 +337,9 @@ def main():
 
     CHUNK = 40      # 单次提交的文件上限（GitHub 对大 tree 请求会超时）
 
+    # 删除：本地已删掉的跟踪文件（git status 里 D）要从远端树里摘掉
+    deleted = deleted_paths()
+
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:
         keep = changed_paths()
@@ -280,8 +347,11 @@ def main():
         missing = [p for p in keep if p not in index]
         if missing:
             print("  注意：以下路径不在索引里（可能已删除/被忽略）：", missing[:5])
+        _del = set(deleted)
         entries = [{"path": p, "mode": "100644", "type": "blob", "sha": sha}
-                   for p, sha in remote.items()]
+                   for p, sha in remote.items() if p not in _del]
+        if _del:
+            print(f"  删除 {len(_del)} 个已移除文件（远端同步摘除）")
         remote_paths = set(remote)
         added, changed, same = [], [], 0
         for rel in keep:
