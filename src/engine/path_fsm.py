@@ -70,7 +70,10 @@ class PathFSM:
     WALK_STALL_SEC = 1.1          # 走位停滞判定
     WALK_TIMEOUT = 12.0           # 单段走位超时
     # ---- C-198：WALK 平台偏离 / 分级脱困 ----
-    WALK_OFF_SEC = 0.18           # 当前平台连续偏离这么久（≈7 帧）→ 立刻重规划
+    WALK_OFF_SEC = 0.35           # 当前平台连续偏离这么久（≈14 帧）→ 重规划
+                              # C-209：0.18s 在斜坡/起伏平台（101000000 #1/#2/#3）会被
+                              # obs_lag + 16px Y 量化误判成"掉层"，20 秒内震荡重规划 4 次；
+                              # 真掉层的层距 ≥64px，0.35s 完全够区分。
     WALK_RECOVER_PAUSE = 0.12     # 停滞第 1 级：松键短停，让角色重新贴回平台
     WALK_RECOVER_BACK = 0.12      # 第 1 级后半段：反向轻退一小步重对齐
     WALK_RECOVER_JUMP = 0.18      # 连续停滞第 2 次才允许"方向 + 小跳"脱困
@@ -94,7 +97,7 @@ class PathFSM:
     CLIMB_ALT_OVERLAP = 60.0
     CLIMB_ALT_SLACK = 40.0        # 允许落点比期望低这么多（surface 内插误差）
     # 跳跃
-    JUMP_SETTLE = 0.16            # 起跳前停稳
+    JUMP_SETTLE = 0.22            # 起跳前停稳（C-209：0.16 实测仍带 30~48px 惯性过冲）
     # ---- DOWN_JUMP 专用（参考 motion_controller.down_jump: down≈109ms / jump≈124ms）----
     DJ_DOWN_PRE = 0.115           # down 预压（确保进入趴下姿态）
     DJ_JUMP_HOLD = 0.105          # 跳键按住
@@ -306,7 +309,8 @@ class PathFSM:
         try:
             if prefer_pid is not None:
                 try:
-                    return self.rc.platform_of(w, prefer_pid=int(prefer_pid))
+                    _to = getattr(getattr(self, "edge", None), "to_id", None)
+                    return self.rc.platform_of(w, prefer_pid=int(prefer_pid), to_id=_to)
                 except TypeError:
                     # 老实现/测试桩只接受 world 一个参数
                     return self.rc.platform_of(w)
@@ -773,9 +777,22 @@ class PathFSM:
             tx = float(tx)
         except Exception:
             return tx
-        if hi < lo:
+        if hi >= lo:
+            return max(lo, min(hi, tx))
+        # C-209：窄台（宽度 < 2×WALK_EDGE_MARGIN）按比例内缩，**至少保留 10px**，
+        # 否则起跳点会贴在台沿（SKILL.md Phase 3：8.5~11.5px 安全边距）。
+        try:
+            width = float(node.x_max) - float(node.x_min)
+        except Exception:
             return tx
-        return max(lo, min(hi, tx))
+        if width <= 0:
+            return tx
+        margin = max(10.0, min(self.WALK_EDGE_MARGIN, width * 0.15))
+        lo2 = float(node.x_min) + margin
+        hi2 = float(node.x_max) - margin
+        if hi2 < lo2:                      # 极窄：取平台中心
+            return (float(node.x_min) + float(node.x_max)) / 2.0
+        return max(lo2, min(hi2, tx))
 
     # ---------------- WALK ----------------
     def _tick_walk(self, now: float):
@@ -947,6 +964,22 @@ class PathFSM:
             self._wx_vx_at = now
             self._wx_last = wx
 
+    def _walk_ramp_sibling(self, from_id, pid, wx: float) -> bool:
+        """C-209：`from_id` 与 `pid` 是否为同一段斜坡上的相邻平台（高差 ≤40px）。"""
+        nodes = getattr(getattr(self, "graph", None), "nodes", None) or {}
+        a = nodes.get(from_id)
+        b = nodes.get(pid)
+        if a is None or b is None:
+            return False
+        try:
+            if not (float(b.x_min) - 12.0 <= float(wx) <= float(b.x_max) + 12.0):
+                return False
+            ya = float(a.surface_y_at(float(wx)))
+            yb = float(b.surface_y_at(float(wx)))
+        except Exception:
+            return False
+        return abs(ya - yb) <= 40.0
+
     def _walk_off_hit(self, now: float, pid, from_id, wx=None) -> bool:
         """当前平台是否已连续 `WALK_OFF_SEC` 偏离本条边的出发平台。
 
@@ -959,6 +992,13 @@ class PathFSM:
             self._walk_off_since = None
             return False
         if int(pid) == int(from_id):
+            self._walk_off_pid = None
+            self._walk_off_since = None
+            return False
+        # C-209：斜坡/起伏平台（表面高差 ≤ 40px 且 X 区间重叠）视为同一可行走域。
+        # 101000000 的 #1/#2/#3 是连续斜坡，黄点 16px 量化会让 pid 在它们之间跳，
+        # 若按"偏离"处理就会 0.20s 一次无限重规划。
+        if wx is not None and self._walk_ramp_sibling(from_id, pid, wx):
             self._walk_off_pid = None
             self._walk_off_since = None
             return False

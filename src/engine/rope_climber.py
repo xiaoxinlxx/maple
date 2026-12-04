@@ -346,7 +346,7 @@ class RopeClimber:
             return True
         return any(abs(c.x - expect_x) <= tol for c in cols)
 
-    def platform_of(self, world, prefer_pid=None):
+    def platform_of(self, world, prefer_pid=None, to_id=None):
         """按 foothold 判定所在平台 id（供非阻塞 FSM 的 VERIFY 相位用）。
 
         C-168：改走 `src/engine/platform_resolve.py`，与 `MinimapLocator._resolve_platform()`
@@ -361,7 +361,7 @@ class RopeClimber:
         try:
             from src.engine.platform_resolve import resolve_platform
             hit = resolve_platform(self.graph, float(wx), float(wy), foot_offset=foot,
-                                   prefer_pid=prefer_pid)
+                                   prefer_pid=prefer_pid, to_id=to_id)
             return None if hit is None else int(hit.pid)
         except Exception:
             pass

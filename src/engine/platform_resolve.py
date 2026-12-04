@@ -54,6 +54,9 @@ def resolve_platform(graph, wx: float, wy: float, *,
                      hold_px: float = DEFAULT_HOLD_PX,
                      hysteresis_px: float = DEFAULT_HYSTERESIS_PX,
                      prefer_pid: Optional[int] = None,
+                     to_id: Optional[int] = None,
+                     ramp_hysteresis_px: float = 45.0,
+                     ramp_px: float = 40.0,
                      x_slack: float = 5.0) -> Optional[PlatformHit]:
     """返回最优平台判定（含候选明细），判不出返回 None。"""
     nodes = getattr(graph, "nodes", None) or {}
@@ -87,10 +90,23 @@ def resolve_platform(graph, wx: float, wy: float, *,
         pref = next((c for c in cands if c[0] == int(prefer_pid)), None)
 
     # ② 沿用上一平台：残差还在 accept+hysteresis 内就优先它，避免层界抖动
-    if pref is not None and pref[2] <= accept_px + hysteresis_px:
-        # 只有当别的候选**明显更好**（差距 > hysteresis）才让位
-        if best_resid + hysteresis_px >= pref[2]:
-            return PlatformHit(pid=pref[0], resid=pref[2], held=False, cands=cands)
+    if pref is not None:
+        pref_sy = float(pref[1])
+        best_sy = float(next((c[1] for c in cands if c[0] == best_pid), pref_sy))
+        # C-209：斜坡/起伏平台上，相邻平台表面高差只有几十像素，黄点 16px 量化
+        # 加 obs_lag 就能让"最优平台"在 #1/#2/#3 之间来回跳 → WALK 反复重规划。
+        # 高差 ≤ ramp_px 时把滞回放宽到 ramp_hysteresis_px（仍远小于 64px 层距）。
+        hyst = float(hysteresis_px)
+        if abs(pref_sy - best_sy) <= float(ramp_px):
+            hyst = max(hyst, float(ramp_hysteresis_px))
+        # 目标平台优先：VERIFY 阶段要看得出"已经到 to_id"
+        if (to_id is not None and int(best_pid) == int(to_id)
+                and best_resid <= accept_px and best_pid != pref[0]):
+            return PlatformHit(pid=best_pid, resid=best_resid, held=False, cands=cands)
+        if pref[2] <= accept_px + hyst:
+            # 只有当别的候选**明显更好**（差距 > hyst）才让位
+            if best_resid + hyst >= pref[2]:
+                return PlatformHit(pid=pref[0], resid=pref[2], held=False, cands=cands)
 
     if best_resid <= accept_px:
         return PlatformHit(pid=best_pid, resid=best_resid, held=False, cands=cands)

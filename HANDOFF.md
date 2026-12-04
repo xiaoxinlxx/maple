@@ -1,12 +1,19 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-04 ｜ 交接状态：正常（最新为 C-208 / D-158；§3「本轮验收（C-207/C-208）」可信，更早章节按历史读）
+> 最近更新：2026-12-04 ｜ 交接状态：正常（最新为 C-209 / D-159；§3「本轮验收（C-207/C-208）」可信，更早章节按历史读）
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
 > （全部 session `allow_spinning=0`），fusion 顺序 = 窗口→YOLO 引导→全图重建（节流 1s）→bbox 兜底。
 > 真机 120s：31.3FPS、anchor 4~9ms、定位失败 0、0 围栏；铭牌仍是主锚点源，YOLO 只在遮挡时接管。
 > 模型换版：改 `player_model_path` 即可；实机视频 `evaluate_video` 闭环仍欠（等视频）。
+**C-209 速览（斜坡/窄台/扫绳四类方向性缺陷）**：`climb_fsm` 扫绳反向判据改为**同号才反转**
+（旧代码 `-75→+164` 会朝反方向跑）；起跳前修正加三道护栏（`VIS_TRUST_PX 80→45`、世界已对齐时
+时长上限 `180→80ms`、方向需留 ≥8px 台内空间且按空间压时长）；`path_fsm` 侧 `WALK_OFF_SEC 0.18→0.35`、
+新增 `_walk_ramp_sibling`（高差 ≤40px 视为同一走位域）、`_clamp_takeoff` 窄台至少内缩 10px、
+`JUMP_SETTLE 0.16→0.22`；`platform_resolve` 加 `to_id` 优先 + 斜坡滞回 45px。
+离线 `tools/test_c209_fixes.py` 19 项 + 4 套回归全绿；真机 240s：180ms 修正 **0 次**、变号后反向 **0 次**、
+`WALK 偏离` 3 次/240s。**遗留**：`#5→#19` 末段绳仍抓不住（抓取质量问题，非方向问题）。
 **C-198 速览（寻路 Hop 分段闭环）**：`path_fsm.py` 不再"开环"执行边——
 规划改 `find_path_from_position(cur, 当前 x, ...)`（跳跃动作带切层惩罚），WALK 每 tick 校验
 `pid == edge.from_id`（偏离 ≥0.18s 立刻重规划、**不计边失败**；`prefer_pid` 粘性锁只挡量化抖动），

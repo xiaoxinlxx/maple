@@ -584,6 +584,36 @@ class ClimbSession:
             return
         self._hold("right" if resid > 0 else "left")
 
+    def _plat_x_range(self, world):
+        """当前所在平台的 [x_min, x_max]（拿不到返回 None）。"""
+        try:
+            graph = getattr(getattr(self, "rc", None), "graph", None)
+            if graph is None or world is None:
+                return None
+            pid = self.rc.platform_of(world)
+            node = (getattr(graph, "nodes", None) or {}).get(pid)
+            if node is None:
+                return None
+            return (float(node.x_min), float(node.x_max))
+        except Exception:
+            return None
+
+    def _pre_adj_room(self, dxs: float, world) -> Optional[float]:
+        """该修正方向还剩多少安全空间（px）；拿不到边界返回 None（=不限制）。"""
+        rng = self._plat_x_range(world)
+        if rng is None or world is None:
+            return None
+        lo, hi = rng[0] + 10.0, rng[1] - 10.0
+        if hi <= lo:
+            return None
+        wx = float(world[0])
+        return (hi - wx) if dxs > 0 else (wx - lo)
+
+    def _pre_adj_dir_ok(self, dxs: float, world) -> bool:
+        """C-209：修正方向必须还有 ≥8px 安全空间，否则宁可起跳也别贴边推。"""
+        room = self._pre_adj_room(dxs, world)
+        return True if room is None else room >= 8.0
+
     def _tick_jump(self, now: float):
         """按时间戳分步：**先停稳 → 按住 UP → 跳**（斜跳补正可选）。"""
         drv = self.rc.drv
@@ -598,17 +628,31 @@ class ClimbSession:
             anchor, rope, _w = self._sense(now)
             dxs = self._visual_dx(anchor, rope, _w)
             if dxs is not None:
-                # 硬门控：|屏幕差| > 12px 时先修正，最多 3 轮（实测 >12px 起跳 100% 失败）
-                if abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 4:
+                # C-209 护栏：世界残差已经对齐（|resid| ≤ walk_tol）时，禁止长按大修正——
+                # 魔法森林窄台上 180ms 的修正会把角色推下台（#19 绳 x=224 掉回 #11）。
+                _wresid = getattr(self, "_jump_world_resid", None)
+                _aligned = (_wresid is not None
+                            and abs(float(_wresid)) <= max(8.0, float(self.cfg.walk_tol)))
+                _hold_cap = 0.08 if _aligned else 0.18
+                # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
+                _safe = self._pre_adj_dir_ok(dxs, _w)
+                if abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 4 and _safe:
                     self._pre_adj = getattr(self, "_pre_adj", 0) + 1
                     key = "right" if dxs > 0 else "left"
-                    hold = max(0.06, min(0.18, abs(dxs) / 140.0))
-                    self.log(f"[climb] 起跳前修正 #{self._pre_adj} {key} {hold*1000:.0f}ms（Δ={dxs:.0f}px > 6）")
+                    hold = max(0.06, min(_hold_cap, abs(dxs) / 140.0))
+                    _room = self._pre_adj_room(dxs, _w)
+                    if _room is not None:
+                        # 窄台上按剩余空间压时长（240px/s 折算），避免推出台沿
+                        hold = max(0.05, min(hold, _room / 240.0))
+                    self.log(f"[climb] 起跳前修正 #{self._pre_adj} {key} {hold*1000:.0f}ms"
+                             f"（Δ={dxs:.0f}px > 6{'' if not _aligned else '，世界已对齐→限 80ms'}）")
                     self.rc.drv.key_down(key)
                     self._micro_until = now + hold
                     self._micro_key = key
                     self._settle_done = True
                     return
+                if abs(dxs) > 6 and not _safe:
+                    self.log(f"[climb] 起跳前修正 跳过（Δ={dxs:.0f}px 该方向会走出平台边界）→ 直接起跳")
                 if 6 < abs(dxs) <= 40:
                     key = "right" if dxs > 0 else "left"
                     hold = max(0.05, min(0.12, abs(dxs) / 140.0))
@@ -648,7 +692,8 @@ class ClimbSession:
             self.rc.drv.key_up(self._micro_key)
             self._micro_key = None
             self.rc.drv.key_up("left"); self.rc.drv.key_up("right")   # 松手停稳再按 ↑
-            self._up_at = now + 0.12
+            # C-209：obs_lag(~0.115s) + 键位下发延迟，停稳 ≥80ms 再按 ↑，避免带横向速度冲下窄台
+            self._up_at = now + max(0.08, 0.12)
 
         # 1) 按住 UP
         if not getattr(self, "_up_pressed", False):
@@ -856,7 +901,11 @@ class ClimbSession:
             prev_resid = getattr(self, "_scan_prev_resid", None)
             if getattr(self, "_scan_prev_src", None) != resid_src:
                 prev_resid = None
+            # C-209：**只有同号**的两次残差才谈得上"越扫越远"。
+            # 变号说明角色已经越过绳子（-75 → +164 就是典型），此时
+            # `back` 已按新的 `resid` 指向绳子，再翻转就会朝反方向跑掉。
             flipped = (prev_resid is not None and resid is not None
+                       and (float(prev_resid) * float(resid)) > 0.0
                        and abs(resid) > abs(prev_resid) + 8.0)
             _src = "" if resid_src == "world" else "/视野"
             if resid is not None and abs(resid) > 40.0:
@@ -872,9 +921,13 @@ class ClimbSession:
                 back = "right" if (n % 2 == 1) else "left"
                 hold = float(self.cfg.scan_step_sec)
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
-            if flipped and prev_resid is not None:
+            if (flipped and prev_resid is not None and resid is not None
+                    and abs(resid) > 40.0):
+                # 同号且越扫越远：说明这一侧扫不到，反向回扫
                 back = "left" if back == "right" else "right"
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
+            elif flipped and prev_resid is not None and resid is not None:
+                mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 已换向，按当前残差走向］"
             self._scan_prev_resid = resid
             self._scan_prev_src = resid_src
             self._scan_prev_dir = back

@@ -271,6 +271,8 @@ def main():
         print("[i] 远端无文件，自动切换到全量同步（--full）")
         args.full = True
 
+    CHUNK = 40      # 单次提交的文件上限（GitHub 对大 tree 请求会超时）
+
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:
         keep = changed_paths()
@@ -307,6 +309,50 @@ def main():
         if not (added or changed):
             print("\n已是最新，无需提交 ✅")
             return 0
+        # ---- 分块提交：GitHub 单次 tree 太大直接超时（本次 123 文件就炸了）----
+        pending = list(added) + list(changed)
+        total = len(pending)
+        if total <= CHUNK:
+            batches = [(pending, entries, parent)]
+        else:
+            batches = []
+            idx = 0
+            cur_entries = [e for e in entries if e["path"] not in set(pending)]
+            cur_parent = parent
+            for i in range(0, total, CHUNK):
+                batch = pending[i:i + CHUNK]
+                batches.append((batch, None, cur_parent))
+                idx += 1
+            # 逐块上传（树在循环里累加）
+            base_entries = {e["path"]: e for e in entries if e["path"] not in set(pending)}
+            last_commit = None
+            for bi, batch in enumerate([pending[i:i + CHUNK] for i in range(0, total, CHUNK)], 1):
+                for path in batch:
+                    rel = next((r for r in keep if r.replace("\\", "/") == path), None)
+                    if rel is None:
+                        continue
+                    mode, sha = index[rel]
+                    data = blob_content(sha)
+                    res = api("POST", f"/repos/{args.repo}/git/blobs", token,
+                              {"content": base64.b64encode(data).decode("ascii"),
+                               "encoding": "base64"})
+                    base_entries[path] = {"path": path, "mode": "100644",
+                                          "type": "blob", "sha": res["sha"]}
+                tree = api("POST", f"/repos/{args.repo}/git/trees", token,
+                           {"tree": list(base_entries.values())})
+                msg = (args.message or "sync") + (f"（{bi}/{-(-total//CHUNK)}）"
+                                                  if -(-total // CHUNK) > 1 else "")
+                commit = api("POST", f"/repos/{args.repo}/git/commits", token,
+                             {"message": msg, "tree": tree["sha"], "parents": [cur_parent]})
+                api("PATCH", f"/repos/{args.repo}/git/refs/heads/{args.branch}", token,
+                    {"sha": commit["sha"], "force": False})
+                cur_parent = commit["sha"]
+                last_commit = commit
+                print(f"   [batch {bi}] {len(batch)} 个文件 → {commit['sha'][:7]}")
+            print(f"\n✅ 同步成功（分 {bi} 批）：https://github.com/{args.repo}/commit/{last_commit['sha']}")
+            print(f"   新增 {len(added)} / 修改 {len(changed)}")
+            return 0
+
         tree = api("POST", f"/repos/{args.repo}/git/trees", token, {"tree": entries})
         msg = args.message or f"sync: +{len(added)} ~{len(changed)}"
         commit = api("POST", f"/repos/{args.repo}/git/commits", token,
