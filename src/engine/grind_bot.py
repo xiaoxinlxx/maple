@@ -2164,7 +2164,26 @@ class ControlWorker(threading.Thread):
                 self._recover_active = False
                 self._recover_since = None
                 self._recover_fail = 0
-                self.log(f"[recover] 已回到原平台 #{self.home_pid}，恢复巡逻")
+                # C-236：**回位后必须清干净残留状态**。否则带着上一轮的追击方向键
+                # / ChaseLock / 目标锁继续冲，会把刚站上的平台又冲下去。
+                self._release_moves()
+                try:
+                    _ck = getattr(self, "_chase", None)
+                    if _ck is not None:
+                        # ChaseLock 没有 reset()：先 abort 当前追击，再清锁定
+                        _ab = getattr(_ck, "abort", None)
+                        if callable(_ab):
+                            _ab(time.perf_counter())
+                        _ic = getattr(_ck, "idle_clear", None)
+                        if callable(_ic):
+                            _ic()
+                except Exception:
+                    pass
+                self._chase_side_empty_n = 0
+                self._chase_cd_skips = 0
+                self._target_lock = None
+                self._last_target = None
+                self.log(f"[recover] 已回到原平台 #{self.home_pid}，清理方向键/追击锁/目标锁 → 恢复巡逻")
             return False
 
         # --- 防抖：持续不一致 0.35s 才动手 ---
@@ -2847,9 +2866,23 @@ class ControlWorker(threading.Thread):
         if not snap.monsters:
             return []
         band = float(self.cfg.get("same_platform_band_px", 190))
-        bottoms = sorted(m.bbox[1] + m.bbox[3] for m in snap.monsters)
-        ref = bottoms[len(bottoms) // 2]
-        keep = [m for m in snap.monsters if abs((m.bbox[1] + m.bbox[3]) - ref) <= band]
+        # C-236：**优先用角色脚底 y 做参考**。旧实现取全场怪物 bottom 的中位数，
+        # 上下层怪多时中位数会落在别的层上 → 误追到上下层（SKILL Phase 4~5）。
+        _ref = None
+        try:
+            _pa = getattr(snap, "player_anchor", None)
+            if _pa is not None and len(_pa) >= 2:
+                _ref = float(_pa[1])
+        except (TypeError, ValueError):
+            _ref = None
+        if _ref is None:
+            bottoms = sorted(m.bbox[1] + m.bbox[3] for m in snap.monsters)
+            _ref = bottoms[len(bottoms) // 2]
+        # 有角色锚点时用更窄的 `level_band_px`（脚下 ±1 层内），否则退回宽 band
+        _band = (float(self.cfg.get("level_band_px", 70))
+                 if getattr(snap, "player_anchor", None) is not None else band)
+        keep = [m for m in snap.monsters
+                if abs((m.bbox[1] + m.bbox[3]) - float(_ref)) <= _band]
         if not keep:
             keep = list(snap.monsters)
         cx = float(self.cfg.get("screen_center_x", 683))

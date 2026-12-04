@@ -3871,6 +3871,30 @@
   `python -m unittest discover -s tests -v` → **Ran 26 tests / OK / exit=0**；26 套单跑全部 exit=0。
 - **状态**：代码生效（实机复测进行中）
 
+## D-184　单层打怪以角色脚底定层、RECOVER 回位清残留（C-236）
+
+- **日期**：2026-12-04
+- **1. `_same_level_targets` 改以角色脚底 y 为参考**（`grind_bot.py`）
+  - 旧实现取**全场怪物 bottom 的中位数**：上下层怪一多，中位数会落到别的层上 → 误追。
+  - 修法：`snap.player_anchor` 存在时用其 `y` 作基准 + `level_band_px`（默认 70，
+    脚下 ±1 层）；没有锚点才退回中位数口径（沿用 `same_platform_band_px`）。
+- **2. RECOVER 回到 `home_pid` 时清理残留**（`_recover_step`）
+  - 之前只把 `_recover_active=False` 就"恢复巡逻"，残留的方向键 / `ChaseLock` /
+    `_target_lock` 会把刚站上的平台又冲下去。
+  - 修法：回位时 `_release_moves()` + `ChaseLock.abort(now)/idle_clear()` +
+    清 `_target_lock/_last_target` + 侧空计数归零，日志改为
+    `已回到原平台 #N，清理方向键/追击锁/目标锁 → 恢复巡逻`。
+- **3. 配置挂起项核对**（`config.json`，未改动）
+  - `grind.potions.enabled=false`（喝药挂起）、`grind.mode="patrol"`、
+    `grind.auto_switch.enabled=false`；`attack_key="w"`、`jump_key="alt"`、
+    `level_band_px=70`；`grind.attack={front:250, back:40, up:140, down:140,
+    two_way:false, min_targets:1, mode:"aabb"}`。
+- **离线验证**：新增 `tests/test_c236_fixes.py` **19 项全通过**
+  （A1~A4 同层筛怪（锚点 / 无锚点 / 空）；B1~B6 回位清理 4 项；
+  C1~C3 掉层防抖 0.35s；D1~D6 配置挂起核对）。
+  `python -m unittest discover -s tests -v` → **Ran 27 tests / OK / exit=0**。
+- **状态**：代码生效；单层真机实测待跑（先 `--dry-run --preview`）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
