@@ -141,8 +141,9 @@ def group_abc():
     sess2._hold_miss = 0
     sess2._visual_dx = lambda *a, **k: 63.0
     sess2.st.y0_world = -666.6
-    sess2._world = lambda: (260.0, -606.6)          # 比 y0 高 60px → 空中
-    sess2._sense = lambda now: (Anchor(300.0, 400.0), Rope(300.0), (260.0, -606.6))
+    # y 越小越高 → 空中 = wy 比 y0 更小 60px
+    sess2._world = lambda: (260.0, -726.6)
+    sess2._sense = lambda now: (Anchor(300.0, 400.0), Rope(300.0), (260.0, -726.6))
     sess2._tick_hold(now2)
     check("B1 空中不切 WALK", sess2._goto_called is None, f"goto={sess2._goto_called}")
     check("B2 记入等待计数", getattr(sess2, "_hold_miss_wait", 0) >= 1,
@@ -216,6 +217,7 @@ def group_e():
     sess2.st.phase = "HOLD"
     sess2.st.held_dir = None
     sess2._on_rope = True
+    sess2._off_edge_dx = 0.0
     sess2._world_bias = 0.0
     sess2._reanchor_prev_err = -40.0
     sess2._reanchor_world_x(-45.0, -45.0, 0.0, "near")
@@ -227,6 +229,7 @@ def group_e():
     sess3.st.phase = "WALK"
     sess3.st.held_dir = None
     sess3._on_rope = False
+    sess3._off_edge_dx = 0.0
     sess3._world_bias = 0.0
     sess3._reanchor_prev_err = -40.0
     sess3._reanchor_world_x(-45.0, -45.0, 0.0, "near")
@@ -246,13 +249,14 @@ def group_f():
     check("F3 JUMP_UP 仍用 0.22 停稳", abs(PathFSM.JUMP_SETTLE - 0.22) < 1e-9,
           f"={PathFSM.JUMP_SETTLE}")
 
-    g = Graph([Node(1, 0.0, 400.0, 100.0), Node(2, 0.0, 400.0, 100.0)])
+    g = Graph([Node(1, 0.0, 400.0, 100.0), Node(2, 400.0, 1000.0, 100.0)])
 
     def run(action, wx=200.0):
         class Edge:
             from_id, to_id = 1, 2
             takeoff_x = trigger_x = 390.0
             ladder_id = None
+            landing_x = 700.0        # C-230：远台（dx≈500）才走满额助跑
 
         Edge.action = action
 

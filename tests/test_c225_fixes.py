@@ -112,6 +112,7 @@ def group_a():
     sess, _rc = make_session()
 
     # A1 按着方向键 → 不采信
+    sess._off_edge_dx = 0.0
     sess.st.held_dir = "left"
     sess._world_bias = 0.0
     sess._reanchor_world_x(-80.0, -20.0, 60.0, "near")
@@ -121,6 +122,7 @@ def group_a():
           f"skip={getattr(sess, '_reanchor_skip', 0)}")
 
     # A2 偏差过大（>120px）→ 不采信
+    sess._off_edge_dx = 0.0
     sess.st.held_dir = None
     sess._world_bias = 0.0
     sess._reanchor_prev_err = None
@@ -129,14 +131,16 @@ def group_a():
           f"bias={sess._world_bias:+.1f}")
 
     # A3 单帧方向翻转 → 先不采信，第二帧一致才锚
+    sess._off_edge_dx = 0.0
     sess._world_bias = 0.0
     sess._reanchor_prev_err = -40.0
     sess._reanchor_world_x(+50.0, 50.0, 0.0, "near")
     check("A3 单帧翻转不采信", abs(sess._world_bias) < 1e-9,
           f"bias={sess._world_bias:+.1f}")
 
-    # A4 连续两帧同向、幅度合理 → 采信
+    # A4 连续两帧同向、幅度合理 → 采信（C-230 起台旁绳另受门控 → 这里清掉 off_edge）
     sess._world_bias = 0.0
+    sess._off_edge_dx = 0.0
     sess._reanchor_prev_err = -40.0
     sess._reanchor_world_x(-45.0, -45.0, 0.0, "near")
     check("A4 两帧同向且合理 → 采信", abs(sess._world_bias + 45.0) < 1e-6,

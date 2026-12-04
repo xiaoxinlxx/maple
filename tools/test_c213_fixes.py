@@ -112,7 +112,8 @@ def group_a():
     wide = Graph([Node(5, 0.0, 400.0, 100.0)])
     sess2, _rc2 = make_session(10.0, graph=wide, world=(200.0, 100.0))
     sess2._tick_walk(time.perf_counter())
-    check("A4 宽台仍夹到 x_min+25", abs(float(sess2._clamped_target_x) - 25.0) < 1e-6,
+    # C-230：绳在平台外侧（rope_x=10 远在台外）时统一 10px 边距 → 夹到 x_min+10
+    check("A4 绳在台外时宽台也用 10px 边距", abs(float(sess2._clamped_target_x) - 10.0) < 1e-6,
           f"clamped={sess2._clamped_target_x}")
 
 
@@ -187,10 +188,11 @@ def group_c():
         held = up_left[0][2] if len(up_left[0]) > 2 else None
     # 用事件时间戳计算（RecDriver 未记录时间 → 用内部时间戳判断）
     air_hold = float(getattr(sess, "_air_hold_sec", 0.0))
-    check("C3 air_hold 落在 0.15~0.20s", 0.15 - 1e-6 <= air_hold <= 0.20 + 1e-6,
+    # C-230：斜跳保持时长按 |off| 分档（本例 |off| 在 15~30 档 → 0.08~0.11s）
+    check("C3 air_hold 落在 0.08~0.12s（C-230 分档）", 0.08 - 1e-6 <= air_hold <= 0.12 + 1e-6,
           f"air_hold={air_hold:.3f}s")
-    check("C4 方向键释放时间戳与跳键分离",
-          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.05,
+    check("C4 方向键释放时间戳与跳键分离（>15ms）",
+          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.015,
           f"air={getattr(sess, '_air_release_at', 0)} jump={getattr(sess, '_jump_release_at', 0)}")
 
     # ④ 头顶绳 → 不按方向键

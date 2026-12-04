@@ -171,6 +171,9 @@ class PathFSM:
     JUMP_BRAKE_PRE = 0.05         # C-221：刚刹车过的短预压（刹车已给初速度，不再叠加）
     JUMP_LATERAL_SETTLE = 0.06    # C-226：横跳只需 0.06s 停稳（不再清零水平速度）
     JUMP_RUNUP_PRE = 0.14         # C-226：同向横跳的助跑预压（建立 ~125px/s 初速度）
+    JUMP_SHORT_PRE = 0.08         # C-230：近距/窄目标平台的助跑预压上限
+    JUMP_AIR_NEAR = 0.075         # C-230：dx ≤ 45px 的空中保持
+    JUMP_AIR_MID = 0.115          # C-230：45 < dx ≤ 75px 的空中保持
     JUMP_BRAKE_SEC = 0.06
     # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
     LAYER_SWITCH_PENALTY = 0.25   # 任何跳跃动作的基础切层代价
@@ -782,6 +785,41 @@ class PathFSM:
             # C-205c：起跳/抓绳点留在出发平台的安全区内（别贴边起跳）
             tx = self._clamp_takeoff(tx, getattr(self.edge, "from_id", None))
         self._walk_target = tx
+
+    def _lateral_target_span(self):
+        """C-230：返回 (目标横向距离 dx, 目标平台宽度)。拿不到给 None。"""
+        try:
+            _to = getattr(self.edge, "to_id", None)
+            _node = (getattr(self.graph, "nodes", None) or {}).get(_to)
+            _to_w = None if _node is None else float(_node.x_max) - float(_node.x_min)
+        except (TypeError, ValueError):
+            _node, _to_w = None, None
+        _dx = None
+        try:
+            _lx = getattr(self.edge, "landing_x", None)
+            _x0 = getattr(self, "_jump_takeoff_wx", None)
+            if _lx is not None and _x0 is not None:
+                _dx = abs(float(_lx) - float(_x0))
+            elif _node is not None:
+                _wp = self._world()
+                if _wp is not None:
+                    _dx = abs((float(_node.x_min) + float(_node.x_max)) / 2.0 - float(_wp[0]))
+        except (TypeError, ValueError):
+            _dx = None
+        return _dx, _to_w
+
+    def _scaled_air_sec(self) -> float:
+        """C-230：依 `dx` 缩放空中横向保持时长（避免近台漂过头）。"""
+        _dx, _to_w = self._lateral_target_span()
+        if _dx is None:
+            return float(self.JUMP_AIR)
+        if _to_w is not None and _to_w < 45.0:
+            _dx = min(_dx, 45.0)          # 窄目标一律当"近跳"处理
+        if _dx <= 45.0:
+            return float(self.JUMP_AIR_NEAR)
+        if _dx <= 75.0:
+            return float(self.JUMP_AIR_MID)
+        return float(self.JUMP_AIR)
 
     def _clamp_takeoff(self, tx: float, from_id) -> float:
         """C-205c：把起跳点夹进出发平台的「边界内 WALK_EDGE_MARGIN」。
@@ -1495,9 +1533,20 @@ class PathFSM:
             # C-226：**同向横跳且台面充足 → 加长预压**，把水平初速度拉起来（匹配 jump_model）
             _lateral2 = str(getattr(self.edge, "action", "") or "").startswith(
                 ("JUMP_LEFT", "JUMP_RIGHT"))
+            # C-230：**近距 / 窄目标平台不要满额助跑**。真机 `#32→#33`（#33 极窄）、
+            # `#45→#46` 都因为 0.14s 满额预压 + 0.18s 空中保持直接冲过头。
+            _dx, _to_w = self._lateral_target_span()
+            _short_hop = ((_to_w is not None and _to_w < 45.0)
+                          or (_dx is not None and _dx <= 70.0))
             if (_lateral2 and aim and not _turn and not _braked
                     and (_edge_room is None or _edge_room >= 60.0)):
-                pre = max(pre, self.JUMP_RUNUP_PRE)     # 0.14s
+                if _short_hop:
+                    pre = min(max(pre, 0.05), self.JUMP_SHORT_PRE)   # 0.05~0.08
+                    self.log(f"[pathfsm] 近距/窄目标（dx={_dx if _dx is None else round(_dx)}px, "
+                             f"宽={_to_w if _to_w is None else round(_to_w)}px）→ 预压压到 "
+                             f"{pre*1000:.0f}ms")
+                else:
+                    pre = max(pre, self.JUMP_RUNUP_PRE)     # 0.14s
             if aim and _edge_room is not None and _edge_room < 20.0:
                 # 离台沿不足 20px：预压压到 ≤0.05s（转身够用、不产生可见位移）
                 pre = min(pre, 0.05)
@@ -1535,7 +1584,8 @@ class PathFSM:
             if now < self._jump_at:
                 return
             self.rc.drv.key_up(self.rc.jump_key)
-            self._jump_at = now + self.JUMP_AIR
+            # C-230：空中横向保持时长按**目标横向距离**缩放（近台 75~115ms，远台才 180ms）
+            self._jump_at = now + self._scaled_air_sec()
             self._jump_stage = 4
             return
         if stage == 4:

@@ -300,6 +300,11 @@ class ClimbSession:
         if not (_phase in ("WALK", "ALIGN") or _on_rope):
             self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
             return
+        # C-230：**台旁绳且预期就有较大偏移** → 视野差大是正常的，不许拉 bias。
+        if (abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0
+                and abs(float(err)) > 20.0):
+            self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+            return
         # C-227：**停稳窗** —— 刚松键/刚扫绳/刚起跳的 0.4s 内，位置仍在惯性里，
         # 此时任何"世界 vs 视野"的偏差都不可信（真机表现为连续 ±60px 来回拉）。
         try:
@@ -562,7 +567,13 @@ class ClimbSession:
                 except (TypeError, ValueError):
                     width = 1e9
                 narrow_plat = width < 60.0
-                margin = 10.0 if narrow_plat else 25.0
+                # C-230：**绳在平台外侧时统一用 10px 边距**（不论宽窄台）。
+                # 25px 会把起跳点往台内推远 → 离绳更远、斜跳距离不够
+                # （真机 #41→R16 偏 -64px、#66→R28 偏 -20px 都受此影响）。
+                # 对齐 `SKILL.md` Phase 3 的 8.5~11.5px 崖边安全距。
+                _raw_out = not (float(node.x_min) + 10.0 <= float(raw_target_x)
+                                <= float(node.x_max) - 10.0)
+                margin = 10.0 if (narrow_plat or _raw_out) else 25.0
                 lo, hi = node.x_min + margin, node.x_max - margin
                 if hi > lo:
                     clamped = max(lo, min(hi, target_x))
@@ -1028,8 +1039,17 @@ class ClimbSession:
                     # 旧代码在这里就 `_hold(key)`，等于在窄台上先横走 0.18s 才起跳，
                     # 人还没跳就先贴到台沿/走下台。方向键改到"按跳键那一刻"再按。
                     self._pending_air_key = key
-                    self._air_hold_sec = max(0.15, min(0.20, prehold + float(
-                        getattr(self, "obs_lag_sec", 0.115) or 0.115)))
+                    # C-230：**按 |off| 分档**，不再一律 150~200ms：
+                    #   · 15 < |off| ≤ 30（如 #66→R28 偏 -20px）→ 80~110ms，防飞过绳子；
+                    #   · 30 < |off| ≤ 45 → 120~160ms；
+                    #   · |off| > 45（如 #41→R16 偏 -64px）→ 220~280ms，够飞到吸附框。
+                    _aoff = abs(float(_off))
+                    if _aoff <= 30.0:
+                        self._air_hold_sec = max(0.08, min(0.11, _aoff / 220.0))
+                    elif _aoff <= 45.0:
+                        self._air_hold_sec = max(0.12, min(0.16, _aoff / 300.0))
+                    else:
+                        self._air_hold_sec = max(0.22, min(0.28, _aoff / 260.0))
                     self.log(f"[climb] 斜跳抓绳准备 {key}（绳偏离台沿 {_off:+.0f}px，"
                              f"起跳后保持 {self._air_hold_sec * 1000:.0f}ms）")
                 else:
@@ -1242,6 +1262,23 @@ class ClimbSession:
                 return
             _dx0 = self._visual_dx(anchor, _r, wp)
             if _dx0 is not None and abs(float(_dx0)) > self.HOLD_MISS_DX:
+                # C-230：**先判"台旁绳空中擦边吸附"**——这时绝不能松 ↑/跳键，
+                # 否则空中直接掉下去。只有落回/掉层，或空中超过 1.2s 仍无上升才中止。
+                try:
+                    _y0p = float(self.st.y0_world) if self.st.y0_world is not None else None
+                    _wyp = None if wp is None else float(wp[1])
+                except (TypeError, ValueError):
+                    _y0p = _wyp = None
+                _side_rope0 = abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0
+                _airborne = (_y0p is not None and _wyp is not None
+                             and (_wyp - _y0p) < -20.0)
+                _air_el0 = now - float(getattr(self, "_jump_release_at", now))
+                if _side_rope0 and _airborne and _air_el0 <= 1.2:
+                    self.log(f"[climb] 台旁绳斜跳中（Δx={float(_dx0):+.0f}px，空中 "
+                             f"{_air_el0*1000:.0f}ms）→ 保持 ↑ 继续尝试吸附")
+                    self._hold_miss_wait = getattr(self, "_hold_miss_wait", 0) + 1
+                    self._hold_verified = False
+                    return
                 self._hold_miss = getattr(self, "_hold_miss", 0) + 1
                 self.log(f"[climb] 假 HOLD：首帧视野Δx={float(_dx0):+.0f}px > "
                          f"{self.HOLD_MISS_DX:.0f} → 判抓绳失败，快速回退重对齐"
@@ -1260,8 +1297,10 @@ class ClimbSession:
                     _wy = None if wp is None else float(wp[1])
                 except (TypeError, ValueError):
                     _y0 = _wy = None
+                # C-230：y 越小越高 —— 空中时 `wy < y0`（负差），**不能**算落地。
+                # 落地/掉层都满足 `wy - y0 >= -20`。
                 _landed = (_y0 is not None and _wy is not None
-                           and (_wy - _y0) <= 20.0)
+                           and (_wy - _y0) >= -20.0)
                 if not _landed:
                     self.log(f"[climb] 假 HOLD 但仍在空中（wy={_wy} y0={_y0}）→ 等落地再回退")
                     self._hold_miss_wait = getattr(self, "_hold_miss_wait", 0) + 1
