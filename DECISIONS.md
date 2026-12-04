@@ -3651,6 +3651,39 @@
   19 套单跑全部 exit=0。
 - **状态**：代码生效（实机 #1→#85 复测待跑）
 
+## D-177　跨层抢占、爬升落点误判的无限重规划、扫绳重抓跳反（C-229）
+
+- **日期**：2026-12-04
+- **1. `resolve_platform` 的跨层抢占**（`platform_resolve.py`）
+  - 现场（`_run_c228.log`）：`#25`(y=-697，宽 739) 与 `#21`(y=-772，宽 389) 层差 75px，
+    残差只差 ≤12px 时按"跨度更大"决胜 → 站在 `#21` 被认成 `#25` → 规划出错误上行边。
+  - 修法：跨度决胜加**同层高度约束** `PLATFORM_TIE_LAYER_PX=26.0`
+    （`|surface_y - cands[0].surface_y| ≤ 26px` 才参与按跨度挑选）。
+    同层接缝（高差 ≤26px）仍按跨度决胜，语义不变。
+- **2. 爬升误判落点 → 踩空掉回原平台的无限循环**（`path_fsm.py`）
+  - 现场：`#11→#21` 被误认成 `#25` → 落地后立刻踩空掉回 `#11` → 重规划又走同一条边，
+    形成 `#11→#21(误认25)→#11` 死循环。
+  - 修法：新增 `_record_climb_done()` 在**边完成**时记录 `_last_climb_edge_key/_last_climb_at`；
+    `_tick_walk` 的 `WALK 偏离原平台` 分支里，若「刚完成 ≤6s」且「明显掉层
+    （`cur_node.y > from_node.y + 40`）」→ 给该**爬升边**累加 `_climb_land_fails`；
+    达到 2 次即 `_fails[key] = max(2, …)` + 清 `_pen_cache` + 记边失败（改道）。
+    这样"误判边"会被真正拉黑，而不是每次清白重规划再撞一次。
+  - 注：`ClimbSession` 的 `_tick_top_hold/_tick_verify` 选落点时，
+    `rope_climber.platform_of` 已按 `to_id` 优先（C-219），本轮复核无需再改；
+    跨层误判的主因是 `resolve_platform`（见第 1 条），修在源头更有效。
+- **3. 台旁绳扫绳重抓按初始方向跳反**（`climb_fsm._tick_jump`）
+  - 现场：`_grab_retry > 0` 时仍用初始 `_off_edge_dx` 定方向，扫绳已把角色挪开，
+    再按旧方向跳就是**反方向**（`_run_c228.log` 的 11→19 / 11→21 连续抓空）。
+  - 修法：`abs(_off) > 15` 分支加 `and not _scan_round_pre` —— **扫绳轮次不走固定方向**，
+    方向交给 step 1 的 `_scan_round` 分支（严格按 `_vis_dx` 符号：`|_vis_dx| > 14`
+    → 按视野方向受限斜跳，否则纯垂直 `↑+跳`）。首次起跳（`_grab_retry == 0`）行为不变。
+- **离线验证**：新增 `tests/test_c229_fixes.py` **10 项全通过**
+  （A 层差 75px 不被抢占 + 同层仍按跨度 / B 刚爬完踩空累加惩罚并改道 /
+  C 扫绳轮次按视野跳、首次仍按 off_edge_dx）；
+  `python -m unittest discover -s tests -v` → **Ran 20 tests / OK / exit=0**；
+  20 套单跑全部 exit=0。
+- **状态**：代码生效（实机 #1→#85 复测待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

@@ -260,6 +260,9 @@ class PathFSM:
         self._wx_last: Optional[float] = None
         self._last_walk_dir: Optional[str] = None      # C-217：上一次走位方向（判"转身跳"）
         self._stable_pid: Optional[int] = None          # C-228：最近稳定平台（重规划滞回）
+        self._last_climb_edge_key = None                # C-229：刚完成的边（踩空检测）
+        self._last_climb_at = 0.0
+        self._climb_land_fails: dict = {}
         self._rope_down_until = 0.0                    # C-219：下绳时长上限
         self._rope_down_key = None
         self._wx_vx: Optional[float] = None            # 世界 x 速度估计（px/s）
@@ -1016,6 +1019,35 @@ class PathFSM:
                 self.rl.log("pathfsm_walk_off", expect=int(from_id), actual=int(pid),
                             x=round(float(wp[0]), 1), target=round(float(self._walk_target), 1),
                             sec=round(off_sec, 3), edge=str(self._edge_key(edge)))
+            # C-229：**刚爬完就踩空掉层 → 记"爬升边"的问题，而不是清白重规划**。
+            # 真机 `#11→#21` 被认成 `#25`（跨层误判）→ 落地后立刻踩空掉回 `#11` →
+            # 重规划又走同一条边，形成无限循环。这里在"刚完成爬升 ≤6s"且
+            # "明显掉层（cur.y > from.y + 40）"时给那条爬升边累加惩罚。
+            _just_climbed = (getattr(self, "_last_climb_edge_key", None) is not None
+                             and (now - float(getattr(self, "_last_climb_at", 0.0))) <= 6.0)
+            _cur_node = (getattr(self.graph, "nodes", None) or {}).get(int(pid)) if pid is not None else None
+            _from_node = (getattr(self.graph, "nodes", None) or {}).get(int(from_id)) if from_id is not None else None
+            _dropped = False
+            try:
+                _dropped = (_cur_node is not None and _from_node is not None
+                            and float(_cur_node.y) > float(_from_node.y) + 40.0)
+            except (TypeError, ValueError):
+                _dropped = False
+            if _just_climbed and _dropped:
+                _k = self._last_climb_edge_key
+                self._climb_land_fails = getattr(self, "_climb_land_fails", {})
+                self._climb_land_fails[_k] = int(self._climb_land_fails.get(_k, 0)) + 1
+                self.log(f"[pathfsm] 刚爬完就掉层（#{from_id}→#{pid}，cur.y={getattr(_cur_node, 'y', '?')} "
+                         f"> from.y+40）→ 记为爬升落点误判第 {self._climb_land_fails[_k]} 次")
+                if self._climb_land_fails[_k] >= 2:
+                    self.log(f"[pathfsm] 该爬升边连续 {self._climb_land_fails[_k]} 次落点误判 → "
+                             f"加罚并记失败（改道）")
+                    self._fails[_k] = max(2, self._fails.get(_k, 0))
+                    self._pen_cache.clear()
+                    self._climb_land_fails[_k] = 0
+                    self._walk_dev_streak = 0
+                    self._fail_edge(now, f"爬升落点误判 #{from_id}→#{pid}")
+                    return
             if self._walk_dev_streak >= self.MAX_WALK_DEVIATIONS:
                 # 换了几次起点还是站不住：这不是"被带离"，而是这条边/这个平台
                 # 判定本身不可用 → 交给失败计数把它拉黑，否则会无限重规划。
@@ -1250,6 +1282,14 @@ class PathFSM:
             self._walk_dir = None
 
     # ---------------- CLIMB ----------------
+    def _record_climb_done(self, now: float) -> None:
+        """C-229：记住"刚完成的边"，供落地后踩空检测用（主要针对爬升边）。"""
+        try:
+            self._last_climb_edge_key = self._edge_key(self.edge)
+            self._last_climb_at = now
+        except Exception:
+            pass
+
     def _start_climb(self, now: float):
         rope_x = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
         gap = None
@@ -1991,6 +2031,7 @@ class PathFSM:
             # C-198：落点核对（只记录偏差，不判失败，供后续调参）
             self._check_landing_x(wp, want)
             self.stats.edges_done += 1
+            self._record_climb_done(now)      # C-229：记录刚完成的边
             self._walk_dev_streak = 0
             self._fail_pos = []          # C-203：成功一条边 → 冻结证据清零
             self._freeze_streak = 0

@@ -1016,7 +1016,13 @@ class ClimbSession:
                 # 参考 `SKILL.md` Phase 3："朝绳方向斜跳，空中保持到 ~0.15-0.20s 再松"。
                 # 绳就在头顶（|off_edge_dx| ≤ 15）时保持纯垂直跳，不破坏原稳定性。
                 _off = float(getattr(self, "_off_edge_dx", 0.0))
-                if abs(_off) > 15.0:
+                # C-229：**扫绳重抓轮次必须听视野**。扫绳已把角色挪到新位置，
+                # 再用初始 `_off_edge_dx` 决定方向就是往反方向跳
+                # （`_run_c228.log` 的 11→19 / 11→21 连续抓空即为该因）。
+                # 故扫绳轮次**不走** `_off_edge_dx` 分支，方向交给下面 step 1 的
+                # `_scan_round` 分支（那里严格按 `_vis_dx` 符号决定）。
+                _scan_round_pre = int(getattr(self, "_grab_retry", 0) or 0) > 0
+                if abs(_off) > 15.0 and not _scan_round_pre:
                     key = "right" if _off > 0 else "left"
                     # C-215：**预压期（prehold）只按 ↑ 停稳，不提前按方向键** ——
                     # 旧代码在这里就 `_hold(key)`，等于在窄台上先横走 0.18s 才起跳，

@@ -33,6 +33,7 @@ DEFAULT_ACCEPT_PX = 60.0      # 与站立面的最大可接受残差
 DEFAULT_HOLD_PX = 110.0       # 无候选达标时，"沿用上一平台"的最大残差（≈1.7 层）
 DEFAULT_HYSTERESIS_PX = 25.0  # 沿用上一平台的额外宽容（远小于层间距 64px）
 PLATFORM_TIE_PX = 12.0        # 残差差在 12px 内视为"同一高度"，改用跨度大小决胜
+PLATFORM_TIE_LAYER_PX = 26.0  # C-229：跨度决胜仅限"同一水平层"（表面高差 ≤26px）
 
 
 @dataclass
@@ -81,7 +82,13 @@ def resolve_platform(graph, wx: float, wy: float, *,
     # 残差几乎相同（≤12px，小地图量化级别）时取"跨度更大"的那块，更符合站立面语义；
     # 否则按残差最小。旧 `RopeClimber.platform_of` 就是这个规则，保留它避免回归。
     _min_resid = cands[0][2]
-    near = [c for c in cands if c[2] <= _min_resid + PLATFORM_TIE_PX]
+    _ref_sy = float(cands[0][1])
+    # C-229：**同层高度约束**。只允许"同一水平层"的接缝之间按跨度决胜 ——
+    # 否则 `#25`(y=-930) 与 `#21`(y=-772) 这种层差 64~75px 的上下层，
+    # 只要残差差 ≤12px 就会被"跨度更大的上层"抢走身份（真机 #11→#21 被认成 #25）。
+    near = [c for c in cands
+            if c[2] <= _min_resid + PLATFORM_TIE_PX
+            and abs(float(c[1]) - _ref_sy) <= PLATFORM_TIE_LAYER_PX]
     best_pid, _best_sy, best_resid = max(
         near, key=lambda c: (spans.get(c[0], 0.0), -c[2]))
 
