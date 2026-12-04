@@ -189,9 +189,10 @@ def group_a_b():
 def group_c():
     print("\n--- C. DJ_START_RESID_PX 放宽到 45 ---")
     from src.engine.path_fsm import PathFSM
-    check("C1 = 45.0", abs(PathFSM.DJ_START_RESID_PX - 45.0) < 1e-9,
+    # C-221 把 DJ_START_RESID_PX 从 45 放宽到 52（与 LAND_RESID_PX 对齐）
+    check("C1 ≥45（C-221 起为 52）", PathFSM.DJ_START_RESID_PX >= 45.0,
           f"={PathFSM.DJ_START_RESID_PX}")
-    check("C2 35px 残差不再取消（< 45）", 35.0 <= PathFSM.DJ_START_RESID_PX,
+    check("C2 35px 残差不再取消", 35.0 <= PathFSM.DJ_START_RESID_PX,
           f"35 <= {PathFSM.DJ_START_RESID_PX}")
     check("C3 与 LAND_RESID_PX 同量级",
           abs(PathFSM.DJ_START_RESID_PX - PathFSM.LAND_RESID_PX) < 1e-9,

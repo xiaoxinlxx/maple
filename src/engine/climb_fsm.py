@@ -825,6 +825,10 @@ class ClimbSession:
                              f"视野={float(dxs):+.0f}，差 {_wv_gap:.0f}px > "
                              f"{self.VIS_TRUST_PX:.0f}）→ 以视野为准，允许完整修正")
                 _hold_cap = 0.08 if _aligned else 0.18
+                # C-221：绳在台沿外侧时，台边本来就在安全边界上，117~180ms 的同向修正
+                # 会直接走出台沿掉层（真机 41→48、20→30）。上限压到 60ms。
+                if abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0:
+                    _hold_cap = min(_hold_cap, 0.06)
                 # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
                 _safe = self._pre_adj_dir_ok(dxs, _w)
                 # C-220：绳在台沿外侧（|off_edge_dx| > 15）且世界大致对齐时，
@@ -861,7 +865,15 @@ class ClimbSession:
             # 不跳（所有者提示）。C-202 曾放宽到 45；C-205 收回 18 并加"抓空自动
             # 切起跳抓"—— 34px 站立抓实测 6 次全空，见 `ClimbCfg.stand_grab_gap`。
             gap = getattr(self, "_gap_px", None)
+            # C-221：绳在台沿外侧（|off_edge_dx| > 15）时**一律禁止站立抓** ——
+            # 站立抓要往绳的方向按住 ↑ 不动，人却站在台沿上，直接掉下去
+            # （真机 20→30）。强制走斜跳抓。
+            _side = abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0
+            if _side and gap is not None and gap <= float(self.cfg.stand_grab_gap):
+                self.log(f"[climb] 绳在台沿外侧 {float(getattr(self, '_off_edge_dx', 0.0)):+.0f}px"
+                         f" → 禁止站立抓，强制斜跳抓")
             if (gap is not None and gap <= float(self.cfg.stand_grab_gap)
+                    and not _side
                     and not getattr(self, "_force_jump_grab", False)):
                 self._grab_mode = "stand"
                 self.log(f"[climb] 绳底差 {gap:.0f}px ≤{self.cfg.stand_grab_gap:.0f} → "
@@ -1380,6 +1392,13 @@ class ClimbSession:
             self._runup_jump = False
             self._grab_lock_until = 0.0
             self._jump_at = 0.0
+            # C-221：清空**首次 ALIGN 的对准快照** —— 否则重抓时 `_aligned_here`
+            # 仍用旧值，把"该修正"误判成"已对准"，连续原地空跳（真机 1→5）。
+            self._jump_screen_diff = None
+            self._jump_world_resid = None
+            self._wv_gap_logged = False
+            self._settle_started_at = 0.0
+            self._aligned_here = False
             return "JUMP"
         return "WALK"
 

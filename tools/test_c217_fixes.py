@@ -148,8 +148,22 @@ def group_a():
     if aim_down and jump_down:
         gap = jump_down - max([e[0] for e in f.rc.drv.events
                                if e[1] == "down" and e[2] == "left"][-1:])
-        check("A4 转身预压 ≥0.10s（JUMP_TURN_PRE≈0.12）", gap >= 0.10,
+        # C-221：刚刹过车 → 只做短预压（刹车已给初速度，不再叠加 0.12s）
+        check("A4 刹车后短预压 ≤0.08s（JUMP_BRAKE_PRE≈0.05）", gap <= 0.08,
               f"gap={gap*1000:.0f}ms")
+
+    # 对照：未刹车 + 转身 → 完整 JUMP_TURN_PRE（两次 tick 精确测 pre）
+    f3 = make_fsm("JUMP_LEFT", vx=0.0, last_walk="right")
+    f3._jump_brake_done = False
+    t3 = time.perf_counter()
+    f3._tick_jump(t3)                    # stage0 → 1（_jump_at = now + JUMP_SETTLE）
+    f3._jump_at = time.perf_counter() - 0.001   # 直接把停稳计时拨到点
+    t3b = time.perf_counter()
+    f3._tick_jump(t3b)                   # stage1 → 设 pre，进 stage2
+    pre3 = f3._jump_at - t3b
+    check("A4b 未刹车转身仍用完整预压", abs(pre3 - f3.JUMP_TURN_PRE) < 0.03,
+          f"pre={pre3*1000:.0f}ms")
+
     check("A5 起跳后记录走位方向", f._last_walk_dir == "left",
           f"_last_walk_dir={f._last_walk_dir}")
 

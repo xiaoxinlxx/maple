@@ -115,7 +115,7 @@ class PathFSM:
     # 真机症状：底层 `#1` 上来回按 down+jump（原地下趴），因为平台归属靠
     # `DEFAULT_ACCEPT_PX=60` 判定，角色站在 #1 上、但 #3/#4 的判定带也覆盖到，
     # 于是 `from_id` 被认成 #3/#4 → 规划出 DOWN_JUMP → 底下根本没东西可穿。
-    DJ_START_RESID_PX = 45.0      # C-219：30 → 45（与 LAND_RESID_PX 对齐）。
+    DJ_START_RESID_PX = 52.0      # C-221：45 → 52（与 LAND_RESID_PX 对齐）。
                                   # 16px 量化 + scrolled Y 抖动下，正常站在面上残差就有 31~39px，
                                   # 30 会把正常站位误判成"不在出发面"→ DOWN_JUMP 起手被取消。
     DJ_LOWER_MIN_PX = 40.0        # 该 x 处更低的平台至少要低这么多才算"有下层可穿"
@@ -148,7 +148,8 @@ class PathFSM:
     # 量化 + 滚动匹配漂移，实测正常落地残差能到 30~40。拦"空中"靠的是
     # `LAND_CONFIRM_SEC` 的 Y 窗口（顶点附近 0.30s 内 y 至少变 90px），
     # 残差只做第二道保险：真的站在面上时不会再大于 45。
-    LAND_RESID_PX = 45.0          # 站在目标平台面上允许的最大残差（脚底-支撑面）
+    LAND_RESID_PX = 52.0          # C-221：45 → 52（16px 量化下正常站稳残差 30~46px，
+                                  # 45 会被 1px 抖动误判成"空中穿过未落地"；仍 < resolve 的 60px）
     # C-205d：起手前的高度复核余量（目标比起点高出「顶点高 + 这个」→ 不可达）
     JUMP_PEAK_MARGIN = 8.0
     VERIFY_TIMEOUT = 1.6          # VERIFY 兜底超时（= 确认窗 0.30 + 落地余量）
@@ -165,6 +166,7 @@ class PathFSM:
     JUMP_RETRY_TAP_SEC = 0.05     # 重按前的站位微调（短点一下方向键）
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
     JUMP_TURN_PRE = 0.12          # C-217：转身跳跃的方向预压（同向顺跳仍 0.06s）
+    JUMP_BRAKE_PRE = 0.05         # C-221：刚刹车过的短预压（刹车已给初速度，不再叠加）
     JUMP_BRAKE_SEC = 0.06
     # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
     LAYER_SWITCH_PENALTY = 0.25   # 任何跳跃动作的基础切层代价
@@ -786,6 +788,13 @@ class PathFSM:
             tx = float(tx)
         except Exception:
             return tx
+        # C-221：`JUMP_LEFT` / `JUMP_RIGHT` 要保留跳距 —— 用 50px 内缩会把起跳点
+        # 推到离边沿 50px，窄台/紧边就跳不过去（对齐 SKILL Phase 3 的 8.5~11.5px 崖边安全距）。
+        _act = str(getattr(getattr(self, "edge", None), "action", "") or "")
+        if _act.startswith(("JUMP_LEFT", "JUMP_RIGHT")):
+            _m = min(self.WALK_EDGE_MARGIN, 10.0)
+            lo = float(node.x_min) + _m
+            hi = float(node.x_max) - _m
         if hi >= lo:
             return max(lo, min(hi, tx))
         # C-209：窄台（宽度 < 2×WALK_EDGE_MARGIN）按比例内缩，**至少保留 10px**，
@@ -911,6 +920,28 @@ class PathFSM:
 
         # 到位 → 交给下一阶段
         if abs(d) <= self.WALK_TOL:
+            if walk_drop:
+                # C-221：`d` 用的是**带 obs_lag 前馈**的估计位置，提前量在 16px 量化下
+                # 会让"还没走出边沿"看起来已经过了，于是提前松键停在原平台/中间层
+                # （真机 17→6、16→6、17→1）。这里改用**真实世界 x** 再确认一次。
+                _edge_x = float(getattr(self.edge, "takeoff_x", None)
+                                or getattr(self.edge, "trigger_x", 0.0) or 0.0)
+                _dir = 1.0 if act == "WALK_RIGHT_DROP" else -1.0
+                _passed = (float(wp[0]) - _edge_x) * _dir >= 0.0
+                _pid_changed = (pid is not None and from_id is not None
+                                and int(pid) != int(from_id))
+                if not (_passed or _pid_changed):
+                    if not getattr(self, "_drop_wait_logged", False):
+                        self._drop_wait_logged = True
+                        self.log(f"[pathfsm] WALK_DROP 未真正越过边缘"
+                                 f"（真实 x={wp[0]:.0f} 边缘={_edge_x:.0f} pid=#{pid}）"
+                                 f"→ 继续走，不提前松键")
+                    self._walk_dir = "right" if _dir > 0 else "left"
+                    try:
+                        self.rc.drv.key_down(self._walk_dir)
+                    except Exception:
+                        pass
+                    return
             self._release_walk_key()
             self._walk_mode = "drive"
             if walk_drop:
@@ -1356,9 +1387,14 @@ class PathFSM:
             _prev_walk = getattr(self, "_last_walk_dir", None)
             # C-217：转身跳跃（aim 与上次走位方向相反，或刚做过刹车）→ 方向预压 0.12s，
             # 先把身体转过去、建立水平初速度，否则按跳键时只是原地垂直跳。
-            _turn = bool(aim) and ((_prev_walk is not None and aim != _prev_walk)
-                                   or getattr(self, "_jump_brake_done", False))
-            pre = self.JUMP_TURN_PRE if _turn else 0.06
+            _prev_walk = getattr(self, "_last_walk_dir", None)
+            _braked = bool(getattr(self, "_jump_brake_done", False))
+            _turn = bool(aim) and ((_prev_walk is not None and aim != _prev_walk) or _braked)
+            # C-221：**刚刹车过就不再叠加完整转身预压** —— 刹车本身已经建立了朝目标方向的
+            # 初速度，再压 0.12s 会累计 ~180ms 横移冲出窄台（真机 23→27、25→26 掉层）。
+            pre = self.JUMP_TURN_PRE if (_turn and not _braked) else 0.06
+            if _braked and aim:
+                pre = self.JUMP_BRAKE_PRE        # 0.05s 短预压
             if aim:
                 self.rc.drv.key_down(aim)
                 self._jump_aim = aim
