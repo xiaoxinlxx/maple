@@ -1,0 +1,61 @@
+[2026-12-04 15:50:15] ===== 启动 tools\run_grind.py --no-yolo --map 101000000 --home-pid 85 --seconds 300 --stop-on-arrive --input-driver interception --preview =====
+[15:50:15] [预览] 实时双窗预览=开（来源：CLI --preview）
+[15:50:15] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[15:50:15] [按键] 攻击=w 跳跃=alt
+[15:50:15] [窗口] hwnd=11666988 客户区=1366x768
+[15:50:15] [地图] 101000000
+[15:50:15] [地图数据] 来源=WZ img 101000000.img
+[15:50:15] [拓扑] 平台=87 梯绳=37
+[15:50:15] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[15:50:15] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[15:50:15] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[15:50:15] [输入] driver=interception mode=interception dry_run=False
+[15:50:15] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[15:50:15] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[15:50:15] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[15:50:15] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[15:50:15] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[15:50:15] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[15:50:15] [巡逻] 平台固定为 #85（y=-3985 x=[232,458] len=226）；走不到就先 PathFSM 过去
+[15:50:15] [debug] 可视化线程启动 preview=True video=None
+[15:50:15] [state] WAIT 快照过期 268285.30s(>0.75)
+[15:50:15] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[15:50:15] [debug] 拓扑底图预渲染 520x670（87 平台 / 37 梯绳，12.8ms）
+[15:50:15] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[15:50:15] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[15:50:15] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[15:50:15] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[15:50:15] [bounds] 当帧无边界 → #1 投影 2762px 超屏 → 裁到 [0,1366]（world_x=-232 anchor_x=674）
+[15:50:16] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[15:50:16] [state] POSITION 走向 943（当前 674）
+[15:50:16] [recover] 平台 #1 ≠ #85 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=85 world=(-232,148) path=True cands=[#1(y=223,r=36) #5(y=35,r=152) #11(y=-108,r=295) #15(y=-358,r=545)]
+[15:50:16] [state] RECOVER PathFSM 回 #85
+[15:50:16] [pathfsm] 启动 → 目标平台 #85
+[15:50:16] [pathfsm] 寻路耗时 25.3ms（1→85，16 步；40Hz 预算 25ms）
+[15:50:16] [pathfsm] 规划 #1→#85：16 步 JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:50:18] [pathfsm] 走位停滞第 1 次（x=-216 目标=-316）→ 松键短停重对齐（不盲跳）
+[15:50:20] [pathfsm] 窄台脉冲逼近（残差 +2，点按 60ms + 停稳 80ms）
+[15:50:21] [vision] 均值/P95 capture=13.2/16.9ms  tracker=3.8/4.1ms  bars=0.3/0.5ms  anchor=10.4/18.8ms  loop=18.4/31.8ms  platform=7.4/13.6ms  probe=7.4/14.9ms  fast=28 slow=1 慢路径占比=3%  锚点源=nametag:48,nametag_fast:25,hat:2 小地图=scrolled
+[15:50:23] [control] tick 均值=3.30ms P95=1.38ms 最大=686.06ms >30ms=1/300  sensor=5.5ms/81次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=686ms[无可分段]
+[15:50:27] [vision] 均值/P95 bars=0.3/0.5ms  probe=7.0/11.0ms  platform=6.5/10.5ms  loop=17.2/29.2ms  capture=12.7/16.3ms  tracker=7.8/15.6ms  anchor=6.5/16.3ms  fast=43 slow=14 慢路径占比=25%  锚点源=nametag_fast:44,nametag:28,hat:3 小地图=scrolled
+[15:50:28] [pathfsm] 边失败 (1, 5, 'JUMP_CLIMB_ROPE_UP', 2)：走位超时（累计 1 次）→ 重规划
+[15:50:28] [pathfsm] 规划 #1→#85：16 步 JUMP_UP | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:50:31] [control] tick 均值=1.00ms P95=1.51ms 最大=8.76ms >30ms=0/300  sensor=6.4ms/156次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[15:50:33] [vision] 均值/P95 bars=0.2/0.5ms  probe=5.6/6.7ms  platform=6.0/9.8ms  loop=15.8/26.7ms  capture=12.3/16.7ms  tracker=9.6/15.6ms  anchor=3.0/11.8ms  fast=54 slow=30 慢路径占比=36%  锚点源=nametag_fast:69,nametag:4,hat:2 小地图=scrolled
+[15:50:39] [vision] 均值/P95 bars=0.2/0.5ms  probe=4.8/9.8ms  platform=5.5/11.9ms  loop=16.8/29.0ms  capture=12.8/17.1ms  anchor=7.9/18.0ms  tracker=3.1/4.1ms  fast=81 slow=30 慢路径占比=27%  锚点源=nametag_fast:38,nametag:32,hat:5 小地图=scrolled
+[15:50:39] [control] tick 均值=1.00ms P95=1.51ms 最大=2.58ms >30ms=0/300  sensor=9.5ms/232次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[15:50:40] [pathfsm] 边失败 (1, 5, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[15:50:40] [pathfsm] 规划 #1→#85：16 步 JUMP_LEFT | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:50:44] [vision] 均值/P95 bars=0.3/0.5ms  probe=4.7/7.8ms  platform=5.5/10.8ms  loop=16.5/27.4ms  capture=12.8/17.3ms  tracker=3.0/4.0ms  anchor=6.7/15.0ms  fast=108 slow=30 慢路径占比=22%  锚点源=nametag_fast:43,nametag:26,hat:6 小地图=scrolled
+[15:50:46] [control] tick 均值=1.07ms P95=1.53ms 最大=8.66ms >30ms=0/300  sensor=9.7ms/307次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[15:50:50] [vision] 均值/P95 tracker=3.3/4.6ms  bars=0.2/0.5ms  probe=5.0/10.4ms  platform=5.5/9.8ms  loop=16.5/28.6ms  capture=12.7/17.0ms  anchor=7.4/16.7ms  fast=136 slow=30 慢路径占比=18%  锚点源=nametag_fast:39,nametag:33,hat:3 小地图=scrolled
+[15:50:52] [pathfsm] 边失败 (1, 5, 'JUMP_LEFT', None)：走位超时（累计 1 次）→ 重规划
+[15:50:52] [pathfsm] 规划 #1→#85：18 步 JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:50:54] [control] tick 均值=1.05ms P95=1.46ms 最大=8.27ms >30ms=0/300  sensor=7.4ms/382次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[15:50:55] [vision] 均值/P95 bars=0.2/0.4ms  probe=3.3/4.8ms  platform=4.5/8.0ms  loop=15.0/25.3ms  capture=12.4/17.1ms  anchor=3.6/13.3ms  tracker=3.7/4.2ms  fast=160 slow=32 慢路径占比=17%  锚点源=nametag_fast:63,nametag:11,hat:1 小地图=scrolled
+[15:51:01] [vision] 均值/P95 bars=0.2/0.5ms  probe=2.3/3.0ms  platform=3.0/6.5ms  loop=14.4/22.0ms  capture=12.1/17.2ms  anchor=4.0/12.9ms  tracker=2.7/3.6ms  fast=186 slow=32 慢路径占比=15%  锚点源=nametag_fast:59,nametag:15,hat:1 小地图=scrolled
+[15:51:01] [control] tick 均值=0.82ms P95=1.19ms 最大=1.51ms >30ms=0/300  sensor=10.1ms/457次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[15:51:04] [pathfsm] 边失败 (1, 2, 'JUMP_UP', None)：走位超时（累计 1 次）→ 重规划
+[15:51:04] [pathfsm] 规划 #2→#85：17 步 JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:51:06] [pathfsm] WALK 平台辨识抖动 #2↔#1（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[15:51:06] [vision] 均值/P95 bars=0.3/0.5ms  probe=2.6/4.5ms  platform=3.0/5.7ms  loop=15.3/24.8ms  capture=12.6/16.8ms  anchor=5.2/15.7ms  tracker=2.7/3.5ms  fast=212 slow=32 慢路径占比=13%  锚点源=nametag_fast:53,nametag:20,hat:2 小地图=scrolled
