@@ -232,6 +232,21 @@ def deleted_paths() -> list[str]:
     return paths
 
 
+def prune_missing(remote_paths) -> set:
+    """远端存在、但本地已不存在的路径（=删除），用于从远端树里摘除。
+
+    不能只靠 `git status` 的 D：本地仓库 HEAD 往往不含这些日志（日志是先上传
+    到远端、本地 git 从未提交过），所以必须按"本地磁盘为准"来算。
+    """
+    out = set()
+    for p in remote_paths:
+        if p.endswith("/"):
+            continue
+        if not os.path.exists(os.path.join(ROOT, p.replace("/", os.sep))):
+            out.add(p)
+    return out
+
+
 def changed_paths() -> list[str]:
     """相对本地 HEAD 的改动文件（含未跟踪的新文件）。"""
     out = subprocess.run([GIT, "-C", ROOT, "status", "--porcelain", "-uall"],
@@ -337,8 +352,8 @@ def main():
 
     CHUNK = 40      # 单次提交的文件上限（GitHub 对大 tree 请求会超时）
 
-    # 删除：本地已删掉的跟踪文件（git status 里 D）要从远端树里摘掉
-    deleted = deleted_paths()
+    # 删除：git 标记的 + 远端有但本地没有的（后者更可靠）
+    deleted = set(deleted_paths()) | prune_missing(remote.keys())
 
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:
