@@ -69,6 +69,7 @@ class PathFSM:
     WALK_EDGE_MARGIN = 50.0
     WALK_STALL_SEC = 1.1          # 走位停滞判定
     WALK_TIMEOUT = 12.0           # 单段走位超时
+    WALK_NO_COORD_SEC = 2.5       # C-226：拿不到世界坐标多久就止损
     # ---- C-198：WALK 平台偏离 / 分级脱困 ----
     WALK_OFF_SEC = 0.35           # 当前平台连续偏离这么久（≈14 帧）→ 重规划
                               # C-209：0.18s 在斜坡/起伏平台（101000000 #1/#2/#3）会被
@@ -168,6 +169,8 @@ class PathFSM:
     JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
                                   # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
     JUMP_BRAKE_PRE = 0.05         # C-221：刚刹车过的短预压（刹车已给初速度，不再叠加）
+    JUMP_LATERAL_SETTLE = 0.06    # C-226：横跳只需 0.06s 停稳（不再清零水平速度）
+    JUMP_RUNUP_PRE = 0.14         # C-226：同向横跳的助跑预压（建立 ~125px/s 初速度）
     JUMP_BRAKE_SEC = 0.06
     # ---- C-198：规划层切层惩罚（单位：秒，叠加在 edge.cost 上）----
     LAYER_SWITCH_PENALTY = 0.25   # 任何跳跃动作的基础切层代价
@@ -874,7 +877,10 @@ class PathFSM:
             self._walk_grace_until = now + self.WALK_LAND_GRACE
         wp = self._world()
         if wp is None:
-            if now - self.t_state > self.WALK_TIMEOUT:
+            # C-226：**无坐标快速失败**。`_run_153439.log` 里锚点源 `none:75`（视觉整段丢失）时，
+            # 每条边都要空转到超时（实测一次 2 分钟无进展）。这里 2.5s 拿不到坐标就止损，
+            # 交回上层重规划（同时让 on_loc_freeze 自愈有机会介入）。
+            if now - self.t_state > self.WALK_NO_COORD_SEC:
                 self._fail_edge(now, "走位期间无坐标")
             return
         edge = self.edge
@@ -903,7 +909,16 @@ class PathFSM:
             return
         # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
         # 连续长按在 16px 量化下会反复过冲（101000000 #19 宽仅 ~130px）。
-        if (0 < abs(d) <= 24.0 and self._is_narrow_platform(from_id)) and not walk_drop:
+        # C-226：短脉冲精逼近扩展到**所有跳跃边**（原来只给 <60px 窄台）——
+        # ≥60px 台面在 `_clamp_takeoff` 只留 10px 崖边距时，长按方向键仍会走下台沿
+        # （`_run_c225.log` #27→#20、#24→#15）。窄台→窄台要更精、窄台→宽台可放宽。
+        _is_jump_edge = str(getattr(getattr(self, "edge", None), "action", "") or "").startswith("JUMP")
+        _target_narrow = self._is_narrow_platform(getattr(getattr(self, "edge", None), "to_id", None))
+        _pulse_gate = 30.0
+        if _is_jump_edge and not walk_drop and not _target_narrow:
+            _pulse_gate = 28.0            # 窄台→宽台：允许更早松手（落点余量大）
+        if ((0 < abs(d) <= _pulse_gate)
+                and (self._is_narrow_platform(from_id) or _is_jump_edge)) and not walk_drop:
             if now >= getattr(self, "_pulse_ready_at", 0.0):
                 key = "right" if d > 0 else "left"
                 if getattr(self, "_pulse_key", None) and self._pulse_key != key:
@@ -1379,7 +1394,16 @@ class PathFSM:
                          f"（残余横速 {float(_vx):+.0f}px/s，"
                          f"{'转身反向' if _reverse else '纵向惯性'}，防起跳点偏移）")
                 return
-            self._jump_at = now + self.JUMP_SETTLE
+            # C-226：**JUMP_UP 与横跳分开**。
+            # `JUMP_UP` 需要先刹停水平速度（防过冲）；`JUMP_LEFT/RIGHT` 恰恰要**保留/建立**
+            # 朝目标方向的水平初速度，否则离地速度远低于 `jump_model` 假设的 125px/s，
+            # 跳距不够（真机"跳太早/跨度不够"）。
+            _act_now = str(getattr(self.edge, "action", "") or "")
+            _lateral = _act_now.startswith(("JUMP_LEFT", "JUMP_RIGHT"))
+            if _lateral:
+                self._jump_at = now + self.JUMP_LATERAL_SETTLE
+            else:
+                self._jump_at = now + self.JUMP_SETTLE
             self._jump_stage = 1
             return
         if stage == 1:
@@ -1409,6 +1433,12 @@ class PathFSM:
             pre = self.JUMP_TURN_PRE if (_turn and not _braked) else 0.06
             if _braked and aim:
                 pre = self.JUMP_BRAKE_PRE        # 0.05s 短预压
+            # C-226：**同向横跳且台面充足 → 加长预压**，把水平初速度拉起来（匹配 jump_model）
+            _lateral2 = str(getattr(self.edge, "action", "") or "").startswith(
+                ("JUMP_LEFT", "JUMP_RIGHT"))
+            if (_lateral2 and aim and not _turn and not _braked
+                    and (_edge_room is None or _edge_room >= 60.0)):
+                pre = max(pre, self.JUMP_RUNUP_PRE)     # 0.14s
             if aim and _edge_room is not None and _edge_room < 20.0:
                 # 离台沿不足 20px：预压压到 ≤0.05s（转身够用、不产生可见位移）
                 pre = min(pre, 0.05)

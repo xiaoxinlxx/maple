@@ -129,6 +129,7 @@ class ClimbSession:
         self._force_jump_grab = False
         # C-219：记录进入会话时的世界 Y，用于"掉层后禁止盲扫"
         self._start_wy = None
+        self._on_rope = False
         self._hold_verified = False
         self._hold_miss = 0
         self._reanchor_skip = 0
@@ -288,6 +289,14 @@ class ClimbSession:
         #           ③ 连续两次观测方向一致（防单帧抖动）。
         _h = getattr(getattr(self, "st", None), "held_dir", None)
         if _h is not None:
+            self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+            return
+        # C-226：**只在"站稳"或"确认已吸附上绳"时才允许反锚定**。
+        # 空中/抓空阶段（HOLD 初期、JUMP、RECEDE）单次视觉偏差就能把 `_world_bias`
+        # 拉 ±60px，正是 `_run_c225.log` 里仍有 35 次反复拉扯的来源。
+        _phase = str(getattr(getattr(self, "st", None), "phase", "") or "")
+        _on_rope = bool(getattr(self, "_on_rope", False))
+        if not (_phase in ("WALK", "ALIGN") or _on_rope):
             self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
             return
         if abs(float(err)) > float(getattr(self, "REANCHOR_SANE_MAX", 120.0)):
@@ -822,8 +831,9 @@ class ClimbSession:
             dxs = self._visual_dx(anchor, rope, _w)
             # C-211：进 JUMP 前 ALIGN 已经对准（|屏幕差| ≤ 12），settle 后就不再动横向——
             # 10Hz 的视觉抖动会把已经站好的角色又推走。
+            # C-226：12 → **6px**。7~12px 的偏差必须修，否则起跳后 HOLD 首帧 Δx 常落 18~54px。
             _pre_aligned = (getattr(self, "_jump_screen_diff", None) is not None
-                            and abs(float(self._jump_screen_diff)) <= 12.0)
+                            and abs(float(self._jump_screen_diff)) <= 6.0)
             if dxs is not None and _pre_aligned:
                 self.log(f"[climb] ALIGN 已对准（屏幕差 {self._jump_screen_diff:+.0f}）"
                          f"→ 跳过起跳前修正，直接按住 ↑ 起跳")
@@ -1011,7 +1021,7 @@ class ClimbSession:
                     _jd = getattr(self, "_jump_screen_diff", None)
                     _wr = getattr(self, "_jump_world_resid", None)
                     _tol = max(8.0, float(self.cfg.walk_tol))
-                    _aligned_here = (_jd is not None and abs(float(_jd)) <= 12.0
+                    _aligned_here = (_jd is not None and abs(float(_jd)) <= 6.0
                                      and _wr is not None and abs(float(_wr)) <= _tol
                                      and abs(_off) <= 15.0)
                     if _aligned_here:
@@ -1164,6 +1174,14 @@ class ClimbSession:
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
+        # C-226：只有真正在往上爬（rise_now 达标）才认为"已吸附上绳"
+        try:
+            _y0r = float(self.st.y0_world) if self.st.y0_world is not None else None
+            _wyr = None if wp is None else float(wp[1])
+            if _y0r is not None and _wyr is not None:
+                self._on_rope = (_y0r - _wyr) >= float(self.cfg.grab_rise_min)
+        except (TypeError, ValueError):
+            self._on_rope = False
         if self._dropped_layer():                 # C-219：掉层后不再盲目爬/扫
             self.abort("起跳/扫绳掉层")
             return
@@ -1172,6 +1190,13 @@ class ClimbSession:
         # 若 |rope.x - anchor.x| > HOLD_MISS_DX，说明根本没抓住，立刻回退重对齐。
         if not getattr(self, "_hold_verified", False):
             self._hold_verified = True
+            # C-226：**起跳后 150~200ms 内禁止判空**（`SKILL.md` Phase 3 的 post-jump lockout）。
+            # 斜跳/跑跳在空中首帧本来就会摆到 ±60px 以上（真机 #20→#30 首帧 Δx=+63px），
+            # 旧逻辑当场判 miss 退回 WALK → 空中切状态直接掉层。
+            _lock_left = float(getattr(self, "_grab_lock_until", 0.0)) - now
+            if _lock_left > -0.05:
+                self._hold_verified = False      # 锁定窗内：下一帧再验
+                return
             _dx0 = self._visual_dx(anchor, _r, wp)
             if _dx0 is not None and abs(float(_dx0)) > self.HOLD_MISS_DX:
                 self._hold_miss = getattr(self, "_hold_miss", 0) + 1
@@ -1185,6 +1210,19 @@ class ClimbSession:
                 self._grab_retry = int(getattr(self, "_grab_retry", 0)) + 1
                 if self._grab_retry > int(self.cfg.grab_retry):
                     self.abort(f"假 HOLD {self._hold_miss} 次（离绳过远）")
+                    return
+                # C-226：**必须已落回起跳面**才切回 WALK —— 空中切状态会直接把角色丢下去。
+                try:
+                    _y0 = float(self.st.y0_world) if self.st.y0_world is not None else None
+                    _wy = None if wp is None else float(wp[1])
+                except (TypeError, ValueError):
+                    _y0 = _wy = None
+                _landed = (_y0 is not None and _wy is not None
+                           and (_wy - _y0) <= 20.0)
+                if not _landed:
+                    self.log(f"[climb] 假 HOLD 但仍在空中（wy={_wy} y0={_y0}）→ 等落地再回退")
+                    self._hold_miss_wait = getattr(self, "_hold_miss_wait", 0) + 1
+                    self._hold_verified = False
                     return
                 # 退回 WALK/ALIGN 重新对位（比盲扫 3 次快得多）
                 self._settle_done = False
