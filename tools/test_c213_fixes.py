@@ -137,6 +137,8 @@ def group_b():
     sess2._clamped_target_x = 220.0
     sess2._off_edge_dx = 0.0
     sess2._visual_dx = lambda *a, **k: 90.0
+    # C-225：世界 x「未被判定冻结」时才走旧的"先走近"分支 → 这里显式制造非冻结
+    sess2._last_wx_obs = 999.0
     sess2._goto = lambda phase, now: setattr(sess2.st, "phase", phase)
     sess2._tick_align(time.perf_counter())
     check("B2 头顶绳 + 屏幕差>60 仍会先走近（对照）", sess2.st.phase == "WALK",

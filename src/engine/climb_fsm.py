@@ -129,6 +129,10 @@ class ClimbSession:
         self._force_jump_grab = False
         # C-219：记录进入会话时的世界 Y，用于"掉层后禁止盲扫"
         self._start_wy = None
+        self._hold_verified = False
+        self._hold_miss = 0
+        self._reanchor_skip = 0
+        self._reanchor_prev_err = None
         self._no_world_since = None
         self._noworld_logged = False
         self._world_bias = 0.0
@@ -241,6 +245,7 @@ class ClimbSession:
     VIS_TRUST_PX = 45.0           # ≤ 此值：视觉与世界互相印证（C-209/212：80 太松，树干易误锁）
     VIS_REANCHOR_PX = 240.0       # ≤ 此值（或世界坐标疑似冻结）：以视野绳为准并重锚
     VIS_NEAR_PX = 140.0           # C-208：绳离角色屏幕差 ≤ 此值 → 必是目标绳，无条件可信
+    REANCHOR_SANE_MAX = 120.0     # C-225：超过这个偏差一律不采信（视野认错绳/世界冻结）
     REANCHOR_STEP_MAX = 60.0      # C-211：单次反锚定上限
     REANCHOR_TOTAL_MAX = 240.0    # C-211：反锚定累计上限
     VIS_REANCHOR_MAX = 1400.0     # C-208：近场重锚的偏差上限（再大说明认错绳/视野脏）
@@ -277,6 +282,25 @@ class ClimbSession:
         `why` 只影响日志措辞（"near" 近场直采 / "window" 重锚窗内 / "stale" 冻结）。
         """
         old_bias = float(getattr(self, "_world_bias", 0.0) or 0.0)
+        # C-225：**反锚定必须验明正身**，否则会自我拉扯（`_run_c224_23min.log` 71 次）。
+        # 三条前置：① 没有任何方向键在按（横向指令已释放，位置是"静止观测"）；
+        #           ② 偏差幅度在可信范围（|err| ≤ REANCHOR_SANE_MAX=120px）；
+        #           ③ 连续两次观测方向一致（防单帧抖动）。
+        _h = getattr(getattr(self, "st", None), "held_dir", None)
+        if _h is not None:
+            self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+            return
+        if abs(float(err)) > float(getattr(self, "REANCHOR_SANE_MAX", 120.0)):
+            self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+            return
+        _prev_err = getattr(self, "_reanchor_prev_err", None)
+        self._reanchor_prev_err = float(err)
+        if (_prev_err is None or (float(_prev_err) * float(err)) <= 0.0
+                or abs(float(err) - float(_prev_err)) > 60.0):
+            # 方向翻转 / 幅度突变 → 这一帧不采信（等下一帧确认）
+            if _prev_err is not None:
+                self._reanchor_skip = getattr(self, "_reanchor_skip", 0) + 1
+                return
         # C-211：单次反锚定幅度必须夹住 —— scrolled 视口在半空匹配漂移时会给出
         # 几百像素的脏偏移，直接写进 `_world_bias` 会污染后续所有动作
         # （爬绳方向、起跳点判断全跟着错）。单次 ≤ ±60px，绝对值 ≤ ±240px。
@@ -633,6 +657,18 @@ class ClimbSession:
         if _target_x is None:
             _target_x = self.st.rope_world_x
         resid = float(_target_x) - _wx
+        # C-225：**近场视野优先**。真机 `_run_c224_23min.log` 14:24:30：
+        # `横移到位 残差=0` → `精对齐完成 世界残差=+0 屏幕差=-17` → 起跳后 Δx 一路摆到 -245px。
+        # 世界残差在这里是**冻结的**（wy 恒为 -666.649），只有视野绳是实时观测。
+        _near = self._visual_dx(anchor, rope, wp)
+        if (_near is not None and abs(float(_near)) <= self.VIS_NEAR_PX
+                and abs(float(_wx) - float(getattr(self, "_last_wx_obs", _wx))) < 0.5):
+            # 世界 x 连续两帧没变（冻结）→ 改用视野残差驱动收敛
+            resid = float(_near)
+        try:
+            self._last_wx_obs = float(_wx)
+        except (TypeError, ValueError):
+            pass
         # 与绳的真实偏差（用于 JUMP 阶段的斜跳方向判定）
         self._off_edge_dx = float(self.st.rope_world_x) - float(_target_x)
         if abs(resid) <= max(8.0, self.cfg.walk_tol):
@@ -1124,11 +1160,38 @@ class ClimbSession:
             return False
         return getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)
 
+    HOLD_MISS_DX = 45.0        # C-225：HOLD 首帧 |Δx| 超过此值 → 判"根本没抓住"
+
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
         if self._dropped_layer():                 # C-219：掉层后不再盲目爬/扫
             self.abort("起跳/扫绳掉层")
             return
+        # C-225：**假 HOLD 快速判定**。真机上"离绳 40~250px 还在硬爬 1.6s + 扫绳 3 次"
+        # 是最贵的失败路径（每段浪费 5~8s）。HOLD 首帧用**视野绳**验一次：
+        # 若 |rope.x - anchor.x| > HOLD_MISS_DX，说明根本没抓住，立刻回退重对齐。
+        if not getattr(self, "_hold_verified", False):
+            self._hold_verified = True
+            _dx0 = self._visual_dx(anchor, _r, wp)
+            if _dx0 is not None and abs(float(_dx0)) > self.HOLD_MISS_DX:
+                self._hold_miss = getattr(self, "_hold_miss", 0) + 1
+                self.log(f"[climb] 假 HOLD：首帧视野Δx={float(_dx0):+.0f}px > "
+                         f"{self.HOLD_MISS_DX:.0f} → 判抓绳失败，快速回退重对齐"
+                         f"（第 {self._hold_miss} 次）")
+                self._release_all()
+                self.rc.drv.key_up("up")
+                self.rc.drv.key_up(self.rc.jump_key)
+                self._up_pressed = False
+                self._grab_retry = int(getattr(self, "_grab_retry", 0)) + 1
+                if self._grab_retry > int(self.cfg.grab_retry):
+                    self.abort(f"假 HOLD {self._hold_miss} 次（离绳过远）")
+                    return
+                # 退回 WALK/ALIGN 重新对位（比盲扫 3 次快得多）
+                self._settle_done = False
+                self._jump_screen_diff = None
+                self._jump_world_resid = None
+                self._goto("WALK", now)
+                return
         rise_now = 0.0
         if wp is not None and self.st.y0_world is not None:
             wy = wp[1]
