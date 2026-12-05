@@ -23,6 +23,8 @@ const APP = {
   miniOpen: false,
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
+  combatInit: false,     // C-263：战斗配置只初始化一次
+  combatTouched: false,  // C-263：用户改过就不被轮询覆盖
   jobInit: false,        // C-261：职业只初始化一次
   jobTouched: false,     // C-261：用户手动改过就不再被轮询覆盖
   skills: null,          // C-260：后端技能槽快照
@@ -153,6 +155,8 @@ async function pullState() {
     APP.skills = st.skills;
     fillSkillForm();          // C-260：首次拉取即回显当前槽位
   }
+  // C-263：战斗配置（挂机模式 / 技能模式 / 攻击方式 / 拟人参数）
+  if (!APP.combatTouched) fillCombat(st);
   // C-261：职业下拉（与推理设备同款防覆盖）
   const jobSel = $('#inJob');
   if (jobSel && st.job) {
@@ -406,6 +410,57 @@ function drawLive() {
   }, {passive: false});
 })();
 
+
+
+/* ---------------- 战斗配置（C-263） ---------------- */
+function fmtRange(r) {
+  if (Array.isArray(r) && r.length >= 2) return Number(r[0]) + ', ' + Number(r[1]);
+  return '';
+}
+
+function fillCombat(st) {
+  const set = (sel, val) => { const el = $(sel); if (el && val != null) el.value = val; };
+  set('#inGrindMode', st.grind_mode || 'patrol');
+  set('#inSkillMode', st.skills_mode || 'coexist');
+  set('#inAttackMode', st.attack_mode || 'tap');
+  const hh = st.attack_hold_human || {};
+  set('#inRepress', fmtRange(hh.repress_interval_range));
+  set('#inReleaseMs', fmtRange(hh.release_ms_range));
+  set('#inBurstProb', hh.tap_burst_prob != null ? hh.tap_burst_prob : '');
+  set('#inTapIv', fmtRange(hh.tap_interval_range));
+  APP.combatInit = true;
+}
+
+function parseRange(text, fallback) {
+  const parts = String(text || '').replace(/[\[\]]/g, ' ').replace(/，/g, ',')
+    .split(/[,\s]+/).filter(Boolean).map(Number);
+  if (parts.length >= 2 && parts.every((n) => Number.isFinite(n))) return [parts[0], parts[1]];
+  return fallback;
+}
+
+['#inGrindMode', '#inSkillMode', '#inAttackMode', '#inRepress', '#inReleaseMs',
+ '#inBurstProb', '#inTapIv'].forEach((sel) => {
+  const el = $(sel);
+  if (!el) return;
+  el.addEventListener('input', () => { APP.combatTouched = true; });
+  el.addEventListener('change', () => { APP.combatTouched = true; });
+});
+
+if ($('#btnCombat')) {
+  $('#btnCombat').addEventListener('click', async () => {
+    await cmd('update_params', {mode: $('#inGrindMode').value});
+    await cmd('update_params', {attack_mode: $('#inAttackMode').value});
+    await cmd('update_params', {skills_mode: $('#inSkillMode').value});
+    await cmd('update_params', {attack_hold_human: {
+      repress_interval_range: parseRange($('#inRepress').value, [0.8, 1.8]),
+      release_ms_range: parseRange($('#inReleaseMs').value, [45, 110]),
+      tap_burst_prob: Number($('#inBurstProb').value || 0.25),
+      tap_interval_range: parseRange($('#inTapIv').value, [0.45, 0.85]),
+    }});
+    APP.combatTouched = false;     // 已保存 → 允许回显
+    await pullState();
+  });
+}
 
 /* ---------------- 技能槽（C-260） ---------------- */
 function fillSkillForm(force) {

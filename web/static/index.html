@@ -167,6 +167,39 @@
     </div>
 
     <div class="card">
+      <h2>战斗配置 <small>与桌面端一致</small></h2>
+      <div class="row">
+        <label class="f">挂机模式
+          <select id="inGrindMode">
+            <option value="patrol">单台巡逻</option>
+            <option value="map">全图扫荡</option>
+          </select>
+        </label>
+        <label class="f">技能释放模式
+          <select id="inSkillMode">
+            <option value="coexist">单群共存</option>
+            <option value="single_only">仅单攻</option>
+            <option value="aoe_only">仅群攻</option>
+          </select>
+        </label>
+        <label class="f">攻击方式
+          <select id="inAttackMode">
+            <option value="hold">长按攻击</option>
+            <option value="tap">逐次点按</option>
+          </select>
+        </label>
+      </div>
+      <h3>长按拟人参数</h3>
+      <div class="row">
+        <label class="f">重按间隔（秒）<input id="inRepress" placeholder="0.8, 1.8" size="10"/></label>
+        <label class="f">松手时长（毫秒）<input id="inReleaseMs" placeholder="45, 110" size="10"/></label>
+        <label class="f">连点概率<input id="inBurstProb" placeholder="0.25" size="6"/></label>
+        <label class="f">连点间隔（秒）<input id="inTapIv" placeholder="0.45, 0.85" size="10"/></label>
+        <button class="act" id="btnCombat">保存战斗配置</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>按键测试 <small>只记录，不注入</small></h2>
       <div class="row">
         <label class="f">按键名<input id="inKeyTest" value="ctrl" size="10"/></label>

@@ -4865,6 +4865,48 @@
     已终止并改用 20s 有限时长复验 —— 说明 C-261 的"空=一直运行"确实生效。
 - **状态**：代码生效（实机待跑）
 
+## D-211　两端技能/模式配置对齐（桌面端 ↔ 网页端 ↔ config.json）（C-263）
+
+- **日期**：2026-12-05
+- **对齐目标**：`grind.mode` / `grind.attack_mode` / `grind.attack_hold_human` /
+  `skills.mode` / `skills.{single,aoe,melee_push}` 在两端读写同一套结构。
+- **1. 网页端**
+  - `index.html` 新增「战斗配置」卡片：挂机模式 `#inGrindMode`（单台巡逻 patrol / 全图扫荡 map）、
+    技能释放模式 `#inSkillMode`（coexist / single_only / aoe_only）、攻击方式 `#inAttackMode`
+    （hold / tap），以及长按拟人四项 `#inRepress` / `#inReleaseMs` / `#inBurstProb` / `#inTapIv`
+    + 「保存战斗配置」按钮。
+  - `runtime_engine.snapshot()` 回显 `grind_mode` / `attack_mode` / `attack_hold_human` / `skills_mode`。
+  - `_update_params()` 新增白名单分支：`mode`（**`full` → `map` 归一**）、`attack_mode`、
+    `attack_hold_human`（部分合并，区间必须两元素数值、概率夹 0~1，否则整批拒绝）、`skills_mode`。
+    并把 `mode` / `attack_mode` 从旧的"通用直写通道"里移出，避免绕过校验
+    （首版漏了这一步，单测 B2/B5 抓到 `full` 没归一、非法值被接受）。
+  - `_set_skill()` 支持 `mode` 字段与"只改 mode"（`id` 为空）的调用。
+  - `app.js`：`fillCombat(st)` 回显 + `APP.combatTouched` 防覆盖 + `parseRange()` 解析
+    "0.8, 1.8" 形式的区间 + 「保存战斗配置」一次提交四组 `update_params`。
+- **2. 桌面端（`tools/grind_ui.py`）**
+  - `MODE_LABELS` 全图值 **`full` → `map`**，并加 `MODE_ALIASES = {"full": "map"}` 兼容旧配置。
+  - 新增 `SKILL_MODE_LABELS` / `SKILL_SLOTS` / `SKILL_SLOT_LABELS` / `SKILL_DEFAULTS`
+    （三槽默认值：single 150/100、aoe 200/120/min2、melee_push 80/90/min1）。
+  - 运行卡片加「技能释放模式」下拉；新增「③ 技能分槽」卡片：槽位下拉（单攻/群攻/近战推怪）
+    + `key / reach / height / min_targets / cooldown` 五输入 + `aoe` 勾选 + 「保存本槽」。
+    `_load_skill_slot()` / `_save_skill_slot()` 负责切换与落盘。
+  - `apply_ui_config()` 新增：`skills_mode` 白名单写入、当前槽位 entry 合并写入
+    （**保存 `single` 时同步 `grind.attack_key` 与 `grind.attack.{front,back,up,down,min_targets}`**）；
+    `_load_into_ui()` 回填技能模式与槽位表单；`_ui_values()` 输出 `skills_mode/skill_slot/skill_*`。
+    其它字段（`monster_models` / `compute_device` / `recognition_exclusion_regions` 等）不受影响。
+- **3. 验证**
+  - 新增 `tests/test_c263_config_parity.py` **54 项全通过**
+    （A snapshot 回显 7 项；B `_update_params` 白名单 9 项；C `_set_skill(mode)` 3 项；
+    D 桌面常量与分槽 17 项；E `apply_ui_config` 不丢字段 9 项；F 前端 9 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 51 tests / OK / exit=0**（连跑 2 次稳定）。
+  - Web 端到端：`/api/state` 返回 `grind_mode=patrol / attack_mode=hold / skills_mode=coexist`
+    与完整 `attack_hold_human`；四组 `update_params` 均返回 200 且 `changed` 正确。
+  - **`node --check web/static/app.js` 未执行**：本机仍未安装 Node.js。
+    词法级配平自检 **OK**（732 行，`fillCombat` / `parseRange` 均在）。
+  - 端到端测试写进 `config.json` 的临时值（`mode=map`、`tap_burst_prob=0.3`）已复位为
+    `patrol` / `0.25`，避免污染线上配置。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

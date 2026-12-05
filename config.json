@@ -288,6 +288,7 @@
       "aoe": true,
       "cooldown": 0.5,
       "min_targets": 1
-    }
+    },
+    "mode": "coexist"
   }
 }

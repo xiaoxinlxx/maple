@@ -97,7 +97,20 @@ def theme_names():
 
 
 # ---------------------------------------------------------------- 显示名映射（C-254）
-MODE_LABELS = {"单台巡逻": "patrol", "全图扫荡": "full"}
+# C-263：全图模式值与 ControlWorker 对齐为 "map"（旧配置里的 "full" 仍能读）
+MODE_LABELS = {"单台巡逻": "patrol", "全图扫荡": "map"}
+MODE_ALIASES = {"full": "map"}
+SKILL_MODE_LABELS = {"单群共存": "coexist", "仅单攻": "single_only", "仅群攻": "aoe_only"}
+SKILL_SLOTS = ("single", "aoe", "melee_push")
+SKILL_SLOT_LABELS = {"单攻": "single", "群攻": "aoe", "近战推怪": "melee_push"}
+SKILL_DEFAULTS = {
+    "single": {"key": "ctrl", "reach": 150.0, "height": 100.0, "aoe": False,
+               "min_targets": 1, "cooldown": 0.65},
+    "aoe": {"key": "alt", "reach": 200.0, "height": 120.0, "aoe": True,
+            "min_targets": 2, "cooldown": 1.2},
+    "melee_push": {"key": "ctrl", "reach": 80.0, "height": 90.0, "aoe": True,
+                   "min_targets": 1, "cooldown": 0.5},
+}
 ATTACK_MODE_LABELS = {"长按攻击": "hold", "逐次点按": "tap"}
 # C-259：YOLO 推理设备（对应 config.json 顶层 compute_device）
 COMPUTE_DEVICE_LABELS = {
@@ -161,6 +174,39 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
     if ui.get("grind_mode"):
         g["mode"] = str(ui["grind_mode"]).strip()
         cfg["mode"] = g["mode"]
+    # C-263：技能释放模式 + 分槽参数
+    _sm = ui.get("skills_mode")
+    if _sm:
+        _smv = str(_sm).strip().lower()
+        if _smv in ("coexist", "single_only", "aoe_only"):
+            cfg.setdefault("skills", {})["mode"] = _smv
+    _slot = str(ui.get("skill_slot") or "").strip()
+    if _slot in SKILL_SLOTS and ui.get("skill_key"):
+        _sk = cfg.setdefault("skills", {})
+        _entry = dict(_sk.get(_slot) or SKILL_DEFAULTS.get(_slot) or {})
+        _entry["key"] = str(ui.get("skill_key")).strip().lower()
+        for _f, _t in (("skill_reach", float), ("skill_height", float),
+                       ("skill_min", int), ("skill_cooldown", float)):
+            _v = ui.get(_f)
+            if _v is not None and str(_v).strip() != "":
+                try:
+                    _entry[{"skill_reach": "reach", "skill_height": "height",
+                            "skill_min": "min_targets", "skill_cooldown": "cooldown"}[_f]] = _t(_v)
+                except (TypeError, ValueError):
+                    pass
+        if ui.get("skill_aoe") is not None:
+            _entry["aoe"] = bool(ui["skill_aoe"])
+        _sk[_slot] = _entry
+        if _slot == "single":
+            # 向后兼容：single 同步到 grind.attack_key / grind.attack
+            g["attack_key"] = _entry["key"]
+            _atk = g.setdefault("attack", {})
+            _atk["front"] = int(_entry.get("reach", 150))
+            _atk["back"] = int(_entry.get("reach", 150))
+            _atk["up"] = int(_entry.get("height", 100))
+            _atk["down"] = int(_entry.get("height", 100))
+            _atk["min_targets"] = int(_entry.get("min_targets", 1))
+
     if ui.get("job"):
         _j = str(ui["job"]).strip().lower()
         if _j in JOB_VALID:
@@ -538,6 +584,7 @@ class GrindConsole(tk.Tk):
         self._build_run_card(left)
         self._build_extract_card(left)
         self._build_keys_card(left)
+        self._build_skill_card(left)
         self._build_box_card(left)
 
         right = self._mk_frame(body, "bg")
@@ -615,6 +662,14 @@ class GrindConsole(tk.Tk):
                        anchor="w").pack(side="left")
         self.var_job = tk.StringVar(value="冰雷")
         self._mk_option(r_job, self.var_job, JOB_LABELS).pack(side="left", fill="x", expand=True)
+
+        r_sm = self._mk_frame(c, "card")
+        r_sm.pack(fill="x", pady=2)
+        self._mk_label(r_sm, "技能释放模式", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.var_skill_mode = tk.StringVar(value="单群共存")
+        self._mk_option(r_sm, self.var_skill_mode,
+                        SKILL_MODE_LABELS).pack(side="left", fill="x", expand=True)
 
         r_dev = self._mk_frame(c, "card")
         r_dev.pack(fill="x", pady=2)
@@ -819,9 +874,62 @@ class GrindConsole(tk.Tk):
         self.e_burst = self._row(c, "连点概率")
         self.e_tap_iv = self._row(c, "连点间隔（秒）")
 
+    # ---------- 卡片：技能分槽 ----------
+    def _build_skill_card(self, parent) -> None:
+        c = self._card(parent, "③ 技能分槽（单攻 / 群攻 / 近战推怪）")
+        r0 = self._mk_frame(c, "card")
+        r0.pack(fill="x", pady=2)
+        self._mk_label(r0, "槽位", "card", self.f_ui, width=17, anchor="w").pack(side="left")
+        self.var_skill_slot = tk.StringVar(value="单攻")
+        om = self._mk_option(r0, self.var_skill_slot, SKILL_SLOT_LABELS)
+        om.pack(side="left", fill="x", expand=True)
+        try:
+            om.configure(command=lambda _v=None: self._load_skill_slot())
+        except Exception:
+            pass
+
+        self.e_sk_key = self._row(c, "按键 key")
+        self.e_sk_reach = self._row(c, "射程 reach")
+        self.e_sk_height = self._row(c, "高度 height")
+        self.e_sk_min = self._row(c, "最少目标数 min_targets")
+        self.e_sk_cd = self._row(c, "冷却 cooldown")
+        r = self._mk_frame(c, "card")
+        r.pack(fill="x", pady=2)
+        self.var_sk_aoe = tk.BooleanVar(value=False)
+        self._mk_check(r, "群体判定 aoe", self.var_sk_aoe).pack(side="left")
+        self._mk_button(r, "保存本槽", self._save_skill_slot, "card",
+                        self.f_ui).pack(side="left", padx=8)
+
+    def _cur_slot(self) -> str:
+        v = str(self.var_skill_slot.get() or "单攻")
+        return SKILL_SLOT_LABELS.get(v, "single")
+
+    def _load_skill_slot(self) -> None:
+        """把当前槽位的配置填进表单（缺省用 SKILL_DEFAULTS）。"""
+        slot = self._cur_slot()
+        entry = dict((self.cfg.get("skills") or {}).get(slot)
+                     or SKILL_DEFAULTS.get(slot) or {})
+        for e, k, dflt in ((self.e_sk_key, "key", "ctrl"),
+                           (self.e_sk_reach, "reach", 150),
+                           (self.e_sk_height, "height", 100),
+                           (self.e_sk_min, "min_targets", 1),
+                           (self.e_sk_cd, "cooldown", 0.6)):
+            e.delete(0, "end")
+            e.insert(0, str(entry.get(k, dflt)))
+        self.var_sk_aoe.set(bool(entry.get("aoe", False)))
+
+    def _save_skill_slot(self) -> None:
+        """把表单写回 cfg["skills"][slot]，single 顺带同步 grind.*。"""
+        try:
+            apply_ui_config(self.cfg, self._ui_values())
+            save_config(self.cfg)
+            self._append("[ui] 技能槽已保存\n", "[ui]")
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("保存失败", str(e))
+
     # ---------- 卡片：攻击盒 ----------
     def _build_box_card(self, parent) -> None:
-        c = self._card(parent, "③ 攻击范围微调")
+        c = self._card(parent, "④ 攻击范围微调")
         self.e_front = self._row(c, "前方")
         self.e_back = self._row(c, "后方")
         self.e_up = self._row(c, "上方")
@@ -869,11 +977,16 @@ class GrindConsole(tk.Tk):
         # C-261：运行时长默认留空 = 一直运行
         self.e_map.insert(0, str((self.cfg.get("last_map_id") or "")))
         self.e_home.insert(0, str((g.get("home_pid") or "")))
-        _m = str(g.get("mode") or "patrol")
+        _m = MODE_ALIASES.get(str(g.get("mode") or "patrol").lower(),
+                               str(g.get("mode") or "patrol").lower())
         self.var_mode.set({v: k for k, v in MODE_LABELS.items()}.get(_m, _m))
         _dev = str(self.cfg.get("compute_device") or "auto").lower()
         self.var_compute_device.set(
             {v: k for k, v in COMPUTE_DEVICE_LABELS.items()}.get(_dev, "自动 (CUDA→DML→CPU)"))
+        _sm = str((self.cfg.get("skills") or {}).get("mode") or "coexist").lower()
+        self.var_skill_mode.set({v: k for k, v in SKILL_MODE_LABELS.items()}
+                                .get(_sm, "单群共存"))
+        self._load_skill_slot()
         _job = str(g.get("job") or "ice_lightning").lower()
         self.var_job.set({v: k for k, v in JOB_LABELS.items()}.get(_job, "冰雷"))
         self.var_autosw.set(bool((g.get("auto_switch") or {}).get("enabled", False)))
@@ -903,6 +1016,14 @@ class GrindConsole(tk.Tk):
             "grind_mode": MODE_LABELS.get(self.var_mode.get(), self.var_mode.get()),
             "compute_device": COMPUTE_DEVICE_LABELS.get(self.var_compute_device.get(), "auto"),
             "job": JOB_LABELS.get(self.var_job.get(), "ice_lightning"),
+            "skills_mode": SKILL_MODE_LABELS.get(self.var_skill_mode.get(), "coexist"),
+            "skill_slot": self._cur_slot(),
+            "skill_key": self.e_sk_key.get().strip(),
+            "skill_reach": self.e_sk_reach.get().strip(),
+            "skill_height": self.e_sk_height.get().strip(),
+            "skill_min": self.e_sk_min.get().strip(),
+            "skill_cooldown": self.e_sk_cd.get().strip(),
+            "skill_aoe": bool(self.var_sk_aoe.get()),
             "auto_switch": bool(self.var_autosw.get()),
             "potions": bool(self.var_potion.get()),
             "attack_key": self.e_attack_key.get().strip(),

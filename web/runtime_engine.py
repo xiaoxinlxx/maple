@@ -199,6 +199,12 @@ class RuntimeEngine:
             st["skills"] = self._skills_snapshot()
             # C-261：职业（冰雷 / 弓手）
             st["job"] = str((self.cfg.get("grind") or {}).get("job") or "ice_lightning")
+            # C-263：与桌面端对齐的挂机/技能/攻击模式回显
+            _g = self.cfg.get("grind") or {}
+            st["grind_mode"] = str(_g.get("mode") or "patrol")
+            st["attack_mode"] = str(_g.get("attack_mode") or "tap")
+            st["attack_hold_human"] = dict(_g.get("attack_hold_human") or {})
+            st["skills_mode"] = str((self.cfg.get("skills") or {}).get("mode") or "coexist")
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -525,7 +531,8 @@ class RuntimeEngine:
         grind = cfg.setdefault("grind", {})
         changed = []
         for k, v in params.items():
-            if k in ("mode", "attack_key", "jump_key", "attack_mode",
+            # C-263：`mode` / `attack_mode` 有专门的白名单分支，不再走这条通用通道
+            if k in ("attack_key", "jump_key",
                      "attack_interval_sec", "level_band_px"):
                 grind[k] = v
                 changed.append(k)
@@ -536,6 +543,44 @@ class RuntimeEngine:
             elif k == "map_id":
                 cfg["last_map_id"] = v
                 changed.append("last_map_id")
+            elif k == "mode":         # C-263：挂机模式（map / patrol，兼容旧值 full）
+                mv = str(v).strip().lower()
+                if mv == "full":
+                    mv = "map"
+                if mv in ("patrol", "map"):
+                    grind["mode"] = mv
+                    cfg["mode"] = mv
+                    changed.append("mode")
+            elif k == "attack_mode":  # C-263：攻击方式 hold / tap
+                av = str(v).strip().lower()
+                if av in ("hold", "tap"):
+                    grind["attack_mode"] = av
+                    changed.append("attack_mode")
+            elif k == "attack_hold_human":     # C-263：拟人参数（部分合并）
+                if isinstance(v, dict):
+                    hh = dict(grind.get("attack_hold_human") or {})
+                    _ok = True
+                    for _rk, _rv in v.items():
+                        if _rk in ("repress_interval_range", "release_ms_range",
+                                   "tap_interval_range"):
+                            if (isinstance(_rv, (list, tuple)) and len(_rv) >= 2
+                                    and all(isinstance(x, (int, float)) for x in _rv[:2])):
+                                hh[_rk] = [float(_rv[0]), float(_rv[1])]
+                            else:
+                                _ok = False
+                        elif _rk == "tap_burst_prob":
+                            if isinstance(_rv, (int, float)):
+                                hh[_rk] = max(0.0, min(1.0, float(_rv)))
+                            else:
+                                _ok = False
+                    if _ok:
+                        grind["attack_hold_human"] = hh
+                        changed.append("attack_hold_human")
+            elif k == "skills_mode":  # C-263：技能释放模式
+                sm = str(v).strip().lower()
+                if sm in ("coexist", "single_only", "aoe_only"):
+                    cfg.setdefault("skills", {})["mode"] = sm
+                    changed.append("skills_mode")
             elif k == "job":          # C-261：职业白名单
                 jv = str(v).strip().lower()
                 if jv in ("ice_lightning", "archer"):
@@ -564,7 +609,14 @@ class RuntimeEngine:
         """C-260：保存单攻/群攻技能槽，并在保存 single 时同步 `grind.*`（兼容桌面端）。"""
         cfg = load_config()
         skills = cfg.setdefault("skills", {})
-        sid = str(params.get("id") or "single")
+        _mode = str(params.get("mode") or "").strip().lower()
+        if _mode in ("coexist", "single_only", "aoe_only"):
+            skills["mode"] = _mode
+        sid = str(params.get("id") or "")
+        if not sid and _mode:
+            save_config(cfg)
+            self.cfg = cfg
+            return {"ok": True, "skills": skills}
         if sid not in ("single", "aoe", "melee_push"):
             sid = "single"
         is_aoe = sid in ("aoe", "melee_push")
