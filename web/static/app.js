@@ -1,0 +1,501 @@
+/* web/static/app.js - 本地控制台前端（C-255）
+ * 纯原生 JS，无打包器。三大视图 + 小游戏高优接管保护。
+ *
+ * 接管保护约定（对应 SKILL.md Phase 7）：
+ *  - override_active 为真时：暂停 frame / minimap_frame / topology/live 轮询，
+ *    居中显示「小游戏高优接管中」卡片，屏蔽断连与"无画面"横幅；
+ *  - 每次 await 之后都重新检查接管与生命周期代号（guard），丢弃过期响应；
+ *  - override_active 回到 false：自动隐藏卡片并恢复轮询，无需刷新页面。
+ */
+'use strict';
+
+const $ = (sel) => document.querySelector(sel);
+const APP = {
+  override: false,
+  life: 0,             // 生命周期代号：切接管 / 切视图时 +1，用于丢弃过期响应
+  view: 'overview',
+  topo: null,
+  live: null,
+  frameTimer: null,
+  liveTimer: null,
+  stateTimer: null,
+  lastFrameUrl: null,
+  miniOpen: false,
+};
+
+/* ---------------- 基础请求 ---------------- */
+async function api(path, opt) {
+  const life = APP.life;
+  const res = await fetch(path, Object.assign({cache: 'no-store'}, opt || {}));
+  if (life !== APP.life) return null;          // 过期响应直接丢弃
+  if (APP.override && /\/api\/(frame|minimap_frame|topology\/live)/.test(path)) return null;
+  return res;
+}
+
+async function cmd(action, params) {
+  const life = APP.life;
+  const res = await api('/api/command', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action: action, params: params || {}}),
+  });
+  if (!res) return null;
+  const data = await res.json().catch(() => ({ok: false, error: '响应解析失败'}));
+  if (life !== APP.life) return null;          // await 后再查一次
+  if (!data.ok) toast(data.error || '操作失败');
+  return data;
+}
+
+function toast(msg) {
+  const box = $('#logBox');
+  if (!box) return;
+  const line = document.createElement('div');
+  line.className = 'ln err';
+  line.textContent = '[提示] ' + msg;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+/* ---------------- 视图切换 ---------------- */
+document.querySelectorAll('.tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    APP.view = btn.dataset.view;
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b === btn));
+    ['overview', 'topology', 'vision'].forEach((v) => {
+      const el = document.getElementById('view-' + v);
+      if (el) el.classList.toggle('hide', v !== APP.view);
+    });
+    APP.life += 1;                 // 切视图 → 旧请求作废
+    if (APP.view === 'topology') loadTopology();
+    if (APP.view === 'vision') drawReach();
+    restartTimers();
+  });
+});
+
+/* ---------------- 接管卡片 ---------------- */
+function applyOverride(active, st) {
+  const mask = $('#overrideMask');
+  if (active === APP.override) {
+    if (active) fillOverride(st || {});
+    return;
+  }
+  APP.override = !!active;
+  APP.life += 1;                    // 状态翻转 → 丢弃所有在途响应
+  if (APP.override) {
+    mask.classList.add('on');
+    fillOverride(st || {});
+    stopLiveTimers();
+  } else {
+    mask.classList.remove('on');
+    restartTimers();
+  }
+}
+
+function fillOverride(st) {
+  $('#ovType').textContent = st.override_game_type || '未知小游戏';
+  $('#ovPhase').textContent = st.override_phase || '进行中';
+  const t = Number(st.override_started_at || 0);
+  $('#ovStart').textContent = t ? new Date(t * 1000).toLocaleTimeString('zh-CN') : '-';
+}
+
+/* ---------------- 轮询控制 ---------------- */
+function stopLiveTimers() {
+  if (APP.frameTimer) { clearInterval(APP.frameTimer); APP.frameTimer = null; }
+  if (APP.liveTimer) { clearInterval(APP.liveTimer); APP.liveTimer = null; }
+}
+
+function restartTimers() {
+  stopLiveTimers();
+  if (APP.override) return;                        // 接管中不轮询
+  if (APP.view === 'overview') {
+    APP.frameTimer = setInterval(pullFrame, 180);
+  }
+  if (APP.view === 'topology') {
+    APP.liveTimer = setInterval(pullLive, 60);     // ≥15Hz
+    pullLive();
+  }
+}
+
+/* ---------------- 状态 ---------------- */
+async function pullState() {
+  const res = await api('/api/state');
+  if (!res || !res.ok) return;
+  const st = await res.json();
+  if (!st || APP.override) return;
+  applyOverride(!!st.override_active, st);
+
+  $('#pillConn').textContent = '连接：正常';
+  $('#pillConn').className = 'pill ok';
+  $('#pillMap').textContent = '地图：' + (st.map_name || st.map_id || '-');
+  $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
+  $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
+
+  $('#ovRun').textContent = st.running ? '运行中' : '未运行';
+  $('#ovHunt').textContent = st.hunt_enabled ? '开启' : '关闭';
+  $('#ovPlat').textContent = st.platform_id == null ? '-' : '#' + st.platform_id;
+  $('#ovPos').textContent = (st.world_x == null) ? '-'
+    : '(' + Math.round(st.world_x) + ', ' + Math.round(st.world_y) + ')';
+  $('#ovExpH').textContent = st.exp_per_hour ? Math.round(st.exp_per_hour) + ' / 时' : '-';
+  $('#ovFsm').textContent = st.fsm_state || '-';
+
+  setBar('hp', st.hp); setBar('mp', st.mp); setBar('exp', st.exp);
+  if (st.map_id && !$('#inMap').value) $('#inMap').value = st.map_id;
+}
+
+function setBar(id, ratio) {
+  const v = Math.max(0, Math.min(1, Number(ratio) || 0));
+  $('#bar' + cap(id)).style.width = (v * 100).toFixed(1) + '%';
+  $('#txt' + cap(id)).textContent = (v * 100).toFixed(0) + '%';
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function fmtTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+/* ---------------- 画面 ---------------- */
+async function pullFrame() {
+  if (APP.override) return;
+  const life = APP.life;
+  let res;
+  try {
+    res = await fetch('/api/frame', {cache: 'no-store'});
+  } catch (e) {
+    return;                      // 断连不刷横幅
+  }
+  if (life !== APP.life || APP.override) return;
+  if (res.status === 204) {
+    if (res.headers.get('X-Override-Active') === '1') return;   // 接管休眠
+    return;                                                    // 无变化
+  }
+  if (res.status === 503) return;                              // 等待首帧，不刷错
+  if (!res.ok) return;
+  const blob = await res.blob();
+  if (life !== APP.life || APP.override) return;               // await 后再查
+  const url = URL.createObjectURL(blob);
+  const img = $('#frameImg');
+  img.src = url;
+  img.classList.remove('hide');
+  $('#framePh').classList.add('hide');
+  if (APP.lastFrameUrl) URL.revokeObjectURL(APP.lastFrameUrl);
+  APP.lastFrameUrl = url;
+}
+
+/* ---------------- 日志 ---------------- */
+async function pullLogs() {
+  const res = await api('/api/logs?limit=200');
+  if (!res || !res.ok) return;
+  const data = await res.json();
+  if (APP.override) return;
+  const box = $('#logBox');
+  if (!box) return;
+  box.innerHTML = '';
+  const lines = (data.lines || []).concat(data.tail || []);
+  lines.slice(-200).forEach((ln) => {
+    const div = document.createElement('div');
+    div.className = 'ln' + (ln.level === 'error' ? ' err' : '');
+    div.innerHTML = '<span class="ts">' + (ln.ts || '') + '</span>' + escapeHtml(ln.text || '');
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => (
+    {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
+/* ---------------- 拓扑 ---------------- */
+async function loadTopology() {
+  const mapId = ($('#topoMap').value || '').trim();
+  const life = APP.life;
+  let res;
+  try {
+    res = await api('/api/topology?map=' + encodeURIComponent(mapId));
+  } catch (e) { return; }
+  if (!res || !res.ok) return;
+  const data = await res.json();
+  if (life !== APP.life || APP.override) return;
+  APP.topo = data.ok ? data : null;
+  $('#topoInfo').textContent = data.ok
+    ? (data.name || '未命名') + ' · 平台 ' + data.platforms.length + ' 个 · 绳索 ' + data.ropes.length + ' 条'
+    : '该地图暂无数据';
+  TOPOVIEW.reset();
+  drawTopo();
+}
+
+async function pullLive() {
+  if (APP.override) return;
+  const life = APP.life;
+  let res;
+  try {
+    res = await fetch('/api/topology/live', {cache: 'no-store'});
+  } catch (e) { return; }
+  if (life !== APP.life || APP.override) return;
+  if (!res.ok) return;
+  const data = await res.json();
+  if (life !== APP.life || APP.override) return;      // await 后再查
+  APP.live = data;
+  drawLive();
+}
+
+const TOPOVIEW = {
+  scale: 1, tx: 0, ty: 0, box: null,
+  reset() { this.scale = 1; this.tx = 0; this.ty = 0; this.box = null; },
+};
+
+function topoBounds() {
+  const t = APP.topo;
+  if (!t || !t.platforms.length) return {x0: 0, x1: 100, y0: 0, y1: 100};
+  const xs = [], ys = [];
+  t.platforms.forEach((p) => { xs.push(p.x_min, p.x_max); ys.push(p.y); });
+  t.ropes.forEach((r) => { xs.push(r.x); ys.push(r.y1, r.y2); });
+  const pad = 40;
+  return {x0: Math.min.apply(null, xs) - pad, x1: Math.max.apply(null, xs) + pad,
+          y0: Math.min.apply(null, ys) - pad, y1: Math.max.apply(null, ys) + pad};
+}
+
+function fitBox() {
+  if (TOPOVIEW.box) return TOPOVIEW.box;
+  const svg = $('#topoSvg');
+  const W = svg.clientWidth || 900, H = svg.clientHeight || 460;
+  const b = topoBounds();
+  const s = Math.min(W / Math.max(1, b.x1 - b.x0), H / Math.max(1, b.y1 - b.y0));
+  TOPOVIEW.box = {W: W, H: H, b: b, s: s};
+  return TOPOVIEW.box;
+}
+
+function px(x) {
+  const f = fitBox();
+  return (x - f.b.x0) * f.s * TOPOVIEW.scale + TOPOVIEW.tx;
+}
+function py(y) {
+  const f = fitBox();
+  return (y - f.b.y0) * f.s * TOPOVIEW.scale + TOPOVIEW.ty;
+}
+
+function drawTopo() {
+  const svg = $('#topoSvg');
+  const f = fitBox();
+  svg.setAttribute('viewBox', '0 0 ' + f.W + ' ' + f.H);
+  const t = APP.topo;
+  let out = '';
+  if (!t) { svg.innerHTML = ''; return; }
+  t.platforms.forEach((p) => {
+    const x = px(p.x_min), w = Math.max(4, px(p.x_max) - px(p.x_min)), y = py(p.y);
+    out += '<rect x="' + x + '" y="' + (y - 3) + '" width="' + w + '" height="6" rx="3"'
+        + ' fill="rgba(0,122,255,.55)" stroke="rgba(255,255,255,.9)" stroke-width="1"/>';
+    if (w > 46) {
+      out += '<text x="' + (x + 4) + '" y="' + (y - 8)
+          + '" font-size="10" fill="#6E6E73">#' + p.id + '</text>';
+    }
+  });
+  t.ropes.forEach((r) => {
+    out += '<line x1="' + px(r.x) + '" y1="' + py(r.y1) + '" x2="' + px(r.x)
+        + '" y2="' + py(r.y2) + '" stroke="rgba(52,199,89,.9)" stroke-width="2.5"'
+        + ' stroke-linecap="round"/>';
+  });
+  (t.portals || []).forEach((p) => {
+    out += '<circle cx="' + px(p.x) + '" cy="' + py(p.y) + '" r="4"'
+        + ' fill="rgba(175,82,222,.9)" stroke="#fff" stroke-width="1.5"/>';
+  });
+  out += '<g id="topoLive"></g>';
+  svg.innerHTML = out;
+  drawLive();
+}
+
+function drawLive() {
+  const g = document.getElementById('topoLive');
+  if (!g) return;
+  const lv = APP.live;
+  if (!lv || !lv.ok || lv.world_x == null) { g.innerHTML = ''; return; }
+  const feet = Number(lv.feet_offset || 0);
+  const x = px(lv.world_x);
+  const y = py(lv.world_y) + feet * (fitBox().s * TOPOVIEW.scale);   // 应用 feet_offset
+  let out = '';
+  const path = lv.path || [];
+  if (path.length > 1) {
+    const pts = path.map((n) => px(n.world_x) + ',' + py(n.world_y)).join(' ');
+    out += '<polyline points="' + pts + '" fill="none" stroke="rgba(255,159,10,.9)"'
+        + ' stroke-width="2.5" stroke-dasharray="6 5"/>';
+  }
+  out += '<circle cx="' + x + '" cy="' + y + '" r="7" fill="rgba(255,59,48,.92)"'
+      + ' stroke="#fff" stroke-width="2"/>';
+  out += '<text x="' + (x + 11) + '" y="' + (y + 4)
+      + '" font-size="11" font-weight="700" fill="#FF3B30">角色</text>';
+  g.innerHTML = out;
+}
+
+/* 缩放 / 平移 */
+(function bindTopoPan() {
+  const wrap = $('#topoWrap');
+  let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  wrap.addEventListener('pointerdown', (e) => {
+    dragging = true; wrap.classList.add('drag');
+    sx = e.clientX; sy = e.clientY; ox = TOPOVIEW.tx; oy = TOPOVIEW.ty;
+    wrap.setPointerCapture(e.pointerId);
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    TOPOVIEW.tx = ox + (e.clientX - sx);
+    TOPOVIEW.ty = oy + (e.clientY - sy);
+    drawTopo();
+  });
+  wrap.addEventListener('pointerup', () => { dragging = false; wrap.classList.remove('drag'); });
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const k = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    TOPOVIEW.scale = Math.max(0.3, Math.min(6, TOPOVIEW.scale * k));
+    drawTopo();
+  }, {passive: false});
+})();
+
+/* ---------------- 攻击范围预览 ---------------- */
+function drawReach() {
+  const svg = $('#reachSvg');
+  const reach = Number($('#inReach').value) || 150;
+  const height = Number($('#inHeight').value) || 100;
+  const aoe = $('#inAoe').checked;
+  const cx = 210, cy = 150;
+  const k = Math.min(1.4, 340 / Math.max(120, reach * 2));
+  const w = reach * k, h = height * k;
+  let out = '<rect x="' + (cx - w) + '" y="' + (cy - h) + '" width="' + (2 * w)
+      + '" height="' + (h + 30) + '" rx="14" fill="rgba(0,122,255,.14)"'
+      + ' stroke="rgba(0,122,255,.6)" stroke-width="1.5"/>';
+  if (aoe) {
+    out += '<rect x="' + (cx - w * 1.35) + '" y="' + (cy - h) + '" width="' + (2 * w * 1.35)
+        + '" height="' + (h + 30) + '" rx="18" fill="none"'
+        + ' stroke="rgba(255,159,10,.75)" stroke-width="1.5" stroke-dasharray="6 5"/>';
+  }
+  out += '<circle cx="' + cx + '" cy="' + cy + '" r="7" fill="rgba(255,59,48,.9)"'
+      + ' stroke="#fff" stroke-width="2"/>';
+  out += '<text x="' + (cx + 12) + '" y="' + (cy + 4) + '" font-size="11" fill="#FF3B30">角色</text>';
+  out += '<text x="14" y="20" font-size="11" fill="#6E6E73">射程 ' + reach
+      + ' px · 高度 ' + height + ' px' + (aoe ? ' · 群体' : ' · 单体') + '</text>';
+  svg.innerHTML = out;
+}
+
+/* ---------------- 事件绑定 ---------------- */
+$('#btnStart').addEventListener('click', async () => {
+  const params = {
+    seconds: Number($('#inSeconds').value),
+    map_id: ($('#inMap').value || '').trim(),
+    home_pid: ($('#inHome').value || '').trim(),
+    dry_run: $('#inDry').checked,
+  };
+  await cmd('start', params);
+  await pullState();
+  await pullLogs();
+});
+
+$('#btnStop').addEventListener('click', async () => {
+  await cmd('stop');
+  await pullState();
+});
+
+$('#btnHunt').addEventListener('click', async () => {
+  const on = !APP.live || !APP.live.hunt_enabled;
+  await cmd('update_params', {hunt_enabled: !!on});
+  await pullState();
+});
+
+$('#btnRefreshLogs').addEventListener('click', pullLogs);
+
+$('#btnTopoLoad').addEventListener('click', loadTopology);
+$('#btnTopoReset').addEventListener('click', () => { TOPOVIEW.reset(); drawTopo(); });
+
+$('#btnMini').addEventListener('click', async () => {
+  const dlg = $('#dlgMini');
+  APP.miniOpen = true;
+  dlg.showModal();
+  await refreshMini();
+});
+$('#btnMiniClose').addEventListener('click', () => {
+  APP.miniOpen = false;
+  $('#dlgMini').close();
+});
+
+async function refreshMini() {
+  if (!APP.miniOpen || APP.override) return;
+  const life = APP.life;
+  let res;
+  try {
+    res = await fetch('/api/minimap_frame', {cache: 'no-store'});
+  } catch (e) { return; }
+  if (life !== APP.life || APP.override) return;
+  if (res.status !== 200) return;         // 204/503 都不刷错
+  const blob = await res.blob();
+  if (life !== APP.life || APP.override) return;
+  $('#miniImg').src = URL.createObjectURL(blob);
+}
+
+$('#btnPatrol').addEventListener('click', async () => {
+  const raw = ($('#inPatrol').value || '').replace(/，/g, ',');
+  const list = raw.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+  await cmd('select_patrol', {platforms: list});
+});
+
+$('#btnPhys').addEventListener('click', async () => {
+  await cmd('update_params', {
+    speed_pct: Number($('#inSpeed').value),
+    teleport_distance: Number($('#inTp').value),
+  });
+});
+
+$('#btnVision').addEventListener('click', async () => {
+  await cmd('update_params', {
+    model: $('#inModel').value,
+    stride: Number($('#inStride').value),
+    facing_detect: $('#inFacing').checked,
+  });
+});
+
+$('#btnSkill').addEventListener('click', async () => {
+  await cmd('set_skill', {
+    id: $('#inSkillId').value,
+    key: $('#inSkillKey').value,
+    reach: Number($('#inReach').value),
+    height: Number($('#inHeight').value),
+    aoe: $('#inAoe').checked,
+  });
+  drawReach();
+});
+
+$('#btnKeyTest').addEventListener('click', async () => {
+  const key = ($('#inKeyTest').value || '').trim();
+  const box = $('#keyLog');
+  const res = await cmd('key_test', {key: key});
+  const line = document.createElement('div');
+  line.className = 'ln';
+  line.textContent = '[' + new Date().toLocaleTimeString('zh-CN') + '] 按键测试：'
+    + key + ' → ' + ((res && res.note) || '已记录');
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+});
+
+['#inReach', '#inHeight', '#inAoe'].forEach((sel) => {
+  const el = $(sel);
+  el.addEventListener('input', drawReach);
+  el.addEventListener('change', drawReach);
+});
+
+/* ---------------- 启动 ---------------- */
+function boot() {
+  pullState().then(pullLogs);
+  APP.stateTimer = setInterval(pullState, 700);
+  APP.logTimer = setInterval(pullLogs, 2000);
+  restartTimers();
+  drawReach();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopLiveTimers();
+  } else {
+    restartTimers();
+    pullState();
+  }
+});
+
+boot();

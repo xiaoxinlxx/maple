@@ -260,5 +260,8 @@
   "path_landing_x_tol": 22.0,
   "mode": "patrol",
   "ui_theme": "cyberpunk",
-  "retro_client_root": "D:/Program Files/MXD"
+  "retro_client_root": "D:/Program Files/MXD",
+  "physics": {
+    "speed_pct": "NaN"
+  }
 }

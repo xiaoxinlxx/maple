@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>打怪控制台 · 本地控制面</title>
+<link rel="stylesheet" href="/static/styles.css"/>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="topbar">
+    <div class="brand">打怪控制台 <small>本地只读控制面</small></div>
+    <div class="metrics">
+      <span class="pill" id="pillConn">连接：检测中</span>
+      <span class="pill blue" id="pillMap">地图：-</span>
+      <span class="pill" id="pillFps">帧率：-</span>
+      <span class="pill" id="pillUp">已运行：00:00</span>
+    </div>
+    <nav class="crumbs">
+      <button class="tab on" data-view="overview">总览</button>
+      <button class="tab" data-view="topology">平台拓扑</button>
+      <button class="tab" data-view="vision">视觉与按键</button>
+    </nav>
+  </header>
+
+  <!-- ================= 总览 ================= -->
+  <section id="view-overview" class="grid two">
+    <div class="card">
+      <h2>核心运行指标 <small>状态来自运行引擎</small></h2>
+      <div class="kv">
+        <div class="cell"><div class="k">运行状态</div><div class="v" id="ovRun">未运行</div></div>
+        <div class="cell"><div class="k">自动挂机</div><div class="v" id="ovHunt">关闭</div></div>
+        <div class="cell"><div class="k">所在平台</div><div class="v" id="ovPlat">-</div></div>
+        <div class="cell"><div class="k">世界坐标</div><div class="v" id="ovPos">-</div></div>
+        <div class="cell"><div class="k">经验/时</div><div class="v" id="ovExpH">-</div></div>
+        <div class="cell"><div class="k">状态机</div><div class="v" id="ovFsm">-</div></div>
+      </div>
+
+      <h3>生命 / 魔力 / 经验</h3>
+      <div class="barrow"><b>HP</b><div class="bar hp"><i id="barHp" style="width:0%"></i></div><span id="txtHp">0%</span></div>
+      <div class="barrow"><b>MP</b><div class="bar mp"><i id="barMp" style="width:0%"></i></div><span id="txtMp">0%</span></div>
+      <div class="barrow"><b>EXP</b><div class="bar exp"><i id="barExp" style="width:0%"></i></div><span id="txtExp">0%</span></div>
+
+      <h3>控制</h3>
+      <div class="row">
+        <label class="f">运行时长（秒）<input id="inSeconds" value="60" size="6"/></label>
+        <label class="f">地图编号<input id="inMap" placeholder="例如 211040000"/></label>
+        <label class="f">回位平台<input id="inHome" placeholder="例如 6"/></label>
+        <label class="switch"><input type="checkbox" id="inDry" checked/><span>试运行（不发按键）</span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="act" id="btnStart">开始运行</button>
+        <button class="act ghost" id="btnStop">停止运行</button>
+        <button class="act ghost" id="btnHunt">切换自动挂机</button>
+        <button class="act ghost" id="btnRefreshLogs">刷新日志</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>实时标注画面 <small>按需取帧（2.5 秒租约）</small></h2>
+      <div class="frame" id="frameBox">
+        <div class="ph" id="framePh">等待首帧…</div>
+        <img id="frameImg" alt="实时画面" class="hide"/>
+      </div>
+      <h3>实时日志</h3>
+      <div class="logbox" id="logBox"></div>
+    </div>
+  </section>
+
+  <!-- ================= 平台拓扑 ================= -->
+  <section id="view-topology" class="grid hide">
+    <div class="card">
+      <h2>平台拓扑 <small>静态图层 + 高频角色锚点</small></h2>
+      <div class="row" style="margin-bottom:12px">
+        <label class="f">地图编号<input id="topoMap" value="211040000" size="10"/></label>
+        <button class="act" id="btnTopoLoad">载入地图</button>
+        <button class="act ghost" id="btnTopoReset">复位视图</button>
+        <button class="act ghost" id="btnMini">放大版小地图</button>
+        <span class="pill" id="topoInfo">-</span>
+      </div>
+      <div id="topoWrap"><svg id="topoSvg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div class="legend">
+        <span><i style="background:#007AFF"></i>平台</span>
+        <span><i style="background:#34C759"></i>绳索</span>
+        <span><i style="background:#AF52DE"></i>传送门</span>
+        <span><i style="background:#FF3B30"></i>角色位置</span>
+        <span><i style="background:#FF9F0A"></i>规划路径</span>
+      </div>
+
+      <h3>巡逻平台</h3>
+      <div class="row">
+        <label class="f">平台勾选（逗号分隔）<input id="inPatrol" placeholder="例如 6,7,9"/></label>
+        <button class="act ghost" id="btnPatrol">保存巡逻平台</button>
+      </div>
+
+      <h3>移速 / 瞬移</h3>
+      <div class="row">
+        <label class="f">移速百分比<input id="inSpeed" value="100" size="6"/></label>
+        <label class="f">瞬移距离<input id="inTp" value="0" size="6"/></label>
+        <button class="act ghost" id="btnPhys">保存物理参数</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 视觉与按键 ================= -->
+  <section id="view-vision" class="grid two hide">
+    <div class="card">
+      <h2>视觉识别 <small>模型与跳帧</small></h2>
+      <div class="row">
+        <label class="f">YOLO 模型
+          <select id="inModel">
+            <option value="best">当前地图最佳模型</option>
+            <option value="none">关闭识别（仅巡逻）</option>
+          </select>
+        </label>
+        <label class="f">跳帧步长<input id="inStride" value="1" size="4"/></label>
+        <label class="switch"><input type="checkbox" id="inFacing" checked/><span>朝向检测</span></label>
+        <button class="act ghost" id="btnVision">保存视觉设置</button>
+      </div>
+
+      <h3>技能编辑器</h3>
+      <div class="row">
+        <label class="f">技能位
+          <select id="inSkillId">
+            <option value="single">单体攻击</option>
+            <option value="aoe">群体攻击</option>
+          </select>
+        </label>
+        <label class="f">按键<input id="inSkillKey" value="ctrl" size="6"/></label>
+        <label class="f">射程<input id="inReach" value="150" size="6"/></label>
+        <label class="f">高度<input id="inHeight" value="100" size="6"/></label>
+        <label class="switch"><input type="checkbox" id="inAoe"/><span>群体判定</span></label>
+        <button class="act ghost" id="btnSkill">保存技能</button>
+      </div>
+      <div class="frame" style="margin-top:12px;min-height:190px">
+        <svg id="reachSvg" viewBox="0 0 420 200" style="width:100%;height:200px"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>按键测试 <small>只记录，不注入</small></h2>
+      <div class="row">
+        <label class="f">按键名<input id="inKeyTest" value="ctrl" size="10"/></label>
+        <button class="act" id="btnKeyTest">测试按键</button>
+      </div>
+      <div class="logbox" id="keyLog" style="height:200px;margin-top:12px"></div>
+      <p style="color:var(--dim);font-size:12px;margin-top:12px">
+        本页不发送任何合成输入；实际按键由打怪主程序经由既有驱动链路完成。
+      </p>
+    </div>
+  </section>
+
+  <footer style="margin-top:26px;color:var(--dim);font-size:12px;text-align:center">
+    本地只读控制面 · 数据来自运行引擎与地图资产
+  </footer>
+</div>
+
+<!-- 小游戏高优接管 -->
+<div id="overrideMask">
+  <div class="ovcard">
+    <h3>小游戏高优接管中</h3>
+    <div class="sub">画面与推理已暂停，结束后自动恢复</div>
+    <div class="ovrow"><span>小游戏类型</span><b id="ovType">-</b></div>
+    <div class="ovrow"><span>当前阶段</span><b id="ovPhase">-</b></div>
+    <div class="ovrow"><span>开始时间</span><b id="ovStart">-</b></div>
+  </div>
+</div>
+
+<dialog class="glass" id="dlgMini">
+  <div class="dh">
+    <b>小地图（放大）</b>
+    <button class="act ghost" style="margin-left:auto" id="btnMiniClose">关闭</button>
+  </div>
+  <div class="db"><img id="miniImg" alt="小地图"/></div>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

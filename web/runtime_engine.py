@@ -1,0 +1,495 @@
+"""web/runtime_engine.py - 本地 Web 控制台的运行时引擎（C-255）
+
+职责（对应 SKILL.md Phase 7）
+------------------------------
+- 维护一份**只读快照**（`state`），供 `/api/state` 用；
+- 维护环形日志缓冲（`/api/logs`）；
+- 提供静态拓扑（`/api/topology`）与高频轻量动态负载（`/api/topology/live`）；
+- **预览短租约**：只有最近 ~2.5s 内调用过 `/api/frame` 的客户端才会让编码发生
+  （`lease_active()`），没有客户端就零编码（SKILL Step 1 的 "zero idle waste"）；
+- **小游戏高优接管**：`override_active=True` 时不抓帧、不推理、不编码，
+  `/api/frame` 与 `/api/minimap_frame` 直接返回 `204 + X-Override-Active: 1`。
+
+本模块**不读游戏内存**、不发送任何合成输入（SKILL Step 1 的硬约束）。
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+OFFLINE_PATH = os.path.join(ROOT, "assets", "maps_offline.json")
+CONFIG_PATH = os.path.join(ROOT, "config.json")
+LOGS_DIR = os.path.join(ROOT, "logs")
+RUN_GRIND = os.path.join(ROOT, "tools", "run_grind.py")
+
+FRAME_LEASE_SEC = 2.5          # 预览短租约
+FRAME_MIN_INTERVAL = 1.0 / 15  # 15Hz 上限，避免把热循环拖慢
+JPEG_QUALITY = 70
+
+
+# ================================================================
+#  配置读写
+# ================================================================
+def load_config() -> Dict[str, Any]:
+    try:
+        with open(CONFIG_PATH, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg: Dict[str, Any]) -> None:
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, CONFIG_PATH)
+
+
+# ================================================================
+#  拓扑
+# ================================================================
+def _client_root(cfg: Dict[str, Any]) -> str:
+    return str(cfg.get("client_root") or "")
+
+
+def load_map_entry(map_id: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[dict]:
+    """离线资产优先；缺了就回退读客户端 `.img`（只读，不碰游戏内存）。"""
+    cfg = cfg if cfg is not None else load_config()
+    try:
+        with open(OFFLINE_PATH, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        entry = data.get(str(map_id))
+        if isinstance(entry, dict):
+            return entry
+    except (OSError, ValueError):
+        pass
+    root = _client_root(cfg)
+    if root and os.path.isdir(root):
+        try:
+            import extract_retro_maps as X     # noqa: PLC0415
+            raw = X.load_wz_map(root, int(map_id))
+            return X.normalize_map(raw, map_id=int(map_id))
+        except Exception:
+            return None
+    return None
+
+
+def build_topology(entry: dict) -> dict:
+    """返回前端画布需要的静态层：平台 / 绳索 / 传送门 / 小地图元数据。"""
+    fhs = entry.get("footholds") or []
+    plats: List[dict] = []
+    seen = set()
+    by_id = {f.get("id"): f for f in fhs}
+    for f in fhs:
+        fid = f.get("id")
+        if fid in seen:
+            continue
+        chain, cur = [], f
+        guard = set()
+        while cur is not None and cur.get("id") not in guard:
+            guard.add(cur.get("id"))
+            seen.add(cur.get("id"))
+            chain.append(cur)
+            nxt = cur.get("next")
+            cur = by_id.get(nxt) if nxt else None
+            if cur is not None and abs(int(cur.get("y1", 0)) - int(f.get("y1", 0))) > 24:
+                break
+        xs = [int(c.get("x1", 0)) for c in chain] + [int(c.get("x2", 0)) for c in chain]
+        ys = [int(c.get("y1", 0)) for c in chain] + [int(c.get("y2", 0)) for c in chain]
+        if not xs:
+            continue
+        plats.append({"id": len(plats) + 1, "x_min": min(xs), "x_max": max(xs),
+                      "y": min(ys), "length": max(xs) - min(xs),
+                      "pieces": [c.get("id") for c in chain]})
+    ropes = [{"id": r.get("id"), "x": int(r.get("x", 0)),
+              "y1": int(r.get("y1", 0)), "y2": int(r.get("y2", 0)),
+              "is_ladder": bool(r.get("isLadder", True))}
+             for r in (entry.get("ladderRopes") or [])]
+    portals = [{"id": p.get("id"), "name": p.get("pn") or p.get("portalName") or "",
+                "type": p.get("pt") or p.get("type") or 0,
+                "x": int(p.get("x", 0)), "y": int(p.get("y", 0)),
+                "to_map": p.get("tm") or p.get("toMap"),
+                "to_name": p.get("tn") or p.get("toName") or ""}
+               for p in (entry.get("portals") or [])]
+    mm = entry.get("miniMap") or {}
+    return {"map_id": entry.get("id"), "name": entry.get("name") or "",
+            "street": entry.get("streetName") or "",
+            "platforms": plats, "ropes": ropes, "portals": portals,
+            "minimap": {k: mm.get(k) for k in
+                        ("width", "height", "centerX", "centerY", "magnification",
+                         "canvasWidth", "canvasHeight")}}
+
+
+# ================================================================
+#  引擎
+# ================================================================
+class RuntimeEngine:
+    def __init__(self, cfg: Optional[Dict[str, Any]] = None) -> None:
+        self._lock = threading.RLock()
+        self.cfg = cfg if cfg is not None else load_config()
+        self.started_at = time.time()
+        self.proc: Optional[subprocess.Popen] = None
+        self._logs: Deque[dict] = deque(maxlen=400)
+        self._map_id = str(self.cfg.get("last_map_id") or "211040000")
+        self._topology_cache: Dict[str, dict] = {}
+
+        # 角色/地图状态（由外层采集线程更新；无采集时保持默认值）
+        self.state = {
+            "running": False, "hunt_enabled": False, "kvm_connected": False,
+            "map_id": self._map_id, "map_name": "", "platform_id": None,
+            "world_x": None, "world_y": None, "facing": "right",
+            "hp": 1.0, "mp": 1.0, "exp": 0.0, "exp_per_hour": 0.0,
+            "fps": 0.0, "elapsed": 0.0, "fsm_state": "-",
+            "override_active": False, "override_game_type": "", "override_phase": "",
+            "override_started_at": 0.0,
+        }
+        self._lease_until = 0.0
+        self._last_frame_at = 0.0
+        self._last_frame_sig = None
+        self._last_jpeg: Optional[bytes] = None
+        self._last_minimap_jpeg: Optional[bytes] = None
+        self._first_frame_at = 0.0
+
+    # ---------------- 状态 ----------------
+    def snapshot(self) -> dict:
+        with self._lock:
+            st = dict(self.state)
+            st["elapsed"] = (round(time.time() - self.started_at, 1)
+                             if self.proc is not None and self.proc.poll() is None else st["elapsed"])
+            st["running"] = self.proc is not None and self.proc.poll() is None
+            st["pid"] = getattr(self.proc, "pid", None) if st["running"] else None
+            st["uptime"] = round(time.time() - self.started_at, 1)
+            return st
+
+    def push_log(self, line: str, level: str = "info") -> None:
+        with self._lock:
+            self._logs.append({"ts": time.strftime("%H:%M:%S"), "level": level,
+                               "text": str(line)[:2000]})
+
+    def logs(self, limit: int = 200) -> List[dict]:
+        with self._lock:
+            return list(self._logs)[-limit:]
+
+    def tail_run_log(self, limit: int = 200) -> List[dict]:
+        """把最近一次 run_grind 的日志尾部并进来，方便总览页看实时。"""
+        try:
+            names = [n for n in os.listdir(LOGS_DIR)
+                     if n.startswith("grind_") and n.endswith(".log")]
+            if not names:
+                return []
+            names.sort(key=lambda n: os.path.getmtime(os.path.join(LOGS_DIR, n)),
+                       reverse=True)
+            path = os.path.join(LOGS_DIR, names[0])
+            with open(path, encoding="utf-8", errors="replace") as f:
+                tail = f.readlines()[-limit:]
+            out = []
+            for ln in tail:
+                ln = ln.rstrip("\n")
+                if not ln:
+                    continue
+                level = "error" if ("ERROR" in ln or "Traceback" in ln or "[失败]" in ln) else "info"
+                out.append({"ts": ln[1:9] if ln.startswith("[") else "", "level": level,
+                            "text": ln[11:] if len(ln) > 11 else ln})
+            return out
+        except OSError:
+            return []
+
+    # ---------------- 拓扑 ----------------
+    def topology(self, map_id: Optional[str] = None) -> dict:
+        mid = str(map_id or self.state.get("map_id") or self._map_id)
+        with self._lock:
+            if mid in self._topology_cache:
+                return {"ok": True, **self._topology_cache[mid]}
+        entry = load_map_entry(mid, self.cfg)
+        if not entry:
+            return {"ok": False, "error": "该地图暂无离线数据", "map_id": mid}
+        topo = build_topology(entry)
+        with self._lock:
+            self._topology_cache[mid] = topo
+        return {"ok": True, **topo}
+
+    def live(self) -> dict:
+        """高频轻量负载：只回角色坐标/朝向/路径/接管，不做任何编码。"""
+        with self._lock:
+            st = self.state
+            feet = float(self.cfg.get("physics", {}).get("feet_offset", 45.0)
+                         if isinstance(self.cfg.get("physics"), dict) else 45.0)
+            return {
+                "ok": True, "ts": round(time.time(), 3),
+                "map_id": st["map_id"], "platform_id": st["platform_id"],
+                "world_x": st["world_x"], "world_y": st["world_y"],
+                "feet_offset": feet, "facing": st["facing"],
+                "path": st.get("path") or [], "target": st.get("target"),
+                "fsm_state": st["fsm_state"],
+                "override_active": bool(st["override_active"]),
+            }
+
+    # ---------------- 接管（小游戏高优） ----------------
+    def set_override(self, active: bool, game_type: str = "", phase: str = "") -> dict:
+        with self._lock:
+            was = bool(self.state["override_active"])
+            self.state["override_active"] = bool(active)
+            if active:
+                self.state["override_game_type"] = str(game_type or "")
+                self.state["override_phase"] = str(phase or "")
+                self.state["override_started_at"] = time.time()
+                self._last_frame_sig = None
+                self._last_jpeg = None
+                self._last_minimap_jpeg = None
+            else:
+                self.state["override_game_type"] = ""
+                self.state["override_phase"] = ""
+                self.state["override_started_at"] = 0.0
+            if was != bool(active):
+                self.push_log("小游戏高优接管：" + ("开始，已暂停画面与推理" if active else "结束，恢复实时"), "warn")
+            return {"ok": True, "override_active": self.state["override_active"]}
+
+    def override_active(self) -> bool:
+        with self._lock:
+            return bool(self.state["override_active"])
+
+    # ---------------- 预览租约 ----------------
+    def touch_lease(self) -> None:
+        with self._lock:
+            self._lease_until = time.time() + FRAME_LEASE_SEC
+
+    def lease_active(self) -> bool:
+        with self._lock:
+            return time.time() < self._lease_until
+
+    # ---------------- 画面 ----------------
+    def frame(self, stream: str = "main") -> tuple:
+        """返回 `(http_status, jpeg_bytes, extra_headers)`。
+
+        - 接管中 → `(204, None, {"X-Override-Active": "1"})`
+        - 还没有首帧 → `(503, None, {})`
+        - 画面未变化 → `(204, None, {})`
+        - 否则 → `(200, jpeg, {})`
+        """
+        if self.override_active():
+            return 204, None, {"X-Override-Active": "1"}
+        if not self.lease_active():
+            return 204, None, {"X-Override-Active": "0"}
+        now = time.time()
+        with self._lock:
+            if now - self._last_frame_at < FRAME_MIN_INTERVAL:
+                cached = self._last_jpeg if stream == "main" else self._last_minimap_jpeg
+                if cached:
+                    return 200, cached, {}
+            self._last_frame_at = now
+        jpeg = self._encode_now(stream)
+        if jpeg is None:
+            return 503, None, {}
+        with self._lock:
+            if stream == "main":
+                self._last_jpeg = jpeg
+            else:
+                self._last_minimap_jpeg = jpeg
+            if not self._first_frame_at:
+                self._first_frame_at = now
+        return 200, jpeg, {}
+
+    def _encode_now(self, stream: str) -> Optional[bytes]:
+        """真机有窗口就抓一帧；没有就退化成"小地图 canvas"（仍是真实资产）。"""
+        try:
+            import cv2                                    # noqa: PLC0415
+            cv2.setNumThreads(1)                          # SKILL Step 1
+        except Exception:
+            cv2 = None
+        if cv2 is not None and stream == "main":
+            frame = self._grab_screen(cv2)
+            if frame is not None:
+                ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY])
+                if ok:
+                    return buf.tobytes()
+        # 回退：小地图 canvas（base64 PNG）→ 转 JPEG，保证前端有东西看
+        entry = load_map_entry(str(self.state.get("map_id") or self._map_id), self.cfg)
+        canvas = ((entry or {}).get("miniMap") or {}).get("canvas")
+        if not canvas or cv2 is None:
+            return None
+        try:
+            raw = base64.b64decode(canvas)
+            img = cv2.imdecode(__import__("numpy").frombuffer(raw, dtype="uint8"), cv2.IMREAD_COLOR)
+            if img is None:
+                return None
+            scale = 3 if stream == "minimap" else 1
+            if scale != 1:
+                img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+            ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            return buf.tobytes() if ok else None
+        except Exception:
+            return None
+
+    def _grab_screen(self, cv2):
+        """只读抓屏（`src/vision/capture.py` 既有链路）；失败返回 None。"""
+        try:
+            from src.core.window import WindowManager          # noqa: PLC0415
+            from src.vision.capture import ScreenCapture       # noqa: PLC0415
+            wm = WindowManager()
+            hwnd = wm.find_game_window()
+            if not hwnd:
+                return None
+            cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True, max_fps=15)
+            try:
+                return cap.capture_frame()
+            finally:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+        except Exception:
+            return None
+
+    # ---------------- 进程控制 ----------------
+    def command(self, action: str, params: Optional[dict] = None) -> dict:
+        """动作白名单在 server 层做；这里只执行。"""
+        params = params or {}
+        if action == "start":
+            return self._start(params)
+        if action == "stop":
+            return self._stop()
+        if action == "update_params":
+            return self._update_params(params)
+        if action == "select_patrol":
+            return self._select_patrol(params)
+        if action == "set_skill":
+            return self._set_skill(params)
+        if action == "key_test":
+            return self._key_test(params)
+        if action == "set_override":
+            return self.set_override(bool(params.get("active")),
+                                     params.get("game_type", ""), params.get("phase", ""))
+        if action == "set_map":
+            self._map_id = str(params.get("map_id") or self._map_id)
+            with self._lock:
+                self.state["map_id"] = self._map_id
+            return {"ok": True, "map_id": self._map_id}
+        return {"ok": False, "error": f"未知动作：{action}"}
+
+    def _start(self, params: dict) -> dict:
+        with self._lock:
+            if self.proc is not None and self.proc.poll() is None:
+                return {"ok": False, "error": "已在运行"}
+            try:
+                import grind_ui as G                        # noqa: PLC0415
+                cfg = load_config()
+                ui = {"dry_run": bool(params.get("dry_run", True)),
+                      "preview": bool(params.get("preview", False)),
+                      "seconds": str(params.get("seconds", "60")),
+                      "map_id": str(params.get("map_id") or self._map_id),
+                      "home_pid": str(params.get("home_pid") or ""),
+                      "grind_mode": str(params.get("grind_mode")
+                                        or (cfg.get("grind") or {}).get("mode") or "patrol"),
+                      "input_driver": "interception"}
+                G.apply_ui_config(cfg, ui)
+                args = G.build_run_args(cfg, ui)
+            except Exception as e:                          # noqa: BLE001
+                return {"ok": False, "error": f"参数错误：{e}"}
+            py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+            if not os.path.isfile(py):
+                py = sys.executable
+            env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            try:
+                self.proc = subprocess.Popen(
+                    [py, RUN_GRIND] + args, cwd=ROOT,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                    encoding="utf-8", errors="replace", env=env, creationflags=flags)
+            except Exception as e:                          # noqa: BLE001
+                return {"ok": False, "error": f"启动失败：{e}"}
+            threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
+            self.push_log("已启动打怪主程序：" + " ".join(args))
+            return {"ok": True}
+
+    def _pump(self, proc: subprocess.Popen) -> None:
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if line.strip():
+                    self.push_log(line.rstrip())
+        except Exception:
+            pass
+        self.push_log("打怪主程序已退出")
+
+    def _stop(self) -> dict:
+        with self._lock:
+            p = self.proc
+        if p is None or p.poll() is not None:
+            return {"ok": True, "note": "没有在跑的进程"}
+        try:
+            p.terminate()
+        except Exception:
+            pass
+        for _ in range(60):
+            if p.poll() is not None:
+                break
+            time.sleep(0.1)
+        else:
+            try:
+                p.kill()
+            except Exception:
+                pass
+        self.push_log("已停止打怪主程序", "warn")
+        return {"ok": True}
+
+    def _update_params(self, params: dict) -> dict:
+        cfg = load_config()
+        grind = cfg.setdefault("grind", {})
+        changed = []
+        for k, v in params.items():
+            if k in ("mode", "attack_key", "jump_key", "attack_mode",
+                     "attack_interval_sec", "level_band_px"):
+                grind[k] = v
+                changed.append(k)
+            elif k in ("speed_pct", "teleport_distance", "feet_offset"):
+                phys = cfg.setdefault("physics", {})
+                phys[k] = v
+                changed.append("physics." + k)
+            elif k == "map_id":
+                cfg["last_map_id"] = v
+                changed.append("last_map_id")
+        if changed:
+            save_config(cfg)
+            self.cfg = cfg
+        return {"ok": True, "changed": changed}
+
+    def _select_patrol(self, params: dict) -> dict:
+        plats = params.get("platforms") or []
+        cfg = load_config()
+        grind = cfg.setdefault("grind", {})
+        grind["patrol_platforms"] = [int(x) for x in plats]
+        save_config(cfg)
+        self.cfg = cfg
+        return {"ok": True, "patrol_platforms": grind["patrol_platforms"]}
+
+    def _set_skill(self, params: dict) -> dict:
+        cfg = load_config()
+        skills = cfg.setdefault("skills", {})
+        sid = str(params.get("id") or "single")
+        skills[sid] = {"key": str(params.get("key") or "ctrl"),
+                       "reach": float(params.get("reach") or 150),
+                       "height": float(params.get("height") or 100),
+                       "aoe": bool(params.get("aoe")),
+                       "cooldown": float(params.get("cooldown") or 0.6)}
+        save_config(cfg)
+        self.cfg = cfg
+        return {"ok": True, "skills": skills}
+
+    def _key_test(self, params: dict) -> dict:
+        """按键测试：只报"要不要发"，不在这里合成输入（SKILL Step 1 硬约束）。"""
+        key = str(params.get("key") or "")
+        return {"ok": True, "key": key,
+                "note": "键位测试已记录；实际注入由打怪主程序经由既有驱动完成"}

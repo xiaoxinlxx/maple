@@ -4548,6 +4548,58 @@
     挂机模式显示「单台巡逻」→ 写入 `patrol`、攻击方式「长按攻击」→ `hold`。
 - **状态**：可用
 
+## D-203　新增 `web/` 本地 Web 控制面（纯原生前端 + 回环安全）（C-255）
+
+- **日期**：2026-12-05
+- **目录（对齐 SKILL Step 2）**
+  - `web/server.py`：回环专用 `ThreadingHTTPServer`（REST + 静态资源 + 头校验）
+  - `web/runtime_engine.py`：运行时引擎（状态快照、日志缓冲、租约、接管休眠）
+  - `web/static/{index.html, styles.css, app.js}`：纯原生三件套，无打包器
+- **1. 安全边界（SKILL Step 1 / Phase 7）**
+  - **只绑回环**：`make_server()` 对非 `127.0.0.1/localhost/::1` 直接 `ValueError`。
+  - **请求头三重校验**：`Host` 必须回环（含 `[::1]:port`）；`Origin` 缺省或回环同源，
+    `Origin: null` 拒绝；`Sec-Fetch-Site` 只允许 `same-origin` / `none`；任一不合法 → 403。
+  - **动作白名单**（8 个）：`start/stop/update_params/select_patrol/set_skill/key_test/
+    set_override/set_map`；其它一律 400 并回 `allowed` 列表。
+  - **数值校验**：`params_ok()` 递归检查，`nan/inf/-inf` 全部 400。
+  - **静态路径穿越**：`os.path.normpath` + 前缀校验，越界 403（实测 `/static/../../config.json` → 403）。
+  - **静态隔离**：`web/` 内零本地合成输入 API、零屏幕抓取库、零进程内存读取、
+    零 `create=True` / `.unlink(`（tests F1 扫描零命中）。
+- **2. 接口**
+  - `GET /api/state`：运行/挂机/KVM、地图与平台、HP/MP/EXP、`exp_per_hour`、`fps`、
+    `override_active/game_type/phase/started_at`。
+  - `GET /api/logs?limit=`：引擎环形日志 + 最近一次 `logs/grind_*.log` 尾部。
+  - `GET /api/topology?map=`：平台（合并后的 `x_min/x_max/y/length`）、绳索、传送门、小地图元数据；
+    离线资产优先，缺失回退客户端 `.img`。
+  - `GET /api/topology/live`：轻量动态负载（坐标 + `feet_offset` + path/target + 接管），前端 60ms 轮询（≥15Hz）。
+  - `GET /api/frame`、`/api/minimap_frame`：**2.5s 短租约**；`200 JPEG` / `204`（无变化或复用时）/
+    `204 + X-Override-Active: 1`（接管休眠）/ `503`（无帧源）。15Hz 上限、`cv2.setNumThreads(1)`。
+  - `POST /api/command`：白名单动作执行；`key_test` 只记录不注入（符合 SKILL 合成输入禁令）。
+- **3. 前端（全中文 · 单主题 · 苹果风）**
+  - 弥散背景 5 层 `radial-gradient`（暖杏/灰蓝/柔绿/淡粉 + 中性）`background-attachment:fixed`。
+  - 卡片 `rgba(255,255,255,.62)` + `backdrop-filter: blur(20px) saturate(160%)`（含 `-webkit-`）
+    + `1px rgba(255,255,255,.72)` 描边 + 24px 圆角 + 柔和阴影；按钮胶囊 9999px、苹果蓝 `#007AFF`。
+  - 三视图：**总览**（指标卡、实时画面、启停/挂机、HP/MP/EXP 进度条、日志）、
+    **平台拓扑**（SVG 静态层 + 60ms `YOU` 锚点应用 `feet_offset` + 路径叠加 + 滚轮缩放/拖拽平移 +
+    巡逻平台多选 + 移速/瞬移参数 + 放大版小地图）、**视觉与按键**（模型/跳帧/朝向开关、
+    技能编辑器 + SVG 攻击范围预览、按键测试）。
+  - **接管保护**：`override_active` 为真 → 居中毛玻璃卡片「小游戏高优接管中」（类型/阶段/开始时间）、
+    停 `frame/minimap_frame/topology/live` 轮询、屏蔽断连与无画面横幅；
+    所有 `fetch` 在**每次 `await` 后**复查 `life !== APP.life`（共 9 处守卫）丢弃过期响应；
+    恢复 `false` 时自动隐藏卡片并重启轮询。
+  - 无 `localStorage`、无 `data-theme`、无深色主题残留。
+- **4. 验证**
+  - `python -m unittest discover -s tests -v` → **Ran 43 tests / OK / exit=0**
+    （新增 `tests/test_c255_web_control_plane.py` **89 项**：头校验 16、白名单与数值 16、
+    接口 24、只绑回环 1、前端 26、静态隔离 2 等）。
+  - 端到端（独立进程起 `web/server.py`）：首页 200/8,225B；`/api/topology` 122 平台/11 绳/7 门；
+    `/api/topology/live` `feet_offset=45.0`；接管后 `/api/frame` 与 `/api/minimap_frame` 均
+    **`204 + X-Override-Active: 1`**；坏 Host / 跨站 Origin / cross-site 全部 **403**。
+  - **`node --check` 未执行**：本机未安装 Node.js（`node` 不在 PATH，也没有捆绑的 `node.exe`）。
+    已用词法级自检替代：剥离字符串/注释/正则字面量后括号配平 **OK**（13,069 字符流、292 字符串段、
+    16 正则段），并校验 async/await、守卫与接管分支均存在。**待有 Node 环境时补跑**。
+- **状态**：可用（`python web/server.py --port 8765`）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
