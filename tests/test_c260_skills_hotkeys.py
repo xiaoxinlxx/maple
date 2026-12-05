@@ -235,8 +235,11 @@ def group_d():
     from src.engine.grind_bot import ControlWorker
     src = inspect.getsource(ControlWorker._hotkey_pressed)
     check("D1 保留 F12（stop_hotkey）", "self.stop_hotkey" in src)
-    check("D2 支持 F10（0x79）", "0x79" in src)
-    check("D3 可用配置关闭 F10", "stop_hotkey_f10" in src)
+    # C-264：F10 归暂停，急停只留 F12
+    _body = src.split('"""', 2)[-1]        # 去掉 docstring，只看代码体
+    check("D2 不再用 F10 急停（代码体无 0x79）", "0x79" not in _body,
+          "代码体仍含 0x79")
+    check("D3 已移除 stop_hotkey_f10 开关", "stop_hotkey_f10" not in src)
     check("D4 记录命中键名", "_stop_hotkey_hit" in src)
     src_run = inspect.getsource(ControlWorker.run)
     check("D5 日志标明触发键",
@@ -246,7 +249,7 @@ def group_d():
     w = ControlWorker.__new__(ControlWorker)
     w.cfg = {"stop_hotkey_f10": True}
     w.stop_hotkey = 0x7B
-    pressed = {"f12": False, "f10": True}
+    pressed = {"f12": True, "f10": False}
 
     class FakeU:
         @staticmethod
@@ -262,17 +265,13 @@ def group_d():
         class _W:
             user32 = FakeU
         ctypes.windll = _W
-        check("D6 F10 按下 → True", w._hotkey_pressed() is True)
-        check("D7 命中键名 = F10", getattr(w, "_stop_hotkey_hit", "") == "F10",
+        check("D6 F12 按下 → 急停 True", w._hotkey_pressed() is True)
+        check("D7 命中键名 = F12", getattr(w, "_stop_hotkey_hit", "") == "F12",
               f"{getattr(w, '_stop_hotkey_hit', None)}")
-        pressed["f10"] = False
-        pressed["f12"] = True
-        check("D8 F12 仍可用", w._hotkey_pressed() is True)
-        check("D9 命中键名 = F12", w._stop_hotkey_hit == "F12")
         pressed["f12"] = False
-        w.cfg["stop_hotkey_f10"] = False
         pressed["f10"] = True
-        check("D10 关闭开关后忽略 F10", w._hotkey_pressed() is False)
+        check("D8 F10 不再触发急停", w._hotkey_pressed() is False)
+        check("D9 F10 不写命中键名", getattr(w, "_stop_hotkey_hit", "F12") == "F12")
     finally:
         ctypes.windll = type("X", (), {"user32": real})
 
@@ -284,7 +283,8 @@ def group_e():
     js = open(os.path.join(ROOT, "web", "static", "app.js"), encoding="utf-8").read()
     check("E1 技能编辑器含最少目标数", 'id="inMinTargets"' in html)
     check("E2 技能编辑器含冷却", 'id="inCooldown"' in html)
-    check("E3 快捷键文案 F9/F10", "F9</b> 暂停 / 恢复" in html and "F10</b> 停止运行" in html)
+    check("E3 快捷键文案 F9 启动 / F10 暂停 / F12 急停",
+          "F9</b> 启动" in html and "F10</b> 暂停/恢复" in html and "F12</b> 急停" in html)
     check("E4 文案里没有 Esc", "Esc" not in html)
     check("E5 依赖提示（DirectML）", "onnxruntime-directml" in html)
     check("E6 依赖提示（CUDA/cuDNN + 回退）",
@@ -293,8 +293,8 @@ def group_e():
     check("E8 切换 slot 会重新回显", "$('#inSkillId').addEventListener('change'" in js)
     check("E9 保存技能带 min_targets/cooldown",
           "min_targets: Number($('#inMinTargets')" in js and "cooldown: Number($('#inCooldown')" in js)
-    _f10_seg = js[js.index("ev.key === 'F10'"):][:260]
-    check("E10 F10 → stop", "cmd('stop')" in _f10_seg, _f10_seg[:90].replace("\n", " "))
+    _f12_seg = js[js.index("ev.key === 'F12'"):][:200]
+    check("E10 F12 → stop", "cmd('stop')" in _f12_seg, _f12_seg[:80].replace("\n", " "))
     check("E11 已移除 Escape 分支", "'Escape'" not in js)
     check("E12 用户改过不被回显覆盖", "skillTouched" in js)
 

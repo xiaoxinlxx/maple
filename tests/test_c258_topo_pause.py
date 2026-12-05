@@ -92,13 +92,14 @@ def group_c():
     src = inspect.getsource(ControlWorker)
     check("C1 有 paused 字段", "self.paused" in src)
     check("C2 支持 cfg['pause_hotkey_vk']", 'pause_hotkey_vk' in src)
-    check("C3 默认 0x78（F9）", "0x78" in src)
+    # C-264：暂停热键统一为 F10（0x79），F9 归控制台做"启动"
+    check("C3 默认 0x79（F10）", "0x79" in src, "未找到 0x79")
     check("C4 边沿触发（prev/down 比较）",
           "_pause_key_prev" in src and "if down and not prev" in src)
     check("C5 暂停时松方向键与攻击键",
           "_release_moves()" in src and "_release_attack()" in src)
-    check("C6 日志文案 [pause] 检测到 F9",
-          '[pause] 检测到 F9' in src and "已暂停" in src and "已恢复" in src)
+    check("C6 日志文案 [pause] 检测到 F10",
+          "[pause] 检测到 F10" in src and "已暂停" in src and "已恢复" in src)
     src_run = inspect.getsource(ControlWorker.run)
     check("C7 主循环里暂停跳过 _tick", "if getattr(self, \"paused\", False)" in src_run)
     check("C8 仍保留 F7/F12 分支",
@@ -127,7 +128,7 @@ def group_c():
           w._released.count("moves") >= 1 and w._released.count("attack") >= 1,
           f"{w._released}")
     check("C11 日志两条（暂停/恢复各一）",
-          sum(1 for m in w.logs if "[pause] 检测到 F9" in m) == 2, f"{w.logs}")
+          sum(1 for m in w.logs if "[pause] 检测到 F10" in m) == 2, f"{w.logs}")
 
 
 # ---------------------------------------------------------------- D

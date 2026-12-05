@@ -4907,6 +4907,55 @@
     `patrol` / `0.25`，避免污染线上配置。
 - **状态**：可用
 
+## D-212　战斗配置保存回跳修复 + 热键统一（F9 启动 / F10 暂停 / F12 急停 / F7 松键）（C-264）
+
+- **日期**：2026-12-05
+- **1. 保存回跳根因与修复**
+  - 根因：`ControlWorker._single_params()` **优先读 `skills.single`**，而桌面端保存时只写
+    `grind.attack_key` / `grind.attack` → UI 回显又从 `grind.attack` 读：
+    改了攻击盒，重启后仍显示旧值（"保存无效 / 自动跳回"）。
+  - `tools/grind_ui.py`
+    - `apply_ui_config()` 写 `grind.attack*` 后**同步 `cfg["skills"]["single"]`**
+      （key/reach/height/min_targets 跟随；`aoe`/`cooldown` 用既有值兜底，不覆盖用户自定义 cooldown）。
+    - `_load_into_ui()` 回显改为**优先 `skills.single`**，缺失时才回退 `grind.attack*`。
+  - `web/runtime_engine.py`
+    - `snapshot()` 增补 `auto_switch` / `potions` / `physics{speed_pct,teleport_distance,feet_offset}` /
+      `vision{model,stride,facing_detect}` / `patrol_platforms`。
+    - `_update_params()` 支持 `auto_switch` / `potions` / `patrol_platforms` / `vision.model|stride|facing_detect`；
+      **所有物理数值走 `math.isfinite()`**（字符串 `"NaN"`/`"Infinity"` 也拒绝写入）。
+  - `web/static/app.js`
+    - `pullState()` 加单调序号 `APP.stateSeq`：晚到的旧响应直接丢弃；`cmd()` 成功后 `stateSeq += 1`
+      作废在途请求。
+    - `fillSkillForm()` 在 `APP.skillTouched` 或焦点位于技能输入框（`inSkillKey|inReach|inHeight|
+      inMinTargets|inCooldown|inAoe`）时不覆写。
+  - `config.json`：清掉历史遗留 `"physics": {"speed_pct": "NaN"}`（该垃圾值曾被
+    `/api/command` 用字符串 `"NaN"` 写进去，现已在校验层拦住）；并把被 e2e 污染的
+    `grind.attack` / `attack_key` / `skills.single` 复位到默认（150/150/100/100、`w`）。
+- **2. 热键统一**
+  - 主程序：`_hotkey_pressed()` **移除 F10 急停**（只剩 `stop_hotkey` = F12 0x7B）；
+    `_pause_hotkey_down()` / `_poll_pause_hotkey()` 从 F9(0x78) 改为 **F10(0x79)**，边沿触发，
+    暂停瞬间 `_release_moves()` + `_release_attack()`。
+  - 新增 `_poll_pause_request()`：主循环读 `logs/pause_request.txt`（`pause`/`resume`），
+    消费后**立即删除**，供控制台按钮 / Web 端下发暂停（纯文件通信，零注入）。
+  - Web：`F9` = 等同点击「开始运行」；`F10` = 主程序在跑时只同步显示后端 `paused`，
+    未运行时走前端演示态切换；`F12` = 急停（`cmd('stop')`）；`Esc` 分支已删除。
+    文案统一为「F9 启动 · F10 暂停/恢复 · F12 急停」，按钮写「暂停 / 恢复（F10）」。
+  - 桌面端：`GrindConsole` 绑定 `<F9>` = `on_start()`、`<F10>` = `on_toggle_pause()`
+    （后者写 `logs/pause_request.txt`，pause ↔ resume 交替）。
+  - `tools/run_grind.py` 顶部注释与 `--seconds` 帮助文案同步更新。
+- **3. 验证**
+  - 新增 `tests/test_c264_hotkeys_sync.py` **50 项全通过**
+    （A 同步 skills.single 7 项；B 回显优先 2 项；C 引擎回显/保存/NaN 12 项；
+    D 热键 F10 暂停 vs F12 急停 + 请求文件 10 项；E 桌面绑定 6 项；F 前端 11 项）。
+  - 连带更新被改契约的旧断言：`test_c258` C3/C6/C11（F9→F10）、
+    `test_c260` D2/D3/D6~D9/E3/E10（F10 急停 → F12 急停、F10 归暂停）。
+  - `python -m unittest discover -s tests -v` → **Ran 52 tests / OK / exit=0**（连跑 2 次稳定）。
+  - **`node --check web/static/app.js` 未执行**：本机仍未安装 Node.js；
+    词法级配平自检 **OK**（749 行，`stateSeq` 与 F9/F10/F12 均在）。
+  - 生产模块静态隔离扫描：`web/` 内零 `SendInput`/`SetCursorPos`/`keybd_event`/屏幕抓取库/
+    内存读取/`create=True`/`.unlink(` —— **零命中**。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

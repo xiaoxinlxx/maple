@@ -262,16 +262,15 @@
   "mode": "patrol",
   "ui_theme": "cyberpunk",
   "retro_client_root": "D:/Program Files/MXD",
-  "physics": {
-    "speed_pct": "NaN"
-  },
+  "physics": {},
   "skills": {
     "aoe": {
       "key": "w",
       "reach": 150.0,
       "height": 100.0,
       "aoe": true,
-      "cooldown": 0.65
+      "cooldown": 0.65,
+      "min_targets": 2
     },
     "single": {
       "key": "w",

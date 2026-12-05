@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import subprocess
 import sys
@@ -205,6 +206,18 @@ class RuntimeEngine:
             st["attack_mode"] = str(_g.get("attack_mode") or "tap")
             st["attack_hold_human"] = dict(_g.get("attack_hold_human") or {})
             st["skills_mode"] = str((self.cfg.get("skills") or {}).get("mode") or "coexist")
+            # C-264：把整段 grind / physics / vision / 巡逻平台回显给前端初始化
+            st["auto_switch"] = bool((_g.get("auto_switch") or {}).get("enabled", False))
+            st["potions"] = bool((_g.get("potions") or {}).get("enabled", False))
+            _ph = self.cfg.get("physics") or {}
+            st["physics"] = {"speed_pct": _ph.get("speed_pct", 100),
+                             "teleport_distance": _ph.get("teleport_distance", 0),
+                             "feet_offset": _ph.get("feet_offset", 45)}
+            _vi = self.cfg.get("vision") or {}
+            st["vision"] = {"model": _vi.get("model", "best"),
+                            "stride": _vi.get("stride", 1),
+                            "facing_detect": bool(_vi.get("facing_detect", True))}
+            st["patrol_platforms"] = list(_g.get("patrol_platforms") or [])
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -537,8 +550,15 @@ class RuntimeEngine:
                 grind[k] = v
                 changed.append(k)
             elif k in ("speed_pct", "teleport_distance", "feet_offset"):
+                # C-264：数值字段强制 isfinite（字符串 "NaN"/"Infinity" 同样拒绝）
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fv):
+                    continue
                 phys = cfg.setdefault("physics", {})
-                phys[k] = v
+                phys[k] = fv
                 changed.append("physics." + k)
             elif k == "map_id":
                 cfg["last_map_id"] = v
@@ -576,6 +596,29 @@ class RuntimeEngine:
                     if _ok:
                         grind["attack_hold_human"] = hh
                         changed.append("attack_hold_human")
+            elif k == "auto_switch":      # C-264：自动切层开关
+                grind.setdefault("auto_switch", {})["enabled"] = bool(v)
+                changed.append("auto_switch")
+            elif k == "potions":          # C-264：自动喝药开关
+                grind.setdefault("potions", {})["enabled"] = bool(v)
+                changed.append("potions")
+            elif k == "patrol_platforms":  # C-264：巡逻平台列表
+                if isinstance(v, (list, tuple)):
+                    try:
+                        grind["patrol_platforms"] = [int(x) for x in v]
+                        changed.append("patrol_platforms")
+                    except (TypeError, ValueError):
+                        pass
+            elif k in ("model", "stride", "facing_detect"):   # C-264：视觉设置
+                vis = cfg.setdefault("vision", {})
+                if k == "stride":
+                    try:
+                        vis["stride"] = max(1, int(float(v)))
+                    except (TypeError, ValueError):
+                        continue
+                else:
+                    vis[k] = v
+                changed.append("vision." + k)
             elif k == "skills_mode":  # C-263：技能释放模式
                 sm = str(v).strip().lower()
                 if sm in ("coexist", "single_only", "aoe_only"):

@@ -256,6 +256,26 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
         ab["two_way"] = bool(ui["box_two_way"])
     if ab:
         g["attack"] = ab
+    # C-264：**攻击盒 ↔ skills.single 双向同步**。`ControlWorker._single_params()`
+    # 优先读 `skills.single`，只改 `grind.attack*` 会被它忽略 → 表现为"保存后跳回原参数"。
+    try:
+        _sk = cfg.setdefault("skills", {})
+        _single = dict(_sk.get("single") or {})
+        _single.setdefault("aoe", False)
+        _single.setdefault("min_targets", int((g.get("attack") or {}).get("min_targets", 1) or 1))
+        _single.setdefault("cooldown", float(g.get("attack_interval_sec", 0.65) or 0.65))
+        if "attack_key" in g:
+            _single["key"] = str(g["attack_key"])
+        _atk = g.get("attack") or {}
+        if "front" in _atk:
+            _single["reach"] = float(_atk["front"])
+        if "up" in _atk:
+            _single["height"] = float(_atk["up"])
+        if "min_targets" in _atk:
+            _single["min_targets"] = int(_atk["min_targets"])
+        _sk["single"] = _single
+    except (TypeError, ValueError):
+        pass
     return cfg
 
 
@@ -394,6 +414,7 @@ class GrindConsole(tk.Tk):
         self._init_style()
         self._build()
         self._load_into_ui()
+        self._bind_hotkeys()                     # C-264：F9 启动 / F10 暂停恢复
         self.apply_theme(self.theme_key, persist=False)
         self.after(120, self._pump)
 
@@ -970,6 +991,32 @@ class GrindConsole(tk.Tk):
                        "card", pick_font(8, root=self)).pack(anchor="w", padx=10, pady=(0, 6))
 
     # ---------- config ↔ UI ----------
+    # ---------- C-264：窗口热键 F9 启动 / F10 暂停恢复 ----------
+    def _bind_hotkeys(self) -> None:
+        try:
+            self.bind_all("<F9>", lambda _e: self.on_start())
+            self.bind_all("<F10>", lambda _e: self.on_toggle_pause())
+        except Exception:
+            pass
+
+    def on_toggle_pause(self) -> None:
+        """写 `logs/pause_request.txt` 让主程序消费（不注入任何按键）。"""
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            path = os.path.join(LOG_DIR, "pause_request.txt")
+            cmd = "pause"
+            try:
+                if os.path.isfile(path):
+                    with open(path, encoding="utf-8") as f:
+                        cmd = "resume" if f.read().strip().lower() == "pause" else "pause"
+            except OSError:
+                cmd = "pause"
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(cmd)
+            self._append(f"[ui] 已写入暂停请求：{cmd}\n", "[ui]")
+        except Exception as e:      # noqa: BLE001
+            self._append(f"[ui] 写入暂停请求失败：{e}\n", "[ui]")
+
     def _load_into_ui(self) -> None:
         g = self.cfg.get("grind") or {}
         hh = g.get("attack_hold_human") or {}
@@ -1000,9 +1047,13 @@ class GrindConsole(tk.Tk):
         self.e_release.insert(0, fmt_range(hh.get("release_ms_range", [45, 110])))
         self.e_burst.insert(0, str(hh.get("tap_burst_prob", 0.25)))
         self.e_tap_iv.insert(0, fmt_range(hh.get("tap_interval_range", [0.45, 0.85])))
-        self.e_front.insert(0, str(ab.get("front", 150)))
-        self.e_back.insert(0, str(ab.get("back", 150)))
-        self.e_up.insert(0, str(ab.get("up", 100)))
+        # C-264：优先 skills.single（它是 ControlWorker 的真相源），缺失回退 grind.attack
+        _sg = dict((self.cfg.get("skills") or {}).get("single") or {})
+        _front = _sg.get("reach", ab.get("front", 150))
+        _up = _sg.get("height", ab.get("up", 100))
+        self.e_front.insert(0, str(_front))
+        self.e_back.insert(0, str(_sg.get("reach", ab.get("back", 150))))
+        self.e_up.insert(0, str(_up))
         self.e_down.insert(0, str(ab.get("down", 100)))
         self.var_two_way.set(bool(ab.get("two_way", False)))
 

@@ -4,7 +4,7 @@
   # 干跑（只做决策与日志，不发按键）：最安全，先看它想干什么
   .venv\\Scripts\\python.exe tools\\run_grind.py --dry-run --seconds 20
 
-  # 正式跑（真实发键），F12 急停
+  # 正式跑（真实发键）：F9 启动（控制台）· F10 暂停/恢复 · F12 急停 · F7 全松键
   .venv\\Scripts\\python.exe tools\\run_grind.py --seconds 600 --input-mode background
 
 参数要点：
@@ -175,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--fence-bounds", default="",
                     help="当前平台的围栏世界坐标区间 xmin,xmax（实测微调用，会与真实平台边界取交集）")
     ap.add_argument("--seconds", type=float, default=30.0,
-                    help="运行秒数；**<=0 表示不限时**（只受 F12 急停 / Ctrl+C / --stop-on-arrive 控制）")
+                    help="运行秒数；**<=0 表示不限时**（只受 F12 急停 / F10 暂停 / Ctrl+C / --stop-on-arrive 控制）")
     ap.add_argument("--stop-on-arrive", action="store_true",
                     help="到达 --home-pid 目标平台并站稳后自动退出（需配合 --home-pid）")
     ap.add_argument("--dry-run", action="store_true")

@@ -1356,7 +1356,8 @@ class ControlWorker(threading.Thread):
         self._wfence_pid = None                  # C-249：锁定触发围栏的平台
         # C-258：暂停（F9 边沿切换，可配置 VK）
         self.paused: bool = False
-        self._pause_hotkey_vk = int(cfg.get("pause_hotkey_vk", 0x78) or 0x78)
+        # C-264：暂停/恢复热键统一为 F10（0x79）；F9 交给控制台做"启动"
+        self._pause_hotkey_vk = int(cfg.get("pause_hotkey_vk", 0x79) or 0x79)
         self._pause_key_prev: bool = False
         self._pause_log_at: float = 0.0
         self.fence_left_margin = 0               # C-246：左右不对称内缩（0=回退 fence_margin）
@@ -2102,13 +2103,49 @@ class ControlWorker(threading.Thread):
                 pass
 
     def _pause_hotkey_down(self) -> bool:
-        """C-258：读 F9（默认 0x78）的物理按键状态（只读，不注入）。"""
+        """C-264：读 **F10**（默认 0x79）的物理按键状态（只读，不注入）。"""
         try:
             import ctypes                                  # noqa: PLC0415
-            vk = int(getattr(self, "_pause_hotkey_vk", 0x78) or 0x78)
+            vk = int(getattr(self, "_pause_hotkey_vk", 0x79) or 0x79)
             return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
         except Exception:
             return False
+
+    def _poll_pause_request(self, now: float) -> None:
+        """C-264：读 `logs/pause_request.txt`（pause / resume）并同步本地暂停态。
+
+        前端点「暂停」时写这个文件；主程序消费后**立即删除**，避免重复生效。
+        与 F10 全局热键互不干扰：文件内容只在状态不同时才切换。
+        """
+        _r = globals().get("_root") or os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))))
+        path = os.path.join(_r, "logs", "pause_request.txt")
+        try:
+            if not os.path.isfile(path):
+                return
+            with open(path, encoding="utf-8") as f:
+                cmd = f.read().strip().lower()
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            if cmd not in ("pause", "resume"):
+                return
+            want = cmd == "pause"
+            if want == bool(getattr(self, "paused", False)):
+                return
+            self.paused = want
+            if want:
+                try:
+                    self._release_moves()
+                    self._release_attack()
+                except Exception:
+                    pass
+            if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
+                self._pause_log_at = now
+                self.log(f"[pause] 控制台请求：{'已暂停' if want else '已恢复'}")
+        except Exception:
+            pass
 
     def _poll_pause_hotkey(self, now: float) -> None:
         """C-258：**边沿触发**切换暂停/恢复；暂停期间立刻松全部键。"""
@@ -2134,7 +2171,7 @@ class ControlWorker(threading.Thread):
                     pass
             if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
                 self._pause_log_at = now
-                self.log(f"[pause] 检测到 F9：{'已暂停' if self.paused else '已恢复'}")
+                self.log(f"[pause] 检测到 F10：{'已暂停' if self.paused else '已恢复'}")
 
     def _emergency_pressed(self) -> bool:
         """F7：立即松开所有键（不退出程序），用于人工干预。"""
@@ -2146,9 +2183,9 @@ class ControlWorker(threading.Thread):
             return False
 
     def _hotkey_pressed(self) -> bool:
-        """C-260：停止热键。`stop_hotkey`（默认 F12=0x7B）+ 可选 F10（0x79）。
+        """C-264：**急停热键只保留 F12**（`stop_hotkey`，默认 0x7B）。
 
-        `cfg["stop_hotkey_f10"]`（默认 True）控制是否同时接受 F10；
+        F10（0x79）已归"暂停/恢复"（`_poll_pause_hotkey`），两者不再冲突；
         触发后把键名写进 `self._stop_hotkey_hit`，日志里标明是哪个键。
         """
         try:
@@ -2157,10 +2194,7 @@ class ControlWorker(threading.Thread):
             if bool(u.GetAsyncKeyState(int(self.stop_hotkey)) & 0x8000):
                 self._stop_hotkey_hit = "F12" if int(self.stop_hotkey) == 0x7B else hex(int(self.stop_hotkey))
                 return True
-            if bool(self.cfg.get("stop_hotkey_f10", True)):
-                if bool(u.GetAsyncKeyState(0x79) & 0x8000):
-                    self._stop_hotkey_hit = "F10"
-                    return True
+            # C-264：**F10 归暂停/恢复**，急停只留 F12（stop_hotkey），两者不再冲突
             return False
         except Exception:
             return False
@@ -2182,9 +2216,14 @@ class ControlWorker(threading.Thread):
                 self.log(f"[stop] 检测到 {getattr(self, '_stop_hotkey_hit', 'F12')}，急停")
                 self._stopped.set()
                 break
-            # C-258：F9 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
+            # C-264：F10 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
             try:
                 self._poll_pause_hotkey(time.perf_counter())
+            except Exception:
+                pass
+            # C-264：控制台按钮 / Web 端的暂停请求文件（只读，不涉及任何注入）
+            try:
+                self._poll_pause_request(time.perf_counter())
             except Exception:
                 pass
             if getattr(self, "paused", False):

@@ -23,6 +23,7 @@ const APP = {
   miniOpen: false,
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
+  stateSeq: 0,           // C-264：pullState 请求序号（防晚到响应覆写）
   combatInit: false,     // C-263：战斗配置只初始化一次
   combatTouched: false,  // C-263：用户改过就不被轮询覆盖
   jobInit: false,        // C-261：职业只初始化一次
@@ -50,6 +51,7 @@ async function cmd(action, params) {
   if (!res) return null;
   const data = await res.json().catch(() => ({ok: false, error: '响应解析失败'}));
   if (life !== APP.life) return null;          // await 后再查一次
+  if (data && data.ok) APP.stateSeq += 1;      // C-264：写操作后作废在途 pullState
   if (!data.ok) toast(data.error || '操作失败');
   return data;
 }
@@ -126,9 +128,11 @@ function restartTimers() {
 
 /* ---------------- 状态 ---------------- */
 async function pullState() {
+  const seq = ++APP.stateSeq;          // C-264：每次拉取递增
   const res = await api('/api/state');
   if (!res || !res.ok) return;
   const st = await res.json();
+  if (seq !== APP.stateSeq) return;    // C-264：晚到的旧响应直接丢弃
   if (!st || APP.override) return;
   applyOverride(!!st.override_active, st);
 
@@ -138,6 +142,7 @@ async function pullState() {
   $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
   $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
 
+  APP.lastRunning = !!st.running;      // C-264：热键分支用
   $('#ovRun').textContent = st.paused ? '已暂停'
     : (st.running ? '运行中' : '未运行');
   if ($('#btnPause')) {
@@ -468,6 +473,9 @@ function fillSkillForm(force) {
   const sel = $('#inSkillId');
   if (!sk || !sel) return;
   if (!force && APP.skillTouched) return;          // 用户改过就不覆盖
+  const _act = document.activeElement;
+  if (!force && _act && _act.id && /^in(SkillKey|Reach|Height|MinTargets|Cooldown|Aoe)$/
+      .test(_act.id)) return;                        // C-264：正在编辑技能输入框就不覆盖
   const slot = sel.value === 'aoe' ? sk.aoe
     : (sel.value === 'melee_push' ? sk.melee_push : sk.single);
   if (!slot) {
@@ -601,12 +609,21 @@ window.addEventListener('keydown', async (ev) => {
     return;                        // 不抢输入
   }
   if (APP.override) return;        // 接管中不动作
+  // C-264：F9 启动 · F10 暂停/恢复 · F12 急停
   if (ev.key === 'F9') {
     ev.preventDefault();
-    await togglePause();
+    await pullState();                 // 先刷新一次 running 状态
+    if (!APP.lastRunning && $('#btnStart') && !$('#btnStart').disabled) {
+      $('#btnStart').click();          // 等同点击「开始运行」
+    }
   } else if (ev.key === 'F10') {
     ev.preventDefault();
-    await cmd('stop');           // C-260：F10 = 停止运行（不再用 Esc）
+    // 主程序在跑时由 ControlWorker 全局 GetAsyncKeyState(0x79) 接管，前端只同步显示
+    if (APP.lastRunning) { await pullState(); }
+    else { await togglePause(); }
+  } else if (ev.key === 'F12') {
+    ev.preventDefault();
+    await cmd('stop');
     await pullState();
   }
 });
