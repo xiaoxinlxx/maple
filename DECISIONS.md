@@ -4221,6 +4221,33 @@
   需在**管理员 PowerShell** 里按 D-195 的命令跑。
 - **状态**：代码生效；x_offset 标定待管理员执行
 
+## D-195　控制台双主题（iOS 浅色 / 赛博朋克）+ 全局仿宋（C-247）
+
+- **日期**：2026-12-05
+- **`tools/grind_ui.py` 重构为色板驱动**
+  - `THEMES = {ios, cyberpunk}`，两套都含 `bg / card / border / fg / fg_dim / accent /
+    accent_fg / danger / danger_fg / ok / warn / hold / entry_bg / log_bg / log_fg / hl`。
+    - ios：`#F2F2F7` 底 / `#FFFFFF` 卡片 / `#D1D1D6` 边 / `#1C1C1E` 字 /
+      `#007AFF` 主按钮（白字）/ `#FF3B30` 停止 / `#34C759` 状态高亮 / 白底黑字日志。
+    - cyberpunk：`#0D0E15` 底 / `#161824` 面板 / `#2E324B` 边 / `#E6F1FF` 字 /
+      `#00F0FF` 主按钮（`#0D0E15` 字）/ `#FF2A85` 停止 / `#FFE600` + `#00FF9F` 高亮 /
+      `#090A10` 深黑日志 + 霓虹青字。
+  - 控件创建时用 `_reg(w, role)` 登记配色角色（`bg/card/fg_dim/title/entry/log/
+    accent_btn/danger_btn/state`），`apply_theme()` 统一遍历重涂 —— 切换时窗口底色、
+    ttk 样式、原生控件、日志配色一次性刷新，无需重启、无需重建控件。
+- **全局仿宋**：`pick_font(size, bold, root)` 回退链
+  `FangSong → 仿宋 → FangSong_GB2312 → 微软雅黑 → Microsoft YaHei → SimSun → 宋体`，
+  返回 `("仿宋", 10)` / `("仿宋", 11, "bold")`；界面与日志统一，且复用主窗口 Tk 实例。
+- **主题持久化**：`config.json` 新增 `ui_theme`（默认 `ios`），切换即写回
+  （`.bak_ui` 备份 + 原子 replace），下次启动自动应用。
+- **顶部工具栏**新增只读 Combobox「iOS 浅色 / 赛博朋克」。
+- **验证**：`py_compile -W error::SyntaxWarning` 通过；`GrindConsole()` 构造 → 双主题来回切
+  3 次 → `destroy()` 无 TclError；ttk `TButton/TEntry/TCombobox` 的 `lookup()` 随主题变化；
+  `cmd /c 启动控制台.cmd /noelev` 端到端拉起成功。
+  新增 `tests/test_c247_ui_theme.py` **38 项全通过**；
+  `python -m unittest discover -s tests -v` → **Ran 36 tests / OK / exit=0**。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
