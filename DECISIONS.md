@@ -3960,6 +3960,34 @@
   早前 4 分钟实跑 → `ATTACK 101 次`、识别 `野猪×71 / 黑斧木妖×14 / 幼魔精灵×12 / 幼魔精灵2×4`。
 - **状态**：生效
 
+## D-187　tools/ 遗留套件全面归类（44 套：6 需真机 / 5 断言过时 / 33 通过）（C-239）
+
+- **日期**：2026-12-05
+- **动因**：C-238 收尾时发现 `LEGACY_TESTS` 只登记了 7 个失败项，实际全量扫描 44 套后
+  结论不同 —— 按 AGENTS §4.4「禁止把失败藏起来」，把完整归类写成
+  **`LEGACY_TESTS.md`**（仓库根目录，随代码入库）。
+- **结论（44 套 tools/ 遗留件）**
+  - **A. 需真机 6 套**（`WindowManager` / `InterceptionDriver` / `ScreenCapture` 依赖）：
+    `test_diagonal_grab`、`test_path_fsm`、`test_rope`、`test_rope3`、
+    `test_rope_axis_walk`、`test_rope_grab_rate`。
+    它们在**离线批量扫描里必然"失败"**（退出码 124 超时或 1/2），因为当时游戏在
+    101040001（野猪领土）而不是脚本默认的 104040000 —— 例如
+    `test_rope_grab_rate` 报 `抓绳成功率 0/12`、`12× abort:总超时`，
+    **不是代码回归**，是没在目标图里跑。
+  - **B. 断言过时 5 套**（编码 C-2xx 之前的旧口径）：
+    `test_land_confirm`（`LAND_RESID_PX` 45→52，C-221）、
+    `test_path_fsm_hop`（replan/VERIFY 提前判定，C-228/C-233）、
+    `test_platform_resolve`（同层滞回约束，C-228/C-229）、
+    `test_takeoff_clamp`（`JUMP_*` 边距 10px / 台旁绳，C-221/C-230）、
+    `test_walk_domain`（同层接缝，C-220/C-234）。
+    需要时按新口径逐条重写，**不作为验收依据**。
+  - **C. 离线通过 33 套**（含 `test_climb_chain` 45s、`test_runjump_calib` 88s、
+    `test_recover_live` 73s 等慢套件）。
+- **契约澄清**：验收口径是 `python -m unittest discover -s tests -v` = **29 套全绿**
+  （`tests/` 下登记于 `test_unittest_shim.py` 的名单）；`tools/` 里其余 44 套属历史资产，
+  其中 6 套需真机、5 套口径过时，已在 `LEGACY_TESTS.md` 明列。
+- **状态**：文档化完成（未改动任何测试逻辑，除 C-238 已标记的 2 套 `_SUPERSEDED`）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

@@ -1,0 +1,12 @@
+{"t": 25.428, "event": "rope_grab_try", "i": 1, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.09, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 50.683, "event": "rope_grab_try", "i": 2, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.05, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 76.082, "event": "rope_grab_try", "i": 3, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.19, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 101.385, "event": "rope_grab_try", "i": 4, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.09, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 126.78, "event": "rope_grab_try", "i": 5, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.19, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 152.115, "event": "rope_grab_try", "i": 6, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.13, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 177.496, "event": "rope_grab_try", "i": 7, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.17, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 202.84, "event": "rope_grab_try", "i": 8, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.14, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 228.236, "event": "rope_grab_try", "i": 9, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.19, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 253.552, "event": "rope_grab_try", "i": 10, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.11, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 278.856, "event": "rope_grab_try", "i": 11, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.1, "jump_screen_diff": null, "jump_world_resid": null}
+{"t": 304.16, "event": "rope_grab_try", "i": 12, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.1, "jump_screen_diff": null, "jump_world_resid": null}
