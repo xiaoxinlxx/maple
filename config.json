@@ -174,8 +174,8 @@
         6.0
       ],
       "release_ms_range": [
-        45,
-        110
+        45.0,
+        110.0
       ],
       "tap_burst_prob": 0.25,
       "tap_interval_range": [
@@ -240,5 +240,6 @@
   "path_layer_switch_penalty": 0.25,
   "path_walk_off_sec": 0.18,
   "path_verify_wrong_sec": 0.28,
-  "path_landing_x_tol": 22.0
+  "path_landing_x_tol": 22.0,
+  "mode": "patrol"
 }
