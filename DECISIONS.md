@@ -4826,6 +4826,45 @@
     词法级配平自检 **OK**（677 行，`inJob`/`jobInit`/`secRaw`/`melee_push` 均在）。
 - **状态**：可用
 
+## D-210　单攻/群攻各自独立攻击盒 + 重叠区按数量决策（C-262）
+
+- **日期**：2026-12-05
+- **问题**：C-260/C-261 只是"群攻优先、否则沿用旧攻击盒"，两套技能共用一个
+  `self.attack_params` —— 群攻射程 200 / 单攻 260 时，260 处的怪会被算进群攻盒判断，
+  且 `last_box`/空窗宽限拿的是同一份参数，预览与实际不符。
+- **1. 新增 `_single_params()`**（`grind_bot.ControlWorker`）
+  - 优先 `skills.single`：`AttackParams(front=reach, back=reach if two_way else attack_params.back,
+    up=down=height, two_way=bool(aoe), min_targets=max(1, min_targets))`，key 取 `single.key`。
+  - 未配置 → **平滑回退** `self.attack_params` + `cfg["attack_key"]`（老行为逐字节一致）。
+  - 新增 `_active_skill_params`：记录当前生效技能的 `AttackParams`，
+    `attack_empty_grace_ms` 空窗宽限与 `last_box` 预览都改读它。
+- **2. `_switch_attack_key()` / 切回逻辑**
+  - 统一走 `_apply_skill(key, params)` → `_switch_attack_key()`（**换键前 `_release_attack()`**）
+    → 更新 `_active_attack_key` 与 `_active_skill_params`：
+    单攻↔群攻双向切换都先松旧键，`hold` 模式与 `_pending_release` 都不会粘键。
+  - 新增 `_skills_mode()`：`skills.mode ∈ {coexist(默认), single_only, aoe_only}`，非法值回落 coexist。
+- **3. `_tick()` 攻击判定重构（三档优先级，全程非阻塞）**
+  - 各算各的盒：`aoe_box/aoe_hits` 与 `single_box/single_hits` 独立构建（同一 `band` 过滤 +
+    `_is_filtered_mob`）；单攻非 `two_way` 时额外算 `rear_single_box/rear_single_hits`。
+  - **a)** `aoe` 已配置 且 不在 `_aoe_cd_until` 冷却 且 `len(aoe_hits) >= aoe_params.min_targets`
+    → `_apply_skill(aoe.key)` + 更新冷却 + `last_box = aoe_box` + `attack_targets = aoe_hits`。
+  - **b)** 否则凡 `len(single_hits) >= single_params.min_targets`（或身后命中）
+    → `_apply_skill(single.key)` + `_attack(...)` + `last_box = single_box` + `_attack_last_hit_at = now`。
+    所以"群攻外但在单攻内""群攻内不够数""群攻冷却中"三种情况都会立刻单攻。
+  - **c)** 都没命中 → `_reach_max = max(single.front, aoe.front)` 乘 `approach_ratio` 判断追怪，
+    追不到再 `_patrol_step()`（保留虚拟围栏 `_approach_blocked_by_fence`）。
+  - 弓手 `_maybe_archer_push()` 仍在本块最前面（C-261 行为不变）；冰雷逻辑除"单攻改用 skills.single"外不变。
+- **4. 验证**
+  - 新增 `tests/test_c262_skill_boxes.py` **35 项全通过**
+    （A `_single_params` 8 项；B `_skills_mode` 5 项；C 重叠区按数量 9 项；
+    D 群攻外单攻内 4 项；E 群攻更广但单只在外→追怪 6 项；F 生效参数/预览 3 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 50 tests / OK / exit=0**（连跑 2 次稳定）。
+  - 干跑冒烟（20s，`--dry-run`）：`[检测] best.onnx … provider=CPUExecutionProvider`、
+    `[结束] 视觉帧=582 动作=35 最后状态=ATTACK`，无异常。
+  - **踩坑记录**：首次冒烟用 `--seconds 0`（=一直运行）导致命令跑到后台，
+    已终止并改用 20s 有限时长复验 —— 说明 C-261 的"空=一直运行"确实生效。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
