@@ -403,8 +403,10 @@ def group_e():
     print("\n--- E. 配置默认值 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     g = cfg.get("grind") or {}
-    check("E1 recover_clear_mode = clear_all",
-          str(g.get("recover_clear_mode")) == "clear_all", f"={g.get('recover_clear_mode')}")
+    # C-252：默认改为 off（掉层回位期间完全不打怪）；clear_all 仍可手动开
+    check("E1 recover_clear_mode ∈ {off, clear_all}",
+          str(g.get("recover_clear_mode")) in ("off", "clear_all"),
+          f"={g.get('recover_clear_mode')}")
     check("E2 recover_clear_max_sec = 4.5",
           float(g.get("recover_clear_max_sec", 0)) == 4.5, f"={g.get('recover_clear_max_sec')}")
     check("E3 recover_clear_confirm_sec = 0.25",

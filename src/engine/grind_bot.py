@@ -2553,6 +2553,44 @@ class ControlWorker(threading.Thread):
         _el = now - float(getattr(self, "_recover_clear_started_at", now) or now)
         self.log(f"[recover] 清场结束（{why}，耗时 {_el:.1f}s）→ 冷却 {cooldown:.1f}s 后继续抓绳")
 
+    def _recover_reset_combat(self, why: str = "") -> None:
+        """C-252：进入 RECOVER 前**彻底清战斗状态**（掉层回位期间完全不打怪）。
+
+        实机问题：回位途中还挂着长按攻击/待释放队列/追击锁/目标锁，一进 PathFSM
+        就干扰走位与跳绳读键；`recover_clear_mobs=false` 时更不该有任何攻击动作。
+        """
+        try:
+            self._release_attack()          # 含清 `_pending_release` 里的攻击键
+        except Exception:
+            pass
+        try:
+            self._release_moves()
+        except Exception:
+            pass
+        try:
+            _ck = getattr(self, "_chase", None)
+            if _ck is not None:
+                _ab = getattr(_ck, "abort", None)
+                if callable(_ab):
+                    _ab(time.perf_counter())
+                _ic = getattr(_ck, "idle_clear", None)
+                if callable(_ic):
+                    _ic()
+                _ck.cast_until = 0.0        # 施法锁也清掉，允许立刻转身
+                if hasattr(_ck, "side"):
+                    _ck.side = None
+        except Exception:
+            pass
+        self._target_lock = None
+        self._last_target = None
+        self._chase_side_empty_n = 0
+        self._chase_cd_skips = 0
+        self._recover_clearing = False
+        self._recover_clear_idle_since = 0.0
+        self._recover_clear_until = 0.0
+        if why:
+            self.log(f"[recover] {why} → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）")
+
     def _recover_step(self, snap: Snapshot) -> bool:
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
 
@@ -2645,6 +2683,8 @@ class ControlWorker(threading.Thread):
                 self.log(f"[recover] graph.find_path(#{cur}, #{self.home_pid}) 无路径"
                          f" → 拓扑断边或平台孤立，PathFSM 仍会尝试")
             self._recover_active = True
+            # C-252：**回位期间完全不打怪** —— 起 PathFSM 之前先把战斗状态清干净
+            self._recover_reset_combat(f"开始回位 #{cur}→#{self.home_pid}")
             self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
             if self.start_path(self.home_pid):
                 return True

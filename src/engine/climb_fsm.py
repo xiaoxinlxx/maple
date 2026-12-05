@@ -1287,7 +1287,10 @@ class ClimbSession:
                             _pwant = max(_pwant, float(self.cfg.parabola_offset_px) + 10.0)
                         _fk, _fhold, _fok = self._parabola_plan(now, _pwant, _pkey)
                         self._pending_air_key = _fk
-                        self._air_hold_sec = max(0.12, min(0.28, _fhold))
+                        # C-252：扫绳重抓收紧到 [0.14, 0.20]。空中无横向阻尼，
+                        # 0.28s 会飞过头 → 越扫越远（`_run_wolf_c251_parabola.log`
+                        # 残差 +25→+159 就是长保持造成的）。
+                        self._air_hold_sec = max(0.14, min(0.20, _fhold))
                         self.log(f"[climb] 扫绳/微修正后抛物线斜跳 {_fk}"
                                  f"（{_psrc}，空中保持 {self._air_hold_sec * 1000:.0f}ms"
                                  f"{'' if _fok else '，空间不足已缩短'}）")

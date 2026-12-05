@@ -4428,6 +4428,41 @@
   - 干跑冒烟通过，爬绳链路无异常。
 - **状态**：代码生效（实机待跑）
 
+## D-200　掉层回位期间完全不打怪 + 扫绳保持收紧到 0.20s（C-252）
+
+- **日期**：2026-12-05
+- **现场问题**（`logs/_run_wolf_c251_parabola.log`）：回位途中 `_recover_clear_attack`
+  还在绳下打怪（`开始清场 8 次`），带着攻击键/追击锁进 PathFSM，干扰走位与跳绳读键；
+  扫绳重抓 `air_hold_sec` 上限 0.28s，空中无横向阻尼 → 飞过头，`残差 +25→+159 越扫越远`。
+- **1. `config.json`**：`grind.recover_clear_mobs = false`、`grind.recover_clear_mode = "off"`
+  （回位期间完全不打怪；要恢复清场把这两个改回来即可）。
+- **2. `grind_bot` 新增 `_recover_reset_combat(why)`**
+  - 内容：`_release_attack()`（含清 `_pending_release` 攻击键）→ `_release_moves()` →
+    `ChaseLock.abort(now)` + `idle_clear()` + `cast_until=0` + `side=None` →
+    `_target_lock=None`、`_last_target=None`、`_chase_side_empty_n=0`、`_chase_cd_skips=0` →
+    关掉 `_recover_clearing` 及其时间戳。
+  - 调用点：`_recover_step()` 里 `self._recover_active = True` 之后、`start_path(home_pid)` **之前**，
+    日志 `[recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）`。
+- **3. `_tick` 优先级**：`if self.path_fsm is not None:` 分支本就早于所有攻击/追击/巡逻
+  （源码断言 C1/C2：`pf@907` vs `atk@9992`）；`recover_clear_mode=="off"` 或
+  `recover_clear_mobs is False` 时 `_recover_clear_attack()` 直接返回 False（`_rc_abort()`），
+  不再拦截 `path_fsm.tick()`。
+- **4. `climb_fsm` 扫绳重抓保持收紧**
+  - `if _scan_round or _just_micro:` 分支的 `_air_hold_sec` 从 `[0.12, 0.28]` 收到 **[0.14, 0.20]**
+    （air 无横向阻尼，0.15~0.20s 足够横扫过绳轴；再长就飞过）。
+  - **首跳分支保持 `[0.12, 0.28]` 不变**（首跳需要覆盖面更宽的容错窗口）。
+  - 受击无敌帧快抓（`settle=0.04 / prehold=0.06`）与 `_grab_lock_until=150ms` 均**原样保留**，
+    保证绳下有怪时也能直接快抓上绳。
+- **5. 验证**
+  - 新增 `tests/test_c252_recover_nofight.py` **38 项全通过**
+    （A 两种关闭方式下不清场且无任何攻击按下；B 回位前松键/清锁 15 项；
+    C `_tick` 顺序 3 项；D 扫绳 hold∈[0.14,0.20] × 3 轮 + 首跳不变 + 源码断言；
+    E config 生效 2 项）。
+  - 连带更新被改默认值影响的旧断言：`test_c249` E1、`test_c250` G3 改为「∈{off, clear_all}」。
+  - `python -m unittest discover -s tests -v` → **Ran 41 tests / OK / exit=0**（连跑 2 次稳定）。
+  - 干跑冒烟通过（`[recover] 巡逻平台锁定 = #6`，无异常）。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

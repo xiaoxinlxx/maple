@@ -432,8 +432,9 @@ def group_g():
     check("G1 fence_margin_px ∈ [75,85]", 75 <= _m <= 85, f"={_m}")
     check("G2 fence_lag_lead_px = 20", float(g.get("fence_lag_lead_px", -1)) == 20.0,
           f"={g.get('fence_lag_lead_px')}")
-    check("G3 recover_clear_mode 仍是 clear_all",
-          str(g.get("recover_clear_mode")) == "clear_all")
+    check("G3 recover_clear_mode 合法（C-252 默认 off）",
+          str(g.get("recover_clear_mode")) in ("off", "clear_all"),
+          f"={g.get('recover_clear_mode')}")
     check("G4 approach_ratio 保留", g.get("approach_ratio") is not None,
           f"={g.get('approach_ratio')}")
 
