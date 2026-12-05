@@ -1,0 +1,112 @@
+[2026-12-05 12:34:27] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --seconds 60 --grind-mode patrol --dry-run --preview --input-driver interception --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 =====
+[12:34:27] [预览] 实时双窗预览=开（来源：CLI --preview）
+[12:34:27] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[12:34:27] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[12:34:27] [按键] 攻击=w 跳跃=alt
+[12:34:27] [窗口] hwnd=11666988 客户区=1366x768
+[12:34:28] 小地图标题: ['神秘岛', '结冰的平原Ⅱ']
+[12:34:28] [地图] 211040000
+[12:34:28] [地图数据] 来源=WZ img 211040000.img
+[12:34:28] [拓扑] 平台=14 梯绳=11
+[12:34:28] [小地图] 形态=待判定 canvas=203x95 x_offset=0.0
+[12:34:28] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=CPUExecutionProvider
+[12:34:28] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[12:34:28] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[12:34:28] [输入] driver=interception mode=interception dry_run=True
+[12:34:28] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[12:34:28] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[12:34:28] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[12:34:28] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[12:34:28] [debug] 可视化线程启动 preview=True video=None
+[12:34:28] [state] WAIT 快照过期 342939.65s(>0.75)
+[12:34:29] [locate] 小地图形态=full_thumb inner=203x95 canvas=203x95 x_offset=0.0（整图缩略图：跳过滑窗匹配，走线性换算）（该图未标定 x_offset：世界 X 只能同图内相对比较，跑 tools/calibrate_minimap.py 标定）
+[12:34:29] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[12:34:29] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[12:34:29] [bounds] 当帧无边界 → #1 投影 3140px 超屏 → 裁到 [0,1366]（world_x=794 anchor_x=711）
+[12:34:29] [state] POSITION 走向 604（当前 711）
+[12:34:29] [debug] 拓扑底图预渲染 520x270（14 平台 / 11 梯绳，4.2ms）
+[12:34:29] [state] IDLE 反应延迟 0.06s
+[12:34:29] [state] ATTACK 白狼 dx=64
+[12:34:29] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[12:34:29] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[12:34:29] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(794,-216) locate_ok=True）
+[12:34:30] [state] APPROACH dx=-244
+[12:34:31] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1112,2027]）
+[12:34:31] [state] ATTACK 野狼 dx=-167
+[12:34:33] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1112,2027]）
+[12:34:35] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1170,1969]）
+[12:34:36] [control] tick 均值=0.75ms P95=1.16ms 最大=2.92ms >30ms=0/300  sensor=349.2ms/58次  换向被挡=7  lock=0 switch=0 abort=0 cd=0 cast=7 reach=217
+[12:34:37] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1266,1873]）
+[12:34:37] [state] APPROACH dx=-220
+[12:34:39] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:39] [vision] 均值/P95 capture=14.7/19.1ms  tracker=2.4/2.6ms  bars=0.3/0.5ms  anchor=5.0/3.7ms  loop=32.8/74.7ms  yolo=41.5/45.1ms  platform=9.5/17.6ms  probe=9.2/16.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:72,nametag:2,none:1  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[12:34:41] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:42] [state] ATTACK 白狼 dx=-202
+[12:34:43] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:44] [control] tick 均值=0.82ms P95=1.22ms 最大=1.77ms >30ms=0/300  sensor=354.6ms/81次  换向被挡=7  lock=0 switch=0 abort=0 cd=0 cast=7 reach=352
+[12:34:45] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:45] [state] POSITION 走向 604（当前 711）
+[12:34:45] [state] ATTACK 白狼 dx=-184
+[12:34:47] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:47] [state] APPROACH dx=-207
+[12:34:49] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:49] [vision] 均值/P95 yolo=43.3/46.1ms  bars=0.3/0.5ms  probe=9.4/13.1ms  platform=9.1/13.1ms  loop=32.4/73.4ms  capture=14.4/19.5ms  anchor=2.3/3.0ms  tracker=2.1/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[12:34:50] [state] ATTACK 白狼 dx=-194
+[12:34:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1272,1867]）
+[12:34:51] [control] tick 均值=0.82ms P95=1.16ms 最大=3.01ms >30ms=0/300  sensor=369.4ms/101次  换向被挡=7  lock=0 switch=0 abort=0 cd=0 cast=7 reach=503
+[12:34:53] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1306,1833]）
+[12:34:55] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1330,1809]）
+[12:34:57] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1269,1870]）
+[12:34:59] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1182,1957]）
+[12:34:59] [control] tick 均值=0.77ms P95=1.12ms 最大=1.63ms >30ms=0/300  sensor=494.6ms/128次  换向被挡=38  lock=0 switch=0 abort=0 cd=0 cast=38 reach=655
+[12:34:59] [vision] 均值/P95 yolo=42.8/46.6ms  bars=0.3/0.5ms  probe=8.0/10.7ms  platform=8.0/11.5ms  loop=33.4/75.9ms  capture=14.3/18.8ms  anchor=8.0/19.2ms  tracker=2.3/3.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:65,nametag:6,hat:2,none:2  od锁=1 miss=0 兜底段=2 兜底tick=3 小地图=full_thumb
+[12:35:01] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1020,2119]）
+[12:35:02] [state] APPROACH dx=-204
+[12:35:02] [state] ATTACK 野狼 dx=-200
+[12:35:03] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-991,2148]）
+[12:35:05] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1014,2125]）
+[12:35:06] [state] APPROACH dx=-240
+[12:35:06] [state] ATTACK 白狼 dx=-94
+[12:35:06] [control] tick 均值=0.78ms P95=1.26ms 最大=1.75ms >30ms=0/300  sensor=22.1ms/198次  换向被挡=41  lock=0 switch=0 abort=0 cd=0 cast=41 reach=818
+[12:35:07] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1104,2035]）
+[12:35:09] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1188,1951]）
+[12:35:10] [vision] 均值/P95 yolo=41.0/45.4ms  bars=0.3/0.7ms  probe=6.8/10.4ms  platform=8.1/17.3ms  loop=33.3/73.0ms  capture=14.1/18.4ms  anchor=11.3/19.9ms  tracker=2.1/3.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag:38,nametag_fast:34,hat:2,none:1 人物框=5  od锁=1 miss=0 兜底段=5 兜底tick=6 小地图=full_thumb
+[12:35:10] [state] APPROACH dx=255
+[12:35:10] [state] ATTACK 野狼 dx=-109
+[12:35:11] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1192,1947]）
+[12:35:11] [state] APPROACH dx=-210
+[12:35:12] [state] ATTACK 白狼 dx=198
+[12:35:13] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1192,1947]）
+[12:35:14] [control] tick 均值=0.80ms P95=1.20ms 最大=2.32ms >30ms=0/300  sensor=30.2ms/224次  换向被挡=49  lock=5 switch=0 abort=0 cd=0 cast=49 reach=878
+[12:35:15] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1192,1947]）
+[12:35:17] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1173,1966]）
+[12:35:18] [state] APPROACH dx=-206
+[12:35:19] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1090,2049]）
+[12:35:20] [vision] 均值/P95 yolo=40.7/46.3ms  bars=0.3/0.5ms  probe=8.3/11.6ms  platform=8.2/11.2ms  loop=34.1/76.2ms  capture=14.2/19.0ms  anchor=14.0/20.9ms  tracker=2.2/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag:43,hat:17,nametag_fast:15 人物框=4  od锁=0 miss=16 兜底段=7 兜底tick=16 小地图=full_thumb
+[12:35:20] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=222px）
+[12:35:20] [human] 换向 right（间隙 35ms）
+[12:35:20] [state] ATTACK 白狼 dx=198
+[12:35:21] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1089,2050]）
+[12:35:22] [control] tick 均值=0.76ms P95=1.15ms 最大=1.96ms >30ms=0/300  sensor=19.9ms/278次  换向被挡=56  lock=23 switch=1 abort=0 cd=0 cast=56 reach=936
+[12:35:23] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1018,2121]）
+[12:35:25] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-991,2148]）
+[12:35:27] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1048,2091]）
+[12:35:29] [停止] 到达时长上限 60s
+[12:35:29] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1112,2027]）
+[12:35:29] [debug] 可视化线程结束 frames=586 topo_frames=586 dropped=16
+[12:35:29] [control] tick 均值=0.74ms P95=1.09ms 最大=1.99ms >30ms=0/276  sensor=25.5ms/343次  换向被挡=56  lock=23 switch=1 abort=0 cd=0 cast=56 reach=973
+[12:35:29] [轨迹] 黄点 nx 采样 1189 次  min=0.5246 max=0.6527 跨度=0.1281
+[12:35:29]    t= 0.1s nx=0.5788 目标=0 状态=WAIT
+[12:35:29]    t= 7.5s nx=0.6281 目标=5 状态=ATTACK
+[12:35:29]    t=15.0s nx=0.6281 目标=5 状态=ATTACK
+[12:35:29]    t=22.5s nx=0.6281 目标=5 状态=ATTACK
+[12:35:29]    t=29.9s nx=0.5640 目标=4 状态=ATTACK
+[12:35:29]    t=37.4s nx=0.5788 目标=5 状态=APPROACH
+[12:35:29]    t=44.9s nx=0.6034 目标=7 状态=ATTACK
+[12:35:29]    t=52.4s nx=0.5542 目标=6 状态=ATTACK
+[12:35:29]    t=59.8s nx=0.5788 目标=6 状态=ATTACK
+[12:35:29] [结束] 视觉帧=1752 定位失败=0 动作=93 最后状态=ATTACK
+[12:35:29] [结束] 位置=(801,-216) 平台=1 目标=7 推理=22.2ms
+[12:35:29] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261205_123427.log
+[12:35:29] [提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：
+[12:35:29]         .venv\Scripts\python.exe tools\run_grind.py --seconds 120

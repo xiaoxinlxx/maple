@@ -1,0 +1,301 @@
+[2026-12-05 12:37:05] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --seconds 120 --grind-mode patrol --preview --input-driver interception --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 =====
+[12:37:05] [预览] 实时双窗预览=开（来源：CLI --preview）
+[12:37:05] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[12:37:05] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[12:37:05] [按键] 攻击=w 跳跃=alt
+[12:37:05] [窗口] hwnd=11666988 客户区=1366x768
+[12:37:07] 小地图标题: ['?', '秘岛', '结冰的平原Ⅱ']
+[12:37:07] [地图] 211040000
+[12:37:07] [地图数据] 来源=WZ img 211040000.img
+[12:37:07] [拓扑] 平台=14 梯绳=11
+[12:37:07] [小地图] 形态=待判定 canvas=203x95 x_offset=0.0
+[12:37:07] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=CPUExecutionProvider
+[12:37:07] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[12:37:07] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[12:37:07] [输入] driver=interception mode=interception dry_run=False
+[12:37:07] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[12:37:07] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[12:37:07] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[12:37:07] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[12:37:07] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[12:37:07] [debug] 可视化线程启动 preview=True video=None
+[12:37:07] [state] WAIT 快照过期 343097.92s(>0.75)
+[12:37:07] [locate] 小地图形态=full_thumb inner=203x95 canvas=203x95 x_offset=0.0（整图缩略图：跳过滑窗匹配，走线性换算）（该图未标定 x_offset：世界 X 只能同图内相对比较，跑 tools/calibrate_minimap.py 标定）
+[12:37:07] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[12:37:07] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[12:37:07] [bounds] 当帧无边界 → 用 #6 地图边界投影 [329,1018]（world_x=698 anchor_x=655）
+[12:37:07] [debug] 拓扑底图预渲染 520x270（14 平台 / 11 梯绳，4.1ms）
+[12:37:07] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[12:37:07] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[12:37:07] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[12:37:08] [human] 长距离走动中短跳一次
+[12:37:08] [state] POSITION 走向 384（当前 655）
+[12:37:08] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=6 world=(756,-521) locate_ok=True）
+[12:37:08] [state] ATTACK 野狼 dx=-13
+[12:37:08] [state] APPROACH dx=-34
+[12:37:08] [dialog] 检测到 NPC 弹窗（白占比 0.51）→ 请求 ESC ×1
+[12:37:08] [dialog] 已发送 ESC 关闭弹窗 ×1
+[12:37:08] [state] DIALOG NPC 弹窗 → ESC
+[12:37:08] [state] APPROACH dx=-34
+[12:37:08] [state] ATTACK 野狼 dx=-36
+[12:37:12] [state] APPROACH dx=-201
+[12:37:12] [state] ATTACK 野狼 dx=-101
+[12:37:15] [control] tick 均值=3.43ms P95=1.23ms 最大=728.41ms >30ms=2/300  sensor=559.3ms/19次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=230  最慢tick=61ms[无可分段]
+[12:37:19] [wfence] world x=1025 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[12:37:19] [state] FENCE 世界围栏 #6 1025→716
+[12:37:19] [path] 世界坐标不可用 → 平台回退视觉值 #1
+[12:37:19] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1322,1817]）
+[12:37:19] [state] APPROACH dx=-87
+[12:37:19] [state] ATTACK 野狼 dx=-102
+[12:37:19] [platform] pid 6→1 held=N world=(1166,-176) resid=50 cands=[#1(y=-89,r=50)]
+[12:37:19] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=6 world=(1166,-176) path=True cands=[#1(y=-89,r=50)]
+[12:37:19] [state] RECOVER PathFSM 回 #6
+[12:37:19] [pathfsm] 启动 → 目标平台 #6
+[12:37:19] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[12:37:19] [recover] 清路攻击 野狼（冷却 1.8s，累计 1 次）
+[12:37:20] [vision] 均值/P95 capture=15.2/19.7ms  tracker=2.6/3.4ms  bars=0.3/0.5ms  anchor=39.4/171.3ms  loop=41.8/162.1ms  yolo=41.7/47.6ms  platform=7.9/11.3ms  probe=8.4/13.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:39,nametag:20,none:14,yolo:2 人物框=4  od锁=0 miss=1 兜底段=5 兜底tick=11 小地图=full_thumb
+[12:37:21] [recover] 清路攻击 白狼（冷却 1.8s，累计 2 次）
+[12:37:23] [control] tick 均值=0.60ms P95=1.15ms 最大=2.02ms >30ms=0/300  sensor=498.9ms/38次  换向被挡=8  lock=0 switch=0 abort=0 cd=0 cast=8 reach=381
+[12:37:23] [recover] 清路攻击 野狼（冷却 1.8s，累计 3 次）
+[12:37:25] [recover] 清路攻击 白狼（冷却 1.8s，累计 4 次）
+[12:37:27] [recover] 清路攻击 白狼（冷却 1.8s，累计 5 次）
+[12:37:29] [recover] 清路攻击 白狼（冷却 1.8s，累计 6 次）
+[12:37:29] [climb] 开始 → 目标绳 world x=787 绳顶 y=-455
+[12:37:29] [climb] WALK t=0s 残差=-33 wx=813 目标=780
+[12:37:29] [climb] 横移到位 残差=-2 → ALIGN
+[12:37:29] [climb] 精对齐完成 世界残差=-2 屏幕差=None → JUMP
+[12:37:29] [climb] 滞后补偿跑跳抓绳 right（残差_eff=+18px，vx≈-117px/s，起跳后方向保持 200ms）
+[12:37:29] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[12:37:29] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[12:37:29] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:37:29] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(588,408) rope_above=False Δx=-25.5 wy=-216.4
+[12:37:30] [control] tick 均值=0.33ms P95=0.59ms 最大=2.59ms >30ms=0/300  sensor=368.6ms/60次  换向被挡=8  lock=0 switch=0 abort=0 cd=0 cast=8 reach=381
+[12:37:30] [climb] HOLD t=1s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=46.8 wy=-216.4
+[12:37:31] [climb] 抓空（1.6s 仅上升 0px）→ 扫绳 #1 单向（残差 +75px） 往left 167ms 后重抓
+[12:37:31] [vision] 均值/P95 yolo=41.8/46.2ms  bars=0.3/0.5ms  probe=7.8/10.6ms  platform=8.7/14.8ms  loop=37.3/82.1ms  capture=14.4/19.0ms  anchor=24.2/154.1ms  tracker=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:48,nametag:17,none:8,hat:1 人物框=4  od锁=1 miss=0 兜底段=8 兜底tick=19 小地图=full_thumb
+[12:37:32] [climb] 起跳前修正 #1 left 180ms（Δ=-149px > 6）
+[12:37:32] [climb] 扫绳/微修正后视野已对准（视野差 -149px）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:37:32] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:37:32] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(738,415) rope_above=False Δx=109.1 wy=-216.4
+[12:37:33] [climb] HOLD t=1s rise=64px（瞬时 +0） anchor=(None,None) rope_above=None Δx=57.9 wy=-216.4
+[12:37:33] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #2 单向（残差 +94px）［上次 +75→+94 越扫越远→反向］ 往right 167ms 后重抓
+[12:37:34] [climb] 扫绳重抓第 2 次：微修正方向 left 与扫绳方向 right 相反 → 跳过（避免拉回原地）
+[12:37:34] [climb] 扫绳/微修正后视野已对准（视野差 -219px）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:37:34] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:37:34] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(732,413) rope_above=False Δx=157.6 wy=-216.4
+[12:37:35] [climb] HOLD t=1s rise=64px（瞬时 -32） anchor=(804,472) rope_above=False Δx=311.4 wy=-184.3
+[12:37:36] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #3 单向（残差 +336px）［上次 +94→+336 越扫越远→反向］ 往right 167ms 后重抓
+[12:37:37] [climb] 扫绳重抓第 3 次：微修正方向 left 与扫绳方向 right 相反 → 跳过（避免拉回原地）
+[12:37:37] [climb] 扫绳/微修正后视野已对准（视野差 -251px）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:37:37] [climb] 起跳完成（y0_world=-184.33157894736848）→ HOLD
+[12:37:37] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=322.7 wy=-184.3
+[12:37:38] [climb] HOLD t=1s rise=80px（瞬时 +0） anchor=(718,501) rope_above=False Δx=310.5 wy=-184.3
+[12:37:38] [control] tick 均值=0.19ms P95=0.44ms 最大=0.95ms >30ms=0/300  sensor=25.4ms/110次  换向被挡=8  lock=0 switch=0 abort=0 cd=0 cast=8 reach=381
+[12:37:38] [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 80px）
+[12:37:38] [pathfsm] 边失败 (1, 6, 'JUMP_CLIMB_ROPE_UP', 4)：爬升失败（累计 1 次）→ 重规划
+[12:37:38] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[12:37:38] [recover] 清路攻击 白狼（冷却 1.8s，累计 7 次）
+[12:37:40] [recover] 清路攻击 白狼（冷却 1.8s，累计 8 次）
+[12:37:42] [recover] 清路攻击 白狼（冷却 1.8s，累计 9 次）
+[12:37:43] [vision] 均值/P95 yolo=40.6/46.5ms  bars=0.3/0.5ms  probe=9.3/14.5ms  platform=9.4/16.3ms  loop=39.9/93.3ms  capture=14.0/18.4ms  anchor=36.7/168.9ms  tracker=2.1/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:38,nametag:19,none:15,hat:3 人物框=8  od锁=1 miss=0 兜底段=15 兜底tick=33 小地图=full_thumb
+[12:37:44] [recover] 清路攻击 白狼（冷却 1.8s，累计 10 次）
+[12:37:46] [control] tick 均值=0.34ms P95=0.61ms 最大=2.81ms >30ms=0/300  sensor=7.7ms/138次  换向被挡=8  lock=0 switch=0 abort=0 cd=0 cast=8 reach=381
+[12:37:46] [recover] 清路攻击 野狼（冷却 1.8s，累计 11 次）
+[12:37:47] [climb] 开始 → 目标绳 world x=787 绳顶 y=-455
+[12:37:47] [climb] WALK t=0s 残差=-22 wx=803 目标=780
+[12:37:48] [climb] WALK t=1s 残差=+20 wx=760 目标=780
+[12:37:48] [climb] 横移到位 残差=-11 → ALIGN
+[12:37:49] [climb] 绳不在视野（屏幕差 +205）→ 先走近（第 1 次）
+[12:37:49] [climb] WALK t=0s 残差=-11 wx=792 目标=780
+[12:37:49] [climb] 横移到位 残差=-11 → ALIGN
+[12:37:49] [climb] 绳仍不在视野（屏幕差 +205）→ 世界已补偿，直接盲跳
+[12:37:49] [climb] 精对齐完成 世界残差=-11 屏幕差=205 → JUMP
+[12:37:49] [climb] 滞后补偿跑跳抓绳 left（残差_eff=-34px，vx≈160px/s，起跳后方向保持 200ms）
+[12:37:49] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[12:37:49] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[12:37:49] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:37:49] [climb] 假 HOLD：首帧视野Δx=+177px > 45 → 判抓绳失败，快速回退重对齐（第 1 次）
+[12:37:50] [climb] 横移到位 残差=10 → ALIGN
+[12:37:50] [climb] 视野绳 x=905 与目标绳预期差 +17px 不符（实差 +299，差 +282px 超出重锚窗且离角色 >140px）→ 忽略视觉绳，只信世界坐标
+[12:37:50] [climb] 精对齐完成 世界残差=+10 屏幕差=None → JUMP
+[12:37:50] [climb] 世界与视野不一致（world=+10 视野=+265，差 255px > 45）→ 以视野为准，允许完整修正
+[12:37:50] [climb] 起跳前修正 #1 right 180ms（Δ=265px > 6）
+[12:37:50] [climb] 扫绳/微修正后视野已对准（视野差 +265px）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:37:50] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:37:50] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(633,457) rope_above=False Δx=-56.7 wy=-216.4
+[12:37:51] [climb] HOLD t=1s rise=128px（瞬时 +128） anchor=(670,346) rope_above=False Δx=-19.9 wy=-344.4
+[12:37:52] [climb] 到顶（爬升 224px ≥ 绳长 253×0.85）→ TOP_HOLD
+[12:37:52] [climb] TOP_HOLD 首段 0.94s（保持按住 ↑）
+[12:37:53] [control] tick 均值=0.27ms P95=0.57ms 最大=1.34ms >30ms=0/300  sensor=7.2ms/190次  换向被挡=8  lock=0 switch=0 abort=0 cd=0 cast=8 reach=381
+[12:37:53] [climb] 还没站上平台（平台 #6, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.24s）
+[12:37:53] [climb] TOP_HOLD 1.27s 到位（平台 #6，y 稳定）→ VERIFY
+[12:37:53] [vision] 均值/P95 yolo=41.4/45.9ms  bars=0.3/0.5ms  probe=8.0/9.7ms  platform=8.4/14.5ms  loop=32.3/74.2ms  capture=14.2/18.3ms  anchor=6.4/17.5ms  tracker=2.0/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:61,nametag:11,hat:2,none:1  od锁=1 miss=0 兜底段=18 兜底tick=36 小地图=full_thumb
+[12:37:54] [climb] 到平台后踏出：按住 right 0.22s
+[12:37:54] [climb] 静置检查：平台 1→6 ok=True
+[12:37:54] [climb] 结束 ok=True
+[12:37:55] [pathfsm] 边完成 1→6 (JUMP_CLIMB_ROPE_UP)
+[12:37:55] [pathfsm] 结束 ok=True 步数=1 重规划=2 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.74ms
+[12:37:55] [pathfsm] 结束 ok=True
+[12:37:55] [platform] pid 1→6 held=N world=(833,-521) resid=26 cands=[#6(y=-457,r=26) #1(y=-146,r=337)]
+[12:37:55] [recover] 已回到原平台 #6，清理方向键/追击锁/目标锁 → 恢复巡逻
+[12:37:55] [state] ATTACK 野狼 dx=-24
+[12:37:55] [state] CHASE_CD left 冷却中
+[12:37:55] [state] ATTACK 白狼 dx=-28
+[12:37:58] [wfence] world x=1027 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[12:37:58] [state] FENCE 世界围栏 #6 1027→716
+[12:37:59] [state] ATTACK 白狼 dx=-72
+[12:38:01] [control] tick 均值=0.68ms P95=1.14ms 最大=2.52ms >30ms=0/300  sensor=351.6ms/213次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:01] [wfence] world x=1041 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[12:38:01] [state] FENCE 世界围栏 #6 1041→716
+[12:38:01] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1311,1828]）
+[12:38:01] [state] APPROACH dx=-134
+[12:38:01] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=6 world=(1139,-312) path=True cands=[无候选（x 超出所有平台或残差全部超限）]
+[12:38:01] [state] RECOVER PathFSM 回 #6
+[12:38:01] [pathfsm] 启动 → 目标平台 #6
+[12:38:01] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[12:38:01] [recover] 清路攻击 野狼（冷却 1.8s，累计 12 次）
+[12:38:03] [recover] 清路攻击 野狼（冷却 1.8s，累计 13 次）
+[12:38:05] [vision] 均值/P95 yolo=42.5/46.6ms  bars=0.3/0.4ms  probe=7.9/10.8ms  platform=8.5/14.4ms  loop=37.5/81.7ms  capture=14.7/19.6ms  anchor=23.1/167.4ms  tracker=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:50,nametag:17,none:7,yolo:1 人物框=8  od锁=1 miss=0 兜底段=22 兜底tick=42 小地图=full_thumb
+[12:38:06] [recover] 清路攻击 野狼（冷却 1.8s，累计 14 次）
+[12:38:06] [climb] 开始 → 目标绳 world x=787 绳顶 y=-455
+[12:38:06] [climb] WALK t=0s 残差=-26 wx=807 目标=780
+[12:38:07] [climb] 横移到位 残差=0 → ALIGN
+[12:38:07] [climb] 绳不在视野（屏幕差 +225）→ 先走近（第 1 次）
+[12:38:07] [climb] 横移到位 残差=0 → ALIGN
+[12:38:07] [climb] 绳仍不在视野（屏幕差 +233）→ 世界已补偿，直接盲跳
+[12:38:07] [climb] 精对齐完成 世界残差=+0 屏幕差=233 → JUMP
+[12:38:07] [climb] 世界与视野不一致（world=+0 视野=+249，差 249px > 45）→ 以视野为准，允许完整修正
+[12:38:07] [climb] 起跳前修正 #1 right 180ms（Δ=249px > 6）
+[12:38:07] [climb] 滞后补偿跑跳抓绳 right（残差_eff=+21px，vx≈-72px/s，起跳后方向保持 200ms）
+[12:38:08] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[12:38:08] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[12:38:08] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:08] [climb] 假 HOLD：首帧视野Δx=+240px > 45 → 判抓绳失败，快速回退重对齐（第 1 次）
+[12:38:08] [climb] 横移到位 残差=-8 → ALIGN
+[12:38:08] [climb] 绳仍不在视野（屏幕差 +177）→ 世界已补偿，直接盲跳
+[12:38:08] [climb] 精对齐完成 世界残差=-8 屏幕差=177 → JUMP
+[12:38:08] [climb] 起跳前修正 #2 right 180ms（Δ=172px > 6）
+[12:38:08] [climb] 扫绳/微修正后视野已对准（视野差 +172px）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:38:08] [control] tick 均值=0.40ms P95=1.00ms 最大=1.92ms >30ms=0/300  sensor=5.7ms/247次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:08] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:09] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(709,450) rope_above=False Δx=35.1 wy=-216.4
+[12:38:10] [climb] HOLD t=1s rise=64px（瞬时 +0） anchor=(739,459) rope_above=False Δx=143.4 wy=-216.4
+[12:38:10] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #2 交替微扫（残差 -24px/视野） 往left 110ms 后重抓
+[12:38:11] [climb] 起跳前修正 #1 left 180ms（Δ=-85px > 6）
+[12:38:11] [climb] 扫绳/微修正后按视野斜跳 left（视野差 -85px，忽略世界残差）
+[12:38:11] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 150ms）
+[12:38:11] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[12:38:11] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:11] [climb] HOLD t=0s rise=48px（瞬时 +48） anchor=(705,459) rope_above=False Δx=113.6 wy=-264.4
+[12:38:12] [climb] HOLD t=1s rise=64px（瞬时 +0） anchor=(None,None) rope_above=None Δx=147.1 wy=-216.4
+[12:38:13] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #3 单向（残差 +189px） 往left 167ms 后重抓
+[12:38:13] [climb] 起跳前修正 #1 left 180ms（Δ=-27px > 6）
+[12:38:13] [climb] 扫绳/微修正后按视野斜跳 left（视野差 -27px，忽略世界残差）
+[12:38:13] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 150ms）
+[12:38:14] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[12:38:14] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:14] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(758,464) rope_above=False Δx=234.7 wy=-216.4
+[12:38:15] [climb] HOLD t=1s rise=64px（瞬时 +0） anchor=(712,466) rope_above=False Δx=179.9 wy=-216.4
+[12:38:15] [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 64px）
+[12:38:15] [pathfsm] 边失败 (1, 6, 'JUMP_CLIMB_ROPE_UP', 4)：爬升失败（累计 1 次）→ 重规划
+[12:38:15] [pathfsm] 规划 #1→#6：1 步 JUMP_CLIMB_ROPE_UP
+[12:38:15] [recover] 清路攻击 野狼（冷却 1.8s，累计 15 次）
+[12:38:16] [control] tick 均值=0.21ms P95=0.44ms 最大=2.69ms >30ms=0/300  sensor=10.5ms/299次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:17] [vision] 均值/P95 yolo=41.0/45.9ms  bars=0.3/0.5ms  probe=9.0/14.3ms  platform=7.8/12.0ms  loop=37.4/81.9ms  capture=14.1/18.6ms  anchor=27.0/159.6ms  tracker=2.1/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:51,nametag:12,none:9,yolo:2 人物框=8  od锁=1 miss=0 兜底段=28 兜底tick=51 小地图=full_thumb
+[12:38:17] [recover] 清路攻击 野狼（冷却 1.8s，累计 16 次）
+[12:38:19] [climb] 开始 → 目标绳 world x=787 绳顶 y=-455
+[12:38:19] [climb] WALK t=0s 残差=-24 wx=804 目标=780
+[12:38:19] [climb] 横移到位 残差=2 → ALIGN
+[12:38:19] [climb] 精对齐完成 世界残差=+2 屏幕差=None → JUMP
+[12:38:19] [climb] 滞后补偿跑跳抓绳 right（残差_eff=+36px，vx≈-139px/s，起跳后方向保持 200ms）
+[12:38:19] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[12:38:19] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[12:38:19] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:19] [climb] 假 HOLD：首帧视野Δx=+222px > 45 → 判抓绳失败，快速回退重对齐（第 1 次）
+[12:38:21] [climb] WALK t=1s 残差=-34 wx=815 目标=780
+[12:38:22] [climb] WALK t=2s 残差=+15 wx=765 目标=780
+[12:38:22] [climb] 横移到位 残差=6 → ALIGN
+[12:38:22] [climb] 精对齐完成 世界残差=+6 屏幕差=None → JUMP
+[12:38:23] [climb] 扫绳/微修正后视野已对准（视野差 ?）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:38:23] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:23] [climb] HOLD t=0s rise=16px（瞬时 +16） anchor=(None,None) rope_above=None Δx=45.8 wy=-232.4
+[12:38:24] [control] tick 均值=0.32ms P95=0.60ms 最大=0.97ms >30ms=0/300  sensor=477.9ms/324次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:24] [climb] HOLD t=1s rise=16px（瞬时 +0） anchor=(742,464) rope_above=False Δx=137.3 wy=-216.4
+[12:38:24] [climb] 抓空（1.6s 仅上升 16px）→ 扫绳 #2 单向（残差 +155px） 往left 167ms 后重抓
+[12:38:25] [climb] 扫绳/微修正后视野已对准（视野差 ?）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:38:25] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:25] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(761,464) rope_above=False Δx=182.6 wy=-216.4
+[12:38:26] [climb] HOLD t=1s rise=64px（瞬时 +0） anchor=(720,494) rope_above=False Δx=169.6 wy=-216.4
+[12:38:27] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #3 单向（残差 +167px）［上次 +155→+167 越扫越远→反向］ 往right 167ms 后重抓
+[12:38:28] [climb] 视野绳 x=279 与目标绳预期差 -185px 不符（实差 -457，差 -272px 超出重锚窗且离角色 >140px）→ 忽略视觉绳，只信世界坐标
+[12:38:28] [climb] 扫绳/微修正后视野已对准（视野差 ?）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:38:28] [climb] 起跳完成（y0_world=-216.35263157894735）→ HOLD
+[12:38:28] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(736,459) rope_above=False Δx=234.5 wy=-216.4
+[12:38:28] [vision] 均值/P95 yolo=41.5/46.5ms  bars=0.3/0.5ms  probe=9.3/15.8ms  platform=9.2/13.9ms  loop=36.5/78.2ms  capture=14.3/19.3ms  anchor=20.8/145.5ms  tracker=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:40,nametag:24,none:6,hat:5 人物框=9  od锁=1 miss=0 兜底段=35 兜底tick=60 小地图=full_thumb
+[12:38:29] [climb] HOLD t=1s rise=64px（瞬时 -16） anchor=(747,461) rope_above=False Δx=307.0 wy=-200.3
+[12:38:29] [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 64px）
+[12:38:29] [pathfsm] 边失败 (1, 6, 'JUMP_CLIMB_ROPE_UP', 4)：爬升失败（累计 2 次）→ 重规划
+[12:38:29] [pathfsm] 规划 #1→#6：4 步 JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | DOWN_JUMP
+[12:38:29] [recover] 清路攻击 野狼（冷却 1.8s，累计 17 次）
+[12:38:31] [control] tick 均值=0.23ms P95=0.50ms 最大=1.93ms >30ms=0/300  sensor=358.3ms/346次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:31] [recover] 清路攻击 野狼（冷却 1.8s，累计 18 次）
+[12:38:33] [recover] 清路攻击 白狼（冷却 1.8s，累计 19 次）
+[12:38:35] [recover] 清路攻击 白狼（冷却 1.8s，累计 20 次）
+[12:38:37] [recover] 清路攻击 白狼（冷却 1.8s，累计 21 次）
+[12:38:39] [recover] 清路攻击 白狼（冷却 1.8s，累计 22 次）
+[12:38:39] [control] tick 均值=0.35ms P95=0.61ms 最大=0.88ms >30ms=0/300  sensor=8.8ms/366次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:40] [vision] 均值/P95 yolo=42.8/47.8ms  bars=0.3/0.5ms  probe=9.8/15.2ms  platform=8.6/13.0ms  loop=38.7/84.5ms  capture=14.5/19.2ms  anchor=27.3/158.5ms  tracker=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:40,nametag:25,none:9,yolo:1 人物框=7  od锁=1 miss=0 兜底段=42 兜底tick=69 小地图=full_thumb
+[12:38:40] [recover] 清路攻击 白狼（冷却 1.8s，累计 23 次）
+[12:38:41] [pathfsm] 边失败 (1, 2, 'JUMP_CLIMB_ROPE_UP', 2)：走位超时（累计 1 次）→ 重规划
+[12:38:41] [pathfsm] 规划 #1→#6：4 步 JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | DOWN_JUMP
+[12:38:43] [recover] 清路攻击 野狼（冷却 1.8s，累计 24 次）
+[12:38:45] [recover] 清路攻击 野狼（冷却 1.8s，累计 25 次）
+[12:38:46] [control] tick 均值=0.37ms P95=0.63ms 最大=1.49ms >30ms=0/300  sensor=6.0ms/398次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:47] [recover] 清路攻击 野狼（冷却 1.8s，累计 26 次）
+[12:38:49] [recover] 清路攻击 野狼（冷却 1.8s，累计 27 次）
+[12:38:50] [recover] 清路攻击 野狼（冷却 1.8s，累计 28 次）
+[12:38:51] [vision] 均值/P95 yolo=42.0/46.1ms  bars=0.3/0.4ms  probe=9.3/15.0ms  platform=8.1/13.1ms  loop=33.6/75.9ms  capture=14.1/18.8ms  tracker=2.2/3.0ms  anchor=10.6/20.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:64,nametag:6,none:3,hat:2  od锁=1 miss=0 兜底段=44 兜底tick=73 小地图=full_thumb
+[12:38:52] [recover] 清路攻击 野狼（冷却 1.8s，累计 29 次）
+[12:38:53] [pathfsm] 边失败 (1, 2, 'JUMP_CLIMB_ROPE_UP', 1)：走位超时（累计 1 次）→ 重规划
+[12:38:54] [pathfsm] 规划 #1→#6：4 步 JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | DOWN_JUMP
+[12:38:54] [recover] 清路攻击 野狼（冷却 1.8s，累计 30 次）
+[12:38:54] [control] tick 均值=0.37ms P95=0.62ms 最大=1.80ms >30ms=0/300  sensor=8.1ms/456次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:38:56] [recover] 清路攻击 野狼（冷却 1.8s，累计 31 次）
+[12:38:58] [recover] 清路攻击 野狼（冷却 1.8s，累计 32 次）
+[12:38:59] [climb] 开始 → 目标绳 world x=-683 绳顶 y=-275
+[12:38:59] [climb] WALK t=0s 残差=-35 wx=-654 目标=-690
+[12:39:00] [climb] 横移到位 残差=3 → ALIGN
+[12:39:01] [climb] 视野绳 x=1078 与目标绳预期差 +31px 不符（实差 +752，差 +721px 超出重锚窗且离角色 >140px）→ 忽略视觉绳，只信世界坐标
+[12:39:01] [vision] 均值/P95 yolo=41.3/45.5ms  bars=0.3/0.6ms  probe=9.9/18.3ms  platform=8.6/16.0ms  loop=34.8/76.9ms  capture=14.2/18.5ms  tracker=2.0/2.9ms  anchor=15.7/144.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:51,nametag:19,none:5  od锁=0 miss=1 兜底段=47 兜底tick=77 小地图=full_thumb
+[12:39:02] [climb] 精对齐完成 世界残差=-8 屏幕差=None → JUMP
+[12:39:02] [control] tick 均值=0.32ms P95=0.56ms 最大=1.08ms >30ms=0/300  sensor=23.6ms/506次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:39:02] [climb] 起跳前修正 #1 right 180ms（Δ=36px > 6）
+[12:39:02] [climb] 滞后补偿跑跳抓绳 left（残差_eff=-19px，vx≈118px/s，起跳后方向保持 200ms）
+[12:39:02] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[12:39:02] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[12:39:02] [climb] 起跳完成（y0_world=-24.2263157894738）→ HOLD
+[12:39:02] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(415,440) rope_above=False Δx=37.9 wy=-24.2
+[12:39:03] [climb] HOLD t=1s rise=80px（瞬时 +0） anchor=(471,464) rope_above=False Δx=131.8 wy=-24.2
+[12:39:04] [climb] 抓空（1.6s 仅上升 80px）→ 扫绳 #1 单向（残差 +132px） 往left 167ms 后重抓
+[12:39:04] [climb] 扫绳/微修正后视野已对准（视野差 ?）→ 纯垂直 ↑+跳（不用世界残差跑跳）
+[12:39:05] [climb] 起跳完成（y0_world=-24.2263157894738）→ HOLD
+[12:39:05] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=141.5 wy=-24.2
+[12:39:06] [climb] HOLD t=1s rise=80px（瞬时 +0） anchor=(521,467) rope_above=False Δx=169.7 wy=-24.2
+[12:39:06] [climb] 抓空（1.6s 仅上升 80px）→ 扫绳 #2 单向（残差 +219px）［上次 +132→+219 越扫越远→反向］ 往right 167ms 后重抓
+[12:39:07] [停止] 到达时长上限 120s
+[12:39:07] [climb] 起跳前修正 #1 right 180ms（Δ=122px > 6）
+[12:39:07] [debug] 可视化线程结束 frames=1184 topo_frames=1184 dropped=11
+[12:39:07] [control] tick 均值=0.19ms P95=0.46ms 最大=1.05ms >30ms=0/206  sensor=11.4ms/539次  换向被挡=8  lock=0 switch=0 abort=1 cd=5 cast=8 reach=398
+[12:39:07] [轨迹] 黄点 nx 采样 2378 次  min=0.1108 max=0.7217 跨度=0.6109
+[12:39:07]    t= 0.1s nx=0.5493 目标=0 状态=WAIT
+[12:39:07]    t=15.0s nx=0.7020 目标=5 状态=RECOVER
+[12:39:07]    t=30.0s nx=0.6724 目标=8 状态=RECOVER
+[12:39:07]    t=45.0s nx=0.5739 目标=6 状态=RECOVER
+[12:39:07]    t=60.0s nx=0.5887 目标=9 状态=RECOVER
+[12:39:07]    t=75.0s nx=0.5640 目标=8 状态=RECOVER
+[12:39:07]    t=90.0s nx=0.6379 目标=5 状态=RECOVER
+[12:39:07]    t=105.0s nx=0.2734 目标=6 状态=RECOVER
+[12:39:07]    t=120.0s nx=0.2044 目标=11 状态=RECOVER
+[12:39:07] [结束] 视觉帧=3144 定位失败=0 动作=136 最后状态=RECOVER
+[12:39:07] [结束] 位置=(-420,-56) 平台=1 目标=9 推理=40.5ms
+[12:39:07] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261205_123705.log
