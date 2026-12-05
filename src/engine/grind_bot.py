@@ -1317,7 +1317,31 @@ class ControlWorker(threading.Thread):
         self._recover_clear_cd: float = 0.0      # C-243：回位清路冷却
         self._recover_clear_total: int = 0
         self._attack_last_hit_at: float = 0.0    # C-244：最后一次盒内命中（空窗宽限用）
+        # C-246：左右不对称 margin（缺省回退 fence_margin_px）+ map_id + CLI 覆盖
+        try:
+            self.fence_left_margin = int(cfg.get("fence_left_margin_px") or 0)
+            self.fence_right_margin = int(cfg.get("fence_right_margin_px") or 0)
+        except (TypeError, ValueError):
+            self.fence_left_margin = 0
+            self.fence_right_margin = 0
+        try:
+            self._fence_override = cfg.get("_fence_override_pending")
+            self._fence_override_pid = None      # 首帧用当前平台
+        except Exception:
+            self._fence_override = None
         self._wfence_active: bool = False        # C-245：世界围栏回撤滞回
+        self.fence_left_margin = 0               # C-246：左右不对称内缩（0=回退 fence_margin）
+        self.fence_right_margin = 0
+        self._fence_override = None              # C-246：CLI --fence-bounds 覆盖
+        self._fence_override_pid = None
+        self._fence_released_at = 0.0
+        self._recover_clear_last_at = 0.0
+        # C-246：map_id 用于 custom_fence_bounds 查表（由 run_grind 注入 cfg["map_id"]）
+        try:
+            _mid = cfg.get("map_id")
+            self.map_id = None if _mid in (None, "") else str(_mid)
+        except Exception:
+            self.map_id = None
         # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
         # 关键词命中即排除：dead/dying/die/drop/尸体/掉落/特效/effect
         try:
@@ -2325,7 +2349,7 @@ class ControlWorker(threading.Thread):
                 except (TypeError, ValueError):
                     continue
             if _rope_x is not None:
-                _radius = float(self.cfg.get("recover_clear_rope_radius_px", 180) or 0.0)
+                _radius = float(self.cfg.get("recover_clear_rope_radius_px", 110) or 0.0)
                 _dist = abs(float(getattr(snap, "world_x", 0.0)) - _rope_x)
                 if _dist > _radius:
                     return False
@@ -2356,12 +2380,23 @@ class ControlWorker(threading.Thread):
                         break
         if not hits:
             return False
+        # C-246：**刚抓空重规划**（`_grab_retry>0`）且冷却未过 → 优先让 ClimbSession 直接起跳，
+        # 不在绳下连续原地清怪（清怪会打断"起跳→吸附"的节奏）。
+        try:
+            _cs2 = getattr(pf, "climb", None) or getattr(self, "climb_sess", None)
+            if _cs2 is not None and int(getattr(_cs2, "_grab_retry", 0) or 0) > 0:
+                if now < float(getattr(self, "_recover_clear_cd", 0.0)) or \
+                        (now - float(getattr(self, "_recover_clear_last_at", 0.0))) < 1.2:
+                    return False
+        except Exception:
+            pass
         key = str(self.cfg.get("attack_key", "ctrl"))
         self._release_moves()
         self._release_attack()          # 清路只点一发，不继承长按
         self._tap_async(key, 70)
         self._recover_clear_cd = now + float(self.cfg.get("recover_clear_cooldown_sec", 1.8))
         self._recover_clear_total = getattr(self, "_recover_clear_total", 0) + 1
+        self._recover_clear_last_at = now
         t = hits[0]
         self.log(f"[recover] 清路攻击 {getattr(t, 'name', '?')}"
                  f"（冷却 {float(self.cfg.get('recover_clear_cooldown_sec', 1.8)):.1f}s，"
@@ -2535,12 +2570,61 @@ class ControlWorker(threading.Thread):
         if abs(px - tx) <= self.arrive_tolerance:
             self._release_moves()
             self._fence_target = None
+            # C-246：解除屏幕围栏时清 stuck 计时 + 记解围栏时刻
+            self._stuck_mark = None
+            self._fence_released_at = now
             self._set_state("FENCE", f"已回到安全区 x={px}")
             return False
         self._release_moves()
         self._hold_dir("right" if tx > px else "left")
         self._set_state("FENCE", f"回撤中 {px} -> {tx}")
         return True
+
+    def _resolve_world_fence_bounds(self, node, pid):
+        """C-246：统一解析世界围栏的 `[lo, hi]`（世界坐标）。
+
+        优先级：`custom_fence_bounds[map_id][pid]` > 左右不对称 margin > `fence_margin_px`。
+        自定义区间会先与"真实平台安全边界"（`x_min+20, x_max-20`）取交集钳位，
+        手填越界也不会把角色放出去走下悬崖。
+
+        返回 `(lo, hi, src)`，`src` 用于预览标注（`custom` / `asym` / `default`）。
+        """
+        margin = max(20, int(getattr(self, "fence_margin", 65) or 65))
+        _j = int(getattr(self, "_fence_jitter", 0) or 0)
+        m_l = int(getattr(self, "fence_left_margin", 0) or 0) or (margin + _j)
+        m_r = int(getattr(self, "fence_right_margin", 0) or 0) or (margin + _j)
+        m_l = max(20, m_l) + _j
+        m_r = max(20, m_r) + _j
+        lo = float(node.x_min) + m_l
+        hi = float(node.x_max) - m_r
+        src = "asym" if (m_l != m_r) else "default"
+
+        # 自定义区间（按 map_id → pid）
+        try:
+            mid = str(getattr(self, "map_id", "") or "")
+            cb = (self.cfg.get("custom_fence_bounds") or {})
+            per_map = cb.get(mid) or cb.get(int(mid)) if mid else None
+            entry = None
+            if isinstance(per_map, dict):
+                entry = per_map.get(str(pid)) or per_map.get(int(pid))
+            # CLI 覆盖（只对当前平台生效）
+            _ov = getattr(self, "_fence_override", None)
+            if _ov and getattr(self, "_fence_override_pid", None) == int(pid):
+                entry = list(_ov)
+            if entry is not None and len(entry) >= 2:
+                c_lo, c_hi = float(entry[0]), float(entry[1])
+                if c_hi < c_lo:
+                    c_lo, c_hi = c_hi, c_lo
+                # 与真实平台安全边界取交集（留 20px 安全距）
+                s_lo = float(node.x_min) + 20.0
+                s_hi = float(node.x_max) - 20.0
+                n_lo, n_hi = max(lo * 0 + c_lo, s_lo), min(c_hi, s_hi)
+                if n_hi - n_lo >= 40.0:
+                    lo, hi = n_lo, n_hi
+                    src = "custom"
+        except Exception:
+            pass
+        return lo, hi, src
 
     def _world_fence(self, snap: Snapshot) -> bool:
         """世界坐标硬围栏：直接拿地图文件的平台边界 [x_min, x_max] 跟 world_x 比。
@@ -2563,20 +2647,33 @@ class ControlWorker(threading.Thread):
         node = nodes.get(int(pid))
         if node is None or float(node.length) < 120.0:
             return False                      # 短台阶/小平台不设闸（跳上跳下会误判）
+        if getattr(self, "_fence_override", None) and getattr(self, "_fence_override_pid", None) is None:
+            self._fence_override_pid = int(pid)      # C-246：CLI 覆盖绑定首个平台
+        lo, hi, _fsrc = self._resolve_world_fence_bounds(node, pid)
         margin = max(20, int(self.fence_margin)) + int(self._fence_jitter)
-        lo, hi = float(node.x_min) + margin, float(node.x_max) - margin
+        try:
+            self.dbg["fence_world_lo"] = round(lo, 1)
+            self.dbg["fence_world_hi"] = round(hi, 1)
+            self.dbg["fence_src"] = _fsrc
+        except Exception:
+            pass
         wx = float(snap.world_x)
         # C-245：**回撤滞回**。越界后必须退回 `margin + fence_release_extra_px` 才算安全，
         # 否则"刚退回 1px 就解围栏 → 又在崖边吃击退/obs_lag 掉下去"（真机 #1 边缘反复掉层）。
         _extra = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
-        _lo2 = float(node.x_min) + margin + _extra
-        _hi2 = float(node.x_max) - margin - _extra
+        # C-246：滞回带必须基于**解析后的真实围栏 lo/hi**（含左右不对称 margin 与自定义区间），
+        # 否则不对称配置下滞回带会算错（实测 B6/B12 用例）。
+        _lo2 = float(lo) + _extra
+        _hi2 = float(hi) - _extra
         if getattr(self, "_wfence_active", False):
             _center = (float(node.x_min) + float(node.x_max)) / 2.0
             _safe = (_lo2 <= wx <= _hi2) or (abs(wx - _center) <= max(1.0, _extra))
             if _safe:
                 self._wfence_active = False
                 self._wfence_dir = None
+                # C-246：刚出围栏要清 stuck 计时，否则"换向那 1.2s 没位移"会被误判下移自救
+                self._stuck_mark = None
+                self._fence_released_at = time.perf_counter()
                 self.log(f"[wfence] 已退回安全区（x={wx:.0f}，需 ≤{_lo2:.0f} 或 ≥{_hi2:.0f}，"
                          f"或距中心 ≤{_extra:.0f}px）→ 解除围栏")
                 return False
@@ -3437,6 +3534,18 @@ class ControlWorker(threading.Thread):
         if now - float(getattr(self, "_last_attack", 0.0) or 0.0) < 0.9:
             self._stuck_mark = (now, nx)
             return
+        # C-246：**刚出围栏 0.5s 内不判卡**（那时正在换向，黄点本来就不动）
+        if now - float(getattr(self, "_fence_released_at", 0.0) or 0.0) < 0.5:
+            self._stuck_mark = (now, nx)
+            return
+        # C-246：**换向被 ChaseLock 挡住**时不判卡（等锁窗过去自然会动）
+        try:
+            _ck = getattr(self, "_chase", None)
+            if _ck is not None and float(getattr(_ck, "cast_until", 0.0) or 0.0) > now:
+                self._stuck_mark = (now, nx)
+                return
+        except Exception:
+            pass
         mark = self._stuck_mark
         if mark is None:
             self._stuck_mark = (now, nx)

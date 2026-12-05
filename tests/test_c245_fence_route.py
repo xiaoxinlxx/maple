@@ -310,8 +310,9 @@ def group_d():
           f"={g.get('fence_margin_px')}")
     check("D2 fence_release_extra_px = 70", float(g.get("fence_release_extra_px", 0)) == 70.0,
           f"={g.get('fence_release_extra_px')}")
-    check("D3 recover_clear_rope_radius_px = 180",
-          float(g.get("recover_clear_rope_radius_px", 0)) == 180.0,
+    # C-246 把默认半径从 180 收到 110（只在紧邻目标绳时清路）
+    check("D3 recover_clear_rope_radius_px = 110",
+          float(g.get("recover_clear_rope_radius_px", 0)) == 110.0,
           f"={g.get('recover_clear_rope_radius_px')}")
 
 

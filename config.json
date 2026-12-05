@@ -187,7 +187,10 @@
     "recover_clear_cooldown_sec": 1.8,
     "attack_empty_grace_ms": 100,
     "fence_release_extra_px": 70,
-    "recover_clear_rope_radius_px": 180
+    "recover_clear_rope_radius_px": 110,
+    "fence_left_margin_px": null,
+    "fence_right_margin_px": null,
+    "custom_fence_bounds": {}
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

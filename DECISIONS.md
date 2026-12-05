@@ -4186,6 +4186,41 @@
   `python -m unittest discover -s tests -v` → **Ran 34 tests / OK / exit=0**。
 - **状态**：代码生效（实机待跑）
 
+## D-194　围栏可配置化（自定义区间/左右不对称）、清路收紧到 110px、stuck 误判治理（C-246）
+
+- **日期**：2026-12-05
+- **1. 虚拟围栏支持自定义范围**（`grind_bot` + `config.json` + `run_grind`）
+  - 新增可选配置（缺省全部向后兼容）：
+    `fence_left_margin_px` / `fence_right_margin_px`（0/null → 回退 `fence_margin_px`）、
+    `custom_fence_bounds`（`{map_id: {platform_id: [x_min, x_max]}}`）。
+  - `run_grind.py` 新增 `--fence-bounds xmin,xmax`（只作用于当前平台，实测微调用）。
+  - 统一辅助 `ControlWorker._resolve_world_fence_bounds(node, pid) -> (lo, hi, src)`：
+    优先级 **CLI 覆盖 > custom_fence_bounds > 左右不对称 margin > fence_margin_px**；
+    自定义区间先与真实安全边界 `[x_min+20, x_max-20]` **取交集钳位**，
+    交集宽度 <40px 则回退默认 —— 手填越界也不会把角色放出悬崖。
+  - `dbg` 增加 `fence_world_lo/hi` 与 `fence_src`（`custom`/`asym`/`default`），预览可直读。
+  - **修一个真 bug**：回撤滞回带原来用 `fence_margin_px` 算，不对称 margin / 自定义区间下会算错
+    （单测 B6/B12 抓到）；现改为基于解析后的 `lo/hi` 各内缩 `fence_release_extra_px`。
+- **2. RECOVER 绳旁清路收紧**（`grind_bot` + `config.json`）
+  - `recover_clear_rope_radius_px` **180 → 110**（代码默认值同步 110）。
+  - `ClimbSession` 刚抓空重规划（`_grab_retry > 0`）且冷却未过（或 1.2s 内刚清过）→
+    **直接返回 False**，让 ClimbSession 优先起跳，不在绳下连续原地清怪。
+  - 记录 `_recover_clear_last_at` 供上述判定。
+- **3. 围栏解除 / 换向被挡后的 stuck 误判**（`grind_bot`）
+  - `_world_fence()` 解除分支与 `_fence_guard()` 回安全区分支都
+    `_stuck_mark = None` + 记 `_fence_released_at`。
+  - `_check_stuck()` 新增两道豁免：刚解围栏 0.5s 内、`ChaseLock.cast_until` 未过时不累计静止。
+- **离线验证**：新增 `tests/test_c246_fence_bounds.py` **37 项全通过**
+  （A1~A11 自定义区间生效/越界钳位/交集过窄回退/跨平台跨地图隔离/CLI 覆盖；
+  B1~B12 不对称 100/40 + 滞回三态；C1~C4 半径 110 边界 + 抓空后不清路；
+  D1~D6 解围栏清 stuck、施法锁内不判卡、无锁对照；E1~E4 配置默认值）。
+  连带把 `test_c245` D3 期望从 180 改为 110。
+  `python -m unittest discover -s tests -v` → **Ran 35 tests / OK / exit=0**。
+- **待办（需要管理员）**：`211040000` 的小地图 `x_offset` 标定未完成 ——
+  `verify_vision_with_memory.py` 读内存被拒（`OpenProcess err=5`，客户端以管理员运行）。
+  需在**管理员 PowerShell** 里按 D-195 的命令跑。
+- **状态**：代码生效；x_offset 标定待管理员执行
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

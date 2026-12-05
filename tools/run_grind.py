@@ -172,6 +172,8 @@ def build_parser() -> argparse.ArgumentParser:
                        ("attack-up", None, "攻击盒上方像素"),
                        ("attack-down", None, "攻击盒下方像素")):
         ap.add_argument(f"--{_k}", type=int, default=_d, help=_h)
+    ap.add_argument("--fence-bounds", default="",
+                    help="当前平台的围栏世界坐标区间 xmin,xmax（实测微调用，会与真实平台边界取交集）")
     ap.add_argument("--seconds", type=float, default=30.0,
                     help="运行秒数；**<=0 表示不限时**（只受 F12 急停 / Ctrl+C / --stop-on-arrive 控制）")
     ap.add_argument("--stop-on-arrive", action="store_true",
@@ -231,6 +233,15 @@ def main():
     if getattr(args, "grind_mode", ""):
         grind["mode"] = args.grind_mode
         cfg["mode"] = args.grind_mode
+    # C-246：--fence-bounds 覆盖当前平台围栏（与真实边界取交集，不会放出悬崖）
+    if getattr(args, "fence_bounds", ""):
+        try:
+            _p = [float(x) for x in str(args.fence_bounds).replace("，", ",").split(",") if x.strip()]
+            if len(_p) >= 2:
+                grind["_fence_override_pending"] = [min(_p[0], _p[1]), max(_p[0], _p[1])]
+                log(f"[围栏] CLI 覆盖当前平台围栏 = [{min(_p[0], _p[1]):.0f}, {max(_p[0], _p[1]):.0f}]")
+        except (TypeError, ValueError):
+            log("[围栏] --fence-bounds 解析失败（要形如 460,960）")
     if args.attack_key:
         grind["attack_key"] = args.attack_key.strip().lower()
     if args.jump_key:
@@ -303,6 +314,10 @@ def main():
         log("[失败] 无法识别地图，请用 --map 指定")
         return 2
     log(f"[地图] {map_id}")
+    try:
+        cfg["map_id"] = int(map_id)          # C-246：供 custom_fence_bounds 查表
+    except Exception:
+        pass
 
     # C-188：地图数据「本地 WZ .img → assets/maps_offline.json」两级回退。
     # 以前这里写死 `LXX\BeiDou-Client` + 直接 load_map()，客户端不在（或多机/换目录/
