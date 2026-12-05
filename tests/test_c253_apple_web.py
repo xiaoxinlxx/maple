@@ -54,8 +54,14 @@ def group_ab(html: str):
     check("A9 胶囊圆角 9999px", "9999px" in html)
     check("A10 轻阴影 0 8px 24px rgba(30,41,59,.04)",
           "0 8px 24px rgba(30,41,59,.04)" in html)
-    check("A11 苹果字体栈", "-apple-system" in html and "BlinkMacSystemFont" in html
-          and "PingFang SC" in html)
+    check("A10b 按钮蓝底白字（C-254）",
+          "background:var(--blue);color:#fff" in html.replace("\n", "")
+          or "button.act{\n  font:inherit;font-weight:600;cursor:pointer;border:0;padding:11px 24px;"
+             "border-radius:9999px;\n  background:var(--blue);color:#fff;" in html)
+    check("A10c Tab 也是蓝底白字", "color:#fff; background:rgba(0,122,255,.55)" in html
+          or "background:rgba(0,122,255,.55)" in html)
+    check("A11 字体栈含黑体（C-254）", '"SimHei"' in html and '"黑体"' in html)
+    check("A11b 仍保留系统字体回退", "-apple-system" in html and "PingFang SC" in html)
     check("A12 深炭灰 #1D1D1F", "#1D1D1F" in html)
     check("A13 次级灰 #6E6E73", "#6E6E73" in html)
     check("A14 苹果蓝 #007AFF", "#007AFF" in html)
@@ -84,7 +90,7 @@ def group_c(html: str):
     check("C5 测谎/弹窗提示卡片", 'id="hint"' in html and "测谎" in html)
     check("C6 小地图放大 dialog", "dlg-mini" in html and "<dialog" in html)
     check("C7 拓扑 SVG 容器", 'id="topo"' in html and "<svg" in html)
-    check("C8 YOU 标识", "YOU" in html)
+    check("C8 角色标识（已汉化为「角色」）", ">角色</text>" in html or "角色位置" in html)
     check("C9 寻路路径色（琥珀）", "#FF9F0A" in html)
     check("C10 轮询 /api/topology/live", "/api/topology/live" in html)
     check("C11 调用 /api/topology", "/api/topology?map=" in html)
@@ -109,7 +115,8 @@ def group_d():
         html = body.decode("utf-8")
         check("D1 GET / 200", st == 200, f"{st}")
         check("D2 返回 HTML", html.lstrip().startswith("<!doctype html"))
-        check("D3 单主题文案", "Apple Glass" in html)
+        check("D3 中文文案（无 Apple Glass 英文）",
+              "打怪控制台" in html and "Apple Glass" not in html)
 
         st2, b2 = get("/api/status")
         d2 = json.loads(b2)

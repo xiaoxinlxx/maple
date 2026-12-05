@@ -4505,6 +4505,49 @@
     `localStorage=False`、`/api/topology?map=211040000` 返回 122 平台 / 11 绳。
 - **状态**：可用（浏览器打开 http://127.0.0.1:8756）
 
+## D-202　界面统一黑体 + 按钮圆角蓝底白字 + 全量汉化（C-254）
+
+- **日期**：2026-12-05
+- **1. 字体改黑体（两套界面一起）**
+  - Web：`font-family: "SimHei","黑体","Heiti SC",-apple-system,BlinkMacSystemFont,
+    "PingFang SC","Microsoft YaHei",sans-serif`（黑体优先，系统字体留作回退）。
+  - tkinter：`pick_font()` 回退链改为 `SimHei → 黑体 → Heiti SC → 微软雅黑 →
+    Microsoft YaHei → SimSun → 宋体`；实测解析为 `('黑体', 10)` / `('黑体', 11, 'bold')`。
+- **2. 按钮统一「圆角 + 蓝底白字」**
+  - Web：`button.act` / `button.act.primary` / `button.act.danger` 全部
+    `background: var(--blue); color:#fff; border-radius:9999px;`
+    hover `#0A84FF` + `translateY(-1px)`；Tab 未选中态 `rgba(0,122,255,.55)`、
+    选中态实心蓝（原来选中红/白底的差异取消）。
+  - tkinter：`_mk_button()` 统一 `bg=accent(#007AFF) / fg=#FFFFFF`（停止按钮不再红底），
+    `padx=12, pady=3` 近似胶囊留白；`_paint()` 同步把 `danger_btn` 归到蓝底。
+    （tkinter 无原生圆角，这里用「扁平 + 内留白 + hover 变色」等效。）
+- **3. 全量汉化**
+  - Web 全部可见文案改为中文：`Overview/Vision & Keys/Platform Topology` →
+    **总览 / 视觉与按键 / 平台拓扑**；`Apple Glass` → 移除（副标题「本地控制台」）；
+    `▶ 启动 / ■ 停止` → **开始运行 / 停止运行**；`home_pid` → **回位平台**；
+    `地图 ID` → **地图编号**；`patrol/full` → **单台巡逻 / 全图扫荡**；
+    `干跑` → **试运行（不发按键）**；`YOU` → **角色**（图例「角色位置」）；
+    `爬绳` → **绳梯**；`minimap` → **小地图**；footer 改中文。
+    脚本扫 `>text<` 可见节点后**英文残留 = 0**。
+  - tkinter 全部标签中文：`attack_key→攻击键`、`jump_key→跳跃键`、`attack_mode→攻击方式`、
+    `front/back/up/down→前/后/上/下`、`two_way→双向攻击`、`auto_switch→自动切层`、
+    `potions→自动喝药`、`home_pid→回位平台编号`、`攻击间隔/重按间隔/松手时长/连点概率/连点间隔`、
+    `打开 logs 目录→打开日志目录`、`fsm: → 状态:`、窗口标题与卡片标题同步。
+  - **显示名 ↔ 配置值双向映射**：`MODE_LABELS`（单台巡逻↔patrol、全图扫荡↔full）、
+    `ATTACK_MODE_LABELS`（长按攻击↔hold、逐次点按↔tap）；
+    `_mk_option()` 支持传映射（界面显示中文、`config.json` 仍存英文值），
+    `_ui_values()` 写回时翻回英文 —— **配置文件格式不变**。
+- **4. 验证**
+  - `tests/test_c247_ui_theme.py` 更新：B4 改判「蓝底白字」、D5/D6 改判黑体（回退允许雅黑/宋体）。
+  - `tests/test_c253_apple_web.py` 更新并新增：A11 字体栈含 SimHei、A10b 按钮蓝底白字、
+    A10c Tab 蓝底、C8 角色标识、D3 中文文案且无 `Apple Glass`。
+  - `python -m unittest discover -s tests -v` → **Ran 42 tests / OK / exit=0**。
+  - Web 端到端：首页 15,382 字节，`SimHei/黑体/总览/开始运行/停止运行` 全中，
+    `Apple Glass`、`YOU` 均不存在，可见英文残留 `[]`。
+  - tkinter 冒烟：`('黑体', 10)`、启动/停止按钮 `#007AFF/#FFFFFF`、
+    挂机模式显示「单台巡逻」→ 写入 `patrol`、攻击方式「长按攻击」→ `hold`。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

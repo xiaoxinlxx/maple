@@ -78,8 +78,11 @@ def group_b():
         check("B2 日志底白", app.txt.cget("bg").upper() == "#FFFFFF", app.txt.cget("bg"))
         check("B3 启动按钮 = 苹果蓝", app.btn_start.cget("bg").upper() == "#007AFF",
               app.btn_start.cget("bg"))
-        check("B4 停止按钮 = 危险红", app.btn_stop.cget("bg").upper() == "#FF3B30",
-              app.btn_stop.cget("bg"))
+        # C-254：全部按钮统一蓝底白字（停止也不再是红色）
+        check("B4 停止按钮 = 蓝底白字",
+              app.btn_stop.cget("bg").upper() == "#007AFF"
+              and app.btn_stop.cget("fg").upper() == "#FFFFFF",
+              f"{app.btn_stop.cget('bg')}/{app.btn_stop.cget('fg')}")
         st = app._style
         check("B5 ttk.TButton 跟随浅色卡片",
               st.lookup("TButton", "background").upper() == "#FFFFFF",
@@ -136,11 +139,12 @@ def group_d():
     try:
         app = G.GrindConsole()
         app.update_idletasks()
-        check("D5 界面字体是仿宋（或回退）",
-              "仿宋" in str(app.f_ui) or "FangSong" in str(app.f_ui)
-              or "YaHei" in str(app.f_ui), f"{app.f_ui}")
-        check("D6 日志区字体同源", "仿宋" in str(app.f_mono)
-              or "FangSong" in str(app.f_mono) or "YaHei" in str(app.f_mono),
+        # C-254：字体改为黑体（回退允许 微软雅黑/宋体）
+        check("D5 界面字体是黑体（或回退）",
+              any(k in str(app.f_ui) for k in ("黑体", "SimHei", "YaHei", "宋体")),
+              f"{app.f_ui}")
+        check("D6 日志区字体同源",
+              any(k in str(app.f_mono) for k in ("黑体", "SimHei", "YaHei", "宋体")),
               f"{app.f_mono}")
         app.destroy()
     except Exception as e:      # noqa: BLE001

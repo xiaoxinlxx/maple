@@ -284,7 +284,7 @@ PAGE = r"""<!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>打怪控制台 · Apple Glass</title>
+<title>打怪控制台</title>
 <style>
 :root{
   --text:#1D1D1F; --dim:#6E6E73; --blue:#007AFF; --green:#34C759; --red:#FF3B30; --amber:#FF9F0A;
@@ -297,7 +297,7 @@ PAGE = r"""<!doctype html>
 html,body{height:100%}
 body{
   margin:0; color:var(--text);
-  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  font-family:"SimHei","黑体","Heiti SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
   font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
   background-color:#F4F3EF;
   background-image:
@@ -320,11 +320,11 @@ header.bar{
 .brand span{color:var(--dim);font-weight:500;margin-left:8px;font-size:12px}
 .tabs{display:flex;gap:8px;margin-left:auto}
 .tab{
-  border:0;cursor:pointer;padding:8px 18px;border-radius:9999px;font:inherit;color:var(--text);
-  background:rgba(255,255,255,.42); transition:all .2s ease;
+  border:0;cursor:pointer;padding:9px 20px;border-radius:9999px;font:inherit;font-weight:600;
+  color:#fff; background:rgba(0,122,255,.55); transition:all .2s ease;
 }
-.tab:hover{background:rgba(255,255,255,.72)}
-.tab.on{background:var(--blue);color:#fff;box-shadow:0 6px 18px rgba(0,122,255,.22)}
+.tab:hover{background:var(--blue);transform:translateY(-1px)}
+.tab.on{background:var(--blue);color:#fff;box-shadow:0 6px 18px rgba(0,122,255,.28)}
 .pill{
   padding:6px 14px;border-radius:9999px;font-size:12px;font-weight:600;
   background:rgba(52,199,89,.16);color:#1B7F3B;border:1px solid rgba(52,199,89,.28);
@@ -352,14 +352,16 @@ input,select{
 input:focus,select:focus{border-color:rgba(0,122,255,.55);background:#fff;
   box-shadow:0 0 0 4px rgba(0,122,255,.12)}
 button.act{
-  font:inherit;font-weight:600;cursor:pointer;border:0;padding:11px 22px;border-radius:9999px;
-  background:rgba(255,255,255,.72);color:var(--text);transition:all .2s ease;
+  font:inherit;font-weight:600;cursor:pointer;border:0;padding:11px 24px;border-radius:9999px;
+  background:var(--blue);color:#fff;box-shadow:0 8px 20px rgba(0,122,255,.20);
+  transition:all .2s ease;
 }
-button.act:hover{background:#fff;transform:translateY(-1px)}
-button.act.primary{background:var(--blue);color:#fff;box-shadow:0 8px 20px rgba(0,122,255,.22)}
+button.act:hover{background:#0A84FF;transform:translateY(-1px)}
+button.act.primary{background:var(--blue);color:#fff;box-shadow:0 8px 20px rgba(0,122,255,.24)}
 button.act.primary:hover{background:#0A84FF}
-button.act.danger{background:rgba(255,59,48,.92);color:#fff}
-button.act:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.act.danger{background:var(--blue);color:#fff}
+button.act.danger:hover{background:#0A84FF}
+button.act:disabled{opacity:.42;cursor:not-allowed;transform:none;box-shadow:none}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .kv .cell{padding:14px 16px;border-radius:var(--radius-sm);background:rgba(255,255,255,.55);
   border:1px solid rgba(255,255,255,.8)}
@@ -397,11 +399,11 @@ footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}
 <body>
 <div class="wrap">
   <header class="bar">
-    <div class="brand">打怪控制台 <span>Apple Glass · 单主题</span></div>
+    <div class="brand">打怪控制台 <span>本地控制台</span></div>
     <div class="tabs">
-      <button class="tab on" data-page="overview">Overview</button>
-      <button class="tab" data-page="vision">Vision &amp; Keys</button>
-      <button class="tab" data-page="topology">Platform Topology</button>
+      <button class="tab on" data-page="overview">总览</button>
+      <button class="tab" data-page="vision">视觉与按键</button>
+      <button class="tab" data-page="topology">平台拓扑</button>
     </div>
     <span id="state" class="pill idle">空闲</span>
   </header>
@@ -411,27 +413,27 @@ footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}
   <!-- Overview -->
   <section id="page-overview" class="grid">
     <div class="card">
-      <h2>运行控制 <small>启动 / 停止 run_grind.py</small></h2>
+      <h2>运行控制 <small>启动 / 停止 打怪主程序</small></h2>
       <div class="row">
-        <label class="f">时长(秒)<input id="seconds" value="60" size="6"/></label>
-        <label class="f">地图 ID<input id="map_id" placeholder="211040000"/></label>
-        <label class="f">home_pid<input id="home_pid" placeholder="6"/></label>
-        <label class="f">模式
-          <select id="grind_mode"><option value="patrol">patrol</option>
-          <option value="full">full</option></select></label>
-        <label class="f">干跑
-          <select id="dry_run"><option value="1" selected>是</option><option value="0">否</option></select></label>
-        <button class="act primary" id="btn-start">▶ 启动</button>
-        <button class="act danger" id="btn-stop" disabled>■ 停止</button>
+        <label class="f">运行时长（秒）<input id="seconds" value="60" size="6"/></label>
+        <label class="f">地图编号<input id="map_id" placeholder="例如 211040000"/></label>
+        <label class="f">回位平台<input id="home_pid" placeholder="例如 6"/></label>
+        <label class="f">挂机模式
+          <select id="grind_mode"><option value="patrol">单台巡逻</option>
+          <option value="full">全图扫荡</option></select></label>
+        <label class="f">试运行
+          <select id="dry_run"><option value="1" selected>是（不发按键）</option><option value="0">否（真实操作）</option></select></label>
+        <button class="act primary" id="btn-start">开始运行</button>
+        <button class="act danger" id="btn-stop" disabled>停止运行</button>
       </div>
     </div>
     <div class="card">
-      <h2>状态 <small>只读</small></h2>
+      <h2>运行状态 <small>只读</small></h2>
       <div class="kv">
-        <div class="cell"><div class="k">进程</div><div class="v" id="st-run">空闲</div></div>
-        <div class="cell"><div class="k">已运行</div><div class="v" id="st-el">00:00</div></div>
+        <div class="cell"><div class="k">运行进程</div><div class="v" id="st-run">空闲</div></div>
+        <div class="cell"><div class="k">已运行时长</div><div class="v" id="st-el">00:00</div></div>
         <div class="cell"><div class="k">最后状态</div><div class="v" id="st-fsm">-</div></div>
-        <div class="cell"><div class="k">实时位置</div><div class="v" id="st-pos">-</div></div>
+        <div class="cell"><div class="k">实时坐标</div><div class="v" id="st-pos">-</div></div>
       </div>
     </div>
   </section>
@@ -447,7 +449,7 @@ footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}
         <button class="act" id="btn-refresh">刷新</button>
       </div>
       <p style="color:var(--dim);margin:12px 0 0;font-size:12px">
-        热键：F12 急停 / F7 松开全部方向键（由 run_grind.py 处理）。此页不做任何按键注入。
+        热键：F12 急停 / F7 松开全部方向键（由打怪主程序处理）。本页不发送任何按键。
       </p>
     </div>
   </section>
@@ -455,31 +457,31 @@ footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}
   <!-- Platform Topology -->
   <section id="page-topology" class="grid hide">
     <div class="card">
-      <h2>平台拓扑 <small>来自 assets/maps_offline.json</small></h2>
+      <h2>平台拓扑 <small>来自本地地图数据</small></h2>
       <div class="row" style="margin-bottom:12px">
-        <label class="f">地图<input id="topo-map" value="211040000" size="10"/></label>
-        <button class="act primary" id="btn-topo">载入</button>
-        <button class="act" id="btn-mini">小地图放大</button>
+        <label class="f">地图编号<input id="topo-map" value="211040000" size="10"/></label>
+        <button class="act primary" id="btn-topo">载入地图</button>
+        <button class="act" id="btn-mini">查看小地图</button>
         <span class="badge" id="topo-info">-</span>
       </div>
       <div id="topo"></div>
       <div class="legend">
         <span><i style="background:#007AFF"></i>平台</span>
-        <span><i style="background:#34C759"></i>爬绳</span>
-        <span><i style="background:#FF3B30"></i>YOU</span>
+        <span><i style="background:#34C759"></i>绳梯</span>
+        <span><i style="background:#FF3B30"></i>角色位置</span>
         <span><i style="background:#FF9F0A"></i>寻路路径</span>
       </div>
     </div>
   </section>
 
-  <footer>Apple Glass 单主题 · 无主题切换 · 数据只读</footer>
+  <footer>本地只读控制台 · 数据来自运行日志与地图资产</footer>
 </div>
 
 <dialog class="glass" id="dlg-mini">
-  <div class="dh"><b>小地图放大</b>
+  <div class="dh"><b>小地图</b>
     <button class="act" style="margin-left:auto" onclick="document.getElementById('dlg-mini').close()">关闭</button>
   </div>
-  <div class="db"><img id="mini-img" alt="minimap"/></div>
+  <div class="db"><img id="mini-img" alt="小地图"/></div>
 </dialog>
 
 <script>
@@ -505,7 +507,7 @@ async function tick(){
   try{
     const s = await j('/api/status');
     const pill = $('#state');
-    pill.textContent = s.running ? (s.state||'运行中') : '空闲';
+    pill.textContent = s.running ? ('运行中 · ' + (s.state||'')) : '空闲';
     pill.className = 'pill ' + (s.running ? 'run' : 'idle');
     $('#st-run').textContent = s.running ? '运行中' : '空闲';
     $('#st-el').textContent = fmt(s.elapsed||0);
@@ -515,9 +517,9 @@ async function tick(){
     const lv = await j('/api/topology/live');
     if(lv.ok){
       $('#st-pos').textContent = `(${Math.round(lv.world_x)}, ${Math.round(lv.world_y)})`;
-      $('#v-locate').textContent = '定位：' + (lv.ok ? '正常' : '-');
-      $('#v-plat').textContent = '平台：#' + (lv.platform_id ?? '-');
-      $('#v-state').textContent = '状态：' + (lv.state ?? '-');
+      $('#v-locate').textContent = '定位：' + (lv.ok ? '正常' : '无数据');
+      $('#v-plat').textContent = '所在平台：' + (lv.platform_id == null ? '-' : '#'+lv.platform_id);
+      $('#v-state').textContent = '当前状态：' + (lv.state ?? '-');
       window.__live = lv;
       if(!$('#page-topology').classList.contains('hide')) drawLive();
     } else {
@@ -554,8 +556,8 @@ async function loadTopo(){
     TOPO = await j('/api/topology?map='+encodeURIComponent(mid));
   }catch(e){ TOPO = {ok:false}; }
   const info = $('#topo-info');
-  if(!TOPO.ok){ info.textContent = '无数据'; $('#topo').innerHTML=''; return; }
-  info.textContent = `${TOPO.name||''} · 平台 ${TOPO.platforms.length} · 绳 ${TOPO.ropes.length}`;
+  if(!TOPO.ok){ info.textContent = '该地图没有可用数据'; $('#topo').innerHTML=''; return; }
+  info.textContent = `${TOPO.name||'未命名地图'} · 平台 ${TOPO.platforms.length} 个 · 绳梯 ${TOPO.ropes.length} 条`;
   draw();
 }
 
@@ -609,7 +611,7 @@ function drawLiveInto(s, W, H){
     const {sx, sy} = window.__map;
     const x = sx(lv.world_x), y = sy(lv.world_y);
     s += `<circle cx="${x}" cy="${y}" r="7" fill="rgba(255,59,48,.92)" stroke="#fff" stroke-width="2"/>`;
-    s += `<text x="${x+11}" y="${y+4}" font-size="11" font-weight="700" fill="#FF3B30">YOU</text>`;
+    s += `<text x="${x+11}" y="${y+4}" font-size="11" font-weight="700" fill="#FF3B30">角色</text>`;
   }
   s += `</svg>`;
   $('#topo').innerHTML = s;

@@ -35,11 +35,11 @@ RUN_GRIND = os.path.join(ROOT, "tools", "run_grind.py")
 
 # ---------------------------------------------------------------- 字体
 def pick_font(size: int = 10, bold: bool = False, root=None):
-    """C-247：全局统一仿宋。找不到就回退（微软雅黑 → 宋体 → Tk 默认）。
+    """C-254：全局统一黑体。找不到就回退（微软雅黑 → 宋体 → Tk 默认）。
 
     返回 tkinter 字体元组，可直接给 `font=` 用。
     """
-    fams = ("FangSong", "仿宋", "FangSong_GB2312", "微软雅黑", "Microsoft YaHei",
+    fams = ("SimHei", "黑体", "Heiti SC", "微软雅黑", "Microsoft YaHei",
             "SimSun", "宋体", "TkDefaultFont")
     fam = "TkDefaultFont"
     try:
@@ -93,6 +93,12 @@ def theme_names():
     """给 UI 下拉用的显示名列表 → [(key, label)]。"""
     return [(k, v["name"]) for k, v in THEMES.items()]
 
+
+
+
+# ---------------------------------------------------------------- 显示名映射（C-254）
+MODE_LABELS = {"单台巡逻": "patrol", "全图扫荡": "full"}
+ATTACK_MODE_LABELS = {"长按攻击": "hold", "逐次点按": "tap"}
 
 # ================================================================
 #  纯函数区（离线单测直接调）
@@ -294,7 +300,7 @@ def is_admin() -> bool:
 class GrindConsole(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("冒险岛打怪控制台 · grind console")
+        self.title("冒险岛打怪控制台")
         self.geometry("1200x860")
         self.minsize(1000, 720)
 
@@ -416,10 +422,8 @@ class GrindConsole(tk.Tk):
         """给单个原生控件上色。"""
         t = self.th
         bg, fg = self._c(role), t["fg"]
-        if role == "accent_btn":
-            bg, fg = t["accent"], t["accent_fg"]
-        elif role == "danger_btn":
-            bg, fg = t["danger"], t["danger_fg"]
+        if role in ("accent_btn", "danger_btn"):
+            bg, fg = t["accent"], t["accent_fg"]        # C-254：统一蓝底白字
         elif role == "ok_btn":
             bg, fg = t["ok"], t["accent_fg"]
         elif role == "log":
@@ -465,13 +469,14 @@ class GrindConsole(tk.Tk):
         return self._reg(f, role)
 
     def _mk_button(self, parent, text, cmd, role="card", font=None, **kw):
+        """C-254：所有按钮统一**蓝底白字**（tk 无圆角，用扁平淡蓝 + 内留白近似胶囊）。"""
         t = self.th
-        bg = {"accent_btn": t["accent"], "danger_btn": t["danger"],
-              "ok_btn": t["ok"], "card": t["card"]}.get(role, t["card"])
-        fg = {"accent_btn": t["accent_fg"], "danger_btn": t["danger_fg"],
-              "ok_btn": t["accent_fg"]}.get(role, t["fg"])
+        bg = t["accent"] if role != "ok_btn" else t["ok"]
+        fg = t["accent_fg"]
+        kw.setdefault("padx", 12)
+        kw.setdefault("pady", 3)
         b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, relief="flat",
-                      bd=0, activebackground=t["border"], activeforeground=fg,
+                      bd=0, activebackground="#0A84FF", activeforeground=fg,
                       font=font or self.f_ui, **kw)
         return self._reg(b, role)
 
@@ -492,11 +497,11 @@ class GrindConsole(tk.Tk):
         self.lbl_state.pack(side="left", padx=12)
         self.lbl_elapsed = self._mk_label(top, "00:00", "card", self.f_ui)
         self.lbl_elapsed.pack(side="left", padx=8)
-        self.lbl_fsm = self._mk_label(top, "fsm: -", "card", self.f_ui)
+        self.lbl_fsm = self._mk_label(top, "状态: -", "card", self.f_ui)
         self.lbl_fsm.pack(side="left", padx=8)
 
         # C-253：单主题（Apple Glass），不再提供主题切换控件
-        self._mk_label(top, "Apple Glass", "card", pick_font(9, root=self)).pack(
+        self._mk_label(top, "本地控制台", "card", pick_font(9, root=self)).pack(
             side="right", padx=(0, 4))
 
         body = self._mk_frame(self, "bg")
@@ -540,6 +545,14 @@ class GrindConsole(tk.Tk):
         return self._reg(c, "card")
 
     def _mk_option(self, parent, var, values):
+        """C-254：`values` 可以是 `{显示名: 配置值}` 映射（界面中文、config 存英文）。"""
+        if isinstance(values, dict):
+            inv = {v: k for k, v in values.items()}
+            var.set(inv.get(var.get(), next(iter(values))))
+            values = tuple(values.keys())
+        return self._mk_option_raw(parent, var, values)
+
+    def _mk_option_raw(self, parent, var, values):
         om = tk.OptionMenu(parent, var, *values)
         om.configure(bg=self.th["entry_bg"], fg=self.th["fg"], relief="flat",
                      activebackground=self.th["card"], activeforeground=self.th["fg"],
@@ -552,37 +565,37 @@ class GrindConsole(tk.Tk):
 
     # ---------- 卡片：运行 ----------
     def _build_run_card(self, parent) -> None:
-        c = self._card(parent, "① 运行")
+        c = self._card(parent, "① 运行控制")
         row = self._mk_frame(c, "card")
         row.pack(fill="x", pady=2)
         self.var_dry = tk.BooleanVar(value=True)
         self.var_prev = tk.BooleanVar(value=True)
-        self._mk_check(row, "干跑 (Dry-Run)", self.var_dry).pack(side="left")
-        self._mk_check(row, "预览双窗", self.var_prev).pack(side="left", padx=8)
+        self._mk_check(row, "试运行（不发按键）", self.var_dry).pack(side="left")
+        self._mk_check(row, "预览窗口", self.var_prev).pack(side="left", padx=8)
 
-        self.e_seconds = self._row(c, "运行时长(秒)")
-        self.e_map = self._row(c, "地图 ID(空=OCR)")
-        self.e_home = self._row(c, "home_pid(目标台)")
+        self.e_seconds = self._row(c, "运行时长（秒）")
+        self.e_map = self._row(c, "地图编号（空=自动）")
+        self.e_home = self._row(c, "回位平台编号")
 
         r2 = self._mk_frame(c, "card")
         r2.pack(fill="x", pady=2)
         self._mk_label(r2, "挂机模式", "card", self.f_ui, width=17, anchor="w").pack(side="left")
         self.var_mode = tk.StringVar(value="patrol")
-        self._mk_option(r2, self.var_mode, ("patrol", "full")).pack(side="left", fill="x", expand=True)
+        self._mk_option(r2, self.var_mode, MODE_LABELS).pack(side="left", fill="x", expand=True)
 
         r3 = self._mk_frame(c, "card")
         r3.pack(fill="x", pady=2)
         self.var_autosw = tk.BooleanVar(value=False)
         self.var_potion = tk.BooleanVar(value=False)
-        self._mk_check(r3, "auto_switch", self.var_autosw).pack(side="left")
-        self._mk_check(r3, "potions(喝药)", self.var_potion).pack(side="left", padx=8)
+        self._mk_check(r3, "自动切层", self.var_autosw).pack(side="left")
+        self._mk_check(r3, "自动喝药", self.var_potion).pack(side="left", padx=8)
 
         r4 = self._mk_frame(c, "card")
         r4.pack(fill="x", pady=(8, 0))
-        self.btn_start = self._mk_button(r4, "▶ 启动", self.on_start, "accent_btn",
+        self.btn_start = self._mk_button(r4, "开始运行", self.on_start, "accent_btn",
                                          self.f_title, width=9)
         self.btn_start.pack(side="left")
-        self.btn_stop = self._mk_button(r4, "■ 停止", self.on_stop, "danger_btn",
+        self.btn_stop = self._mk_button(r4, "停止运行", self.on_stop, "danger_btn",
                                         self.f_title, width=9, state="disabled")
         self.btn_stop.pack(side="left", padx=6)
         self._mk_button(r4, "保存配置", self.on_save, "card", self.f_ui).pack(side="left", padx=6)
@@ -591,7 +604,7 @@ class GrindConsole(tk.Tk):
 
     # ---------- 卡片：怀旧服地图提取（C-248） ----------
     def _build_extract_card(self, parent) -> None:
-        c = self._card(parent, "⑤ 怀旧服地图提取")
+        c = self._card(parent, "⑤ 地图数据提取")
         r0 = self._mk_frame(c, "card")
         r0.pack(fill="x", pady=2)
         self._mk_label(r0, "客户端目录", "card", self.f_ui, width=17,
@@ -604,11 +617,11 @@ class GrindConsole(tk.Tk):
 
         r1 = self._mk_frame(c, "card")
         r1.pack(fill="x", pady=2)
-        self._mk_label(r1, "地图ID/关键字", "card", self.f_ui, width=17,
+        self._mk_label(r1, "地图编号/关键字", "card", self.f_ui, width=17,
                        anchor="w").pack(side="left")
         self.e_extract = self._mk_entry(r1, 12)
         self.e_extract.pack(side="left", fill="x", expand=True)
-        self._mk_button(r1, "提取", self.on_extract_maps, "accent_btn",
+        self._mk_button(r1, "提取地图", self.on_extract_maps, "accent_btn",
                         self.f_ui, width=4).pack(side="left", padx=(4, 0))
 
         r2 = self._mk_frame(c, "card")
@@ -623,7 +636,7 @@ class GrindConsole(tk.Tk):
                                      width=24, font=self.f_ui, values=[])
         self.cmb_maps.pack(side="left", fill="x", expand=True)
         self.cmb_maps.bind("<<ComboboxSelected>>", self._on_map_pick)
-        self._mk_button(r3, "刷新", self.refresh_map_list, "card",
+        self._mk_button(r3, "刷新列表", self.refresh_map_list, "card",
                         self.f_ui, width=4).pack(side="left", padx=(4, 0))
         self.refresh_map_list()
 
@@ -744,32 +757,32 @@ class GrindConsole(tk.Tk):
     # ---------- 卡片：按键/攻击 ----------
     def _build_keys_card(self, parent) -> None:
         c = self._card(parent, "② 按键与攻击")
-        self.e_attack_key = self._row(c, "attack_key")
-        self.e_jump_key = self._row(c, "jump_key")
+        self.e_attack_key = self._row(c, "攻击键")
+        self.e_jump_key = self._row(c, "跳跃键")
 
         r = self._mk_frame(c, "card")
         r.pack(fill="x", pady=2)
-        self._mk_label(r, "attack_mode", "card", self.f_ui, width=17, anchor="w").pack(side="left")
+        self._mk_label(r, "攻击方式", "card", self.f_ui, width=17, anchor="w").pack(side="left")
         self.var_attack_mode = tk.StringVar(value="hold")
-        self._mk_option(r, self.var_attack_mode, ("hold", "tap")).pack(side="left", fill="x", expand=True)
+        self._mk_option(r, self.var_attack_mode, ATTACK_MODE_LABELS).pack(side="left", fill="x", expand=True)
 
-        self.e_attack_iv = self._row(c, "attack_interval_sec")
-        self.e_repress = self._row(c, "repress_range(秒)")
-        self.e_release = self._row(c, "release_ms(毫秒)")
-        self.e_burst = self._row(c, "tap_burst_prob")
-        self.e_tap_iv = self._row(c, "tap_interval(秒)")
+        self.e_attack_iv = self._row(c, "攻击间隔（秒）")
+        self.e_repress = self._row(c, "重按间隔（秒）")
+        self.e_release = self._row(c, "松手时长（毫秒）")
+        self.e_burst = self._row(c, "连点概率")
+        self.e_tap_iv = self._row(c, "连点间隔（秒）")
 
     # ---------- 卡片：攻击盒 ----------
     def _build_box_card(self, parent) -> None:
-        c = self._card(parent, "③ 攻击盒微调")
-        self.e_front = self._row(c, "front")
-        self.e_back = self._row(c, "back")
-        self.e_up = self._row(c, "up")
-        self.e_down = self._row(c, "down")
+        c = self._card(parent, "③ 攻击范围微调")
+        self.e_front = self._row(c, "前方")
+        self.e_back = self._row(c, "后方")
+        self.e_up = self._row(c, "上方")
+        self.e_down = self._row(c, "下方")
         r = self._mk_frame(c, "card")
         r.pack(fill="x", pady=2)
         self.var_two_way = tk.BooleanVar(value=False)
-        self._mk_check(r, "two_way", self.var_two_way).pack(side="left")
+        self._mk_check(r, "双向攻击", self.var_two_way).pack(side="left")
 
     # ---------- 卡片：日志 ----------
     def _build_log_card(self, parent) -> None:
@@ -780,8 +793,8 @@ class GrindConsole(tk.Tk):
         head = self._mk_frame(f, "card")
         head.pack(fill="x", padx=10, pady=(8, 4))
         self._mk_label(head, "④ 实时日志", "card", self.f_title).pack(side="left")
-        self._mk_button(head, "打开 logs 目录", self.on_open_logs, "card", self.f_ui).pack(side="right")
-        self._mk_button(head, "清空", self.on_clear_log, "card", self.f_ui).pack(side="right", padx=6)
+        self._mk_button(head, "打开日志目录", self.on_open_logs, "card", self.f_ui).pack(side="right")
+        self._mk_button(head, "清空日志", self.on_clear_log, "card", self.f_ui).pack(side="right", padx=6)
 
         wrap = self._mk_frame(f, "card")
         wrap.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -809,12 +822,14 @@ class GrindConsole(tk.Tk):
         self.e_seconds.insert(0, "60")
         self.e_map.insert(0, str((self.cfg.get("last_map_id") or "")))
         self.e_home.insert(0, str((g.get("home_pid") or "")))
-        self.var_mode.set(str(g.get("mode") or "patrol"))
+        _m = str(g.get("mode") or "patrol")
+        self.var_mode.set({v: k for k, v in MODE_LABELS.items()}.get(_m, _m))
         self.var_autosw.set(bool((g.get("auto_switch") or {}).get("enabled", False)))
         self.var_potion.set(bool((g.get("potions") or {}).get("enabled", False)))
         self.e_attack_key.insert(0, str(g.get("attack_key") or "w"))
         self.e_jump_key.insert(0, str(g.get("jump_key") or "alt"))
-        self.var_attack_mode.set(str(g.get("attack_mode") or "tap"))
+        _am = str(g.get("attack_mode") or "tap")
+        self.var_attack_mode.set({v: k for k, v in ATTACK_MODE_LABELS.items()}.get(_am, _am))
         self.e_attack_iv.insert(0, str(g.get("attack_interval_sec") or 0.65))
         self.e_repress.insert(0, fmt_range(hh.get("repress_interval_range", [2.5, 6.0])))
         self.e_release.insert(0, fmt_range(hh.get("release_ms_range", [45, 110])))
@@ -833,12 +848,13 @@ class GrindConsole(tk.Tk):
             "seconds": self.e_seconds.get().strip(),
             "map_id": self.e_map.get().strip(),
             "home_pid": self.e_home.get().strip(),
-            "grind_mode": self.var_mode.get(),
+            "grind_mode": MODE_LABELS.get(self.var_mode.get(), self.var_mode.get()),
             "auto_switch": bool(self.var_autosw.get()),
             "potions": bool(self.var_potion.get()),
             "attack_key": self.e_attack_key.get().strip(),
             "jump_key": self.e_jump_key.get().strip(),
-            "attack_mode": self.var_attack_mode.get(),
+            "attack_mode": ATTACK_MODE_LABELS.get(self.var_attack_mode.get(),
+                                                   self.var_attack_mode.get()),
             "attack_interval_sec": self.e_attack_iv.get().strip(),
             "repress_range": self.e_repress.get().strip(),
             "release_range": self.e_release.get().strip(),
@@ -1008,7 +1024,7 @@ class GrindConsole(tk.Tk):
             if f"[state] {st}" in line:
                 self.last_state = st
                 color = self.th["ok"] if st in ("ATTACK", "PATROL") else self.th["warn"]
-                self.lbl_fsm.configure(text=f"fsm: {st}", fg=color)
+                self.lbl_fsm.configure(text=f"状态: {st}", fg=color)
                 return
 
 
