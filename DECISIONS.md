@@ -3988,6 +3988,42 @@
   其中 6 套需真机、5 套口径过时，已在 `LEGACY_TESTS.md` 明列。
 - **状态**：文档化完成（未改动任何测试逻辑，除 C-238 已标记的 2 套 `_SUPERSEDED`）
 
+## D-188　攻击键「长按 + 拟人松开重按」模式（C-240）
+
+- **日期**：2026-12-05
+- **配置**（`config.json` → `grind`，不动 `attack_interval_sec`）
+  ```
+  attack_mode: "hold"                     # hold=长按为主；tap=原单次点按
+  attack_hold_human:
+    repress_interval_range: [2.5, 6.0]    # 每隔多久拟人松手（秒，截断正态）
+    release_ms_range:       [45, 110]     # 松手停顿（毫秒）
+    tap_burst_prob:         0.25          # 松手后额外 1~2 次短点按的概率
+    tap_interval_range:     [0.45, 0.85]  # 点按间隔（秒）
+  ```
+- **`src/core/humanize.py`**
+  - 新增 `gauss_range(lo, hi, skew=0.0)`：`mu=(lo+hi)/2`、`sigma=max(1e-4,(hi-lo)/6)`，
+    走 `trunc_gauss` → 乘手速漂移 `self._speed` → **再 clamp 回 `[lo,hi]`**。
+    任何自定义区间都呈"中间高两头低"。
+  - `attack_interval(base, interval_range=None)`：传区间走 `gauss_range(..., skew=0.03)`；
+    不传保持旧行为（`base × trunc_gauss(±18%)`）。
+- **`src/engine/grind_bot.py`**
+  - 新增状态：`_holding_attack/_held_attack_key/_attack_repress_at/_attack_resume_at/
+    _attack_burst_left/_attack_burst_at`。
+  - `_release_attack()`：**幂等**松键（无按键时也不报错），供所有兜底点调用。
+  - `_attack_hold_tick(now)`：五段式非阻塞推进 —— 转身保护期不按 → 恢复等待期不按 →
+    burst 补点按 → 未按住则按下并排下次松手 → 到点松手（`release_ms` 后恢复）→
+    已在按住且未到点则**什么都不发**（避免重复 `key_down`）。**控制环内零 sleep**。
+  - `_attack()`：hold 模式走 `_attack_hold_tick()` 后 `return`；`tap` 模式保持原逻辑。
+    转身前先 `_release_attack()`（避免掐掉转身）。
+  - **防卡键兜底**：`_set_state(state!=ATTACK)`、`stop()`、F7 急停、DIALOG 弹窗
+    全部调用 `_release_attack()`。`_check_stuck` 不受影响（长按时 `_held_dir` 恒为 None）。
+- **离线验证**：新增 `tests/test_c240_attack_hold.py` **24 项全通过**
+  （A1~A5 多 tick 只按 1 次且不发移动键；B 四状态切走各发 1 次 up、ATTACK→ATTACK 不松；
+  C1~C6 到点松手→恢复窗不重按→恢复后重按并刷新；D1~D5 `gauss_range` 分布（中段 77.6%、
+  尾部 3.3%）+ `attack_interval(range)`；E1~E3 `tap` 模式不变）。
+  `python -m unittest discover -s tests -v` → **Ran 30 tests / OK / exit=0**。
+- **状态**：生效（实机对比待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

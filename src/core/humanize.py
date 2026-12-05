@@ -89,9 +89,40 @@ class Humanizer:
         """技能可用后的额外容差(s)：50~200ms，右偏。"""
         return lognormal(0.085, 0.45, 0.050, 0.200)
 
-    def attack_interval(self, base: float) -> float:
-        """攻击/连点间隔：围绕 base 起伏 ±18%，右偏（偶尔明显慢一点）。"""
+    def gauss_range(self, lo: float, hi: float, skew: float = 0.0) -> float:
+        """C-240：**任意 `[lo, hi]` 区间的截断正态采样**。
+
+        用于让用户在 `config.json` 里自定义范围（松手间隔 / 停顿毫秒 / 点按间隔…）
+        时仍然呈"中间高两头低"的正态分布，而不是均匀分布。
+
+        `mu = (lo+hi)/2`、`sigma = (hi-lo)/6`（±3σ 覆盖整个区间），
+        乘上手速漂移系数 `self._speed` 后**再 clamp 回 `[lo, hi]`**。
+        """
         self._refresh_speed()
+        lo = float(lo)
+        hi = float(hi)
+        if hi < lo:
+            lo, hi = hi, lo
+        if abs(hi - lo) < 1e-9:
+            return lo
+        mu = (lo + hi) / 2.0
+        sigma = max(1e-4, (hi - lo) / 6.0)
+        v = trunc_gauss(mu, sigma, lo, hi, skew=skew) * float(self._speed or 1.0)
+        return min(hi, max(lo, v))
+
+    def attack_interval(self, base: float, interval_range=None) -> float:
+        """攻击/连点间隔。
+
+        · 传了 `interval_range=[lo, hi]` → 直接走 `gauss_range(lo, hi, skew=0.03)`；
+        · 没传 → 沿用旧行为（`base` 起伏 ±18%，右偏）。
+        """
+        self._refresh_speed()
+        if interval_range is not None:
+            try:
+                lo, hi = float(interval_range[0]), float(interval_range[1])
+                return max(0.05, self.gauss_range(lo, hi, skew=0.03))
+            except (TypeError, ValueError, IndexError):
+                pass
         jitter = trunc_gauss(1.0, 0.10, 0.82, 1.18, skew=0.03)
         return max(0.08, base * jitter * self._speed)
 
