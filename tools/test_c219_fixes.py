@@ -246,7 +246,13 @@ def group_e():
     sess._start_wy = 100.0
     check("E1 未掉层时不 abort", sess._dropped_layer() is False)
     st["y"] = 100.0 + 80.0                 # 掉下 80px > 72
-    check("E2 掉层被识别", sess._dropped_layer() is True)
+    # C-256：首帧只标"疑似掉层"并进入 0.2s 复核（防单帧向上抖动误判）；
+    # 复核窗过后仍成立才算真掉层。
+    first = sess._dropped_layer()
+    sess._drop_spike_until = time.perf_counter() - 0.01
+    check("E2 掉层被识别（首帧疑似 → 复核后确认）",
+          first is False and sess._dropped_layer() is True,
+          f"first={first}")
     sess.st.phase = "HOLD"
     sess.st.t_phase = time.perf_counter() - 2.0
     sess.st.last_progress = time.perf_counter() - 2.0

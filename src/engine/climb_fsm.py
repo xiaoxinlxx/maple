@@ -137,6 +137,9 @@ class ClimbSession:
         self._force_jump_grab = False
         # C-219：记录进入会话时的世界 Y，用于"掉层后禁止盲扫"
         self._start_wy = None
+        self._start_wy_hist = []            # C-256：掉落基准采样缓冲
+        self._start_wy_last = None          # C-256：上一帧 world_y（抖动检测）
+        self._drop_spike_until = 0.0        # C-256：疑似掉层复核截止时刻
         self._on_rope = False
         self._hold_verified = False
         self._so_dir = None
@@ -751,7 +754,9 @@ class ClimbSession:
                     self._goto("WALK", now)
                     return
                 self.log(f"[climb] 绳仍不在视野（屏幕差 {near:+.0f}）→ 世界已补偿，直接盲跳")
-                pass
+                # C-256：**盲跳必须清掉旧视野差**。否则 JUMP 阶段仍按 `near`（可能 ±60px）
+                # 做起跳前横向微修正，把人从已对齐的位置推偏（实机 Δx 反号即此因）。
+                near = None
             self._jump_screen_diff = near
             self._jump_world_resid = resid
             self.log(f"[climb] 精对齐完成 世界残差={resid:+.0f} 屏幕差={near if near is None else round(near)} → JUMP")
@@ -1340,7 +1345,10 @@ class ClimbSession:
                             _fk2, _fhold2, _fok2 = self._parabola_plan(now, _pw3, _pk2)
                             if _fhold2 > 0.0:
                                 self._pending_air_key = _fk2
-                                self._air_hold_sec = max(0.12, min(0.28, _fhold2))
+                                # C-256：首跳保持与扫绳对齐到 [0.14, 0.20]。
+                                # 实机 280ms 长斜跳 `Δx` 冲到 +176~201px（理论仅 35px），
+                                # 直接飞越绳轴 → 必抓空。
+                                self._air_hold_sec = max(0.14, min(0.20, _fhold2))
                                 self.log(f"[climb] 抛物线斜跳 {_fk2}"
                                          f"（{_psrc3 if _psrc3 != 'vis' else '视野差 ' + format(float(_pd), '+.0f') + 'px'}"
                                          f"、世界残差 {'?' if _resid3 is None else format(_resid3, '+.0f')}px，"
@@ -1466,10 +1474,50 @@ class ClimbSession:
             wy = float(wp[1])
         except (TypeError, ValueError):
             return False
-        if self._start_wy is None:
-            self._start_wy = wy            # 首个有效样本作为基准
+        # C-256：`_start_wy` 基准加固。
+        # 实机 `_run_wolf_c252_nofight.log`：起跳瞬间单帧 world_y 向上抖 64px
+        # （-216 → -280），旧代码把这一帧当基准，落地后立刻 `wy - start > 72`
+        # 误报"掉层"直接 abort。这里改成：
+        #   ① 起跳/进 HOLD 后先攒够 `DROP_BASE_MIN_SAMPLES` 帧，取**中位数**当基准；
+        #   ② 单帧相对基准的向上跳变 > `DROP_JITTER_PX` 视为观测抖动，先挂起
+        #      `DROP_JITTER_CONFIRM` 秒复核，连续两帧都这么高才认账（真爬升会持续）。
+        try:
+            _hist = getattr(self, "_start_wy_hist", None)
+            if _hist is None:
+                _hist = []
+                self._start_wy_hist = _hist
+            _prev = getattr(self, "_start_wy_last", None)
+            self._start_wy_last = wy
+            if self._start_wy is None:
+                if _prev is not None and (wy - _prev) > self.DROP_JITTER_PX:
+                    # 单帧向上抖（y 变小）→ 不采信，等下一帧
+                    return False
+                _hist.append(wy)
+                if len(_hist) < self.DROP_BASE_MIN_SAMPLES:
+                    return False
+                _sorted = sorted(_hist)
+                self._start_wy = _sorted[len(_sorted) // 2]     # 中位数更抗抖
+                self.log(f"[climb] 掉落基准采样 {len(_hist)} 帧 → "
+                         f"start_wy={self._start_wy:.1f}（中位数）")
+                return False
+        except Exception:
+            if self._start_wy is None:
+                self._start_wy = wy
+                return False
+        _delta = wy - float(self._start_wy)
+        if _delta <= 72.0:
+            self._drop_spike_until = 0.0
             return False
-        return (wy - float(self._start_wy)) > 72.0
+        # 向上抖动/瞬时跳变的复核：真爬升会持续，抖动 0.2s 内会回来
+        _spike = getattr(self, "_drop_spike_until", 0.0)
+        if _spike <= 0.0:
+            self._drop_spike_until = time.perf_counter() + self.DROP_JITTER_CONFIRM
+            self.log(f"[climb] 疑似掉层（Δy={_delta:+.0f}px）→ 先复核 "
+                     f"{self.DROP_JITTER_CONFIRM:.2f}s，避免单帧抖动误判")
+            return False
+        if time.perf_counter() < _spike:
+            return False
+        return True
 
     def _scan_allowed(self, rise: float, rise_now: float, el: float, now: float) -> bool:
         """C-211：是否可以松手扫绳（抓空重试）。
@@ -1495,6 +1543,10 @@ class ClimbSession:
         return getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)
 
     HOLD_MISS_DX = 45.0        # C-225：HOLD 首帧 |Δx| 超过此值 → 判"根本没抓住"
+    # C-256：掉层基准采样与抖动过滤
+    DROP_BASE_MIN_SAMPLES = 3     # 起跳后攒几帧再取中位数当基准
+    DROP_JITTER_PX = 40.0         # 单帧向上跳变超过这个就视为观测抖动
+    DROP_JITTER_CONFIRM = 0.20    # 疑似掉层的复核时长（秒）
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
@@ -1540,19 +1592,11 @@ class ClimbSession:
                     self._hold_miss_wait = getattr(self, "_hold_miss_wait", 0) + 1
                     self._hold_verified = False
                     return
-                self._hold_miss = getattr(self, "_hold_miss", 0) + 1
-                self.log(f"[climb] 假 HOLD：首帧视野Δx={float(_dx0):+.0f}px > "
-                         f"{self.HOLD_MISS_DX:.0f} → 判抓绳失败，快速回退重对齐"
-                         f"（第 {self._hold_miss} 次）")
-                self._release_all()
-                self.rc.drv.key_up("up")
-                self.rc.drv.key_up(self.rc.jump_key)
-                self._up_pressed = False
-                self._grab_retry = int(getattr(self, "_grab_retry", 0)) + 1
-                if self._grab_retry > int(self.cfg.grab_retry):
-                    self.abort(f"假 HOLD {self._hold_miss} 次（离绳过远）")
-                    return
-                # C-226：**必须已落回起跳面**才切回 WALK —— 空中切状态会直接把角色丢下去。
+                # C-256：**未落地绝不计数、绝不松键**。
+                # 实机 `_run_wolf_c252_nofight.log` 里 `Δx=+195px` 在同一个空中位形
+                # 连打 3 次"假 HOLD"，每次都 `_release_all()` 把 ↑/跳键松开 →
+                # 空中松键直接掉层，然后 `_landed` 判定永远不成立，形成死循环。
+                # 正确顺序：先算落地，落地前只观望；落地后才计数 + 松键 + 回退。
                 try:
                     _y0 = float(self.st.y0_world) if self.st.y0_world is not None else None
                     _wy = None if wp is None else float(wp[1])
@@ -1563,9 +1607,22 @@ class ClimbSession:
                 _landed = (_y0 is not None and _wy is not None
                            and (_wy - _y0) >= -20.0)
                 if not _landed:
-                    self.log(f"[climb] 假 HOLD 但仍在空中（wy={_wy} y0={_y0}）→ 等落地再回退")
+                    self.log(f"[climb] 假 HOLD 但仍在空中（Δx={float(_dx0):+.0f}px，"
+                             f"wy={_wy} y0={_y0}）→ 保持 ↑/跳键，等落地再回退")
                     self._hold_miss_wait = getattr(self, "_hold_miss_wait", 0) + 1
-                    self._hold_verified = False
+                    self._hold_verified = False       # 下一帧再验，但**不**本轮计数
+                    return
+                self._hold_miss = getattr(self, "_hold_miss", 0) + 1
+                self.log(f"[climb] 假 HOLD：首帧视野Δx={float(_dx0):+.0f}px > "
+                         f"{self.HOLD_MISS_DX:.0f} 且已落地 → 判抓绳失败，回退重对齐"
+                         f"（第 {self._hold_miss} 次）")
+                self._release_all()
+                self.rc.drv.key_up("up")
+                self.rc.drv.key_up(self.rc.jump_key)
+                self._up_pressed = False
+                self._grab_retry = int(getattr(self, "_grab_retry", 0)) + 1
+                if self._grab_retry > int(self.cfg.grab_retry):
+                    self.abort(f"假 HOLD {self._hold_miss} 次（离绳过远）")
                     return
                 # 退回 WALK/ALIGN 重新对位（比盲扫 3 次快得多）
                 self._settle_done = False

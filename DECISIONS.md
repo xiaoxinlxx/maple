@@ -4600,6 +4600,42 @@
     16 正则段），并校验 async/await、守卫与接管分支均存在。**待有 Node 环境时补跑**。
 - **状态**：可用（`python web/server.py --port 8765`）
 
+## D-204　爬绳 4 项缺陷修复（假 HOLD 顺序 / 首跳保持 / 盲跳视野差 / 掉层基准）（C-256）
+
+- **日期**：2026-12-05
+- **实机取证**（`logs/_run_wolf_c252_nofight.log`）
+  - `假 HOLD：首帧视野Δx=+195px > 45 → 判抓绳失败，快速回退重对齐（第 1/2/3 次）`
+    紧跟 `假 HOLD 但仍在空中（wy=-280.39 y0=-216.35）→ 等落地再回退`。
+  - 根因：**计数与松键发生在落地判定之前** —— 每帧都在空中 `_release_all()` 松开 ↑/跳，
+    于是永远落不了地、`_hold_miss` 一路涨到 3 次后 abort。
+  - 同轮还有首跳 280ms 长斜跳（`Δx` 冲到 +176~201px，理论仅 35px）→ 直接飞越绳轴。
+- **1. 假 HOLD：未落地绝不计数 / 绝不松键**（`_tick_hold`）
+  - 先把 `_landed = (wy - y0_world) >= -20` 算出来；
+  - **不落地**：只打日志「保持 ↑/跳键，等落地再回退」+ `_hold_miss_wait += 1` +
+    `_hold_verified = False`（下帧再验），**不碰** `_hold_miss` / `_grab_retry` / 任何 `key_up`；
+  - **已落地**：才 `_hold_miss += 1` → `_release_all()` → 松 up/跳 → `_grab_retry += 1` →
+    超预算 abort，否则回 `WALK` 重新对位（并清 `_jump_screen_diff/_jump_world_resid`）。
+- **2. 首跳横向保持收紧到 [0.14, 0.20]**
+  - `_tick_jump` 抛物线入口：`max(0.12, min(0.28, _fhold2))` → **`max(0.14, min(0.20, _fhold2))`**，
+    与扫绳重抓分支一致；避免 280ms 长斜跳越过绳轴。
+- **3. ALIGN 盲跳前清空视野差**
+  - 「绳仍不在视野 → 世界已补偿，直接盲跳」分支里 `near = None`，
+    随后才 `_jump_screen_diff = near` → JUMP 阶段不再按旧的 ±60px 视野差做起跳前横向微修正。
+- **4. `_dropped_layer()` 基准加固**
+  - 新增常量：`DROP_BASE_MIN_SAMPLES=3`、`DROP_JITTER_PX=40`、`DROP_JITTER_CONFIRM=0.20`。
+  - `_start_wy` 不再"首个样本即基准"：先攒 3 帧取**中位数**；单帧相对上一帧向上跳变 >40px
+    （起跳瞬间 world_y 抖 64px 的典型位形）**不采信**。
+  - 疑似掉层（Δy>72）先标 `_drop_spike_until = now + 0.2` 并只回 False（打日志），
+    复核窗过后仍成立才返回 True（真爬升会持续，抖动 0.2s 内会回来）。
+- **5. 验证**
+  - 新增 `tests/test_c256_climb_fixes.py` **29 项全通过**
+    （A 假 HOLD 顺序 12 项：空中 6 帧不计数不松键、落地后才计数/松键/回 WALK；
+    B 首跳 ≤0.20s 源码+行为 5 项；C 盲跳清视野差 4 项；D 掉层基准 8 项）。
+  - 连带更新 2 处被改语义的旧断言：`tools/test_c219_fixes.py` E2（掉层改为两步：疑似→复核确认）、
+    `tests/test_c252_recover_nofight.py` D（首跳也收紧到 0.20）。
+  - `python -m unittest discover -s tests -v` → **Ran 44 tests / OK / exit=0**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

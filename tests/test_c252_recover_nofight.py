@@ -377,24 +377,24 @@ def group_d():
         check(f"D retry={retry} air_hold_sec ≥ 0.14",
               float(s._air_hold_sec) >= 0.14 - 1e-9, f"{s._air_hold_sec:.3f}s")
 
-    # 首次起跳分支仍保留 0.12~0.28（不受本次收紧影响）
+    # 首次起跳分支（C-256 起也收紧）
     s2 = mk()
     s2._grab_retry = 0
     s2._visual_dx = lambda *a, **k: -30.0
     s2.st.t_phase = now - 1.0
     s2._settle_started_at = now - 1.0
     s2._tick_jump(now)
-    check("D 首次起跳 air_hold_sec 仍在 [0.12, 0.28]",
-          0.12 - 1e-9 <= float(s2._air_hold_sec) <= 0.28 + 1e-9,
-          f"{s2._air_hold_sec:.3f}s")
+    check("D 首次起跳 air_hold_sec 已收紧到 ≤0.20",
+          float(s2._air_hold_sec) <= 0.20 + 1e-9, f"{s2._air_hold_sec:.3f}s")
 
     # 源码断言：扫绳分支是 [0.14, 0.20]
     import inspect
     src = inspect.getsource(ClimbSession._tick_jump)
     check("D 源码扫绳分支夹紧 [0.14, 0.20]",
           "max(0.14, min(0.20, _fhold))" in src, "未找到")
-    check("D 源码仍保留 max(0.12, min(0.28, _fhold2)) 的首跳分支",
-          "max(0.12, min(0.28, _fhold2))" in src)
+    # C-256：首跳也收紧到 [0.14, 0.20]（与扫绳对齐，避免 280ms 飞越绳轴）
+    check("D 首跳分支已对齐到 max(0.14, min(0.20, _fhold2))",
+          "max(0.14, min(0.20, _fhold2))" in src)
     check("D 受击无敌帧快抓仍在（settle 0.04 / prehold 0.06）",
           "settle = 0.04 if _in_iframe else 0.18" in src
           and "prehold = 0.06 if _in_iframe else" in src)
