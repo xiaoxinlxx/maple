@@ -4378,6 +4378,56 @@
   - 干跑冒烟通过；三段新逻辑源码扫描均**无 `time.sleep`**。
 - **状态**：代码生效（实机待跑）
 
+## D-199　跳绳吸附改抛物线扫绳（替代纯垂直 ↑+跳）（C-251）
+
+- **日期**：2026-12-05
+- **根因取证**（`logs/_run_wolf_c250_fence.log` 111~137 行）
+  - 114：`精对齐完成 世界残差=-10 屏幕差=None → JUMP` —— 屏幕差缺失时仅凭世界残差
+    ≤`walk_tol(12px)` 就起跳，随后执行纯垂直 `↑+跳`。
+  - 119/124/130：连续 3 次抓空 → 扫绳；每次重抓日志都是「视野差 ? → 纯垂直 ↑+跳」。
+  - 137：`中止 扫绳 3 次仍未抓住（本段最高上升 16px）` —— 3 次全在同一 X 原地空跳。
+  - 物理原因：小地图 16px 量化 + 观测偏差，纯垂直跳只覆盖**单一 X**，错位必抓空；
+    `PHYS.walk_speed=125`、`gravity=2000`、`jump_vy0=-555` 给出同层滞空 ≈0.555s，
+    横向可覆盖 ~69px —— 说明「扫一段」完全可行，只是此前在赌单点。
+- **1. `ClimbCfg` 新增（向后兼容，默认开）**
+  - `parabola_climb: bool = True`（仅非 `stand_grab` 生效）
+  - `parabola_offset_px = 28.0`（相对绳轴的安全侧偏置）
+  - `parabola_sweep_px = 38.0`（空中横向扫掠目标，换算 `air_hold_sec` 并夹在 `[0.16, 0.30]`）
+- **2. 新增三个纯函数**
+  - `_walk_speed()` = `PHYS.walk_speed * speed_pct/100`（默认 125px/s）
+  - `_parabola_plan(now, want_px, key)` → `(key, hold_sec, ok)`：按 `want/spd` 反算 hold 并夹紧；
+    校验 `_plat_x_range`：平台宽 < `PARABOLA_PLAT_MIN_W(100)` 或安全侧 < `PARABOLA_MIN_SIDE(35)`
+    → hold ≤0.12 且 `ok=False`；满 hold 会冲出 `x_max-EDGE_SAFE(10)` → 按可用空间缩短；
+    空间 <12px → `hold=0`（调用方回退保守）。
+  - `_parabola_sweep_side(vis_dx, world_resid, world)` → `(key, want_px, source)`：
+    ① 视野可信（|vis|>10）朝视野；② 世界残差 >6 朝残差；③ 都不可信 → 选平台更宽敞一侧
+    作起点、want 取 `max(sweep, offset+10)`，朝绳轴扫过去。
+- **3. `_tick_jump` 统一抛物线入口**（放在 `_aligned_here` 与 `_resid_eff` 跑跳判定**之前**）
+  - 触发条件：`parabola_climb` 开 **且** 非 stand_grab **且**
+    ① `_grab_retry>0`（上一跳没上去）**或** ② `|_visual_dx|>10` **或**
+    ③ `_visual_dx is None and _jump_screen_diff is None`（完全没视野）。
+  - **保留老契约**：`_jump_screen_diff` 有值且小（视觉确认已对准）时首次仍纯垂直，
+    避免把本来能抓到的位形甩飞（`test_c220` B1 / `test_c213` C5 F3 原始断言因此仍成立）。
+  - 命中后：`_pending_air_key` + `_air_hold_sec`（`max(0.12, min(0.28, hold))`）、
+    `_jump_at = now + prehold`、`_up_pressed = True`，日志
+    `[climb] 抛物线斜跳 <key>（…，保持 Nms[，空间不足已缩短]）`。
+- **4. `_scan_round` 分支改造**
+  - 取消「视野差 ≤14 或 None → 纯垂直」的旧行为（正是 119/124/130 三连空跳的来源）。
+  - 视野可信 → 朝视野扫；视野不可信 → **反向**扫回绳轴：`_scan_prev_dir` 是 right 就 left，
+    逐轮交替覆盖绳子两侧；want 至少 `offset+10`（保证越过绳轴而不是原地）。
+- **5. 安全边界与按键时序**
+  - 斜跳方向必经 `_plat_x_range` 校验（窄台/贴崖自动缩短或回退）。
+  - `up` 键在 `prehold` 与整个空中抛物线期保持按住；横向键到 `_air_release_at` 只松方向键
+    （`[climb] 斜跳横向键 X 松开 → 只保留 ↑`），`_grab_lock_until = now + 0.15` 保留，防假 HOLD。
+- **6. 验证**
+  - 新增 `tests/test_c251_parabola_climb.py` **31 项全通过**
+    （A 宽台+视觉 None 抛物线 7 项；B 扫绳反向 6 项；C 窄台/贴崖 10 项；D 默认值与向后兼容 8 项）。
+  - 连带更新两处老契约用例：`tools/test_c213_fixes.py` 的 C5/F3 在 helper 上加
+    `parabola=False` 开关（该两例本就验证「确认已对准 → 纯垂直」），其余用例行为不变。
+  - `python -m unittest discover -s tests -v` → **Ran 40 tests / OK / exit=0**（连跑 2 次稳定）。
+  - 干跑冒烟通过，爬绳链路无异常。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

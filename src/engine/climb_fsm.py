@@ -61,6 +61,14 @@ class ClimbCfg:
     # "跳起来又落回原地"误判成爬升成功，于是扫绳永远不触发、干等到超时
     # （`logs/_live_to5i.txt`：rise=79px 卡死 24s，anchor 一动不动）。
     grab_rise_min: float = 25.0     # 当前 y 相对起爬点至少上移这么多才算真在爬
+    # ---- C-251：抛物线扫绳（替代"纯垂直 ↑+跳"赌单点 X）----
+    # 根因：小地图 16px 量化 + 观测偏差，让"世界残差 ≤12px"仍可能偏 10~30px；
+    # 纯垂直跳只覆盖单一 X，错位就抓空（`_run_wolf_c250_fence.log` 111~137 行：
+    # 连续 3 次原地 `↑+跳`，上升只有 64px→16px，最后 3 次扫绳全废）。
+    # 改成用水平跨度 30~45px 的抛物线**横穿绳轴**，容错窗口从"点"变成"段"。
+    parabola_climb: bool = True     # 仅对非 stand_grab 的起跳抓生效
+    parabola_offset_px: float = 28.0   # 相对绳 X 的安全侧起跳偏置
+    parabola_sweep_px: float = 38.0    # 空中横向扫掠目标位移（换算 air_hold_sec）
 
 
 @dataclass
@@ -768,6 +776,91 @@ class ClimbSession:
             return
         self._hold("right" if resid > 0 else "left")
 
+    # ---- C-251：抛物线扫绳 --------------------------------------------
+    PARABOLA_HOLD_MIN = 0.16        # 空中横向保持秒数下限
+    PARABOLA_HOLD_MAX = 0.30        # 上限
+    PARABOLA_PLAT_MIN_W = 100.0     # 平台宽度小于这个就不敢做长时斜跳
+    PARABOLA_EDGE_SAFE = 10.0       # 距离平台边界的硬安全距
+    PARABOLA_MIN_SIDE = 35.0        # 反向（安全侧）至少要有这么宽的落脚区
+
+    def _walk_speed(self) -> float:
+        """水平移速（px/s）：`PHYS.walk_speed * speed_pct`。"""
+        try:
+            from src.engine.jump_model import PHYS
+            sp = float(getattr(self.cfg, "speed_pct", 100.0) or 100.0)
+            return max(40.0, float(PHYS.walk_speed) * sp / 100.0)
+        except Exception:
+            return 125.0
+
+    def _parabola_plan(self, now: float, want_px: float, key: str):
+        """C-251：按"想在空中横移 want_px"反算 `air_hold_sec`，并做安全校验。
+
+        返回 `(key, hold_sec, ok)`；`ok=False` 表示目标平台太窄/太靠崖，
+        调用方应回退保守逻辑（短时斜跳或纯垂直）。
+        """
+        try:
+            key = "right" if str(key) == "right" else "left"
+            world = self._world()
+            rng = self._plat_x_range(world)
+            want = abs(float(want_px))
+            spd = self._walk_speed()
+            hold = min(self.PARABOLA_HOLD_MAX,
+                       max(self.PARABOLA_HOLD_MIN, want / spd))
+            if rng is None:
+                return key, hold, True
+            x_min, x_max = float(rng[0]), float(rng[1])
+            width = x_max - x_min
+            if width < self.PARABOLA_PLAT_MIN_W:
+                # 窄台：只允许很短的斜跳（≤120ms），否则会冲出平台
+                hold = min(hold, 0.12)
+                return key, hold, False
+            wx = float(world[0]) if world is not None else (x_min + x_max) / 2.0
+            # 起跳方向上的可用空间
+            room = (x_max - wx) if key == "right" else (wx - x_min)
+            # 反向（安全侧）落脚空间
+            side_room = (wx - x_min) if key == "right" else (x_max - wx)
+            if side_room < self.PARABOLA_MIN_SIDE:
+                # 安全侧太窄：不敢做长时斜跳
+                hold = min(hold, 0.12)
+                return key, hold, False
+            # 冲出去的极限：按满 hold 的位移不能越过平台边界安全距
+            need = spd * hold
+            if need > room - self.PARABOLA_EDGE_SAFE:
+                room_ok = max(0.0, room - self.PARABOLA_EDGE_SAFE)
+                hold = min(self.PARABOLA_HOLD_MAX,
+                           max(self.PARABOLA_HOLD_MIN, room_ok / spd))
+                if room_ok < 12.0:
+                    return key, 0.0, False      # 几乎没空间：别斜跳
+            return key, hold, True
+        except Exception:
+            return ("right" if str(key) == "right" else "left"), 0.16, False
+
+    def _parabola_sweep_side(self, vis_dx, world_resid, world) -> tuple:
+        """C-251：决定往哪一侧扫绳。
+
+        优先级：① 可信视野差 → 朝绳方向；② 世界残差 → 朝绳方向；
+        ③ 都没有（量化导致"以为对齐"）→ 从**安全侧**起跳、朝绳轴扫过去，
+        并保证起点与绳轴至少隔 `parabola_offset_px`。
+        返回 `(key, want_px, source)`。
+        """
+        off = float(getattr(self.cfg, "parabola_offset_px", 28.0) or 28.0)
+        sweep = float(getattr(self.cfg, "parabola_sweep_px", 38.0) or 38.0)
+        if vis_dx is not None and abs(float(vis_dx)) > 10.0:
+            k = "right" if float(vis_dx) > 0 else "left"
+            return k, min(sweep, abs(float(vis_dx)) + 12.0), "vis"
+        if world_resid is not None and abs(float(world_resid)) > 6.0:
+            k = "right" if float(world_resid) > 0 else "left"
+            return k, min(sweep, abs(float(world_resid)) + 14.0), "world"
+        # 都没有可靠方向：挑平台内侧更宽敞的一侧当起点，朝绳轴扫
+        key = "right"
+        rng = self._plat_x_range(world)
+        if rng is not None and world is not None:
+            wx = float(world[0])
+            x_min, x_max = float(rng[0]), float(rng[1])
+            key = "right" if (x_max - wx) >= (wx - x_min) else "left"
+        # 起跳偏置：先退到 `off` 之外，再朝绳扫 `off + sweep`
+        return key, max(sweep, off + 10.0), "offset"
+
     def _plat_x_range(self, world):
         """当前所在平台的 [x_min, x_max]（拿不到返回 None）。"""
         try:
@@ -1166,18 +1259,38 @@ class ClimbSession:
                     _vis_dx = self._visual_dx(_i_anchor, _i_rope, _i_w)
                     _vis_ok = (_vis_dx is not None and abs(float(_vis_dx)) <= self.VIS_NEAR_PX)
                     if _scan_round or _just_micro:
-                        if _vis_ok and abs(float(_vis_dx)) > 14.0:
-                            # 视野明确偏得多：按**视野方向**做一次受限斜跳
-                            _k = "right" if float(_vis_dx) > 0 else "left"
-                            self._pending_air_key = _k
-                            self._air_hold_sec = 0.15
-                            self.log(f"[climb] 扫绳/微修正后按视野斜跳 {_k}"
-                                     f"（视野差 {float(_vis_dx):+.0f}px，忽略世界残差）")
+                        # C-251：**扫绳轮次一律走抛物线**。旧实现在 `_vis_dx is None`
+                        # 或 `|Δx| <= 14` 时退回纯垂直 `↑+跳`，结果在 16px 量化误差
+                        # 下连续 3 次原地空跳（`_run_wolf_c250_fence.log` 120/126/131 行）。
+                        _pkey, _pwant, _psrc = None, 0.0, ""
+                        if _vis_ok and abs(float(_vis_dx)) > 10.0:
+                            # 视野可信：朝绳方向扫（越过中心一点点）
+                            _pkey = "right" if float(_vis_dx) > 0 else "left"
+                            _pwant = min(float(self.cfg.parabola_sweep_px),
+                                         abs(float(_vis_dx)) + 12.0)
+                            _psrc = f"视野差 {float(_vis_dx):+.0f}px"
                         else:
-                            self.log(f"[climb] 扫绳/微修正后视野已对准"
-                                     f"（视野差 {'?' if _vis_dx is None else f'{float(_vis_dx):+.0f}px'}）"
-                                     f"→ 纯垂直 ↑+跳（不用世界残差跑跳）")
-                        # 直接进入按跳流程，跳过世界残差的跑跳判定
+                            # 视野不可信：按上一次退开方向**反向**扫回绳轴
+                            _prev = str(getattr(self, "_scan_prev_dir", "") or "")
+                            if _prev in ("left", "right"):
+                                _pkey = "left" if _prev == "right" else "right"
+                                _psrc = f"反向扫（上次退开 {_prev}）"
+                            else:
+                                _a2, _r2, _w2 = self._sense(now)
+                                _resid2 = None
+                                _e2 = self._eff_wx(_w2)
+                                if _e2 is not None and self.st.rope_world_x is not None:
+                                    _resid2 = float(self.st.rope_world_x) - float(_e2)
+                                _pkey, _pwant, _psrc2 = self._parabola_sweep_side(
+                                    None, _resid2, _w2)
+                                _psrc = f"世界残差 {'?' if _resid2 is None else f'{_resid2:+.0f}px'}"
+                            _pwant = max(_pwant, float(self.cfg.parabola_offset_px) + 10.0)
+                        _fk, _fhold, _fok = self._parabola_plan(now, _pwant, _pkey)
+                        self._pending_air_key = _fk
+                        self._air_hold_sec = max(0.12, min(0.28, _fhold))
+                        self.log(f"[climb] 扫绳/微修正后抛物线斜跳 {_fk}"
+                                 f"（{_psrc}，空中保持 {self._air_hold_sec * 1000:.0f}ms"
+                                 f"{'' if _fok else '，空间不足已缩短'}）")
                         self._jump_at = now + prehold
                         self._up_pressed = True
                         return
@@ -1192,6 +1305,49 @@ class ClimbSession:
                     if _aligned_here:
                         self.log(f"[climb] ALIGN 已对准且绳在头顶（屏幕差 {float(_jd):+.0f}、"
                                  f"世界 {float(_wr):+.0f}）→ 纯垂直 ↑+跳")
+                    # C-251：**统一抛物线入口**。只要视觉不可信（`None`）或偏得
+                    # 明显（|Δ|>10），就不再依赖"世界残差 ≤12 就算对齐"的赌命垂直跳，
+                    # 改用 30~45px 跨度的抛物线横穿绳轴（容错窗口从点变段）。
+                    if bool(getattr(self.cfg, "parabola_climb", True)) \
+                            and str(getattr(self, "_grab_mode", "jump")) != "stand":
+                        try:
+                            _pa, _pr, _pw2 = self._sense(now)
+                            _pd = self._visual_dx(_pa, _pr, _pw2)
+                        except Exception:
+                            _pd, _pw2 = None, None
+                        # 触发条件（C-251 收敛版，兼顾"首次已对准就垂直"的老契约）：
+                        # ① 上一跳没上去（`_grab_retry>0`）→ 一律抛物线；
+                        # ② 视野明确偏 >10px → 按视野方向抛物线；
+                        # ③ 完全没有视野（`_visual_dx` 与 `_jump_screen_diff` 都 None）
+                        #    → 说明"世界残差≤12 只是量化巧合"，从安全侧抛物线；
+                        # ④ 视野确认已对准（`_jump_screen_diff` 有值且小）→ 保留纯垂直。
+                        _jd_now = getattr(self, "_jump_screen_diff", None)
+                        _need_par = (
+                            int(getattr(self, "_grab_retry", 0) or 0) > 0
+                            or (_pd is not None and abs(float(_pd)) > 10.0)
+                            or (_pd is None and _jd_now is None)
+                        )
+                        if _need_par:
+                            _resid3 = None
+                            _e3 = self._eff_wx(_pw2)
+                            if _e3 is not None and self.st.rope_world_x is not None:
+                                _resid3 = float(self.st.rope_world_x) - float(_e3)
+                            _pk2, _pw3, _psrc3 = self._parabola_sweep_side(
+                                _pd, _resid3, _pw2)
+                            _fk2, _fhold2, _fok2 = self._parabola_plan(now, _pw3, _pk2)
+                            if _fhold2 > 0.0:
+                                self._pending_air_key = _fk2
+                                self._air_hold_sec = max(0.12, min(0.28, _fhold2))
+                                self.log(f"[climb] 抛物线斜跳 {_fk2}"
+                                         f"（{_psrc3 if _psrc3 != 'vis' else '视野差 ' + format(float(_pd), '+.0f') + 'px'}"
+                                         f"、世界残差 {'?' if _resid3 is None else format(_resid3, '+.0f')}px，"
+                                         f"保持 {self._air_hold_sec * 1000:.0f}ms"
+                                         f"{'' if _fok2 else '，空间不足已缩短'}）")
+                                self._jump_at = now + prehold
+                                self._up_pressed = True
+                                return
+                            self.log(f"[climb] 抛物线不可行（方向空间不足）→ 回退保守起跳")
+
                     # C-214：绳在头顶（|off| ≤ 15）。分三种处理：
                     #   a) 滞后补偿后已基本在绳下（|resid_eff| ≤ 12）→ **纯垂直 ↑+跳**；
                     #   b) 宽台且助跑空间充足 → **滞后补偿跑跳**（按方向键助跑到 air_release_at）；
