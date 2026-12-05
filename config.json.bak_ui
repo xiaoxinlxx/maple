@@ -250,5 +250,6 @@
   "path_verify_wrong_sec": 0.28,
   "path_landing_x_tol": 22.0,
   "mode": "patrol",
-  "ui_theme": "cyberpunk"
+  "ui_theme": "cyberpunk",
+  "retro_client_root": "D:/Program Files/MXD"
 }

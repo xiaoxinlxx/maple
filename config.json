@@ -208,6 +208,11 @@
       "x_offset": 0.0,
       "y_offset": 0.0,
       "calibrated_at": "2026-12-03"
+    },
+    "211040000": {
+      "x_offset": -11.6,
+      "mode": "full_thumb",
+      "calibrated_at": "2026-12-05"
     }
   },
   "recognition_exclusion_base_size": [
@@ -250,5 +255,6 @@
   "path_verify_wrong_sec": 0.28,
   "path_landing_x_tol": 22.0,
   "mode": "patrol",
-  "ui_theme": "ios"
+  "ui_theme": "cyberpunk",
+  "retro_client_root": "D:/Program Files/MXD"
 }
