@@ -174,15 +174,17 @@
         6.0
       ],
       "release_ms_range": [
-        45,
-        110
+        45.0,
+        110.0
       ],
       "tap_burst_prob": 0.25,
       "tap_interval_range": [
         0.45,
         0.85
       ]
-    }
+    },
+    "recover_clear_mobs": true,
+    "recover_clear_cooldown_sec": 1.8
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
@@ -240,5 +242,6 @@
   "path_layer_switch_penalty": 0.25,
   "path_walk_off_sec": 0.18,
   "path_verify_wrong_sec": 0.28,
-  "path_landing_x_tol": 22.0
+  "path_landing_x_tol": 22.0,
+  "mode": "patrol"
 }
