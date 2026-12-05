@@ -1,4 +1,7 @@
-"""test_c247_ui_theme.py - C-247 控制台双主题 + 仿宋全局字体的离线单测
+"""test_c247_ui_theme.py - 控制台主题与仿宋字体的离线单测
+
+C-253 起：**取消 ios/cyberpunk 双主题**，只剩一套 Apple Glass（浅色毛玻璃等效）；
+本套件随之改为验证单主题的色值、无主题切换控件、持久化不再写 ui_theme，字体仍为仿宋。
 
 覆盖：
   A. THEMES 两张色板的键完整、色值符合规范（iOS / 赛博朋克）
@@ -36,79 +39,57 @@ def check(name: str, ok: bool, detail: str = ""):
 
 # ---------------------------------------------------------------- A
 def group_a():
-    print("\n--- A. 两张色板完整性 ---")
+    print("\n--- A. 单一 Apple Glass 主题 ---")
     import grind_ui as G
     need = ("bg", "card", "border", "fg", "fg_dim", "accent", "accent_fg",
             "danger", "danger_fg", "ok", "entry_bg", "log_bg", "log_fg", "hl")
-    for key in ("ios", "cyberpunk"):
-        t = G.THEMES.get(key)
-        check(f"A {key} 存在", isinstance(t, dict), f"{type(t).__name__}")
-        if not isinstance(t, dict):
-            continue
-        miss = [k for k in need if k not in t]
-        check(f"A {key} 键齐全", not miss, f"缺 {miss}")
-    ios, cy = G.THEMES["ios"], G.THEMES["cyberpunk"]
-    check("A1 ios 主背景 #F2F2F7", ios["bg"].upper() == "#F2F2F7", ios["bg"])
-    check("A2 ios 卡片 #FFFFFF", ios["card"].upper() == "#FFFFFF", ios["card"])
-    check("A3 ios 主按钮 #007AFF", ios["accent"].upper() == "#007AFF", ios["accent"])
-    check("A4 ios 危险 #FF3B30", ios["danger"].upper() == "#FF3B30", ios["danger"])
-    check("A5 ios 状态高亮 #34C759", ios["ok"].upper() == "#34C759", ios["ok"])
-    check("A6 cyber 主背景 #0D0E15", cy["bg"].upper() == "#0D0E15", cy["bg"])
-    check("A7 cyber 面板 #161824", cy["card"].upper() == "#161824", cy["card"])
-    check("A8 cyber 边框 #2E324B", cy["border"].upper() == "#2E324B", cy["border"])
-    check("A9 cyber 主按钮 #00F0FF + 深色字",
-          cy["accent"].upper() == "#00F0FF" and cy["accent_fg"].upper() == "#0D0E15",
-          f"{cy['accent']}/{cy['accent_fg']}")
-    check("A10 cyber 危险 #FF2A85", cy["danger"].upper() == "#FF2A85", cy["danger"])
-    check("A11 cyber 日志底 #090A10", cy["log_bg"].upper() == "#090A10", cy["log_bg"])
-    check("A12 两套都有关键字高亮表", bool(ios["hl"]) and bool(cy["hl"]))
+    check("A0 只剩 1 套主题", len(G.THEMES) == 1, f"{list(G.THEMES)}")
+    check("A0b 主题名是 apple", "apple" in G.THEMES, f"{list(G.THEMES)}")
+    t = G.THEMES.get("apple") or {}
+    miss = [k for k in need if k not in t]
+    check("A1 键齐全", not miss, f"缺 {miss}")
+    check("A2 主背景 #F4F3EF（弥散底色的近似）", t.get("bg", "").upper() == "#F4F3EF",
+          t.get("bg"))
+    check("A3 卡片 #FFFFFF", t.get("card", "").upper() == "#FFFFFF", t.get("card"))
+    check("A4 主文字 #1D1D1F", t.get("fg", "").upper() == "#1D1D1F", t.get("fg"))
+    check("A5 次级文字 #6E6E73", t.get("fg_dim", "").upper() == "#6E6E73",
+          t.get("fg_dim"))
+    check("A6 主按钮苹果蓝 #007AFF", t.get("accent", "").upper() == "#007AFF",
+          t.get("accent"))
+    check("A7 危险 #FF3B30", t.get("danger", "").upper() == "#FF3B30", t.get("danger"))
+    check("A8 成功 #34C759", t.get("ok", "").upper() == "#34C759", t.get("ok"))
+    check("A9 有日志高亮表", bool(t.get("hl")))
+    check("A10 DEFAULT_THEME = apple", G.DEFAULT_THEME == "apple", G.DEFAULT_THEME)
 
 
-# ---------------------------------------------------------------- B
 def group_b():
-    print("\n--- B. apply_theme 即时生效 ---")
+    print("\n--- B. 单主题渲染 ---")
     import grind_ui as G
     try:
         app = G.GrindConsole()
     except Exception as e:      # noqa: BLE001
-        check("B 窗口可创建（需要图形环境）", False, f"{e}")
+        check("B 窗口可创建", False, f"{e}")
         return
     try:
         app.update_idletasks()
-        app.apply_theme("ios", persist=False)
+        app.apply_theme("apple", persist=False)
         app.update_idletasks()
-        check("B1 ios 窗口底色", app.cget("bg").upper() == "#F2F2F7", app.cget("bg"))
-        check("B2 ios 日志底白", app.txt.cget("bg").upper() == "#FFFFFF", app.txt.cget("bg"))
-        check("B3 ios 启动按钮 = accent",
-              app.btn_start.cget("bg").upper() == "#007AFF", app.btn_start.cget("bg"))
-        check("B4 ios 停止按钮 = danger",
-              app.btn_stop.cget("bg").upper() == "#FF3B30", app.btn_stop.cget("bg"))
-
-        app.apply_theme("cyberpunk", persist=False)
-        app.update_idletasks()
-        check("B5 cyber 窗口底色", app.cget("bg").upper() == "#0D0E15", app.cget("bg"))
-        check("B6 cyber 日志底深黑", app.txt.cget("bg").upper() == "#090A10", app.txt.cget("bg"))
-        check("B7 cyber 启动按钮 = accent",
-              app.btn_start.cget("bg").upper() == "#00F0FF", app.btn_start.cget("bg"))
-        check("B8 cyber 停止按钮 = danger",
-              app.btn_stop.cget("bg").upper() == "#FF2A85", app.btn_stop.cget("bg"))
-
+        check("B1 窗口底色 #F4F3EF", app.cget("bg").upper() == "#F4F3EF", app.cget("bg"))
+        check("B2 日志底白", app.txt.cget("bg").upper() == "#FFFFFF", app.txt.cget("bg"))
+        check("B3 启动按钮 = 苹果蓝", app.btn_start.cget("bg").upper() == "#007AFF",
+              app.btn_start.cget("bg"))
+        check("B4 停止按钮 = 危险红", app.btn_stop.cget("bg").upper() == "#FF3B30",
+              app.btn_stop.cget("bg"))
         st = app._style
-        check("B9 ttk.TButton 跟随主题",
-              st.lookup("TButton", "background").upper() == "#161824",
-              st.lookup("TButton", "background"))
-        check("B10 ttk.TEntry 输入框跟随",
-              st.lookup("TEntry", "fieldbackground").upper() == "#0B0C12",
-              st.lookup("TEntry", "fieldbackground"))
-
-        # 切回 ios 再验一次（双向）
-        app.apply_theme("ios", persist=False)
-        app.update_idletasks()
-        check("B11 切回 ios ttk 也回来了",
+        check("B5 ttk.TButton 跟随浅色卡片",
               st.lookup("TButton", "background").upper() == "#FFFFFF",
               st.lookup("TButton", "background"))
-        check("B12 主题下拉显示名同步",
-              app.var_theme.get() == G.THEMES["ios"]["name"], app.var_theme.get())
+        check("B6 没有主题切换控件",
+              not hasattr(app, "cmb_theme") and not hasattr(app, "var_theme"),
+              f"cmb_theme={hasattr(app, 'cmb_theme')}")
+        check("B7 未知主题名回落 apple",
+              (app.apply_theme("cyberpunk", persist=False), app.theme_key)[1] == "apple",
+              app.theme_key)
     finally:
         try:
             app.destroy()
@@ -116,7 +97,6 @@ def group_b():
             pass
 
 
-# ---------------------------------------------------------------- C
 def group_c():
     print("\n--- C. 主题持久化不破坏其它字段 ---")
     import grind_ui as G
@@ -128,11 +108,10 @@ def group_c():
         json.dump(cfg, open(p, "w", encoding="utf-8"), ensure_ascii=False)
 
         cur = json.load(open(p, encoding="utf-8"))
-        cur["ui_theme"] = "cyberpunk"
+        cur.pop("ui_theme", None)          # C-253：单主题不再持久化主题名
         G.save_config(cur, path=p)
         back = json.load(open(p, encoding="utf-8"))
-        check("C1 ui_theme 写回 cyberpunk", back.get("ui_theme") == "cyberpunk",
-              f"{back.get('ui_theme')}")
+        check("C1 单主题不写 ui_theme", "ui_theme" not in back, f"{back.get('ui_theme')}")
         check("C2 monster_models 保留",
               back.get("monster_models") == cfg["monster_models"])
         check("C3 grind 段保留", back.get("grind") == cfg["grind"])

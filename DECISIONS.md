@@ -4463,6 +4463,48 @@
   - 干跑冒烟通过（`[recover] 巡逻平台锁定 = #6`，无异常）。
 - **状态**：代码生效（实机待跑）
 
+## D-201　Web 控制台改 Apple Glass 单主题 + tkinter 控制台同步收敛（C-253）
+
+- **日期**：2026-12-05
+- **背景**：`tools/grind_ui.py` 实际是 tkinter 桌面控制台（C-241/C-247，含 ios/cyberpunk 双主题），
+  仓库内**没有** Web 前端（无 Overview / Vision & Keys / Platform Topology 页面、无 `/api/topology`）。
+  故本轮新增 Web 控制台并按要求统一为单主题，同时把 tkinter 控制台的双主题取消。
+- **1. 新增 `tools/grind_web.py`（零第三方依赖，stdlib `http.server`）**
+  - 单页应用，三页签：**Overview / Vision & Keys / Platform Topology**；页面内嵌（无外部静态资源）。
+  - API：`GET /`、`/api/status`、`/api/topology?map=ID`、`/api/topology/live`、`/api/dialog`、
+    `/api/minimap?map=ID`（返回 base64 canvas 解出的 PNG）；`POST /api/start`、`POST /api/stop`
+    （启停复用 `grind_ui.build_run_args/apply_ui_config`，`Popen` + terminate/kill 兜底）。
+  - 拓扑数据：`assets/maps_offline.json` 优先；缺失时回退 `extract_retro_maps.load_wz_map()`
+    读客户端 `.img`（进程内缓存）。实测 `211040000` → 122 平台 / 11 绳 / 11 边。
+  - **测谎/弹窗接管提示卡片**：`/api/dialog` 扫最近 `logs/grind_*.log` 尾部，
+    命中「测谎」或 `[dialog]` 就点亮页面顶部 `.hint`。
+- **2. Apple Glassmorphism（单主题，无切换）**
+  - 弥散背景：**5 层大半径 `radial-gradient`**（暖杏 `255,208,160` / 灰蓝 `178,214,255` /
+    柔绿 `176,226,190` / 淡粉 `255,190,214` + 中性 `226,232,240`）叠线性底色，
+    `background-attachment:fixed`，光斑大面积透明衰减 → 无生硬分界。
+  - 卡片：`rgba(255,255,255,.56)` → hover `.68`，`backdrop-filter: blur(20px) saturate(160%)`
+    （含 `-webkit-` 前缀），`1px solid rgba(255,255,255,.75)` 细白描边，
+    圆角 22px（大卡）/14px（小件），阴影仅 `0 8px 24px rgba(30,41,59,.04)`。
+  - 控件：Tab/主按钮 **胶囊 9999px**，输入/下拉 **12px**，`transition: all .2s ease`；
+    字体栈 `-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei"`；
+    文字 `#1D1D1F` / 次级 `#6E6E73`，主按钮苹果蓝 `#007AFF`。
+  - 拓扑画布容器、小地图放大 `<dialog>`、测谎提示卡片全部同款毛玻璃；
+    平台线（蓝）、爬绳（绿）、`YOU`（红点+标签）、寻路虚线（灰蓝）在半透底上保持高对比。
+  - **删除**：`localStorage` / `sessionStorage` / `data-theme` / 主题切换按钮 / `setTheme` 全部为 0。
+- **3. tkinter 控制台（`tools/grind_ui.py`）收敛**
+  - `THEMES` 只剩 `apple`（`bg #F4F3EF / card #FFFFFF / fg #1D1D1F / accent #007AFF /
+    danger #FF3B30 / ok #34C759`），`DEFAULT_THEME="apple"`；
+    删除顶部主题下拉、`_on_theme_pick`、`_persist_theme`，不再读写 `config.json.ui_theme`。
+  - 业务功能（启停/参数/日志高亮/地图提取/仿宋字体）保持不变。
+- **4. 验证**
+  - 新增 `tests/test_c253_apple_web.py` **50 项全通过**
+    （A 关键 CSS 16 项；B 无双主题残留 5 项；C 页面结构 11 项；D HTTP API 13 项；E tkinter 单主题 5 项）。
+  - `tests/test_c247_ui_theme.py` 随之改为验证「单主题 Apple Glass」（39 项，全通过）。
+  - `python -m unittest discover -s tests -v` → **Ran 42 tests / OK / exit=0**。
+  - 端到端：独立进程起 `grind_web.py --port 8797`，首页 15,284 字节、三页签标记齐、
+    `localStorage=False`、`/api/topology?map=211040000` 返回 122 平台 / 11 绳。
+- **状态**：可用（浏览器打开 http://127.0.0.1:8756）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

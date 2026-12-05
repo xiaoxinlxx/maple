@@ -70,34 +70,22 @@ def _probe_root():
 
 # ---------------------------------------------------------------- 主题
 THEMES = {
-    "ios": {
-        "name": "iOS 浅色",
-        "bg": "#F2F2F7", "card": "#FFFFFF", "border": "#D1D1D6",
-        "fg": "#1C1C1E", "fg_dim": "#6E6E73",
+    "apple": {
+        "name": "Apple Glass",
+        # 浅色毛玻璃：底色走"弥散渐变"的近似（tkinter 无 blur，用多层柔和色阶等效）
+        "bg": "#F4F3EF", "card": "#FFFFFF", "border": "#E6E4DF",
+        "fg": "#1D1D1F", "fg_dim": "#6E6E73",
         "accent": "#007AFF", "accent_fg": "#FFFFFF",
         "danger": "#FF3B30", "danger_fg": "#FFFFFF",
-        "ok": "#34C759", "warn": "#FF9500", "hold": "#AF52DE",
-        "entry_bg": "#FFFFFF", "log_bg": "#FFFFFF", "log_fg": "#1C1C1E",
-        "hl": {"[human]": "#AF52DE", "[stuck]": "#FF9500", "[recover]": "#007AFF",
-               "[rear]": "#32ADE6", "[climb]": "#32ADE6", "[pathfsm]": "#32ADE6",
+        "ok": "#34C759", "warn": "#FF9F0A", "hold": "#AF52DE",
+        "entry_bg": "#FBFAF8", "log_bg": "#FFFFFF", "log_fg": "#1D1D1F",
+        "hl": {"[human]": "#AF52DE", "[stuck]": "#FF9F0A", "[recover]": "#007AFF",
+               "[rear]": "#32ADE6", "[climb]": "#1B7F3B", "[pathfsm]": "#0057C2",
                "[到达]": "#34C759", "[stop]": "#FF3B30", "ERROR": "#FF3B30",
                "Traceback": "#FF3B30", "[检测]": "#8E8E93", "[ui]": "#6E6E73"},
     },
-    "cyberpunk": {
-        "name": "赛博朋克",
-        "bg": "#0D0E15", "card": "#161824", "border": "#2E324B",
-        "fg": "#E6F1FF", "fg_dim": "#8892B0",
-        "accent": "#00F0FF", "accent_fg": "#0D0E15",
-        "danger": "#FF2A85", "danger_fg": "#FFFFFF",
-        "ok": "#00FF9F", "warn": "#FFE600", "hold": "#BD00FF",
-        "entry_bg": "#0B0C12", "log_bg": "#090A10", "log_fg": "#9BF6FF",
-        "hl": {"[human]": "#BD00FF", "[stuck]": "#FFE600", "[recover]": "#00F0FF",
-               "[rear]": "#00FF9F", "[climb]": "#00FF9F", "[pathfsm]": "#00F0FF",
-               "[到达]": "#00FF9F", "[stop]": "#FF2A85", "ERROR": "#FF2A85",
-               "Traceback": "#FF2A85", "[检测]": "#8892B0", "[ui]": "#8892B0"},
-    },
 }
-DEFAULT_THEME = "ios"
+DEFAULT_THEME = "apple"
 TH = dict(THEMES[DEFAULT_THEME])   # 当前生效色板（供旧代码直接引用）
 
 
@@ -317,9 +305,8 @@ class GrindConsole(tk.Tk):
         self.started_at = 0.0
         self.last_state = "-"
         # C-247：主题（从 config.json 读，默认 ios）+ 全局字体
-        self.theme_key = str(self.cfg.get("ui_theme") or DEFAULT_THEME)
-        if self.theme_key not in THEMES:
-            self.theme_key = DEFAULT_THEME
+        # C-253：只有一套主题（Apple Glass），不再读/存 ui_theme
+        self.theme_key = DEFAULT_THEME
         self.th = dict(THEMES[self.theme_key])
         self._themed: list = []          # [(widget, role)] 供 apply_theme 重新上色
         self.f_ui = pick_font(10, root=self)
@@ -419,25 +406,11 @@ class GrindConsole(tk.Tk):
                 self.txt.tag_configure(f"hl_{kw}", foreground=color)
         except Exception:
             pass
-        # 主题下拉自身同步
-        try:
-            self.var_theme.set(self._theme_label(theme_key))
-        except Exception:
-            pass
-        if persist:
-            self._persist_theme(theme_key)
+
+        # C-253：单主题，不再持久化
 
     def _theme_label(self, key: str) -> str:
         return THEMES.get(key, THEMES[DEFAULT_THEME])["name"]
-
-    def _persist_theme(self, key: str) -> None:
-        try:
-            cfg = self.cfg if self.cfg else load_config()
-            cfg["ui_theme"] = key
-            save_config(cfg)
-            self.cfg = cfg
-        except Exception:
-            pass
 
     def _paint(self, w, role: str) -> None:
         """给单个原生控件上色。"""
@@ -522,13 +495,9 @@ class GrindConsole(tk.Tk):
         self.lbl_fsm = self._mk_label(top, "fsm: -", "card", self.f_ui)
         self.lbl_fsm.pack(side="left", padx=8)
 
-        self._mk_label(top, "主题", "card").pack(side="right", padx=(0, 6))
-        self.var_theme = tk.StringVar(value=self._theme_label(self.theme_key))
-        self.cmb_theme = ttk.Combobox(top, textvariable=self.var_theme, state="readonly",
-                                      width=12, values=[lb for _k, lb in theme_names()],
-                                      font=self.f_ui)
-        self.cmb_theme.pack(side="right")
-        self.cmb_theme.bind("<<ComboboxSelected>>", self._on_theme_pick)
+        # C-253：单主题（Apple Glass），不再提供主题切换控件
+        self._mk_label(top, "Apple Glass", "card", pick_font(9, root=self)).pack(
+            side="right", padx=(0, 4))
 
         body = self._mk_frame(self, "bg")
         body.pack(fill="both", expand=True, padx=8, pady=6)
@@ -543,14 +512,6 @@ class GrindConsole(tk.Tk):
         right = self._mk_frame(body, "bg")
         right.pack(side="left", fill="both", expand=True, padx=(8, 0))
         self._build_log_card(right)
-
-    def _on_theme_pick(self, _evt=None) -> None:
-        label = self.var_theme.get()
-        for k, lb in theme_names():
-            if lb == label:
-                self.apply_theme(k)
-                self._append(f"[ui] 主题已切换为「{lb}」（已写回 config.json: ui_theme={k}）\n", "[ui]")
-                return
 
     def _card(self, parent, title: str):
         outer = tk.Frame(parent, bg=self.th["card"], bd=0, highlightthickness=1,
@@ -896,7 +857,6 @@ class GrindConsole(tk.Tk):
         try:
             cfg = self.cfg if self.cfg else load_config()
             apply_ui_config(cfg, self._ui_values())
-            cfg["ui_theme"] = self.theme_key        # C-247：主题一并持久化
             save_config(cfg)
             self.cfg = cfg
             self._append("[ui] 配置已写回 config.json（旧文件备份 config.json.bak_ui）\n", "[ui]")
