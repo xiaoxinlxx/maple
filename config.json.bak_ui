@@ -190,7 +190,10 @@
     "recover_clear_rope_radius_px": 110,
     "fence_left_margin_px": null,
     "fence_right_margin_px": null,
-    "custom_fence_bounds": {}
+    "custom_fence_bounds": {},
+    "recover_clear_mode": "clear_all",
+    "recover_clear_max_sec": 4.5,
+    "recover_clear_confirm_sec": 0.25
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
@@ -208,6 +211,11 @@
       "x_offset": 0.0,
       "y_offset": 0.0,
       "calibrated_at": "2026-12-03"
+    },
+    "211040000": {
+      "x_offset": -11.6,
+      "mode": "full_thumb",
+      "calibrated_at": "2026-12-05"
     }
   },
   "recognition_exclusion_base_size": [
