@@ -33,31 +33,77 @@ CONFIG_PATH = os.path.join(ROOT, "config.json")
 LOG_DIR = os.path.join(ROOT, "logs")
 RUN_GRIND = os.path.join(ROOT, "tools", "run_grind.py")
 
-# ---------------------------------------------------------------- 主题
-BG = "#1e1f22"
-BG2 = "#26282c"
-FG = "#d7d9dd"
-FG_DIM = "#8b8f96"
-ACCENT = "#4ea1ff"
-OK = "#3fb950"
-WARN = "#d29922"
-ERR = "#f85149"
-HOLD = "#c678dd"
+# ---------------------------------------------------------------- 字体
+def pick_font(size: int = 10, bold: bool = False, root=None):
+    """C-247：全局统一仿宋。找不到就回退（微软雅黑 → 宋体 → Tk 默认）。
 
-# 日志高亮关键字 → 颜色
-HIGHLIGHTS: List[Tuple[str, str]] = [
-    ("[human]", HOLD),
-    ("[stuck]", WARN),
-    ("[recover]", "#58a6ff"),
-    ("[rear]", "#39c5cf"),
-    ("[climb]", "#39c5cf"),
-    ("[pathfsm]", "#39c5cf"),
-    ("[到达]", OK),
-    ("[stop]", ERR),
-    ("ERROR", ERR),
-    ("Traceback", ERR),
-    ("[检测]", FG_DIM),
-]
+    返回 tkinter 字体元组，可直接给 `font=` 用。
+    """
+    fams = ("FangSong", "仿宋", "FangSong_GB2312", "微软雅黑", "Microsoft YaHei",
+            "SimSun", "宋体", "TkDefaultFont")
+    fam = "TkDefaultFont"
+    try:
+        import tkinter.font as tkfont  # noqa: F401
+        _r = root if root is not None else _probe_root()
+        avail = set(_r.tk.call("font", "families"))
+        for f in fams:
+            if f in avail:
+                fam = f
+                break
+    except Exception:
+        fam = fams[0]
+    if fam == "TkDefaultFont":
+        return ("TkDefaultFont", size + 1, "bold") if bold else ("TkDefaultFont", size + 1)
+    return (fam, size, "bold") if bold else (fam, size)
+
+
+_ROOT_CACHE = {"root": None}
+
+
+def _probe_root():
+    """拿一个 Tk 实例用于查询字体族（Tk 必须在主线程创建）。"""
+    if _ROOT_CACHE["root"] is None:
+        _ROOT_CACHE["root"] = tk.Tk()
+        _ROOT_CACHE["root"].withdraw()
+    return _ROOT_CACHE["root"]
+
+
+# ---------------------------------------------------------------- 主题
+THEMES = {
+    "ios": {
+        "name": "iOS 浅色",
+        "bg": "#F2F2F7", "card": "#FFFFFF", "border": "#D1D1D6",
+        "fg": "#1C1C1E", "fg_dim": "#6E6E73",
+        "accent": "#007AFF", "accent_fg": "#FFFFFF",
+        "danger": "#FF3B30", "danger_fg": "#FFFFFF",
+        "ok": "#34C759", "warn": "#FF9500", "hold": "#AF52DE",
+        "entry_bg": "#FFFFFF", "log_bg": "#FFFFFF", "log_fg": "#1C1C1E",
+        "hl": {"[human]": "#AF52DE", "[stuck]": "#FF9500", "[recover]": "#007AFF",
+               "[rear]": "#32ADE6", "[climb]": "#32ADE6", "[pathfsm]": "#32ADE6",
+               "[到达]": "#34C759", "[stop]": "#FF3B30", "ERROR": "#FF3B30",
+               "Traceback": "#FF3B30", "[检测]": "#8E8E93", "[ui]": "#6E6E73"},
+    },
+    "cyberpunk": {
+        "name": "赛博朋克",
+        "bg": "#0D0E15", "card": "#161824", "border": "#2E324B",
+        "fg": "#E6F1FF", "fg_dim": "#8892B0",
+        "accent": "#00F0FF", "accent_fg": "#0D0E15",
+        "danger": "#FF2A85", "danger_fg": "#FFFFFF",
+        "ok": "#00FF9F", "warn": "#FFE600", "hold": "#BD00FF",
+        "entry_bg": "#0B0C12", "log_bg": "#090A10", "log_fg": "#9BF6FF",
+        "hl": {"[human]": "#BD00FF", "[stuck]": "#FFE600", "[recover]": "#00F0FF",
+               "[rear]": "#00FF9F", "[climb]": "#00FF9F", "[pathfsm]": "#00F0FF",
+               "[到达]": "#00FF9F", "[stop]": "#FF2A85", "ERROR": "#FF2A85",
+               "Traceback": "#FF2A85", "[检测]": "#8892B0", "[ui]": "#8892B0"},
+    },
+}
+DEFAULT_THEME = "ios"
+TH = dict(THEMES[DEFAULT_THEME])   # 当前生效色板（供旧代码直接引用）
+
+
+def theme_names():
+    """给 UI 下拉用的显示名列表 → [(key, label)]。"""
+    return [(k, v["name"]) for k, v in THEMES.items()]
 
 
 # ================================================================
@@ -234,9 +280,8 @@ class GrindConsole(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("冒险岛打怪控制台 · grind console")
-        self.geometry("1180x820")
-        self.configure(bg=BG)
-        self.minsize(980, 700)
+        self.geometry("1200x860")
+        self.minsize(1000, 720)
 
         self.cfg = load_config()
         self.proc: Optional[subprocess.Popen] = None
@@ -244,136 +289,316 @@ class GrindConsole(tk.Tk):
         self.q: "queue.Queue[str]" = queue.Queue()
         self.started_at = 0.0
         self.last_state = "-"
+        # C-247：主题（从 config.json 读，默认 ios）+ 全局字体
+        self.theme_key = str(self.cfg.get("ui_theme") or DEFAULT_THEME)
+        if self.theme_key not in THEMES:
+            self.theme_key = DEFAULT_THEME
+        self.th = dict(THEMES[self.theme_key])
+        self._themed: list = []          # [(widget, role)] 供 apply_theme 重新上色
+        self.f_ui = pick_font(10, root=self)
+        self.f_title = pick_font(11, bold=True, root=self)
+        self.f_mono = pick_font(9, root=self)
 
         self._init_style()
         self._build()
         self._load_into_ui()
+        self.apply_theme(self.theme_key, persist=False)
         self.after(120, self._pump)
 
-    # ---------- 样式 ----------
+    # ---------- 主题工具 ----------
+    def _reg(self, w, role: str):
+        """登记控件及其配色角色，主题切换时统一刷新。"""
+        self._themed.append((w, role))
+        return w
+
+    def _c(self, role: str) -> str:
+        t = self.th
+        return {
+            "bg": t["bg"], "card": t["card"], "border": t["border"],
+            "fg": t["fg"], "fg_dim": t["fg_dim"],
+            "accent": t["accent"], "danger": t["danger"],
+            "ok": t["ok"], "warn": t["warn"], "hold": t["hold"],
+            "entry": t["entry_bg"], "log": t["log_bg"],
+        }.get(role, t["bg"])
+
     def _init_style(self) -> None:
         st = ttk.Style(self)
         try:
             st.theme_use("clam")
         except tk.TclError:
             pass
-        st.configure(".", background=BG, foreground=FG, fieldbackground=BG2)
-        st.configure("TFrame", background=BG)
-        st.configure("Card.TFrame", background=BG2)
-        st.configure("TLabel", background=BG, foreground=FG)
-        st.configure("Card.TLabel", background=BG2, foreground=FG)
-        st.configure("Dim.TLabel", background=BG2, foreground=FG_DIM)
-        st.configure("TCheckbutton", background=BG, foreground=FG)
-        st.configure("Card.TCheckbutton", background=BG2, foreground=FG)
-        st.configure("TButton", background=BG2, foreground=FG, borderwidth=0)
-        st.map("TButton", background=[("active", "#33363b")])
-        st.configure("Accent.TButton", background=ACCENT, foreground="#0b0c0e")
-        st.map("Accent.TButton", background=[("active", "#76b6ff")])
-        st.configure("TEntry", fieldbackground=BG2, foreground=FG, insertcolor=FG)
-        st.configure("TCombobox", fieldbackground=BG2, foreground=FG)
+        self._style = st
+
+    def _restyle_ttk(self) -> None:
+        t, st = self.th, self._style
+        st.configure(".", background=t["bg"], foreground=t["fg"],
+                     fieldbackground=t["entry_bg"], font=self.f_ui)
+        for name, bg in (("TFrame", t["bg"]), ("Card.TFrame", t["card"]),
+                         ("Head.TFrame", t["card"])):
+            st.configure(name, background=bg, borderwidth=0)
+        st.configure("TLabel", background=t["bg"], foreground=t["fg"], font=self.f_ui)
+        st.configure("Card.TLabel", background=t["card"], foreground=t["fg"], font=self.f_ui)
+        st.configure("Dim.TLabel", background=t["card"], foreground=t["fg_dim"], font=self.f_ui)
+        st.configure("Title.TLabel", background=t["card"], foreground=t["accent"],
+                     font=self.f_title)
+        st.configure("TButton", background=t["card"], foreground=t["fg"],
+                     borderwidth=0, focusthickness=0, padding=(8, 4), font=self.f_ui)
+        st.map("TButton", background=[("active", t["border"])],
+               foreground=[("active", t["fg"])])
+        st.configure("Accent.TButton", background=t["accent"], foreground=t["accent_fg"],
+                     borderwidth=0, padding=(10, 5), font=self.f_title)
+        st.map("Accent.TButton", background=[("active", t["accent"])])
+        st.configure("Danger.TButton", background=t["danger"], foreground=t["danger_fg"],
+                     borderwidth=0, padding=(10, 5), font=self.f_title)
+        st.map("Danger.TButton", background=[("active", t["danger"])])
+        st.configure("TCheckbutton", background=t["card"], foreground=t["fg"], font=self.f_ui)
+        st.map("TCheckbutton", background=[("active", t["card"])])
+        st.configure("TEntry", fieldbackground=t["entry_bg"], foreground=t["fg"],
+                     insertcolor=t["fg"], bordercolor=t["border"], font=self.f_ui)
+        st.configure("TCombobox", fieldbackground=t["entry_bg"], background=t["card"],
+                     foreground=t["fg"], arrowcolor=t["fg"], font=self.f_ui)
+        st.map("TCombobox", fieldbackground=[("readonly", t["entry_bg"])],
+               foreground=[("readonly", t["fg"])])
+        st.configure("TLabelframe", background=t["card"], foreground=t["fg"],
+                     bordercolor=t["border"], font=self.f_ui)
+        st.configure("TLabelframe.Label", background=t["card"], foreground=t["accent"],
+                     font=self.f_title)
+        st.configure("Vertical.TScrollbar", background=t["card"],
+                     troughcolor=t["bg"], arrowcolor=t["fg"])
+
+    def apply_theme(self, theme_key: str, persist: bool = True) -> None:
+        """C-247：切换主题 —— 刷新窗口/ttk 样式/原生控件/日志配色，无需重启。"""
+        if theme_key not in THEMES:
+            theme_key = DEFAULT_THEME
+        self.theme_key = theme_key
+        self.th = dict(THEMES[theme_key])
+        # 让模块级 TH 跟着变（其它地方若引用 TH/BG 也能拿到新值）
+        try:
+            TH.clear()
+            TH.update(self.th)
+        except Exception:
+            pass
+
+        self.configure(bg=self.th["bg"])
+        self._restyle_ttk()
+        for w, role in list(self._themed):
+            try:
+                self._paint(w, role)
+            except Exception:
+                continue
+        # 日志区高亮标签重配
+        try:
+            for kw, color in self.th["hl"].items():
+                self.txt.tag_configure(f"hl_{kw}", foreground=color)
+        except Exception:
+            pass
+        # 主题下拉自身同步
+        try:
+            self.var_theme.set(self._theme_label(theme_key))
+        except Exception:
+            pass
+        if persist:
+            self._persist_theme(theme_key)
+
+    def _theme_label(self, key: str) -> str:
+        return THEMES.get(key, THEMES[DEFAULT_THEME])["name"]
+
+    def _persist_theme(self, key: str) -> None:
+        try:
+            cfg = self.cfg if self.cfg else load_config()
+            cfg["ui_theme"] = key
+            save_config(cfg)
+            self.cfg = cfg
+        except Exception:
+            pass
+
+    def _paint(self, w, role: str) -> None:
+        """给单个原生控件上色。"""
+        t = self.th
+        bg, fg = self._c(role), t["fg"]
+        if role == "accent_btn":
+            bg, fg = t["accent"], t["accent_fg"]
+        elif role == "danger_btn":
+            bg, fg = t["danger"], t["danger_fg"]
+        elif role == "ok_btn":
+            bg, fg = t["ok"], t["accent_fg"]
+        elif role == "log":
+            w.configure(bg=t["log_bg"], fg=t["log_fg"], insertbackground=t["log_fg"])
+            return
+        elif role == "fg_dim":
+            fg = t["fg_dim"]
+        elif role == "title":
+            fg = t["accent"]
+        elif role == "state":
+            fg = t.get("ok", t["fg"])
+        kw = {"bg": bg}
+        if not isinstance(w, (tk.Frame, tk.Toplevel)):
+            kw["fg"] = fg
+        try:
+            w.configure(**kw)
+        except tk.TclError:
+            pass
+        # Entry / Text 的插入光标与选中色
+        if isinstance(w, (tk.Entry, tk.Text)):
+            try:
+                w.configure(insertbackground=fg, highlightbackground=self.th["border"],
+                            highlightcolor=self.th["accent"],
+                            selectbackground=self.th["accent"],
+                            selectforeground=self.th["accent_fg"])
+            except tk.TclError:
+                pass
+        elif isinstance(w, tk.Checkbutton):
+            try:
+                w.configure(selectcolor=self.th["entry_bg"],
+                            activebackground=bg, activeforeground=fg)
+            except tk.TclError:
+                pass
 
     # ---------- 布局 ----------
+    def _mk_label(self, parent, text: str, role="card", font=None, **kw):
+        lb = tk.Label(parent, text=text, bg=self._c(role), fg=self.th["fg"],
+                      font=font or self.f_ui, **kw)
+        return self._reg(lb, role)
+
+    def _mk_frame(self, parent, role="bg", **kw):
+        f = tk.Frame(parent, bg=self._c(role), **kw)
+        return self._reg(f, role)
+
+    def _mk_button(self, parent, text, cmd, role="card", font=None, **kw):
+        t = self.th
+        bg = {"accent_btn": t["accent"], "danger_btn": t["danger"],
+              "ok_btn": t["ok"], "card": t["card"]}.get(role, t["card"])
+        fg = {"accent_btn": t["accent_fg"], "danger_btn": t["danger_fg"],
+              "ok_btn": t["accent_fg"]}.get(role, t["fg"])
+        b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, relief="flat",
+                      bd=0, activebackground=t["border"], activeforeground=fg,
+                      font=font or self.f_ui, **kw)
+        return self._reg(b, role)
+
+    def _mk_entry(self, parent, width=16):
+        e = tk.Entry(parent, width=width, bg=self.th["entry_bg"], fg=self.th["fg"],
+                     insertbackground=self.th["fg"], relief="flat",
+                     highlightthickness=1,
+                     highlightbackground=self.th["border"],
+                     highlightcolor=self.th["accent"], font=self.f_ui)
+        return self._reg(e, "entry")
+
     def _build(self) -> None:
-        top = tk.Frame(self, bg=BG2, height=44)
+        # 顶部工具栏（含主题切换）
+        top = self._mk_frame(self, "card", height=46)
         top.pack(fill="x", side="top")
         top.pack_propagate(False)
-        self.lbl_state = tk.Label(top, text="空闲", bg=BG2, fg=FG_DIM,
-                                  font=("Consolas", 11, "bold"))
+        self.lbl_state = self._mk_label(top, "空闲", "card", self.f_title)
         self.lbl_state.pack(side="left", padx=12)
-        self.lbl_elapsed = tk.Label(top, text="00:00", bg=BG2, fg=FG_DIM,
-                                    font=("Consolas", 11))
+        self.lbl_elapsed = self._mk_label(top, "00:00", "card", self.f_ui)
         self.lbl_elapsed.pack(side="left", padx=8)
-        self.lbl_fsm = tk.Label(top, text="fsm: -", bg=BG2, fg=FG_DIM,
-                                font=("Consolas", 11))
+        self.lbl_fsm = self._mk_label(top, "fsm: -", "card", self.f_ui)
         self.lbl_fsm.pack(side="left", padx=8)
 
-        body = tk.Frame(self, bg=BG)
+        self._mk_label(top, "主题", "card").pack(side="right", padx=(0, 6))
+        self.var_theme = tk.StringVar(value=self._theme_label(self.theme_key))
+        self.cmb_theme = ttk.Combobox(top, textvariable=self.var_theme, state="readonly",
+                                      width=12, values=[lb for _k, lb in theme_names()],
+                                      font=self.f_ui)
+        self.cmb_theme.pack(side="right")
+        self.cmb_theme.bind("<<ComboboxSelected>>", self._on_theme_pick)
+
+        body = self._mk_frame(self, "bg")
         body.pack(fill="both", expand=True, padx=8, pady=6)
 
-        left = tk.Frame(body, bg=BG)
+        left = self._mk_frame(body, "bg")
         left.pack(side="left", fill="y")
         self._build_run_card(left)
         self._build_keys_card(left)
         self._build_box_card(left)
 
-        right = tk.Frame(body, bg=BG)
+        right = self._mk_frame(body, "bg")
         right.pack(side="left", fill="both", expand=True, padx=(8, 0))
         self._build_log_card(right)
 
-    # ---------- 卡片：运行 ----------
+    def _on_theme_pick(self, _evt=None) -> None:
+        label = self.var_theme.get()
+        for k, lb in theme_names():
+            if lb == label:
+                self.apply_theme(k)
+                self._append(f"[ui] 主题已切换为「{lb}」（已写回 config.json: ui_theme={k}）\n", "[ui]")
+                return
+
     def _card(self, parent, title: str):
-        f = tk.Frame(parent, bg=BG2, bd=0, highlightthickness=1,
-                     highlightbackground="#33363b")
-        tk.Label(f, text=title, bg=BG2, fg=ACCENT,
-                 font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
-        inner = tk.Frame(f, bg=BG2)
+        outer = tk.Frame(parent, bg=self.th["card"], bd=0, highlightthickness=1,
+                         highlightbackground=self.th["border"])
+        self._reg(outer, "card")
+        head = self._mk_label(outer, title, "card", self.f_title, anchor="w")
+        head.pack(anchor="w", padx=10, pady=(8, 2))
+        inner = self._mk_frame(outer, "card")
         inner.pack(fill="x", padx=10, pady=(0, 10))
-        f.pack(fill="x", pady=(0, 8))
+        outer.pack(fill="x", pady=(0, 8))
         return inner
 
     def _row(self, parent, label: str, width: int = 16):
-        r = tk.Frame(parent, bg=BG2)
+        r = self._mk_frame(parent, "card")
         r.pack(fill="x", pady=2)
-        tk.Label(r, text=label, bg=BG2, fg=FG_DIM, width=17, anchor="w",
-                 font=("Microsoft YaHei UI", 9)).pack(side="left")
-        e = tk.Entry(r, width=width, bg="#1a1b1e", fg=FG, insertbackground=FG,
-                     relief="flat", highlightthickness=1,
-                     highlightbackground="#3a3d42", highlightcolor=ACCENT)
+        self._mk_label(r, label, "card", self.f_ui, width=17, anchor="w").pack(side="left")
+        e = self._mk_entry(r, width)
         e.pack(side="left", fill="x", expand=True)
         return e
 
+    def _mk_check(self, parent, text, var):
+        c = tk.Checkbutton(parent, text=text, variable=var, bg=self.th["card"],
+                           fg=self.th["fg"], selectcolor=self.th["entry_bg"],
+                           activebackground=self.th["card"], activeforeground=self.th["fg"],
+                           bd=0, highlightthickness=0, font=self.f_ui)
+        return self._reg(c, "card")
+
+    def _mk_option(self, parent, var, values):
+        om = tk.OptionMenu(parent, var, *values)
+        om.configure(bg=self.th["entry_bg"], fg=self.th["fg"], relief="flat",
+                     activebackground=self.th["card"], activeforeground=self.th["fg"],
+                     highlightthickness=0, font=self.f_ui)
+        try:
+            om["menu"].configure(bg=self.th["card"], fg=self.th["fg"], font=self.f_ui)
+        except tk.TclError:
+            pass
+        return self._reg(om, "entry")
+
+    # ---------- 卡片：运行 ----------
     def _build_run_card(self, parent) -> None:
         c = self._card(parent, "① 运行")
-        row = tk.Frame(c, bg=BG2)
+        row = self._mk_frame(c, "card")
         row.pack(fill="x", pady=2)
         self.var_dry = tk.BooleanVar(value=True)
         self.var_prev = tk.BooleanVar(value=True)
-        tk.Checkbutton(row, text="干跑 (Dry-Run)", variable=self.var_dry, bg=BG2, fg=FG,
-                       selectcolor="#1a1b1e", activebackground=BG2,
-                       activeforeground=FG, font=("Microsoft YaHei UI", 9)).pack(side="left")
-        tk.Checkbutton(row, text="预览双窗", variable=self.var_prev, bg=BG2, fg=FG,
-                       selectcolor="#1a1b1e", activebackground=BG2,
-                       activeforeground=FG, font=("Microsoft YaHei UI", 9)).pack(side="left", padx=8)
+        self._mk_check(row, "干跑 (Dry-Run)", self.var_dry).pack(side="left")
+        self._mk_check(row, "预览双窗", self.var_prev).pack(side="left", padx=8)
 
         self.e_seconds = self._row(c, "运行时长(秒)")
         self.e_map = self._row(c, "地图 ID(空=OCR)")
         self.e_home = self._row(c, "home_pid(目标台)")
 
-        r2 = tk.Frame(c, bg=BG2)
+        r2 = self._mk_frame(c, "card")
         r2.pack(fill="x", pady=2)
-        tk.Label(r2, text="挂机模式", bg=BG2, fg=FG_DIM, width=17, anchor="w",
-                 font=("Microsoft YaHei UI", 9)).pack(side="left")
+        self._mk_label(r2, "挂机模式", "card", self.f_ui, width=17, anchor="w").pack(side="left")
         self.var_mode = tk.StringVar(value="patrol")
-        tk.OptionMenu(r2, self.var_mode, "patrol", "full").pack(side="left", fill="x", expand=True)
+        self._mk_option(r2, self.var_mode, ("patrol", "full")).pack(side="left", fill="x", expand=True)
 
-        r3 = tk.Frame(c, bg=BG2)
+        r3 = self._mk_frame(c, "card")
         r3.pack(fill="x", pady=2)
         self.var_autosw = tk.BooleanVar(value=False)
         self.var_potion = tk.BooleanVar(value=False)
-        tk.Checkbutton(r3, text="auto_switch", variable=self.var_autosw, bg=BG2, fg=FG,
-                       selectcolor="#1a1b1e", activebackground=BG2,
-                       activeforeground=FG, font=("Microsoft YaHei UI", 9)).pack(side="left")
-        tk.Checkbutton(r3, text="potions(喝药)", variable=self.var_potion, bg=BG2, fg=FG,
-                       selectcolor="#1a1b1e", activebackground=BG2,
-                       activeforeground=FG, font=("Microsoft YaHei UI", 9)).pack(side="left", padx=8)
+        self._mk_check(r3, "auto_switch", self.var_autosw).pack(side="left")
+        self._mk_check(r3, "potions(喝药)", self.var_potion).pack(side="left", padx=8)
 
-        r4 = tk.Frame(c, bg=BG2)
+        r4 = self._mk_frame(c, "card")
         r4.pack(fill="x", pady=(8, 0))
-        self.btn_start = tk.Button(r4, text="▶ 启动", command=self.on_start,
-                                   bg=OK, fg="#0b0c0e", relief="flat",
-                                   font=("Microsoft YaHei UI", 10, "bold"), width=10)
+        self.btn_start = self._mk_button(r4, "▶ 启动", self.on_start, "accent_btn",
+                                         self.f_title, width=9)
         self.btn_start.pack(side="left")
-        self.btn_stop = tk.Button(r4, text="■ 停止", command=self.on_stop,
-                                  bg=ERR, fg="#0b0c0e", relief="flat",
-                                  font=("Microsoft YaHei UI", 10, "bold"), width=10,
-                                  state="disabled")
+        self.btn_stop = self._mk_button(r4, "■ 停止", self.on_stop, "danger_btn",
+                                        self.f_title, width=9, state="disabled")
         self.btn_stop.pack(side="left", padx=6)
-        tk.Button(r4, text="保存配置", command=self.on_save,
-                  bg=BG2, fg=FG, relief="flat",
-                  font=("Microsoft YaHei UI", 10)).pack(side="left", padx=6)
-        tk.Button(r4, text="保存并启动", command=self.on_save_start,
-                  bg=ACCENT, fg="#0b0c0e", relief="flat",
-                  font=("Microsoft YaHei UI", 10, "bold")).pack(side="left")
+        self._mk_button(r4, "保存配置", self.on_save, "card", self.f_ui).pack(side="left", padx=6)
+        self._mk_button(r4, "保存并启动", self.on_save_start, "accent_btn",
+                        self.f_title).pack(side="left")
 
     # ---------- 卡片：按键/攻击 ----------
     def _build_keys_card(self, parent) -> None:
@@ -381,12 +606,11 @@ class GrindConsole(tk.Tk):
         self.e_attack_key = self._row(c, "attack_key")
         self.e_jump_key = self._row(c, "jump_key")
 
-        r = tk.Frame(c, bg=BG2)
+        r = self._mk_frame(c, "card")
         r.pack(fill="x", pady=2)
-        tk.Label(r, text="attack_mode", bg=BG2, fg=FG_DIM, width=17, anchor="w",
-                 font=("Microsoft YaHei UI", 9)).pack(side="left")
+        self._mk_label(r, "attack_mode", "card", self.f_ui, width=17, anchor="w").pack(side="left")
         self.var_attack_mode = tk.StringVar(value="hold")
-        tk.OptionMenu(r, self.var_attack_mode, "hold", "tap").pack(side="left", fill="x", expand=True)
+        self._mk_option(r, self.var_attack_mode, ("hold", "tap")).pack(side="left", fill="x", expand=True)
 
         self.e_attack_iv = self._row(c, "attack_interval_sec")
         self.e_repress = self._row(c, "repress_range(秒)")
@@ -401,41 +625,37 @@ class GrindConsole(tk.Tk):
         self.e_back = self._row(c, "back")
         self.e_up = self._row(c, "up")
         self.e_down = self._row(c, "down")
-        r = tk.Frame(c, bg=BG2)
+        r = self._mk_frame(c, "card")
         r.pack(fill="x", pady=2)
         self.var_two_way = tk.BooleanVar(value=False)
-        tk.Checkbutton(r, text="two_way", variable=self.var_two_way, bg=BG2, fg=FG,
-                       selectcolor="#1a1b1e", activebackground=BG2,
-                       activeforeground=FG, font=("Microsoft YaHei UI", 9)).pack(side="left")
+        self._mk_check(r, "two_way", self.var_two_way).pack(side="left")
 
     # ---------- 卡片：日志 ----------
     def _build_log_card(self, parent) -> None:
-        f = tk.Frame(parent, bg=BG2, highlightthickness=1, highlightbackground="#33363b")
+        f = tk.Frame(parent, bg=self.th["card"], highlightthickness=1,
+                     highlightbackground=self.th["border"])
+        self._reg(f, "card")
         f.pack(fill="both", expand=True)
-        head = tk.Frame(f, bg=BG2)
+        head = self._mk_frame(f, "card")
         head.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(head, text="④ 实时日志", bg=BG2, fg=ACCENT,
-                 font=("Microsoft YaHei UI", 10, "bold")).pack(side="left")
-        tk.Button(head, text="打开 logs 目录", command=self.on_open_logs,
-                  bg=BG2, fg=FG, relief="flat",
-                  font=("Microsoft YaHei UI", 9)).pack(side="right")
-        tk.Button(head, text="清空", command=self.on_clear_log,
-                  bg=BG2, fg=FG, relief="flat",
-                  font=("Microsoft YaHei UI", 9)).pack(side="right", padx=6)
+        self._mk_label(head, "④ 实时日志", "card", self.f_title).pack(side="left")
+        self._mk_button(head, "打开 logs 目录", self.on_open_logs, "card", self.f_ui).pack(side="right")
+        self._mk_button(head, "清空", self.on_clear_log, "card", self.f_ui).pack(side="right", padx=6)
 
-        wrap = tk.Frame(f, bg=BG2)
+        wrap = self._mk_frame(f, "card")
         wrap.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        self.txt = tk.Text(wrap, bg="#141517", fg=FG, insertbackground=FG,
-                           relief="flat", wrap="none", font=("Consolas", 9),
-                           highlightthickness=0)
-        sb = tk.Scrollbar(wrap, command=self.txt.yview)
+        self.txt = tk.Text(wrap, bg=self.th["log_bg"], fg=self.th["log_fg"],
+                           insertbackground=self.th["log_fg"], relief="flat",
+                           wrap="none", font=self.f_mono, highlightthickness=0, bd=0)
+        self._reg(self.txt, "log")
+        sb = ttk.Scrollbar(wrap, command=self.txt.yview)
         self.txt.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.txt.pack(side="left", fill="both", expand=True)
-        for kw, color in HIGHLIGHTS:
-            self.txt.tag_configure(f"hl_{kw}", foreground=color)
-        tk.Label(f, text="热键：F12 急停 / F7 松开全部方向键（由 run_grind 处理）",
-                 bg=BG2, fg=FG_DIM, font=("Microsoft YaHei UI", 8)).pack(anchor="w", padx=10, pady=(0, 6))
+        for kw in THEMES[DEFAULT_THEME]["hl"]:
+            self.txt.tag_configure(f"hl_{kw}", foreground=self.th["log_fg"])
+        self._mk_label(f, "热键：F12 急停 / F7 松开全部方向键（由 run_grind 处理）",
+                       "card", pick_font(8, root=self)).pack(anchor="w", padx=10, pady=(0, 6))
 
     # ---------- config ↔ UI ----------
     def _load_into_ui(self) -> None:
@@ -493,9 +713,10 @@ class GrindConsole(tk.Tk):
         try:
             cfg = self.cfg if self.cfg else load_config()
             apply_ui_config(cfg, self._ui_values())
+            cfg["ui_theme"] = self.theme_key        # C-247：主题一并持久化
             save_config(cfg)
             self.cfg = cfg
-            self._append(f"[ui] 配置已写回 config.json（旧文件备份 config.json.bak_ui）\n", "[ui]")
+            self._append("[ui] 配置已写回 config.json（旧文件备份 config.json.bak_ui）\n", "[ui]")
         except Exception as e:      # noqa: BLE001
             messagebox.showerror("保存失败", str(e))
 
@@ -546,9 +767,9 @@ class GrindConsole(tk.Tk):
         self.started_at = time.time()
         self.btn_start.configure(state="disabled")
         self.btn_stop.configure(state="normal")
-        self.lbl_state.configure(
-            text=("干跑中" if ui["dry_run"] else "实跑中"),
-            fg=(WARN if ui["dry_run"] else OK))
+        self._paint(self.lbl_state, "state")
+        self.lbl_state.configure(text=("干跑中" if ui["dry_run"] else "实跑中"),
+                                 fg=(self.th["warn"] if ui["dry_run"] else self.th["ok"]))
         self._append("[ui] $ " + " ".join(cmd) + "\n", "[ui]")
         self.reader = threading.Thread(target=self._read_loop, args=(self.proc,), daemon=True)
         self.reader.start()
@@ -599,11 +820,10 @@ class GrindConsole(tk.Tk):
 
     def _append(self, text: str, tag: Optional[str] = None) -> None:
         self.txt.insert("end", text)
-        if tag:
-            # 给最后一行上色
+        if tag and f"hl_{tag}" in self.txt.tag_names():
             line_start = self.txt.index("end-2l linestart")
             self.txt.tag_add(f"hl_{tag}", line_start, "end-1c")
-        for kw, _c in HIGHLIGHTS:
+        for kw in self.th["hl"]:
             idx = "1.0"
             while True:
                 pos = self.txt.search(kw, idx, stopindex="end")
@@ -621,13 +841,12 @@ class GrindConsole(tk.Tk):
                 self._sniff_state(line)
         except queue.Empty:
             pass
-        # 退出检测
         if self.proc is not None and self.proc.poll() is not None:
             code = self.proc.returncode
             self.proc = None
             self.btn_start.configure(state="normal")
             self.btn_stop.configure(state="disabled")
-            self.lbl_state.configure(text="空闲", fg=FG_DIM)
+            self.lbl_state.configure(text="空闲", fg=self.th["fg_dim"])
             self._append(f"[ui] 进程结束（退出码 {code}）\n", "[ui]")
         if self.started_at and self.proc is not None:
             el = int(time.time() - self.started_at)
@@ -639,7 +858,8 @@ class GrindConsole(tk.Tk):
                    "WAIT", "POSITION", "IDLE", "STUCK", "DIALOG", "CHASE"):
             if f"[state] {st}" in line:
                 self.last_state = st
-                self.lbl_fsm.configure(text=f"fsm: {st}")
+                color = self.th["ok"] if st in ("ATTACK", "PATROL") else self.th["warn"]
+                self.lbl_fsm.configure(text=f"fsm: {st}", fg=color)
                 return
 
 
