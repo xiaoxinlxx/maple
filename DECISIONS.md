@@ -4024,6 +4024,40 @@
   `python -m unittest discover -s tests -v` → **Ran 30 tests / OK / exit=0**。
 - **状态**：生效（实机对比待跑）
 
+## D-189　本地测试控制台 UI（tkinter）+ 双击入口（C-241）
+
+- **日期**：2026-12-05
+- **新增文件**
+  - `tools/grind_ui.py`：tkinter 暗黑主题控制台，**零第三方依赖**。
+  - `启动控制台.cmd`：双击入口（**UTF-8-BOM + CRLF**，与本仓库 `同步到GitHub.cmd` 同约定；
+    cmd.exe 不认 LF-only）。
+- **进程模型（为什么不把控制环塞进主线程）**
+  - UI 只用 `subprocess.Popen` 起 `.venv\Scripts\python.exe tools/run_grind.py …`，
+    强制 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`、`CREATE_NO_WINDOW`；
+    独立读线程把 stdout/stderr 塞进 `queue`，主线程 `after(150ms)` 泵出并上色。
+  - 「停止」先 `terminate()`（让 `run_grind.py` 的 `finally` 全松键），6s 未退出才 `kill()`。
+  - 保留 F12 急停 / F7 松键提示（由 `run_grind.py` 自身处理）。
+- **权限**：`启动控制台.cmd` 用 `net session` 判定管理员；非管理员且要实跑时提示，
+  并 `Start-Process -Verb RunAs` 自动提权重启（`/noelev` 可跳过，仅建议干跑）。
+  UI 侧 `on_start()` 里再做一次 `is_admin()` 兜底：非管理员 + 非干跑 → 拒绝启动并提示。
+- **参数区（与 `config.json` 双向）**：干跑/预览/时长/地图/home_pid/模式/auto_switch/
+  potions、`attack_key`/`jump_key`/`attack_mode`/`attack_interval_sec`、
+  `attack_hold_human` 四组范围、攻击盒 `front/back/up/down/two_way`。
+  「保存配置」→ `save_config()`（**先备份 `config.json.bak_ui`，再 `os.replace` 原子写**）。
+- **纯函数（便于离线单测）**：`apply_ui_config(cfg, ui)`（就地改、只动给定键）、
+  `build_run_args(cfg, ui)`（拼 CLI）、`parse_range/fmt_range`、`load_config/save_config`、`is_admin`。
+- **日志面板**：可滚动 Text，关键字高亮 `[human]/[stuck]/[recover]/[rear]/[climb]/[pathfsm]/[到达]/ERROR/Traceback`；
+  「清空」「打开 logs 目录」按钮；顶部状态栏显示 空闲/干跑中/实跑中 + 已运行时长 + `fsm: <state>`。
+- **离线验证**：新增 `tests/test_c241_grind_ui.py` **39 项全通过**
+  （A 写回不破坏 `monster_models`/`recognition_exclusion_regions`；
+  B 参数拼装 11 项；C `parse_range` 6 例 + clamp；D 原子写 + `.bak_ui`；E 子结构只改给定键）。
+  `python -m unittest discover -s tests -v` → **Ran 31 tests / OK / exit=0**（连跑 3 次稳定；
+  偶发一次 `test_bounds_fence_sim` 真实计时抖动，非本轮改动）。
+- **端到端实测**：`cmd /c 启动控制台.cmd /noelev` → 成功拉起 `grind_ui.py` 进程；
+  在 UI 内点「启动」跑 8s 干跑 → 日志区实时出现 `[结束] 视觉帧=195 … 平台=25`、
+  状态栏回「空闲」并打印 `[ui] 进程结束（退出码 0）`。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
