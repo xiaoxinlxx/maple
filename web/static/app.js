@@ -24,6 +24,7 @@ const APP = {
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
   stateSeq: 0,           // C-264：pullState 请求序号（防晚到响应覆写）
+  keysTouched: false,    // C-265：用户改过键位就不被轮询覆盖
   combatInit: false,     // C-263：战斗配置只初始化一次
   combatTouched: false,  // C-263：用户改过就不被轮询覆盖
   jobInit: false,        // C-261：职业只初始化一次
@@ -433,6 +434,17 @@ function fillCombat(st) {
   set('#inReleaseMs', fmtRange(hh.release_ms_range));
   set('#inBurstProb', hh.tap_burst_prob != null ? hh.tap_burst_prob : '');
   set('#inTapIv', fmtRange(hh.tap_interval_range));
+  // C-265：键位设置（与技能槽 key 联动）
+  const sk = APP.skills || {};
+  const keyOf = (slot) => (sk[slot] && sk[slot].key) || '';
+  if (!APP.keysTouched) {
+    set('#inJumpKey', st.jump_key || 'alt');
+    set('#inTeleportKey', st.teleport_key || '');
+    set('#inTpTrigger', st.teleport_trigger_dist != null ? st.teleport_trigger_dist : 260);
+    set('#inSingleKey', keyOf('single') || st.attack_key || 'w');
+    set('#inAoeKey', keyOf('aoe') || '');
+    set('#inPushKey', keyOf('melee_push') || '');
+  }
   APP.combatInit = true;
 }
 
@@ -463,6 +475,34 @@ if ($('#btnCombat')) {
       tap_interval_range: parseRange($('#inTapIv').value, [0.45, 0.85]),
     }});
     APP.combatTouched = false;     // 已保存 → 允许回显
+    await pullState();
+  });
+}
+
+
+/* ---------------- 键位设置（C-265） ---------------- */
+['#inJumpKey', '#inTeleportKey', '#inTpTrigger', '#inSingleKey', '#inAoeKey',
+ '#inPushKey'].forEach((sel) => {
+  const el = $(sel);
+  if (!el) return;
+  el.addEventListener('input', () => { APP.keysTouched = true; });
+  el.addEventListener('change', () => { APP.keysTouched = true; });
+});
+
+if ($('#btnKeys')) {
+  $('#btnKeys').addEventListener('click', async () => {
+    const single = ($('#inSingleKey').value || '').trim().toLowerCase();
+    await cmd('update_params', {jump_key: ($('#inJumpKey').value || '').trim()});
+    await cmd('update_params', {teleport_key: ($('#inTeleportKey').value || '').trim()});
+    const trig = Number($('#inTpTrigger').value);
+    if (Number.isFinite(trig)) await cmd('update_params', {teleport_trigger_dist: trig});
+    // 单攻键：同时写 grind.attack_key 与 skills.single.key（后端已双向同步）
+    if (single) await cmd('update_params', {attack_key: single});
+    const aoeKey = ($('#inAoeKey').value || '').trim().toLowerCase();
+    if (aoeKey) await cmd('set_skill', {id: 'aoe', key: aoeKey});
+    const pushKey = ($('#inPushKey').value || '').trim().toLowerCase();
+    if (pushKey) await cmd('set_skill', {id: 'melee_push', key: pushKey});
+    APP.keysTouched = false;
     await pullState();
   });
 }

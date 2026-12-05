@@ -4956,6 +4956,55 @@
     内存读取/`create=True`/`.unlink(` —— **零命中**。
 - **状态**：可用
 
+## D-213　统一键位设置 + 冰雷远距瞬移逼近（C-265）
+
+- **日期**：2026-12-06
+- **1. 键位统一**
+  - `config.json` `grind` 新增：`teleport_key="shift"`、`teleport_trigger_dist=260`、
+    `teleport_cooldown_sec=0.55`、`teleport_settle_sec=0.39`；`jump_key` 保留；
+    `physics.teleport_distance=180`；`potions.hp_key/mp_key` 保留（1/2）。
+  - `web/runtime_engine.py`
+    - `snapshot()` 回显 `jump_key` / `teleport_key` / `teleport_trigger_dist` /
+      `teleport_cooldown_sec` / `teleport_distance`。
+    - `_update_params()` 新增白名单：`jump_key`（归一为小写）、`teleport_key`（**允许置空 = 关闭瞬移**）、
+      `teleport_trigger_dist` / `teleport_cooldown_sec`（`math.isfinite` + 非负）、
+      **`attack_key` 同时写 `skills.single.key`**（两端不再打架）。
+    - 把 `attack_key`/`jump_key` 从旧的"通用直写通道"移出，确保走上面的校验分支
+      （首版漏了这步，`jump_key` 存成大写、`attack_key` 不同步 —— 单测 A10/A14 抓到）。
+  - 桌面端（`tools/grind_ui.py`）：按键卡片新增「瞬移键（冰雷）」「瞬移触发距离」；
+    `apply_ui_config()` 写 `grind.teleport_key`（小写）与 `teleport_trigger_dist`（数值校验，
+    非法保持原值），`_load_into_ui()` / `_ui_values()` 同步读写。
+  - Web UI：新增「键位设置」卡片：`#inJumpKey` / `#inTeleportKey` / `#inTpTrigger` /
+    `#inSingleKey` / `#inAoeKey` / `#inPushKey` + 「保存键位」；`APP.keysTouched` 防轮询覆盖；
+    单攻键走 `update_params(attack_key)`（后端已双向同步），群攻/推怪键走 `set_skill`。
+- **2. 冰雷远距瞬移逼近（`ControlWorker`）**
+  - `_teleport_cfg()`：三条件同时满足才启用 —— `job == ice_lightning`、
+    `grind.teleport_key` 非空、`physics.teleport_distance > 0`；返回
+    `(key, dist, trigger, cooldown, settle)`，`trigger` 缺省 `max(dist*1.2, 220)`。
+  - `_maybe_teleport(dx, snap, direction)`（在 `_approach` 里 **edge_guard 之前**调用）：
+    - `abs(dx) <= trigger` → 不瞬移，交回普通走位（自然进入攻击盒）。
+    - 冷却中 → 不瞬移。
+    - **防坠落预判 `_tp_safe()`**：落点 `wx ± dist` 必须同时落在
+      `[node.x_min+15, node.x_max-15]` 与围栏 `[lo+10, hi-10]` 内，否则禁止（打节流日志）。
+    - 执行：先 `_release_attack()`（若长按中）→ `_hold_dir(direction)` → `_tap_nb(key, 60)`
+      → 记 `_tp_cd_until` / `_tp_settle_until` → `_stuck_mark = None` → 计数与 `dbg["teleport"]`。
+    - **全程零 `time.sleep`**（单测 H7 断言）。
+  - **瞬移后 settle（≈0.39s）**：`_approach` 在窗口内强制维持原方向、不因观测滞后反向折返；
+    `_check_stuck()` 在窗口内直接刷新基准、不累计卡死。
+  - **清理**：`_tp_reset(why)` 在暂停（`_poll_pause_hotkey` 暂停分支）与 `stop()`（急停/退出，
+    `finally` 语义的全松键序列里）清零冷却与 settle。
+- **3. 验证**
+  - 新增 `tests/test_c265_teleport_keys.py` **67 项全通过**
+    （A 配置与引擎 14 项；B 桌面键位 8 项；C `_teleport_cfg` 三条件 6 项；
+    D 超距执行 10 项；E 近距不瞬移 3 项；F 防坠落 5 项；G settle 2 项；
+    H 弓手/清理/无 sleep 7 项；I 前端 12 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 53 tests / OK / exit=0**（连跑 2 次稳定）。
+  - 干跑冒烟（20s，`--dry-run`）：`退出码 0`，末尾 `[teleport] 急停/退出 → 已清零瞬移冷却/settle`
+    （说明 stop 清理链路生效），无异常。
+  - **`node --check web/static/app.js` 未执行**：本机仍未安装 Node.js；
+    词法级配平自检 **OK**（789 行，`btnKeys` / `keysTouched` 均在）。
+- **状态**：可用（实机待跑；瞬移需在冰雷职业 + 有瞬移技能时验证）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

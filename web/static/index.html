@@ -168,6 +168,23 @@
     </div>
 
     <div class="card">
+      <h2>键位设置 <small>跳跃 / 瞬移 / 三种技能</small></h2>
+      <div class="row">
+        <label class="f">跳跃键<input id="inJumpKey" placeholder="alt" size="8"/></label>
+        <label class="f">瞬移键<input id="inTeleportKey" placeholder="shift" size="8"/></label>
+        <label class="f">瞬移触发距离<input id="inTpTrigger" placeholder="260" size="6"/></label>
+        <label class="f">单体攻击键<input id="inSingleKey" placeholder="w" size="8"/></label>
+        <label class="f">群体攻击键<input id="inAoeKey" placeholder="alt" size="8"/></label>
+        <label class="f">近战推怪键<input id="inPushKey" placeholder="ctrl" size="8"/></label>
+        <button class="act" id="btnKeys">保存键位</button>
+      </div>
+      <p style="color:var(--dim);font-size:12px;margin:8px 0 0">
+        单攻键会同时写入 <b>grind.attack_key</b> 与 <b>skills.single.key</b>；瞬移仅在冰雷职业且
+        <b>teleport_distance &gt; 0</b> 时生效。
+      </p>
+    </div>
+
+    <div class="card">
       <h2>战斗配置 <small>与桌面端一致</small></h2>
       <div class="row">
         <label class="f">挂机模式

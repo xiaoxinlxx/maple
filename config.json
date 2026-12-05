@@ -195,7 +195,11 @@
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
-    "job": "ice_lightning"
+    "job": "ice_lightning",
+    "teleport_key": "shift",
+    "teleport_trigger_dist": 260,
+    "teleport_cooldown_sec": 0.55,
+    "teleport_settle_sec": 0.39
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
@@ -262,7 +266,9 @@
   "mode": "patrol",
   "ui_theme": "cyberpunk",
   "retro_client_root": "D:/Program Files/MXD",
-  "physics": {},
+  "physics": {
+    "teleport_distance": 180
+  },
   "skills": {
     "aoe": {
       "key": "w",

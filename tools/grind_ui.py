@@ -171,6 +171,16 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
         g["attack_key"] = str(ui["attack_key"]).strip().lower()
     if ui.get("jump_key"):
         g["jump_key"] = str(ui["jump_key"]).strip().lower()
+    if "teleport_key" in ui:
+        g["teleport_key"] = str(ui.get("teleport_key") or "").strip().lower()
+    _tt = ui.get("teleport_trigger_dist")
+    if _tt is not None and str(_tt).strip() != "":
+        try:
+            _tv = float(_tt)
+            if _tv == _tv and abs(_tv) != float("inf"):
+                g["teleport_trigger_dist"] = _tv
+        except (TypeError, ValueError):
+            pass
     if ui.get("grind_mode"):
         g["mode"] = str(ui["grind_mode"]).strip()
         cfg["mode"] = g["mode"]
@@ -198,7 +208,7 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
             _entry["aoe"] = bool(ui["skill_aoe"])
         _sk[_slot] = _entry
         if _slot == "single":
-            # 向后兼容：single 同步到 grind.attack_key / grind.attack
+            # 向后兼容：single 同步到 grind.attack_key / grind.attack（C-265 双向）
             g["attack_key"] = _entry["key"]
             _atk = g.setdefault("attack", {})
             _atk["front"] = int(_entry.get("reach", 150))
@@ -882,6 +892,8 @@ class GrindConsole(tk.Tk):
         c = self._card(parent, "② 按键与攻击")
         self.e_attack_key = self._row(c, "攻击键")
         self.e_jump_key = self._row(c, "跳跃键")
+        self.e_tp_key = self._row(c, "瞬移键（冰雷）")
+        self.e_tp_trig = self._row(c, "瞬移触发距离")
 
         r = self._mk_frame(c, "card")
         r.pack(fill="x", pady=2)
@@ -1040,6 +1052,8 @@ class GrindConsole(tk.Tk):
         self.var_potion.set(bool((g.get("potions") or {}).get("enabled", False)))
         self.e_attack_key.insert(0, str(g.get("attack_key") or "w"))
         self.e_jump_key.insert(0, str(g.get("jump_key") or "alt"))
+        self.e_tp_key.insert(0, str(g.get("teleport_key") or ""))
+        self.e_tp_trig.insert(0, str(g.get("teleport_trigger_dist", 260)))
         _am = str(g.get("attack_mode") or "tap")
         self.var_attack_mode.set({v: k for k, v in ATTACK_MODE_LABELS.items()}.get(_am, _am))
         self.e_attack_iv.insert(0, str(g.get("attack_interval_sec") or 0.65))
@@ -1079,6 +1093,8 @@ class GrindConsole(tk.Tk):
             "potions": bool(self.var_potion.get()),
             "attack_key": self.e_attack_key.get().strip(),
             "jump_key": self.e_jump_key.get().strip(),
+            "teleport_key": self.e_tp_key.get().strip(),
+            "teleport_trigger_dist": self.e_tp_trig.get().strip(),
             "attack_mode": ATTACK_MODE_LABELS.get(self.var_attack_mode.get(),
                                                    self.var_attack_mode.get()),
             "attack_interval_sec": self.e_attack_iv.get().strip(),

@@ -20,6 +20,7 @@ PY = sys.executable
 
 # (显示名, 脚本相对路径)
 SUITES = [
+    ("tests/test_c265_teleport_keys", "tests/test_c265_teleport_keys.py"),
     ("tests/test_c264_hotkeys_sync", "tests/test_c264_hotkeys_sync.py"),
     ("tests/test_c263_config_parity", "tests/test_c263_config_parity.py"),
     ("tests/test_c262_skill_boxes", "tests/test_c262_skill_boxes.py"),

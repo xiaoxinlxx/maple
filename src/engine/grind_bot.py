@@ -531,6 +531,10 @@ class VisionWorker(threading.Thread):
                 self._pending_release = []
         except Exception:
             pass
+        try:
+            self._tp_reset("急停/退出")      # C-265：清零瞬移冷却与 settle
+        except Exception:
+            pass
         self._stopped.set()
 
     # ---- C-218：NPC 弹窗守护（真机实测：弹窗一出，所有按键都被吃掉）----
@@ -1328,6 +1332,10 @@ class ControlWorker(threading.Thread):
         # C-261：职业（冰雷走原逻辑；弓手 = 近战推怪优先，无近战怪再远程）
         self.job: str = str(cfg.get("job") or "ice_lightning").strip().lower()
         self._push_cd_until: float = 0.0
+        # C-265：冰雷远距瞬移逼近
+        self._tp_cd_until: float = 0.0
+        self._tp_settle_until: float = 0.0
+        self._tp_total: int = 0
         # C-262：当前生效技能的 AttackParams（空窗宽限/last_box 用）
         self._active_skill_params = None
         # C-260：单攻/群攻技能槽（缺省完全退回 attack_key + attack 老逻辑）
@@ -1557,6 +1565,10 @@ class ControlWorker(threading.Thread):
                     except Exception:
                         pass
                 self._pending_release = []
+        except Exception:
+            pass
+        try:
+            self._tp_reset("急停/退出")      # C-265：清零瞬移冷却与 settle
         except Exception:
             pass
         self._stopped.set()
@@ -2167,6 +2179,10 @@ class ControlWorker(threading.Thread):
                     _ck = getattr(self, "_chase", None)
                     if _ck is not None:
                         _ck.cast_until = 0.0
+                except Exception:
+                    pass
+                try:
+                    self._tp_reset("暂停")     # C-265
                 except Exception:
                     pass
             if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
@@ -4062,6 +4078,89 @@ class ControlWorker(threading.Thread):
             if _ck is not None:
                 _ck.note_attack(now)
 
+    # ---- C-265：冰雷瞬移逼近 ----
+    def _teleport_cfg(self):
+        """返回 `(key, dist, trigger, cooldown, settle)`；不满足启用条件返回 None。"""
+        if str(getattr(self, "job", "ice_lightning") or "ice_lightning") != "ice_lightning":
+            return None
+        g = self.cfg.get("grind") or {}
+        key = str(g.get("teleport_key") or "").strip().lower()
+        try:
+            dist = float((self.cfg.get("physics") or {}).get("teleport_distance", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        if not key or dist <= 0:
+            return None
+        try:
+            trig = float(g.get("teleport_trigger_dist",
+                               max(dist * 1.2, 220)) or max(dist * 1.2, 220))
+            cd = float(g.get("teleport_cooldown_sec", 0.55) or 0.55)
+            settle = float(g.get("teleport_settle_sec", 0.39) or 0.39)
+        except (TypeError, ValueError):
+            trig, cd, settle = max(dist * 1.2, 220), 0.55, 0.39
+        return key, dist, trig, cd, settle
+
+    def _tp_safe(self, snap, direction: str, dist: float) -> bool:
+        """防坠落预判：瞬移落点必须仍在当前平台的安全区内。"""
+        try:
+            if self.graph is None or not getattr(snap, "locate_ok", False):
+                return False
+            pid = self._platform_now(snap)
+            node = (getattr(self.graph, "nodes", None) or {}).get(int(pid)) if pid is not None else None
+            if node is None:
+                return False
+            lo, hi, _src = self._resolve_world_fence_bounds(node, pid)
+            wx = float(snap.world_x)
+            dest = wx + (dist if direction == "right" else -dist)
+            if dest < float(node.x_min) + 15.0 or dest > float(node.x_max) - 15.0:
+                return False
+            return lo + 10.0 <= dest <= hi - 10.0
+        except Exception:
+            return False
+
+    def _maybe_teleport(self, dx: float, snap, direction: str) -> bool:
+        """C-265：远距瞬移逼近。返回 True 表示本 tick 已按瞬移处理（无需普通走位）。"""
+        cfg = self._teleport_cfg()
+        if cfg is None:
+            return False
+        key, dist, trig, cd, settle = cfg
+        now = time.perf_counter()
+        if abs(float(dx)) <= trig:            # 已进入触发阈值 → 交给普通走位
+            return False
+        if now < float(getattr(self, "_tp_cd_until", 0.0)):
+            return False
+        if not self._tp_safe(snap, direction, dist):
+            if now - float(getattr(self, "_tp_block_log_at", 0.0)) > 1.5:
+                self._tp_block_log_at = now
+                self.log(f"[teleport] 落点不安全（dir={direction} dist={dist:.0f}）"
+                         f" → 禁用瞬移，退回普通走位")
+            return False
+        # 长按攻击必须先松，避免掐掉瞬移/卡键
+        if getattr(self, "_holding_attack", False) or getattr(self, "_held_attack_key", None):
+            self._release_attack()
+        self._hold_dir(direction)
+        self._tap_nb(key, 60)
+        self._tp_cd_until = now + max(0.15, cd)
+        self._tp_settle_until = now + max(0.1, settle)
+        self._stuck_mark = None               # 防抖：重置卡死基准
+        self._tp_total = int(getattr(self, "_tp_total", 0)) + 1
+        try:
+            self.dbg["teleport"] = {"dir": direction, "from": float(snap.world_x),
+                                    "dist": dist, "n": self._tp_total}
+        except Exception:
+            pass
+        self.log(f"[teleport] 瞬移 {direction} {dist:.0f}px（dx={float(dx):+.0f} > "
+                 f"{trig:.0f}，冷却 {max(0.15, cd):.2f}s，累计 {self._tp_total} 次）")
+        self._set_state("APPROACH", f"瞬移 {direction}")
+        return True
+
+    def _tp_reset(self, why: str = "") -> None:
+        """C-265：急停/暂停/接管恢复时清零瞬移冷却与 settle。"""
+        self._tp_cd_until = 0.0
+        self._tp_settle_until = 0.0
+        if why:
+            self.log(f"[teleport] {why} → 已清零瞬移冷却/settle")
+
     def _approach(self, dx: float, snap: Snapshot, target: Optional[Detection] = None):
         """追击（APPROACH）——带时间锁、预算与放弃冷却（C-178）。
 
@@ -4108,10 +4207,21 @@ class ControlWorker(threading.Thread):
                 return
         self._set_state("APPROACH", f"dx={dx:.0f}")
         direction = side
+        # C-265：冰雷远距瞬移优先（非阻塞；落点不安全会自动退回普通走位）
+        if self._maybe_teleport(dx, snap, direction):
+            self._check_stuck(snap)
+            return
         if self._edge_guard(snap, direction):
             self._release_moves()
             self._set_state("PATROL", "接近目标但到平台边缘")
             self._patrol(snap)
+            return
+        # C-265：瞬移后 settle 窗口内不因观测滞后反向折返
+        if time.perf_counter() < float(getattr(self, "_tp_settle_until", 0.0)):
+            if self._held_dir != direction:
+                self._hold_dir(direction)
+            self._set_state("APPROACH", f"瞬移 settle {direction}")
+            self._check_stuck(snap)
             return
         self._hold_dir(direction)
         self._check_stuck(snap)
@@ -4206,6 +4316,10 @@ class ControlWorker(threading.Thread):
             self._stuck_hits = 0
             return
         if now - float(getattr(self, "_last_attack", 0.0) or 0.0) < 0.9:
+            self._stuck_mark = (now, nx)
+            return
+        # C-265：**瞬移 settle 窗口内不判卡**（观测滞后会让黄点看起来没动）
+        if now < float(getattr(self, "_tp_settle_until", 0.0)):
             self._stuck_mark = (now, nx)
             return
         # C-246：**刚出围栏 0.5s 内不判卡**（那时正在换向，黄点本来就不动）

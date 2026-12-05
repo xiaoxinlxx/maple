@@ -218,6 +218,12 @@ class RuntimeEngine:
                             "stride": _vi.get("stride", 1),
                             "facing_detect": bool(_vi.get("facing_detect", True))}
             st["patrol_platforms"] = list(_g.get("patrol_platforms") or [])
+            # C-265：统一键位 + 瞬移参数
+            st["jump_key"] = str(_g.get("jump_key") or "alt")
+            st["teleport_key"] = str(_g.get("teleport_key") or "")
+            st["teleport_trigger_dist"] = float(_g.get("teleport_trigger_dist", 260) or 260)
+            st["teleport_cooldown_sec"] = float(_g.get("teleport_cooldown_sec", 0.55) or 0.55)
+            st["teleport_distance"] = float(_ph.get("teleport_distance", 0) or 0)
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -545,8 +551,7 @@ class RuntimeEngine:
         changed = []
         for k, v in params.items():
             # C-263：`mode` / `attack_mode` 有专门的白名单分支，不再走这条通用通道
-            if k in ("attack_key", "jump_key",
-                     "attack_interval_sec", "level_band_px"):
+            if k in ("attack_interval_sec", "level_band_px"):
                 grind[k] = v
                 changed.append(k)
             elif k in ("speed_pct", "teleport_distance", "feet_offset"):
@@ -571,6 +576,33 @@ class RuntimeEngine:
                     grind["mode"] = mv
                     cfg["mode"] = mv
                     changed.append("mode")
+            elif k == "jump_key":     # C-265：跳跃键
+                jk = str(v or "").strip().lower()
+                if jk:
+                    grind["jump_key"] = jk
+                    changed.append("jump_key")
+            elif k == "teleport_key":  # C-265：瞬移键（允许置空=关闭）
+                tk = str(v or "").strip().lower()
+                grind["teleport_key"] = tk
+                changed.append("teleport_key")
+            elif k in ("teleport_trigger_dist", "teleport_cooldown_sec"):  # C-265
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fv) or fv < 0:
+                    continue
+                grind[k] = fv
+                changed.append(k)
+            elif k == "attack_key":    # C-265：单攻键与 skills.single.key 同步
+                ak = str(v or "").strip().lower()
+                if ak:
+                    grind["attack_key"] = ak
+                    cfgs = cfg.setdefault("skills", {})
+                    sg = dict(cfgs.get("single") or {})
+                    sg["key"] = ak
+                    cfgs["single"] = sg
+                    changed.append("attack_key")
             elif k == "attack_mode":  # C-263：攻击方式 hold / tap
                 av = str(v).strip().lower()
                 if av in ("hold", "tap"):
