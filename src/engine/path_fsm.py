@@ -273,6 +273,7 @@ class PathFSM:
         self._wx_last: Optional[float] = None
         self._last_walk_dir: Optional[str] = None      # C-217：上一次走位方向（判"转身跳"）
         self._stable_pid: Optional[int] = None          # C-228：最近稳定平台（重规划滞回）
+        self.lock_direct_route: bool = False             # C-245：patrol 模式锁直达路线
         self._last_climb_edge_key = None                # C-229：刚完成的边（踩空检测）
         self._last_climb_at = 0.0
         self._climb_land_fails: dict = {}
@@ -435,6 +436,13 @@ class PathFSM:
         # C-234：**分级惩罚**。旧的 `120 * fails` 让关键绳边偶发失败 1 次就被踢出规划
         # （`(25,41)` 3 次扫绳抓空 → 360s 惩罚 → 整条主绳路线被弃用，改走 5~7 连跳窄台）。
         _f = int(self._fails.get(key, 0))
+        # C-245：**patrol 模式锁定直达路线**。回位跳绳失败 2 次就换"横跨全图 4 步"的
+        # 绕路，比原地重试更糟（真机 `_run_wolf_c244_c.log`）。开关打开时，主爬绳边
+        # （is_main_rope）的惩罚封顶，让 A* 始终愿意走原绳。
+        if getattr(self, "lock_direct_route", False) and self._is_main_rope(edge):
+            pen += min(float(self.FAIL_PENALTY_1), 18.0)
+            self._pen_cache[ck] = pen
+            return pen
         # C-243：**唯一回位通路不许拉黑**。RECOVER 时若这条边是通往 home_pid 的
         # 少数/唯一爬升边，被怪打断几次就锁死 → 永远回不去。这里把它的惩罚封顶。
         try:
@@ -515,6 +523,29 @@ class PathFSM:
     def _orphan_cap(self) -> float:
         """C-243：唯一通路的惩罚上限（远小于 FAIL_PENALTY_MAX，但仍贵于正常边）。"""
         return 150.0
+
+    def _is_main_rope(self, edge) -> bool:
+        """C-245：这条边是不是"通往目标平台的主爬绳边"。
+
+        判据：动作是爬绳（`JUMP_CLIMB*` / `CLIMB_ROPE*`），且 `to_id` 与目标的层距
+        ≤ 1200px（同一段主爬升路线），或 `to_id == target_pid`。
+        """
+        act = str(getattr(edge, "action", "") or "")
+        if not (act.startswith("JUMP_CLIMB") or act.startswith("CLIMB_ROPE")):
+            return False
+        if self.target_pid is None:
+            return False
+        nodes = getattr(self.graph, "nodes", None) or {}
+        _dst = nodes.get(getattr(edge, "to_id", None))
+        _goal = nodes.get(int(self.target_pid))
+        if _dst is None or _goal is None:
+            return False
+        try:
+            if int(getattr(edge, "to_id", -1)) == int(self.target_pid):
+                return True
+            return abs(float(_dst.y) - float(_goal.y)) <= 1200.0
+        except (TypeError, ValueError):
+            return False
 
     def _is_only_route(self, edge) -> bool:
         """C-243：这条边是否属于"通往目标平台的少数（≤2 条）爬升边"。

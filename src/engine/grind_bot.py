@@ -1317,6 +1317,7 @@ class ControlWorker(threading.Thread):
         self._recover_clear_cd: float = 0.0      # C-243：回位清路冷却
         self._recover_clear_total: int = 0
         self._attack_last_hit_at: float = 0.0    # C-244：最后一次盒内命中（空窗宽限用）
+        self._wfence_active: bool = False        # C-245：世界围栏回撤滞回
         # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
         # 关键词命中即排除：dead/dying/die/drop/尸体/掉落/特效/effect
         try:
@@ -2299,15 +2300,35 @@ class ControlWorker(threading.Thread):
         if pf is None:
             return False
         st = str(getattr(pf, "state", "") or "")
+        # C-245：`ClimbSession` 的引用优先从 path_fsm 上取（PathFSM 自己持着 climb）
+        _cs = getattr(pf, "climb", None) or getattr(self, "climb_sess", None)
         _ground = False
         if st == "WALK":
             _ground = True
         elif st == "CLIMB":
-            _cs = getattr(self, "climb_sess", None)
             _ph = str(getattr(getattr(_cs, "st", None), "phase", "") or "")
             _ground = _ph in ("WALK", "ALIGN")
         if not _ground:
             return False
+        # C-245：**只在目标绳附近清路**。离绳 180px 还停下来打怪 = 永远走不到绳。
+        _is_rope_edge = str(getattr(getattr(pf, "edge", None), "action", "") or "").startswith("CLIMB") \
+            or str(getattr(getattr(pf, "edge", None), "action", "") or "").startswith("JUMP_CLIMB")
+        if _is_rope_edge and getattr(snap, "locate_ok", True):
+            _rope_x = None
+            for _src in (getattr(getattr(pf, "edge", None), "rope_world_x", None),
+                         getattr(getattr(_cs, "st", None), "rope_world_x", None),
+                         getattr(pf, "st", None) and getattr(getattr(pf, "st", None), "rope_world_x", None)):
+                try:
+                    if _src is not None:
+                        _rope_x = float(_src)
+                        break
+                except (TypeError, ValueError):
+                    continue
+            if _rope_x is not None:
+                _radius = float(self.cfg.get("recover_clear_rope_radius_px", 180) or 0.0)
+                _dist = abs(float(getattr(snap, "world_x", 0.0)) - _rope_x)
+                if _dist > _radius:
+                    return False
         if snap is None or snap.player_anchor is None:
             return False
         # 同层怪（用现有同层判据），且必须在攻击盒内或紧贴朝向 120px 内
@@ -2545,9 +2566,30 @@ class ControlWorker(threading.Thread):
         margin = max(20, int(self.fence_margin)) + int(self._fence_jitter)
         lo, hi = float(node.x_min) + margin, float(node.x_max) - margin
         wx = float(snap.world_x)
-        if lo <= wx <= hi:
+        # C-245：**回撤滞回**。越界后必须退回 `margin + fence_release_extra_px` 才算安全，
+        # 否则"刚退回 1px 就解围栏 → 又在崖边吃击退/obs_lag 掉下去"（真机 #1 边缘反复掉层）。
+        _extra = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
+        _lo2 = float(node.x_min) + margin + _extra
+        _hi2 = float(node.x_max) - margin - _extra
+        if getattr(self, "_wfence_active", False):
+            _center = (float(node.x_min) + float(node.x_max)) / 2.0
+            _safe = (_lo2 <= wx <= _hi2) or (abs(wx - _center) <= max(1.0, _extra))
+            if _safe:
+                self._wfence_active = False
+                self._wfence_dir = None
+                self.log(f"[wfence] 已退回安全区（x={wx:.0f}，需 ≤{_lo2:.0f} 或 ≥{_hi2:.0f}，"
+                         f"或距中心 ≤{_extra:.0f}px）→ 解除围栏")
+                return False
+            # 仍在滞回带内：继续往中心撤
+            pass
+        elif lo <= wx <= hi:
             self._wfence_dir = None
             return False
+        else:
+            self._wfence_active = True
+            _extra_v = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
+            self.log(f"[wfence] 越过硬边界需退回 {_extra_v:.0f}px 缓冲才解除"
+                     f"（x={wx:.0f}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
         center = (float(node.x_min) + float(node.x_max)) / 2.0
         direction = "right" if center > wx else "left"
         if self._wfence_dir != direction:
@@ -2827,6 +2869,13 @@ class ControlWorker(threading.Thread):
                                 # C-203：同一世界坐标上多条边连续失败 → 是定位冻结
                                 # 而不是拓扑不可行，这里让视觉线程换一个黄点。
                                 on_loc_freeze=self._on_path_loc_freeze)
+        # C-245：patrol 模式**锁直达路线** —— 回位绳失败几次也不要换横跨全图的绕路
+        try:
+            if str(self.cfg.get("mode", "")).lower() == "patrol":
+                self.path_fsm.lock_direct_route = True
+                self.log("[pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）")
+        except Exception:
+            pass
 
         # C-198：现场可调的四个阈值（不配则用 PathFSM 的默认值）
         for key, attr, cast in (
@@ -3016,6 +3065,30 @@ class ControlWorker(threading.Thread):
                         if acted and _ck0 is not None:
                             _ck0.note_attack(now)
                     return
+
+        # C-245：**贴崖保护** —— 若已在地图边界 margin 内且朝向崖外，本 tick 不追击，
+        # 先交给围栏把角色拉回安全区（否则追一步就掉下去）。
+        try:
+            if self.graph is not None and getattr(snap, "locate_ok", False):
+                _pid0 = self._platform_now(snap)
+                _node0 = (getattr(self.graph, "nodes", None) or {}).get(int(_pid0)) if _pid0 is not None else None
+                if _node0 is not None:
+                    _m0 = max(20, int(self.fence_margin))
+                    _l0 = float(_node0.x_min) + _m0
+                    _h0 = float(_node0.x_max) - _m0
+                    _wx0 = float(snap.world_x)
+                    _out_dir = None
+                    if _wx0 < _l0 and str(self.facing) == "left":
+                        _out_dir = "left"
+                    elif _wx0 > _h0 and str(self.facing) == "right":
+                        _out_dir = "right"
+                    if _out_dir is not None:
+                        self.log(f"[fence] 贴崖（x={_wx0:.0f} 越界于 [{_l0:.0f},{_h0:.0f}]）"
+                                 f"且朝向崖外 {_out_dir} → 本 tick 不追击")
+                        self._release_moves()
+                        return
+        except Exception:
+            pass
 
         # —— 攻击范围判定：优先用「角色脚底锚点 + 动态攻击盒」 ——
         if snap.player_anchor is not None:

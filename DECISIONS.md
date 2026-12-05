@@ -4155,6 +4155,37 @@
   `python -m unittest discover -s tests -v` → **Ran 33 tests / OK / exit=0**。
 - **状态**：代码生效（实机待跑；重点看 `换向被挡` 是否从 147 掉到个位数）
 
+## D-193　围栏回撤滞回、patrol 锁直达路线、清路只限绳附近（C-245）
+
+- **日期**：2026-12-05
+- **现场**（`logs/_run_wolf_c244_c.log`）：`#1` 边缘反复掉层；回位绳失败 2 次后被换成
+  "横跨全图 4 步"的绕路；RECOVER 途中在离绳很远处停下清路（`清路=32` 里不少是白打）。
+- **1. 世界围栏回撤滞回**（`grind_bot._world_fence` + `config.json`）
+  - `fence_margin_px` **40 → 65**（40px 贴边 + 击退 + `obs_lag` 直接掉层）。
+  - 新增 `grind.fence_release_extra_px = 70`：越界后置 `_wfence_active=True`，
+    必须退到 `[x_min+margin+extra, x_max-margin-extra]` **或距平台中心 ≤extra** 才解除。
+    只退回 1px 不解围栏（旧行为），否则又在崖边吃击退。
+  - `_tick()` 增加**贴崖保护**：若已越出 margin 且朝向崖外 → 本 tick 不追击，先让围栏拉回。
+- **2. patrol 模式锁直达路线**（`path_fsm` + `grind_bot.start_path`）
+  - `PathFSM.lock_direct_route`（默认 False）；`start_path()` 在 `grind.mode=="patrol"` 时置 True
+    并打日志 `patrol 模式 → 锁定直达回位路线`。
+  - 命中 `_is_main_rope(edge)`（`JUMP_CLIMB*`/`CLIMB_ROPE*` 且 `to_id==target_pid`
+    或与目标层距 ≤1200px）时，`edge_penalty` 只加 `min(FAIL_PENALTY_1, 18.0)`，
+    不再随失败次数升级到 45/120/5000 —— 平台模式坚持重试原回位绳。
+- **3. 清路攻击限定在目标绳附近**（`grind_bot._recover_clear_attack` + `config.json`）
+  - 新增 `grind.recover_clear_rope_radius_px = 180`。
+  - 修 `ClimbSession` 取引用：`getattr(pf, "climb", None) or getattr(self, "climb_sess", None)`
+    （PathFSM 自己持 climb，旧代码只看 `self.climb_sess` 会取不到）。
+  - 爬绳边时取 `rope_x`（依次尝试 `pf.edge.rope_world_x` / `climb.st.rope_world_x` /
+    `pf.st.rope_world_x`），`|snap.world_x - rope_x| > radius` → **直接返回 False**，
+    不在离绳远处停步打怪。
+- **离线验证**：新增 `tests/test_c245_fence_route.py` **26 项全通过**
+  （A1~A11 滞回三态：越界拦截 / 退回 1px 仍拦 / 退到 margin+extra 解除 / 中心附近解除；
+  B1~B6 lock 开 18 vs 关 45、主绳识别；C1~C6 离绳 500px 不打、50px 打、
+  JUMP/CLIMB-HOLD 绝不触发、CLIMB-WALK+近绳触发；D1~D3 配置值）。
+  `python -m unittest discover -s tests -v` → **Ran 34 tests / OK / exit=0**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
