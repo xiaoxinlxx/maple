@@ -4289,6 +4289,49 @@
     `python -m unittest discover -s tests -v` → **Ran 37 tests / OK / exit=0**。
 - **状态**：可用
 
+## D-197　围栏平台锁定（修 #6→#1 误解除）+ 回位绳下"清完再爬"（C-249）
+
+- **日期**：2026-12-05
+- **问题 1 取证**（`logs/_run_wolf_c249_calib.log` 84~93 行）
+  - 84~86：`#6` 右缘 x=1020 触发围栏（#6 安全区 [507,926]），状态 FENCE。
+  - 89：`[path] 世界坐标不可用 → 平台回退视觉值 #1`。
+  - 90：用 **#1** 的边界判定 → "需 ≤-895 或 ≥1975" → x=1071 被判"已回安全区" → **误解除**。
+  - 91~92：立刻 `ATTACK`，随后 `平台 #1 ≠ #6 → PathFSM 回位`（掉层）。
+- **修法 1：围栏期间锁定触发平台**
+  - 新增 `self._wfence_pid`：触发时记录 `#6`；`_wfence_active` 期间**只用该平台节点**算边界与滞回，
+    `_platform_now` 跳到别的平台一律忽略（`_world_fence` 顶部 `_locked` 分支）。
+  - 解除时清 `_wfence_pid = None`。
+  - `_tick` 里把"围栏激活"提到**平台锁定/RECOVER 判定之前**：
+    `if self._wfence_active and self._world_fence(snap): return`；
+    并且平台抖动分支加 `if not self._wfence_active:` 闸门，禁止瞬时跳变触发 RECOVER。
+- **修法 2：进 FENCE 立即停打**（`_fence_enter_reset(pid)`，`_world_fence` 与 `_fence_guard` 都调）
+  - `_release_attack()`（含清 `_pending_release` 里的攻击键）
+  - `ChaseLock.cast_until = 0.0`（允许立刻转身）
+  - `_turn_pending_dir = None`、`_attack_last_hit_at = 0.0`（关掉 `attack_empty_grace` 抢控制权）
+  - `_holding_attack = False`、burst 计数/恢复时刻清零；`dbg["fence_enter_pid"]` 留痕
+- **问题 2 取证**：旧实现 `_tap_async(key, 70)` 打一发就进 1.8s 冷却放行 PathFSM →
+  怪没死就起跳抓绳（`清路攻击 28 次` 里大量是"打了就跑"）。
+- **修法 3：`recover_clear_mode="clear_all"` 清完再爬**
+  - 新配置：`recover_clear_mode`（`clear_all`/`off`）、`recover_clear_max_sec=4.5`、
+    `recover_clear_confirm_sec=0.25`；`recover_clear_mobs: false` 仍是一键关闭。
+  - `_recover_clear_attack()` 改为**有状态清场**：地面阶段 + 绳周半径内有同层活怪 → 进入清场，
+    **持续返回 True** 拦截 `path_fsm.tick()`；每帧 `_recover_clear_engage()` 转身 + 出招
+    （hold 走 `_attack_hold_tick`，tap 按 `attack_interval_sec` 连点）。
+  - 退出：绳周清空并稳定 `confirm_sec`，或总时长超 `max_sec` → `_recover_clear_finish()`
+    （`_release_attack()` + 冷却 + 放行），日志 `[recover] 清场结束（清空确认 0.25s，耗时 1.1s）→ 冷却 1.8s 后继续抓绳`。
+  - 保留 `_grab_retry>0` 且 1.2s 内刚清过 → 不重复清，优先让 ClimbSession 起跳。
+  - **全程时间戳驱动，无 `time.sleep`**（已用源码扫描断言）。
+- **验证**
+  - 新增 `tests/test_c249_fence_clear.py` **55 项全通过**
+    （A1~A11 锁定平台不误解除 / 缓冲带判定；B1~B13 进 FENCE 立即停打清锁；
+    C1~C3 `_tick` 优先级源码断言；D1~D24 清场持续拦截/确认放行/超时退出/一键关闭/空中不触发；
+    E1~E4 配置默认值）。
+  - 连带更新被 C-249 改语义的旧断言：`test_c243` C3/C4 改为"进入清场状态/持续拦截"，
+    `test_c246` 的测试怪移到绳周半径内（新门控要求怪也在绳旁）。
+  - `python -m unittest discover -s tests -v` → **Ran 38 tests / OK / exit=0**（连跑 3 次稳定）。
+  - 干跑冒烟：`x_offset=-11.6` 生效，`#6` x=1030 触发围栏后**保持 FENCE 未被 #1 误解除**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

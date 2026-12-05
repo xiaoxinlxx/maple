@@ -268,11 +268,14 @@ def group_c():
     check("C2 发了 1 次攻击 tap", len(w.driver.downs("ctrl")) + len(
         [e for e in w.driver.events if e[0] == "press"]) >= 1,
         f"events={w.driver.events}")
-    check("C3 进入冷却", w._recover_clear_cd > time.perf_counter(), f"cd={w._recover_clear_cd:.1f}")
+    # C-249：语义从"点一发就冷却"改为"清完再爬"——此时处于**清场状态**，
+    # 冷却要等清空确认/超时后才设置（见 test_c249 D7~D12）。
+    check("C3 进入清场状态（C-249 改为清完再爬）",
+          bool(getattr(w, "_recover_clearing", False)), f"clearing={getattr(w, '_recover_clearing', None)}")
 
-    # C4: 冷却期内不再触发
+    # C4: 清场中持续拦截（不再"点一发就放行"）
     fired2 = w._recover_clear_attack(snap, time.perf_counter())
-    check("C4 冷却期内不重复", fired2 is False)
+    check("C4 清场中持续拦截 PathFSM", fired2 is True, f"fired={fired2}")
 
     # C5: CLIMB/HOLD 阶段绝不触发
     w2 = make_bot("CLIMB", climb_phase="HOLD")

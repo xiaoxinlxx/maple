@@ -1330,12 +1330,18 @@ class ControlWorker(threading.Thread):
         except Exception:
             self._fence_override = None
         self._wfence_active: bool = False        # C-245：世界围栏回撤滞回
+        self._wfence_pid = None                  # C-249：锁定触发围栏的平台
         self.fence_left_margin = 0               # C-246：左右不对称内缩（0=回退 fence_margin）
         self.fence_right_margin = 0
         self._fence_override = None              # C-246：CLI --fence-bounds 覆盖
         self._fence_override_pid = None
         self._fence_released_at = 0.0
         self._recover_clear_last_at = 0.0
+        self._recover_clearing: bool = False      # C-249：正在绳旁清场
+        self._recover_clear_started_at: float = 0.0
+        self._recover_clear_until: float = 0.0
+        self._recover_clear_idle_since: float = 0.0
+        self._recover_clear_next_tap: float = 0.0
         # C-246：map_id 用于 custom_fence_bounds 查表（由 run_grind 注入 cfg["map_id"]）
         try:
             _mid = cfg.get("map_id")
@@ -2309,99 +2315,181 @@ class ControlWorker(threading.Thread):
             return f"候选计算异常:{exc}"
 
     def _recover_clear_attack(self, snap: Snapshot, now: float) -> bool:
-        """C-243：RECOVER 回位途中的**清路攻击**。
+        """C-243/C-249：RECOVER 回位途中的**清场**（默认"清完再爬"）。
 
-        只在"地面行走"阶段、且同层怪已进入攻击盒（或紧贴朝向 120px 内）时，
-        发一次短促 tap（不进入长按），然后冷却 `recover_clear_cooldown_sec`。
+        - 只在**地面阶段**（`WALK` 或 `CLIMB.WALK/ALIGN`）且离目标绳
+          ≤ `recover_clear_rope_radius_px` 时生效；
+        - 触发后**持续返回 True** 拦截 `path_fsm.tick()`，边打边等；
+        - 绳周同层活怪清空并稳定 `recover_clear_confirm_sec`，或总耗时超
+          `recover_clear_max_sec` → `_release_attack()` + 冷却 + 放行 PathFSM；
+        - `recover_clear_mode == "off"` 或 `recover_clear_mobs is False` 一键关闭；
+        - `_grab_retry > 0` 且刚清过 → 不重复清，优先让 ClimbSession 起跳。
 
-        **绝不在 JUMP/HOLD/TOP_HOLD 空中或挂绳阶段打断**（那会直接掉层）。
+        **绝不在 JUMP/HOLD/TOP_HOLD 打断**（会直接掉层）。
         """
-        if not bool(self.cfg.get("recover_clear_mobs", True)):
-            return False
-        if now < float(getattr(self, "_recover_clear_cd", 0.0)):
+        mode = str(self.cfg.get("recover_clear_mode", "clear_all") or "clear_all").lower()
+        if mode == "off" or not bool(self.cfg.get("recover_clear_mobs", True)):
+            self._recover_clearing = False
             return False
         pf = self.path_fsm
         if pf is None:
+            self._recover_clearing = False
             return False
         st = str(getattr(pf, "state", "") or "")
-        # C-245：`ClimbSession` 的引用优先从 path_fsm 上取（PathFSM 自己持着 climb）
         _cs = getattr(pf, "climb", None) or getattr(self, "climb_sess", None)
-        _ground = False
-        if st == "WALK":
-            _ground = True
-        elif st == "CLIMB":
+        _ground = st == "WALK"
+        if not _ground and st == "CLIMB":
             _ph = str(getattr(getattr(_cs, "st", None), "phase", "") or "")
             _ground = _ph in ("WALK", "ALIGN")
         if not _ground:
+            self._recover_clearing = False
             return False
-        # C-245：**只在目标绳附近清路**。离绳 180px 还停下来打怪 = 永远走不到绳。
-        _is_rope_edge = str(getattr(getattr(pf, "edge", None), "action", "") or "").startswith("CLIMB") \
-            or str(getattr(getattr(pf, "edge", None), "action", "") or "").startswith("JUMP_CLIMB")
-        if _is_rope_edge and getattr(snap, "locate_ok", True):
-            _rope_x = None
-            for _src in (getattr(getattr(pf, "edge", None), "rope_world_x", None),
-                         getattr(getattr(_cs, "st", None), "rope_world_x", None),
-                         getattr(pf, "st", None) and getattr(getattr(pf, "st", None), "rope_world_x", None)):
-                try:
-                    if _src is not None:
-                        _rope_x = float(_src)
-                        break
-                except (TypeError, ValueError):
-                    continue
-            if _rope_x is not None:
-                _radius = float(self.cfg.get("recover_clear_rope_radius_px", 110) or 0.0)
-                _dist = abs(float(getattr(snap, "world_x", 0.0)) - _rope_x)
-                if _dist > _radius:
-                    return False
         if snap is None or snap.player_anchor is None:
             return False
-        # 同层怪（用现有同层判据），且必须在攻击盒内或紧贴朝向 120px 内
+
+        # —— 目标绳距离门控 ——
+        _rope_x = None
+        for _src in (getattr(getattr(pf, "edge", None), "rope_world_x", None),
+                     getattr(getattr(_cs, "st", None), "rope_world_x", None),
+                     getattr(getattr(pf, "st", None), "rope_world_x", None)):
+            try:
+                if _src is not None:
+                    _rope_x = float(_src)
+                    break
+            except (TypeError, ValueError):
+                continue
+        _radius = float(self.cfg.get("recover_clear_rope_radius_px", 110) or 0.0)
+        if _rope_x is not None and getattr(snap, "locate_ok", True):
+            if abs(float(getattr(snap, "world_x", 0.0)) - _rope_x) > _radius:
+                self._recover_clearing = False
+                return False
+
+        # —— 找绳周 / 攻击盒内的同层活怪 ——
         try:
             cands = self._same_level_targets(snap)
         except Exception:
             cands = list(getattr(snap, "monsters", None) or [])
-        if not cands:
-            return False
+        _rope_r = max(float(_radius), 60.0)
+        near = []
+        for m in cands or []:
+            try:
+                if self._is_filtered_mob(m):
+                    continue
+                if _rope_x is not None and getattr(snap, "locate_ok", True):
+                    if abs(float(m.center[0]) - _rope_x) > _rope_r:
+                        continue
+            except Exception:
+                continue
+            near.append(m)
         try:
-            from src.engine.attack_range import build_box, targets_in_box
             box = build_box(snap.player_anchor, self.facing, self.attack_params,
                             snap.frame_hw[1] if snap.frame_hw else 1366)
-            hits = targets_in_box(cands, box, self.attack_params)
+            self.last_box = box
+            hits = targets_in_box(near, box, self.attack_params)
         except Exception:
-            hits = []
+            box, hits = None, []
         if not hits:
-            # 盒外但紧贴朝向 120px 内也算"堵路"
+            # 盒外但紧贴朝向 120px 内也算堵路
             ax = float(snap.player_anchor[0])
-            for m in cands:
+            for m in near:
                 dx = float(m.center[0]) - ax
                 if (dx >= 0) if self.facing == "right" else (dx <= 0):
                     if abs(dx) <= 120.0:
                         hits.append(m)
                         break
+
+        _cd = float(getattr(self, "_recover_clear_cd", 0.0) or 0.0)
+        _confirm = float(self.cfg.get("recover_clear_confirm_sec", 0.25) or 0.0)
+        _max_sec = float(self.cfg.get("recover_clear_max_sec", 4.5) or 0.0)
+        _cool = float(self.cfg.get("recover_clear_cooldown_sec", 1.8) or 0.0)
+
+        # —— 已进入清场状态：继续打，直到清空确认 / 超时 ——
+        if getattr(self, "_recover_clearing", False):
+            if now >= float(getattr(self, "_recover_clear_until", 0.0) or 0.0) and _max_sec > 0:
+                self._recover_clear_finish(now, _cool, "超时 %.1fs" % _max_sec)
+                return False
+            if hits:
+                self._recover_clear_idle_since = 0.0
+                self._recover_clear_engage(snap, hits, now)
+                return True
+            _since = float(getattr(self, "_recover_clear_idle_since", 0.0) or 0.0)
+            if not _since:
+                self._recover_clear_idle_since = now
+                self._recover_clear_engage(snap, [], now)   # 松手但继续观望
+                return True
+            if now - _since >= _confirm:
+                self._recover_clear_finish(now, _cool, "清空确认 %.2fs" % _confirm)
+                return False
+            self._recover_clear_engage(snap, [], now)       # 确认期内不松手
+            return True
+
+        # —— 未在清场：满足条件才启动 ——
+        if now < _cd:
+            return False
         if not hits:
             return False
-        # C-246：**刚抓空重规划**（`_grab_retry>0`）且冷却未过 → 优先让 ClimbSession 直接起跳，
-        # 不在绳下连续原地清怪（清怪会打断"起跳→吸附"的节奏）。
+        # 刚抓空重规划 + 刚清过 → 优先起跳
         try:
-            _cs2 = getattr(pf, "climb", None) or getattr(self, "climb_sess", None)
-            if _cs2 is not None and int(getattr(_cs2, "_grab_retry", 0) or 0) > 0:
-                if now < float(getattr(self, "_recover_clear_cd", 0.0)) or \
-                        (now - float(getattr(self, "_recover_clear_last_at", 0.0))) < 1.2:
+            if _cs is not None and int(getattr(_cs, "_grab_retry", 0) or 0) > 0:
+                if (now - float(getattr(self, "_recover_clear_last_at", 0.0) or 0.0)) < 1.2:
                     return False
         except Exception:
             pass
-        key = str(self.cfg.get("attack_key", "ctrl"))
-        self._release_moves()
-        self._release_attack()          # 清路只点一发，不继承长按
-        self._tap_async(key, 70)
-        self._recover_clear_cd = now + float(self.cfg.get("recover_clear_cooldown_sec", 1.8))
+        self._recover_clearing = True
+        self._recover_clear_started_at = now
+        self._recover_clear_until = now + _max_sec if _max_sec > 0 else 0.0
+        self._recover_clear_idle_since = 0.0
         self._recover_clear_total = getattr(self, "_recover_clear_total", 0) + 1
-        self._recover_clear_last_at = now
-        t = hits[0]
-        self.log(f"[recover] 清路攻击 {getattr(t, 'name', '?')}"
-                 f"（冷却 {float(self.cfg.get('recover_clear_cooldown_sec', 1.8)):.1f}s，"
-                 f"累计 {self._recover_clear_total} 次）")
+        self.log(f"[recover] 开始清场：绳周 {len(near)} 只活怪（上限 {_max_sec:.1f}s，"
+                 f"确认 {_confirm:.2f}s，累计 {self._recover_clear_total} 次）")
+        self._recover_clear_engage(snap, hits, now)
         return True
+
+    def _recover_clear_engage(self, snap: Snapshot, hits, now: float) -> None:
+        """清场中的单帧动作：转向目标 + 按攻击模式出招（全程非阻塞）。"""
+        try:
+            if hits:
+                ax = float(snap.player_anchor[0])
+                t = hits[0]
+                dx = float(t.center[0]) - ax
+                if dx > 6 and str(self.facing) != "right":
+                    self.facing = "right"
+                elif dx < -6 and str(self.facing) != "left":
+                    self.facing = "left"
+                try:
+                    self.dbg["recover_clear_target"] = (round(dx, 1), getattr(t, "name", "?"))
+                    self.dbg["attack_targets"] = list(hits)
+                except Exception:
+                    pass
+            self._release_moves()
+            key = str(self.cfg.get("attack_key", "ctrl"))
+            if str(self.cfg.get("attack_mode", "tap")).lower() == "hold":
+                acted = self._attack_hold_tick(now)
+                _ck = getattr(self, "_chase", None)
+                if acted and _ck is not None:
+                    _ck.note_attack(now)
+            else:
+                iv = float(self.cfg.get("attack_interval_sec", 0.65) or 0.65)
+                if now >= float(getattr(self, "_recover_clear_next_tap", 0.0) or 0.0):
+                    self._tap_async(key, 70)
+                    self._recover_clear_next_tap = now + max(0.2, iv)
+        except Exception:
+            pass
+
+    def _recover_clear_finish(self, now: float, cooldown: float, why: str) -> None:
+        """清场结束：松键 + 进冷却 + 放行 PathFSM。"""
+        self._recover_clearing = False
+        self._recover_clear_idle_since = 0.0
+        self._recover_clear_until = 0.0
+        self._recover_clear_next_tap = 0.0
+        try:
+            self._release_attack()
+        except Exception:
+            pass
+        self._recover_clear_cd = now + cooldown
+        self._recover_clear_last_at = now
+        _el = now - float(getattr(self, "_recover_clear_started_at", now) or now)
+        self.log(f"[recover] 清场结束（{why}，耗时 {_el:.1f}s）→ 冷却 {cooldown:.1f}s 后继续抓绳")
 
     def _recover_step(self, snap: Snapshot) -> bool:
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
@@ -2562,6 +2650,7 @@ class ControlWorker(threading.Thread):
         if self._fence_target is None:
             self._fence_target = self._safe_target(snap)
             self.log(f"[fence] x={px} 越过围栏[{lo},{hi}] -> 撤向 {self._fence_target}")
+            self._fence_enter_reset(getattr(snap, "map_platform_id", None))
         tx = self._fence_target
         if tx is None:                    # 取不到安全点：停稳，别继续往外走
             self._release_moves()
@@ -2579,6 +2668,33 @@ class ControlWorker(threading.Thread):
         self._hold_dir("right" if tx > px else "left")
         self._set_state("FENCE", f"回撤中 {px} -> {tx}")
         return True
+
+    def _fence_enter_reset(self, pid=None) -> None:
+        """C-249：进入 FENCE 必须**立即停打**并清掉所有"想继续攻击"的状态。
+
+        否则围栏只是挪了位置，解除瞬间 `attack_empty_grace_ms`/`cast_until` 还会
+        把控制权抢回 ATTACK（实机 `_run_wolf_c249_calib.log` 90~91 行）。
+        """
+        try:
+            self._release_attack()                 # 含清 `_pending_release` 里的攻击键
+        except Exception:
+            pass
+        try:
+            _ck = getattr(self, "_chase", None)
+            if _ck is not None:
+                _ck.cast_until = 0.0               # 清施法锁定，允许立刻转身
+        except Exception:
+            pass
+        self._turn_pending_dir = None
+        self._attack_last_hit_at = 0.0             # 关掉 attack_empty_grace 抢控制权
+        self._holding_attack = False
+        self._attack_burst_left = 0
+        self._attack_burst_at = 0.0
+        self._attack_resume_at = 0.0
+        try:
+            self.dbg["fence_enter_pid"] = pid
+        except Exception:
+            pass
 
     def _resolve_world_fence_bounds(self, node, pid):
         """C-246：统一解析世界围栏的 `[lo, hi]`（世界坐标）。
@@ -2644,6 +2760,13 @@ class ControlWorker(threading.Thread):
         pid = self._platform_now(snap)
         if pid is None:
             return False
+        # C-249：**围栏期间锁定触发平台**。实机 #6 右边缘越界后，`_platform_now` 一帧跳到
+        # #1（大平台），旧代码拿 #1 的边界判定"已回安全区"直接解围栏 → 立刻 ATTACK 掉层。
+        # 一旦 `_wfence_active`，只用 `_wfence_pid` 的边界解除。
+        _locked = bool(getattr(self, "_wfence_active", False)) and \
+            getattr(self, "_wfence_pid", None) is not None
+        if _locked:
+            pid = int(self._wfence_pid)
         node = nodes.get(int(pid))
         if node is None or float(node.length) < 120.0:
             return False                      # 短台阶/小平台不设闸（跳上跳下会误判）
@@ -2671,6 +2794,7 @@ class ControlWorker(threading.Thread):
             if _safe:
                 self._wfence_active = False
                 self._wfence_dir = None
+                self._wfence_pid = None
                 # C-246：刚出围栏要清 stuck 计时，否则"换向那 1.2s 没位移"会被误判下移自救
                 self._stuck_mark = None
                 self._fence_released_at = time.perf_counter()
@@ -2684,9 +2808,11 @@ class ControlWorker(threading.Thread):
             return False
         else:
             self._wfence_active = True
+            self._wfence_pid = int(pid)      # C-249：锁定本次围栏的平台
             _extra_v = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
             self.log(f"[wfence] 越过硬边界需退回 {_extra_v:.0f}px 缓冲才解除"
-                     f"（x={wx:.0f}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
+                     f"（x={wx:.0f}，平台 #{pid}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
+            self._fence_enter_reset(pid)
         center = (float(node.x_min) + float(node.x_max)) / 2.0
         direction = "right" if center > wx else "left"
         if self._wfence_dir != direction:
@@ -3078,6 +3204,13 @@ class ControlWorker(threading.Thread):
         if self._maybe_auto_switch(snap, now):
             return
 
+        # C-249：**围栏激活期间最高优先级**。实机 `_run_wolf_c249_calib.log` 84~93 行：
+        # #6 右边缘触发围栏后 `_platform_now` 一帧跳到 #1，先被"平台≠home → RECOVER"抢走，
+        # 围栏还没撤完就掉层。这里在平台锁定/RECOVER 判定之前先跑 world_fence。
+        if getattr(self, "_wfence_active", False):
+            if self._world_fence(snap):
+                return
+
         # —— 巡逻平台锁定（连续稳定 0.5s 才锁；要求视觉世界坐标可用，避免锁定到垃圾值）——
         _pid_now = self._platform_now(snap)
         _world_ok = bool(getattr(snap, "locate_ok", False))
@@ -3101,8 +3234,10 @@ class ControlWorker(threading.Thread):
                              f"（pid_now={_pid_now} vision={snap.map_platform_id} "
                              f"world=({snap.world_x:.0f},{snap.world_y:.0f}) locate_ok={_world_ok}）")
             elif snap.map_platform_id != self.home_pid:
-                if self._recover_step(snap):
-                    return
+                # C-249：围栏激活期间平台 id 会抖动（#6→#1），此时不许触发 RECOVER
+                if not getattr(self, "_wfence_active", False):
+                    if self._recover_step(snap):
+                        return
             else:
                 # 在原平台上：顺手刷新 home 边界（镜头滚动后旧屏幕坐标会失效）
                 _hb = getattr(snap, "platform_bounds", None)

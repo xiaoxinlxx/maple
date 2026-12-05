@@ -1,0 +1,48 @@
+[2026-12-05 19:01:22] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --map 211040000 --grind-mode patrol --seconds 8 --dry-run =====
+[19:01:22] [预览] 实时双窗预览=开（来源：config.json）
+[19:01:22] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:01:22] [按键] 攻击=w 跳跃=alt
+[19:01:22] [窗口] hwnd=11666988 客户区=1366x768
+[19:01:22] [地图] 211040000
+[19:01:22] [地图数据] 来源=WZ img 211040000.img
+[19:01:22] [拓扑] 平台=14 梯绳=11
+[19:01:22] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[19:01:22] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=CPUExecutionProvider
+[19:01:22] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[19:01:22] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[19:01:22] [输入] driver=interception mode=interception dry_run=True
+[19:01:22] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[19:01:22] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[19:01:22] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[19:01:22] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[19:01:22] [debug] 可视化线程启动 preview=True video=None
+[19:01:22] [state] WAIT 快照过期 366153.95s(>0.75)
+[19:01:22] [locate] 小地图形态=full_thumb inner=203x95 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[19:01:22] [debug] 拓扑底图预渲染 520x270（14 平台 / 11 梯绳，3.7ms）
+[19:01:23] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[19:01:23] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[19:01:23] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[19:01:23] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[19:01:23] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:01:23] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1030，平台 #6，安全区 [507,926]）
+[19:01:23] [wfence] world x=1030 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[19:01:23] [state] FENCE 世界围栏 #6 1030→716
+[19:01:30] [control] tick 均值=0.41ms P95=0.75ms 最大=2.17ms >30ms=0/300  sensor=628.8ms/11次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:01:30] [停止] 到达时长上限 8s
+[19:01:31] [debug] 可视化线程结束 frames=80 topo_frames=80 dropped=0
+[19:01:31] [control] tick 均值=0.38ms P95=0.71ms 最大=0.74ms >30ms=0/25  sensor=736.1ms/12次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:01:31] [轨迹] 黄点 nx 采样 156 次  min=0.6478 max=0.6478 跨度=0.0000
+[19:01:31]    t= 0.2s nx=0.6478 目标=0 状态=FENCE
+[19:01:31]    t= 1.2s nx=0.6478 目标=1 状态=FENCE
+[19:01:31]    t= 2.1s nx=0.6478 目标=1 状态=FENCE
+[19:01:31]    t= 3.1s nx=0.6478 目标=2 状态=FENCE
+[19:01:31]    t= 4.0s nx=0.6478 目标=2 状态=FENCE
+[19:01:31]    t= 5.0s nx=0.6478 目标=2 状态=FENCE
+[19:01:31]    t= 6.0s nx=0.6478 目标=2 状态=FENCE
+[19:01:31]    t= 6.9s nx=0.6478 目标=2 状态=FENCE
+[19:01:31]    t= 7.9s nx=0.6478 目标=2 状态=FENCE
+[19:01:31] [结束] 视觉帧=204 定位失败=0 动作=318 最后状态=FENCE
+[19:01:31] [结束] 位置=(1030,-521) 平台=6 目标=2 推理=55.5ms
+[19:01:31] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261205_190122.log
+[19:01:31] [提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：
+[19:01:31]         .venv\Scripts\python.exe tools\run_grind.py --seconds 120

@@ -1,13 +1,13 @@
 {
- "frames": 1659,
+ "frames": 204,
  "locate_fail": 0,
- "actions": 84,
- "state": "CHASE_CD",
+ "actions": 318,
+ "state": "FENCE",
  "dot_norm": [
-  0.583743842364532,
+  0.6477832512315271,
   0.4473684210526316
  ],
  "targets": 2,
- "infer_ms": 57.808199955616146,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261205_131751.log"
+ "infer_ms": 55.53519999375567,
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261205_190122.log"
 }

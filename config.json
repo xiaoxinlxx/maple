@@ -190,7 +190,10 @@
     "recover_clear_rope_radius_px": 110,
     "fence_left_margin_px": null,
     "fence_right_margin_px": null,
-    "custom_fence_bounds": {}
+    "custom_fence_bounds": {},
+    "recover_clear_mode": "clear_all",
+    "recover_clear_max_sec": 4.5,
+    "recover_clear_confirm_sec": 0.25
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

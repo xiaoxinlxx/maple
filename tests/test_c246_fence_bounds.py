@@ -266,9 +266,9 @@ def group_c():
 
     w.path_fsm = PF(phase="WALK", retry=0)
     check("C1 离绳 120px（>110）不清路",
-          w._recover_clear_attack(Snap(world_x=180.0, mobs=[Mob(460, 500)]), now) is False)
+          w._recover_clear_attack(Snap(world_x=180.0, mobs=[Mob(380, 500)]), now) is False)
     check("C2 离绳 100px（≤110）清路",
-          w._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(460, 500)]), now) is True)
+          w._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(380, 500)]), now) is True)
 
     # 刚抓空重规划 + 冷却未过 → 不清路
     w2 = make_bot()
@@ -276,12 +276,12 @@ def group_c():
     w2.path_fsm = PF(phase="WALK", retry=2)
     w2._recover_clear_last_at = now - 0.3      # 0.3s 前刚清过（<1.2s）
     check("C3 刚抓空+刚清过 → 不清路",
-          w2._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(460, 500)]), now) is False)
+          w2._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(380, 500)]), now) is False)
     # 冷却已过 → 允许
     w2._recover_clear_last_at = now - 3.0
     w2._recover_clear_cd = now - 0.1
     check("C4 抓空但冷却已过 → 允许清路",
-          w2._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(460, 500)]), now + 0.1) is True)
+          w2._recover_clear_attack(Snap(world_x=200.0, mobs=[Mob(380, 500)]), now + 0.1) is True)
 
 
 # ---------------------------------------------------------------- D
