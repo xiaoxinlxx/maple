@@ -1325,6 +1325,9 @@ class ControlWorker(threading.Thread):
         # C-240：攻击键长按模式状态（"hold"=有怪按住不放 + 偶尔拟人松开重按）
         self._holding_attack: bool = False
         self._held_attack_key = None
+        # C-260：单攻/群攻技能槽（缺省完全退回 attack_key + attack 老逻辑）
+        self._active_attack_key: str = ""      # 当前生效的技能键（空=用 attack_key）
+        self._aoe_cd_until: float = 0.0        # 群攻冷却到期时刻
         self._attack_repress_at: float = 0.0     # 下一次拟人松手时刻
         self._attack_resume_at: float = 0.0      # 松手后等待重新按下的时刻
         self._attack_burst_left: int = 0         # 本次松手后还要补几次短点按
@@ -1693,6 +1696,85 @@ class ControlWorker(threading.Thread):
                 keep.append((at, fn))
         self._pending_actions = keep
 
+    # ---- C-260：单攻 / 群攻技能槽 ----
+    def _skills_cfg(self):
+        sk = self.cfg.get("skills")
+        return sk if isinstance(sk, dict) and sk else None
+
+    def _attack_key_now(self) -> str:
+        """当前应使用的攻击键：优先技能槽，未配置则回落 `attack_key`。"""
+        k = str(getattr(self, "_active_attack_key", "") or "").strip()
+        return k or str(self.cfg.get("attack_key", "ctrl"))
+
+    def _switch_attack_key(self, key: str) -> None:
+        """C-260：切换技能键前**先松旧的**，防止长按卡键。"""
+        key = str(key or "").strip()
+        if not key:
+            return
+        cur = str(getattr(self, "_held_attack_key", "") or "")
+        if cur and cur != key:
+            self._release_attack()
+        self._active_attack_key = key
+
+    def _aoe_params(self):
+        """群攻攻击盒参数（未配置 aoe 返回 None）。"""
+        sk = self._skills_cfg()
+        if not sk:
+            return None, None
+        aoe = sk.get("aoe")
+        if not isinstance(aoe, dict) or not aoe:
+            return None, None
+        try:
+            reach = float(aoe.get("reach", 150) or 150)
+            height = float(aoe.get("height", 100) or 100)
+            params = AttackParams(front=reach, back=reach, up=height, down=height,
+                                  two_way=bool(aoe.get("aoe", True)),
+                                  min_targets=max(2, int(aoe.get("min_targets", 2) or 2)))
+        except (TypeError, ValueError):
+            return None, None
+        return params, aoe
+
+    def _maybe_aoe_attack(self, snap, now: float, feet_y: float, band: int) -> bool:
+        """C-260：满足条件就用群攻技能发一击，返回 True 表示本 tick 已接管。"""
+        params, aoe = self._aoe_params()
+        if params is None:
+            return False
+        if now < float(getattr(self, "_aoe_cd_until", 0.0)):
+            return False
+        key = str(aoe.get("key", "") or "").strip()
+        if not key:
+            return False
+        try:
+            box = build_box(snap.player_anchor, self.facing, params,
+                            snap.frame_hw[1] if snap.frame_hw else 1366)
+            cand = [m for m in targets_in_box(snap.monsters, box, params)
+                    if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
+                    and not self._is_filtered_mob(m)]
+        except Exception:
+            return False
+        if len(cand) < int(params.min_targets):
+            return False
+        anchor_x = float(snap.player_anchor[0])
+        cand.sort(key=lambda m: abs(m.center[0] - anchor_x))
+        t = cand[0]
+        # 切技能键：换键前先松旧的，防长按卡键
+        self._switch_attack_key(key)
+        _saved = self.attack_params
+        self.attack_params = params
+        try:
+            self._attack(t, t.center[0] - anchor_x)
+        finally:
+            self.attack_params = _saved
+        try:
+            cd = float(aoe.get("cooldown", 0.6) or 0.6)
+        except (TypeError, ValueError):
+            cd = 0.6
+        self._aoe_cd_until = now + max(0.15, cd)
+        self.dbg["skill_used"] = f"aoe({len(cand)}只, {key})"
+        self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{params.min_targets}）"
+                 f"→ 冷却 {max(0.15, cd):.2f}s")
+        return True
+
     def _release_attack(self):
         """C-240/C-250：幂等松开攻击键（切状态/急停/退出时兜底，防卡键）。
 
@@ -1701,7 +1783,7 @@ class ControlWorker(threading.Thread):
         就会漏松，游戏里攻击键一直按着（实机表现为"打不出招但一直在挥"）。
         三个判据任一成立就松：`_holding_attack` / `_held_attack_key` / 待释放队列里有它。
         """
-        _akey = str(self.cfg.get("attack_key", "ctrl"))
+        _akey = self._attack_key_now()
         _pend_keys = []
         try:
             _pend_keys = [k for _at, k in (getattr(self, "_pending_release", None) or [])]
@@ -1724,7 +1806,7 @@ class ControlWorker(threading.Thread):
         # C-244：**清掉待释放队列里的攻击键**。`tap_burst` 排的定时松开若残留，
         # 会在后续 `key_down` 之后突然 `key_up`，把长按打断成"闪一下"。
         try:
-            _akey = str(self.cfg.get("attack_key", "ctrl"))
+            _akey = self._attack_key_now()
             _pend = getattr(self, "_pending_release", None)
             if _pend:
                 self._pending_release = [(at, k) for (at, k) in _pend if k != _akey]
@@ -1754,7 +1836,7 @@ class ControlWorker(threading.Thread):
         （`key_down` / `key_up` / `tap_async`）。空转 tick 返回 False —— 调用方据此
         决定要不要续 `ChaseLock.cast_until`（C-244：空转不许续期）。
         """
-        key = str(self.cfg.get("attack_key", "ctrl"))
+        key = self._attack_key_now()
         hc = self._attack_hold_cfg()
         guard = float(getattr(self, "_turn_guard_until", 0.0))
         if now < guard:
@@ -1952,9 +2034,22 @@ class ControlWorker(threading.Thread):
             return False
 
     def _hotkey_pressed(self) -> bool:
+        """C-260：停止热键。`stop_hotkey`（默认 F12=0x7B）+ 可选 F10（0x79）。
+
+        `cfg["stop_hotkey_f10"]`（默认 True）控制是否同时接受 F10；
+        触发后把键名写进 `self._stop_hotkey_hit`，日志里标明是哪个键。
+        """
         try:
-            import ctypes
-            return bool(ctypes.windll.user32.GetAsyncKeyState(self.stop_hotkey) & 0x8000)
+            import ctypes                                  # noqa: PLC0415
+            u = ctypes.windll.user32
+            if bool(u.GetAsyncKeyState(int(self.stop_hotkey)) & 0x8000):
+                self._stop_hotkey_hit = "F12" if int(self.stop_hotkey) == 0x7B else hex(int(self.stop_hotkey))
+                return True
+            if bool(self.cfg.get("stop_hotkey_f10", True)):
+                if bool(u.GetAsyncKeyState(0x79) & 0x8000):
+                    self._stop_hotkey_hit = "F10"
+                    return True
+            return False
         except Exception:
             return False
 
@@ -1972,7 +2067,7 @@ class ControlWorker(threading.Thread):
                     self._last_emerg = time.perf_counter()
                     self.log("[stop] 检测到 F7：已松开全部方向键与攻击键（程序继续运行）")
             if self._hotkey_pressed():
-                self.log("[stop] 检测到 F12，急停")
+                self.log(f"[stop] 检测到 {getattr(self, '_stop_hotkey_hit', 'F12')}，急停")
                 self._stopped.set()
                 break
             # C-258：F9 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
@@ -2577,7 +2672,7 @@ class ControlWorker(threading.Thread):
                 except Exception:
                     pass
             self._release_moves()
-            key = str(self.cfg.get("attack_key", "ctrl"))
+            key = self._attack_key_now()
             if str(self.cfg.get("attack_mode", "tap")).lower() == "hold":
                 acted = self._attack_hold_tick(now)
                 _ck = getattr(self, "_chase", None)
@@ -3509,6 +3604,10 @@ class ControlWorker(threading.Thread):
                 self.dbg["attack_targets"] = list(hits)
             except Exception:
                 pass
+            # C-260：**群攻优先**。配了 `skills.aoe` 就先看群攻盒里同层怪够不够数，
+            # 够且不在冷却 → 用 aoe.key 打；否则继续走单攻（老逻辑完全不变）。
+            if self._maybe_aoe_attack(snap, now, feet_y, band):
+                return
             if len(hits) >= max(1, self.attack_params.min_targets):
                 self._attack_last_hit_at = now      # C-244：空窗宽限的计时起点
                 anchor_x = float(snap.player_anchor[0])
@@ -3749,7 +3848,7 @@ class ControlWorker(threading.Thread):
                                               and self.cfg.get("attack_use_range") else None)
         if now - self._last_attack >= interval and now >= getattr(self, "_turn_guard_until", 0.0):
             # C-173：攻击是高频动作，必须非阻塞（原来 press_key 会卡 50~120ms）
-            self._tap_async(str(self.cfg.get("attack_key", "ctrl")))
+            self._tap_async(self._attack_key_now())
             self._last_attack = now
             # C-178：开施法锁定窗（纯时间戳），窗内 `_hold_dir` 不会反向
             if _ck is not None:

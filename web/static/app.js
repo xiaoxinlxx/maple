@@ -23,6 +23,8 @@ const APP = {
   miniOpen: false,
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
+  skills: null,          // C-260：后端技能槽快照
+  skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
 };
 
 /* ---------------- 基础请求 ---------------- */
@@ -145,6 +147,10 @@ async function pullState() {
   $('#ovFsm').textContent = st.fsm_state || '-';
 
   setBar('hp', st.hp); setBar('mp', st.mp); setBar('exp', st.exp);
+  if (st.skills) {
+    APP.skills = st.skills;
+    fillSkillForm();          // C-260：首次拉取即回显当前槽位
+  }
   // C-259：首次（或用户未手动改动、未聚焦时）同步后端推理设备
   const devSel = $('#inComputeDevice');
   if (devSel && st.compute_device) {
@@ -388,6 +394,54 @@ function drawLive() {
   }, {passive: false});
 })();
 
+
+/* ---------------- 技能槽（C-260） ---------------- */
+function fillSkillForm(force) {
+  const sk = APP.skills;
+  const sel = $('#inSkillId');
+  if (!sk || !sel) return;
+  if (!force && APP.skillTouched) return;          // 用户改过就不覆盖
+  const slot = sel.value === 'aoe' ? sk.aoe : sk.single;
+  if (!slot) {
+    // 没有群攻槽：把表单复位成单攻默认值，避免显示上一次的残留
+    if (sel.value === 'aoe') {
+      $('#inSkillKey').value = '';
+      $('#inReach').value = 150;
+      $('#inHeight').value = 100;
+      $('#inAoe').checked = true;
+      $('#inMinTargets').value = 2;
+      $('#inCooldown').value = 0.6;
+      drawReach();
+      return;
+    }
+  }
+  if (!slot) return;
+  $('#inSkillKey').value = slot.key || 'ctrl';
+  $('#inReach').value = slot.reach != null ? slot.reach : 150;
+  $('#inHeight').value = slot.height != null ? slot.height : 100;
+  $('#inAoe').checked = !!slot.aoe;
+  $('#inMinTargets').value = slot.min_targets != null ? slot.min_targets : (sel.value === 'aoe' ? 2 : 1);
+  $('#inCooldown').value = slot.cooldown != null ? slot.cooldown : 0.65;
+  drawReach();
+}
+
+if ($('#inSkillId')) {
+  $('#inSkillId').addEventListener('change', () => {
+    APP.skillTouched = false;
+    fillSkillForm(true);
+  });
+  ['#inSkillKey', '#inReach', '#inHeight', '#inMinTargets', '#inCooldown'].forEach((sel) => {
+    const el = $(sel);
+    if (el) el.addEventListener('input', () => { APP.skillTouched = true; });
+  });
+  const aoeBox = $('#inAoe');
+  if (aoeBox) aoeBox.addEventListener('change', () => {
+    APP.skillTouched = true;
+    if (aoeBox.checked && Number($('#inMinTargets').value) < 2) $('#inMinTargets').value = 2;
+    drawReach();
+  });
+}
+
 /* ---------------- 攻击范围预览 ---------------- */
 function drawReach() {
   const svg = $('#reachSvg');
@@ -460,7 +514,7 @@ function flashPause(paused) {
 
 if ($('#btnPause')) $('#btnPause').addEventListener('click', togglePause);
 
-/* 快捷键：F9 暂停/恢复、F10 恢复、Esc 停止；输入框内或接管中一律忽略 */
+/* 快捷键：F9 暂停 / 恢复 · F10 停止运行；输入框内或接管中一律忽略 */
 window.addEventListener('keydown', async (ev) => {
   const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || ev.target.isContentEditable) {
@@ -472,11 +526,7 @@ window.addEventListener('keydown', async (ev) => {
     await togglePause();
   } else if (ev.key === 'F10') {
     ev.preventDefault();
-    await cmd('resume');
-    await pullState();
-  } else if (ev.key === 'Escape') {
-    ev.preventDefault();
-    await cmd('stop');
+    await cmd('stop');           // C-260：F10 = 停止运行（不再用 Esc）
     await pullState();
   }
 });
@@ -537,14 +587,19 @@ if ($('#inComputeDevice')) {
 }
 
 $('#btnSkill').addEventListener('click', async () => {
+  const id = $('#inSkillId').value;
   await cmd('set_skill', {
-    id: $('#inSkillId').value,
+    id: id,
     key: $('#inSkillKey').value,
     reach: Number($('#inReach').value),
     height: Number($('#inHeight').value),
     aoe: $('#inAoe').checked,
+    min_targets: Number($('#inMinTargets').value || (id === 'aoe' ? 2 : 1)),
+    cooldown: Number($('#inCooldown').value || 0.65),
   });
+  APP.skillTouched = false;      // 已保存 → 允许回显
   drawReach();
+  await pullState();
 });
 
 $('#btnKeyTest').addEventListener('click', async () => {

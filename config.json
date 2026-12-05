@@ -263,5 +263,23 @@
   "retro_client_root": "D:/Program Files/MXD",
   "physics": {
     "speed_pct": "NaN"
+  },
+  "skills": {
+    "aoe": {
+      "key": "alt",
+      "reach": 200.0,
+      "height": 120.0,
+      "aoe": true,
+      "cooldown": 1.2,
+      "min_targets": 2
+    },
+    "single": {
+      "key": "w",
+      "reach": 150.0,
+      "height": 100.0,
+      "aoe": false,
+      "cooldown": 0.65,
+      "min_targets": 1
+    }
   }
 }

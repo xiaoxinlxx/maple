@@ -152,14 +152,16 @@ def group_d():
     html = open(os.path.join(ROOT, "web", "static", "index.html"), encoding="utf-8").read()
     js = open(os.path.join(ROOT, "web", "static", "app.js"), encoding="utf-8").read()
     check("D8 总览有暂停按钮", 'id="btnPause"' in html and "暂停" in html)
-    check("D9 快捷键提示 F9/F10/Esc",
-          all(k in html for k in ("F9", "F10", "Esc")))
+    # C-260：Esc 已移除，改为 F9 暂停/恢复 + F10 停止运行
+    check("D9 快捷键提示 F9/F10（Esc 已移除）",
+          "F9" in html and "F10" in html and "Esc" not in html)
     check("D10 app.js 绑定 keydown", "addEventListener('keydown'" in js)
     check("D11 输入框内不抢键",
           "INPUT" in js and "SELECT" in js and "TEXTAREA" in js and "isContentEditable" in js)
     check("D12 接管中不响应快捷键", "if (APP.override) return;" in js)
-    check("D13 F9/F10/Esc 分别映射",
-          "'F9'" in js and "'F10'" in js and "'Escape'" in js)
+    # C-260：F9 暂停/恢复、F10 停止；Escape 分支已删
+    check("D13 F9 暂停、F10 停止（无 Escape）",
+          "'F9'" in js and "'F10'" in js and "'Escape'" not in js)
     check("D14 按钮文案随状态切换", "恢复运行（F9）" in js)
 
 

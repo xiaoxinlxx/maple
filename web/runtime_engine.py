@@ -195,6 +195,8 @@ class RuntimeEngine:
             st["uptime"] = round(time.time() - self.started_at, 1)
             # C-259：YOLO 推理设备（顶层 compute_device）
             st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
+            # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
+            st["skills"] = self._skills_snapshot()
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -231,6 +233,25 @@ class RuntimeEngine:
             return []
 
     # ---------------- 拓扑 ----------------
+    def _skills_snapshot(self) -> dict:
+        """C-260：`skills` 只读快照；未配置时用 `grind.attack` / `attack_key` 构造 single。"""
+        try:
+            sk = self.cfg.get("skills")
+            if isinstance(sk, dict) and sk.get("single"):
+                return {"single": dict(sk.get("single") or {}),
+                        "aoe": dict(sk.get("aoe") or {}) if sk.get("aoe") else None}
+        except Exception:
+            pass
+        g = self.cfg.get("grind") or {}
+        atk = g.get("attack") or {}
+        single = {"key": str(g.get("attack_key") or "ctrl"),
+                  "reach": float(atk.get("front", 150) or 150),
+                  "height": float(atk.get("up", 100) or 100),
+                  "aoe": False,
+                  "cooldown": float(g.get("attack_interval_sec", 0.65) or 0.65),
+                  "min_targets": int(atk.get("min_targets", 1) or 1)}
+        return {"single": single, "aoe": None}
+
     def topology(self, map_id: Optional[str] = None) -> dict:
         mid = str(map_id or self.state.get("map_id") or self._map_id)
         with self._lock:
@@ -526,14 +547,41 @@ class RuntimeEngine:
         return {"ok": True, "patrol_platforms": grind["patrol_platforms"]}
 
     def _set_skill(self, params: dict) -> dict:
+        """C-260：保存单攻/群攻技能槽，并在保存 single 时同步 `grind.*`（兼容桌面端）。"""
         cfg = load_config()
         skills = cfg.setdefault("skills", {})
         sid = str(params.get("id") or "single")
-        skills[sid] = {"key": str(params.get("key") or "ctrl"),
-                       "reach": float(params.get("reach") or 150),
-                       "height": float(params.get("height") or 100),
-                       "aoe": bool(params.get("aoe")),
-                       "cooldown": float(params.get("cooldown") or 0.6)}
+        if sid not in ("single", "aoe"):
+            sid = "single"
+        is_aoe = sid == "aoe"
+        try:
+            entry = {
+                "key": str(params.get("key")
+                           or ("ctrl" if not is_aoe else "alt")).strip().lower(),
+                "reach": float(params.get("reach") or 150),
+                "height": float(params.get("height") or 100),
+                "aoe": bool(params.get("aoe", is_aoe)),
+                "cooldown": float(params.get("cooldown") or (0.6 if is_aoe else 0.65)),
+                "min_targets": int(params.get("min_targets")
+                                   or (2 if is_aoe else 1)),
+            }
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "技能参数非法"}
+        if is_aoe:
+            entry["min_targets"] = max(2, entry["min_targets"])
+        else:
+            entry["min_targets"] = max(1, entry["min_targets"])
+        skills[sid] = entry
+        if not is_aoe:
+            # 与桌面端 / 老主循环保持一致：single 就是 grind.attack_key + grind.attack
+            g = cfg.setdefault("grind", {})
+            g["attack_key"] = entry["key"]
+            atk = g.setdefault("attack", {})
+            atk["front"] = int(entry["reach"])
+            atk["back"] = int(entry["reach"])
+            atk["up"] = int(entry["height"])
+            atk["down"] = int(entry["height"])
+            atk["min_targets"] = int(entry["min_targets"])
         save_config(cfg)
         self.cfg = cfg
         return {"ok": True, "skills": skills}

@@ -4736,6 +4736,52 @@
     词法级配平自检 **OK**（587 行，含 `inComputeDevice` / `devTouched`）。**待有 Node 环境补跑。**
 - **状态**：可用（下次启动主程序生效）
 
+## D-208　单攻/群攻打通 + F10 停止 + 推理设备依赖提示（C-260）
+
+- **日期**：2026-12-05
+- **1. 单攻 / 群攻技能槽**
+  - `config.json` 新增 `skills.single` / `skills.aoe`（`key / reach / height / aoe /
+    cooldown / min_targets`；`single` 默认 `min_targets=1`、`aoe` 默认 `2`）。
+  - **Web**（`web/runtime_engine.py`）
+    - `snapshot()["skills"]`：配置存在则原样回显；**未配置时由 `grind.attack_key` +
+      `grind.attack` 推导 single**，`aoe=None`（前端可据此提示"未配置群攻"）。
+    - `_set_skill()`：双槽保存；键名 `strip().lower()`；`aoe.min_targets` 下限 2、`single` 下限 1；
+      **保存 single 时同步 `grind.attack_key` 与 `grind.attack`（front/back/up/down/min_targets）**，
+      与桌面端配置保持单一真相。
+  - **主循环**（`src/engine/grind_bot.py`）
+    - 新增 `_skills_cfg() / _attack_key_now() / _switch_attack_key() / _aoe_params()`，
+      并把内部所有 `cfg["attack_key"]` 读取统一到 `_attack_key_now()`（技能槽优先，未配置回落）。
+    - `_maybe_aoe_attack()`：配了 `skills.aoe` 时先用群攻盒（`two_way=bool(aoe.get("aoe", True))`、
+      `min_targets=int(aoe.get("min_targets", 2))`）统计同层命中，达标且不在 `aoe.cooldown`
+      内 → 切到 `aoe.key` 打一发并进冷却；否则继续走单攻（`hold` / `tap` 都兼容）。
+    - **换键前必先 `_release_attack()`**（`_switch_attack_key()` 内判断 `_held_attack_key`），防长按卡键。
+    - 未配置 `skills` 时 `_maybe_aoe_attack()` 立即返回 False，行为与旧版完全一致。
+  - **前端**：技能编辑器补「最少目标数 / 冷却（秒）」；`fillSkillForm()` 在首次拉取
+    `/api/state` 与切换 `#inSkillId` 时回显对应槽位（不再写死 `ctrl`）；
+    `APP.skillTouched` 保证用户改动不被轮询覆盖，保存后复位以允许回显。
+- **2. 快捷键调整**
+  - Web 文案：`快捷键：F9 暂停 / 恢复 · F10 停止运行（焦点在输入框内时不拦截）`；
+    `keydown` 里 **F10 改为 `cmd('stop')`**，**删除 Escape 分支**。
+  - 主程序 `_hotkey_pressed()`：保留 `stop_hotkey`（默认 F12=0x7B），新增 **F10（0x79）**，
+    由 `cfg["stop_hotkey_f10"]`（默认 True）控制；命中键名记进 `_stop_hotkey_hit`，
+    日志改为 `[stop] 检测到 F10/F12，急停`。
+- **3. 推理设备依赖提示**
+  - `web/static/index.html`（视觉识别卡片下拉下方）与 `tools/grind_ui.py`（运行卡片下方）
+    新增：`自动(auto)按 CUDA→DirectML→CPU 探测；DirectML 需在 .venv 安装 onnxruntime-directml；
+    CUDA 需安装 onnxruntime-gpu 并匹配本机 CUDA/cuDNN（请勿与 cpu 版 onnxruntime 混装，
+    缺依赖会自动回退 CPU）。`
+- **4. 验证**
+  - 新增 `tests/test_c260_skills_hotkeys.py` **56 项全通过**
+    （A snapshot skills 11 项；B `_set_skill` 8 项；C 主循环单攻/群攻 14 项；
+    D 快捷键 10 项；E 前端与提示 13 项）。
+  - 连带更新被改契约的旧断言：`tests/test_c258_topo_pause.py` D9/D13（Esc → F10 停止）。
+  - `python -m unittest discover -s tests -v` → **Ran 48 tests / OK / exit=0**。
+  - Web 端到端：`/api/state.skills.single = {key:w, reach:150, height:100, min_targets:1}`；
+    `set_skill(aoe)` → `{key:alt, reach:240, height:150, min_targets:2}` 并落盘。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js。
+    词法级配平自检 **OK**（642 行，`fillSkillForm`/`F10` 在、`Escape` 已删）。**待有 Node 环境补跑。**
+- **状态**：可用（技能槽已写入 config.json 默认值：single=w/150/100、aoe=alt/200/120/2）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

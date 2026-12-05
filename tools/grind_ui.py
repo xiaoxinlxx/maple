@@ -606,6 +606,12 @@ class GrindConsole(tk.Tk):
         self.var_compute_device = tk.StringVar(value="auto")
         self._mk_option(r_dev, self.var_compute_device,
                         COMPUTE_DEVICE_LABELS).pack(side="left", fill="x", expand=True)
+        _tip = self._mk_label(
+            c, "自动(auto)按 CUDA→DirectML→CPU 探测；DirectML 需在 .venv 安装 "
+               "onnxruntime-directml；CUDA 需安装 onnxruntime-gpu 并匹配本机 CUDA/cuDNN"
+               "（请勿与 cpu 版 onnxruntime 混装，缺依赖会自动回退 CPU）。",
+            "card", pick_font(8, root=self), justify="left", anchor="w", wraplength=380)
+        _tip.pack(fill="x", pady=(2, 2))
 
         r3 = self._mk_frame(c, "card")
         r3.pack(fill="x", pady=2)
