@@ -194,7 +194,8 @@
     "recover_clear_mode": "off",
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
-    "fence_lag_lead_px": 20
+    "fence_lag_lead_px": 20,
+    "job": "ice_lightning"
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
@@ -266,12 +267,11 @@
   },
   "skills": {
     "aoe": {
-      "key": "alt",
-      "reach": 200.0,
-      "height": 120.0,
+      "key": "w",
+      "reach": 150.0,
+      "height": 100.0,
       "aoe": true,
-      "cooldown": 1.2,
-      "min_targets": 2
+      "cooldown": 0.65
     },
     "single": {
       "key": "w",
@@ -279,6 +279,14 @@
       "height": 100.0,
       "aoe": false,
       "cooldown": 0.65,
+      "min_targets": 1
+    },
+    "melee_push": {
+      "key": "ctrl",
+      "reach": 80.0,
+      "height": 90.0,
+      "aoe": true,
+      "cooldown": 0.5,
       "min_targets": 1
     }
   }

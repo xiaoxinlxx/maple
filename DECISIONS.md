@@ -4782,6 +4782,50 @@
     词法级配平自检 **OK**（642 行，`fillSkillForm`/`F10` 在、`Escape` 已删）。**待有 Node 环境补跑。**
 - **状态**：可用（技能槽已写入 config.json 默认值：single=w/150/100、aoe=alt/200/120/2）
 
+## D-209　时长留空=一直跑 / 职业选择（冰雷·弓手）/ 弓手近战推怪（C-261）
+
+- **日期**：2026-12-05
+- **1. 运行时长与试运行默认值**
+  - Web：`#inSeconds` 去掉 `value="60"`，改 `placeholder="空=一直运行"`；`#inDry` 去掉 `checked`
+    （默认不试运行）。`app.js` 点启动时 `secRaw = value.trim()`，**为空显式传 `"0"`**；
+    `dry_run` 读 `#inDry.checked`。
+  - `web/runtime_engine._start()`：`seconds` 空/None → `"0"`；`dry_run` 默认 **False**。
+  - 桌面端：`var_dry = BooleanVar(value=False)`；`_load_into_ui()` 不再插入 `"60"`（保持空）。
+  - `build_run_args()`：`seconds is None / 去空格空串 / 非法值` → **显式 `--seconds 0`**，
+    避免落回 `run_grind.py` 的 `default=30.0`；`run_grind.py` 的 `_unlimited = seconds <= 0`
+    逻辑本就能一直跑（已确认）。
+- **2. 职业（`grind.job`）**
+  - `config.json`：`grind.job = "ice_lightning"`（支持 `archer`，缺省冰雷）；
+    `skills.melee_push = {key/reach 80/height 90/aoe true/cooldown 0.5/min_targets 1}`。
+  - Web：`snapshot()` 返回 `job`；`_skills_snapshot()` 带 `melee_push`（未配置给默认结构）；
+    `_update_params()` 白名单 `job ∈ {ice_lightning, archer}`；`_set_skill(id="melee_push")`
+    单独处理（`min_targets ≥ 1`、reach/height 兜底 80/90，**不影响** `grind.attack*`）。
+  - 前端：运行控制区新增 `#inJob`（冰雷 / 弓手），与 `#inComputeDevice` 同款
+    `jobInit`/`jobTouched`/聚焦守卫；切换即 `update_params({job})`。
+    技能槽 `#inSkillId` 增加「近战推怪（弓手）」，`fillSkillForm()` 支持回显 `melee_push`。
+  - 桌面端：`JOB_LABELS = {冰雷: ice_lightning, 弓手: archer}` + 运行卡片「职业」下拉，
+    `apply_ui_config()/_load_into_ui()/_ui_values()` 三处读写。
+- **3. 弓手战斗逻辑（`ControlWorker`）**
+  - `self.job = str(cfg.get("job") or "ice_lightning").strip().lower()`。
+  - 新增 `_melee_push_cfg()`（`AttackParams(front=back=reach, up=down=height, two_way=True,
+    min_targets=1)`）与 `_maybe_archer_push(snap, now, feet_y, band)`：
+    近战盒内同层活怪 ≥1 → **先 `_switch_attack_key(push_key)`（换键前 `_release_attack()`）**
+    → `_release_moves()` → 需要转身则 `_tap_nb` + `_turn_guard_until`（非阻塞）→
+    `_push_cd_until` 到期才 `_tap_async(push_key)` 并更新冷却 → **返回 True 结束本 tick**。
+  - `_tick()` 里在远程攻击判定之前调用；`job == "archer"` 且近战清空时，
+    用 `_switch_attack_key(skills.single.key)` 切回远程，再走 `_maybe_aoe_attack` / 单攻。
+  - **冰雷职业完全不受影响**（分支只在 `job == "archer"` 时进入）；
+    `_tick` 里用 `getattr(self, "job", "ice_lightning")` 兜底，兼容老测试桩。
+- **4. 验证**
+  - 新增 `tests/test_c261_job_duration.py` **47 项全通过**
+    （A 空时长 6 项；B 默认值 4 项；C job/melee_push 9 项；D 桌面映射 6 项；
+    E 弓手推怪 13 项；F 前端 9 项）。
+  - 连带更新被改契约的旧断言：`tests/test_c241_grind_ui.py` B10（空时长现在必须 `--seconds 0`）。
+  - `python -m unittest discover -s tests -v` → **Ran 49 tests / OK / exit=0**（连跑 2 次稳定）。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js。
+    词法级配平自检 **OK**（677 行，`inJob`/`jobInit`/`secRaw`/`melee_push` 均在）。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

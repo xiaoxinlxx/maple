@@ -107,6 +107,9 @@ COMPUTE_DEVICE_LABELS = {
     "CPU": "cpu",
 }
 COMPUTE_DEVICE_VALID = ("auto", "dml", "directml", "cuda", "cpu")
+# C-261：职业（冰雷 / 弓手）
+JOB_LABELS = {"冰雷": "ice_lightning", "弓手": "archer"}
+JOB_VALID = ("ice_lightning", "archer")
 
 # ================================================================
 #  纯函数区（离线单测直接调）
@@ -158,6 +161,10 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
     if ui.get("grind_mode"):
         g["mode"] = str(ui["grind_mode"]).strip()
         cfg["mode"] = g["mode"]
+    if ui.get("job"):
+        _j = str(ui["job"]).strip().lower()
+        if _j in JOB_VALID:
+            g["job"] = _j
     if "auto_switch" in ui:
         g.setdefault("auto_switch", {})["enabled"] = bool(ui["auto_switch"])
     if "potions" in ui:
@@ -220,11 +227,14 @@ def build_run_args(cfg: Dict[str, Any], ui: Dict[str, Any]) -> List[str]:
         args += ["--home-pid", home]
 
     seconds = ui.get("seconds")
-    if seconds is not None and str(seconds).strip() != "":
+    if seconds is None or str(seconds).strip() == "":
+        # C-261：不填 = 一直运行。必须显式传 0，否则会落回 run_grind 的 default=30
+        args += ["--seconds", "0"]
+    else:
         try:
             args += ["--seconds", str(float(seconds)).rstrip("0").rstrip(".")]
         except (TypeError, ValueError):
-            pass
+            args += ["--seconds", "0"]
 
     mode = str(ui.get("grind_mode") or g.get("mode") or "").strip()
     if mode:
@@ -584,7 +594,7 @@ class GrindConsole(tk.Tk):
         c = self._card(parent, "① 运行控制")
         row = self._mk_frame(c, "card")
         row.pack(fill="x", pady=2)
-        self.var_dry = tk.BooleanVar(value=True)
+        self.var_dry = tk.BooleanVar(value=False)   # C-261：默认不勾试运行
         self.var_prev = tk.BooleanVar(value=True)
         self._mk_check(row, "试运行（不发按键）", self.var_dry).pack(side="left")
         self._mk_check(row, "预览窗口", self.var_prev).pack(side="left", padx=8)
@@ -598,6 +608,13 @@ class GrindConsole(tk.Tk):
         self._mk_label(r2, "挂机模式", "card", self.f_ui, width=17, anchor="w").pack(side="left")
         self.var_mode = tk.StringVar(value="patrol")
         self._mk_option(r2, self.var_mode, MODE_LABELS).pack(side="left", fill="x", expand=True)
+
+        r_job = self._mk_frame(c, "card")
+        r_job.pack(fill="x", pady=2)
+        self._mk_label(r_job, "职业", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.var_job = tk.StringVar(value="冰雷")
+        self._mk_option(r_job, self.var_job, JOB_LABELS).pack(side="left", fill="x", expand=True)
 
         r_dev = self._mk_frame(c, "card")
         r_dev.pack(fill="x", pady=2)
@@ -849,7 +866,7 @@ class GrindConsole(tk.Tk):
         g = self.cfg.get("grind") or {}
         hh = g.get("attack_hold_human") or {}
         ab = g.get("attack") or {}
-        self.e_seconds.insert(0, "60")
+        # C-261：运行时长默认留空 = 一直运行
         self.e_map.insert(0, str((self.cfg.get("last_map_id") or "")))
         self.e_home.insert(0, str((g.get("home_pid") or "")))
         _m = str(g.get("mode") or "patrol")
@@ -857,6 +874,8 @@ class GrindConsole(tk.Tk):
         _dev = str(self.cfg.get("compute_device") or "auto").lower()
         self.var_compute_device.set(
             {v: k for k, v in COMPUTE_DEVICE_LABELS.items()}.get(_dev, "自动 (CUDA→DML→CPU)"))
+        _job = str(g.get("job") or "ice_lightning").lower()
+        self.var_job.set({v: k for k, v in JOB_LABELS.items()}.get(_job, "冰雷"))
         self.var_autosw.set(bool((g.get("auto_switch") or {}).get("enabled", False)))
         self.var_potion.set(bool((g.get("potions") or {}).get("enabled", False)))
         self.e_attack_key.insert(0, str(g.get("attack_key") or "w"))
@@ -883,6 +902,7 @@ class GrindConsole(tk.Tk):
             "home_pid": self.e_home.get().strip(),
             "grind_mode": MODE_LABELS.get(self.var_mode.get(), self.var_mode.get()),
             "compute_device": COMPUTE_DEVICE_LABELS.get(self.var_compute_device.get(), "auto"),
+            "job": JOB_LABELS.get(self.var_job.get(), "ice_lightning"),
             "auto_switch": bool(self.var_autosw.get()),
             "potions": bool(self.var_potion.get()),
             "attack_key": self.e_attack_key.get().strip(),

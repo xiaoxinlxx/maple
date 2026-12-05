@@ -1325,6 +1325,9 @@ class ControlWorker(threading.Thread):
         # C-240：攻击键长按模式状态（"hold"=有怪按住不放 + 偶尔拟人松开重按）
         self._holding_attack: bool = False
         self._held_attack_key = None
+        # C-261：职业（冰雷走原逻辑；弓手 = 近战推怪优先，无近战怪再远程）
+        self.job: str = str(cfg.get("job") or "ice_lightning").strip().lower()
+        self._push_cd_until: float = 0.0
         # C-260：单攻/群攻技能槽（缺省完全退回 attack_key + attack 老逻辑）
         self._active_attack_key: str = ""      # 当前生效的技能键（空=用 attack_key）
         self._aoe_cd_until: float = 0.0        # 群攻冷却到期时刻
@@ -1733,6 +1736,76 @@ class ControlWorker(threading.Thread):
         except (TypeError, ValueError):
             return None, None
         return params, aoe
+
+    # ---- C-261：弓手近战推怪 ----
+    def _melee_push_cfg(self):
+        sk = self._skills_cfg()
+        if not sk:
+            return None
+        push = sk.get("melee_push")
+        if not isinstance(push, dict) or not push:
+            return None
+        try:
+            reach = float(push.get("reach", 80) or 80)
+            height = float(push.get("height", 90) or 90)
+            params = AttackParams(front=reach, back=reach, up=height, down=height,
+                                  two_way=True, min_targets=1)
+        except (TypeError, ValueError):
+            return None
+        return params, push
+
+    def _maybe_archer_push(self, snap, now: float, feet_y: float, band: int) -> bool:
+        """C-261：弓手近战范围内有怪 → 推怪技能优先，返回 True 结束本 tick。"""
+        params, push = self._melee_push_cfg()
+        if params is None or snap.player_anchor is None:
+            return False
+        key = str(push.get("key", "") or "").strip()
+        if not key:
+            return False
+        try:
+            box = build_box(snap.player_anchor, self.facing, params,
+                            snap.frame_hw[1] if snap.frame_hw else 1366)
+            melee_hits = [m for m in targets_in_box(snap.monsters, box, params)
+                          if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
+                          and not self._is_filtered_mob(m)]
+        except Exception:
+            return False
+        if not melee_hits:
+            return False
+
+        anchor_x = float(snap.player_anchor[0])
+        melee_hits.sort(key=lambda m: abs(m.center[0] - anchor_x))
+        t = melee_hits[0]
+        dx = float(t.center[0]) - anchor_x
+        # 切到推怪键（换键前先松远程键，防粘键）
+        self._switch_attack_key(key)
+        self._release_moves()
+        self._set_state("ATTACK", f"推怪 {getattr(t, 'name', '?')} dx={dx:.0f}")
+        # 需要转身就转（复用非阻塞保护窗）
+        want = "right" if dx >= 0 else "left"
+        if want != self.facing:
+            _ck = getattr(self, "_chase", None)
+            if _ck is None or _ck.can_turn(now, self.facing, want):
+                self._release_attack()
+                self._tap_nb(want)
+                self.facing = want
+                self._turn_guard_until = now + 0.03
+            else:
+                self._turn_blocked += 1
+        # 冷却到了就放一发推怪（非阻塞 tap）
+        if now >= float(getattr(self, "_push_cd_until", 0.0)):
+            try:
+                cd = float(push.get("cooldown", 0.5) or 0.5)
+            except (TypeError, ValueError):
+                cd = 0.5
+            self._tap_async(key)
+            self._push_cd_until = now + max(0.15, cd)
+            self._last_attack = now
+            self._attack_last_hit_at = now
+            self.dbg["skill_used"] = f"push({len(melee_hits)}只, {key})"
+            self.log(f"[skill] 近战推怪 {key}：范围内 {len(melee_hits)} 只"
+                     f"→ 冷却 {max(0.15, cd):.2f}s")
+        return True
 
     def _maybe_aoe_attack(self, snap, now: float, feet_y: float, band: int) -> bool:
         """C-260：满足条件就用群攻技能发一击，返回 True 表示本 tick 已接管。"""
@@ -3604,10 +3677,20 @@ class ControlWorker(threading.Thread):
                 self.dbg["attack_targets"] = list(hits)
             except Exception:
                 pass
+            # C-261：**弓手先推怪**。近战范围内有怪就不再续远程长按。
+            _job = str(getattr(self, "job", "ice_lightning") or "ice_lightning")
+            if _job == "archer" and self._maybe_archer_push(snap, now, feet_y, band):
+                return
             # C-260：**群攻优先**。配了 `skills.aoe` 就先看群攻盒里同层怪够不够数，
             # 够且不在冷却 → 用 aoe.key 打；否则继续走单攻（老逻辑完全不变）。
             if self._maybe_aoe_attack(snap, now, feet_y, band):
                 return
+            # C-261：近战清空 → 切回远程键（与当前按键同步，避免拿到推怪键打远程）
+            if _job == "archer":
+                _remote = str(((self._skills_cfg() or {}).get("single") or {})
+                              .get("key") or "").strip()
+                if _remote and str(getattr(self, "_active_attack_key", "") or "") != _remote:
+                    self._switch_attack_key(_remote)
             if len(hits) >= max(1, self.attack_params.min_targets):
                 self._attack_last_hit_at = now      # C-244：空窗宽限的计时起点
                 anchor_x = float(snap.player_anchor[0])

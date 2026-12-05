@@ -23,6 +23,8 @@ const APP = {
   miniOpen: false,
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
+  jobInit: false,        // C-261：职业只初始化一次
+  jobTouched: false,     // C-261：用户手动改过就不再被轮询覆盖
   skills: null,          // C-260：后端技能槽快照
   skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
 };
@@ -150,6 +152,16 @@ async function pullState() {
   if (st.skills) {
     APP.skills = st.skills;
     fillSkillForm();          // C-260：首次拉取即回显当前槽位
+  }
+  // C-261：职业下拉（与推理设备同款防覆盖）
+  const jobSel = $('#inJob');
+  if (jobSel && st.job) {
+    if (!APP.jobInit) {
+      jobSel.value = st.job;
+      APP.jobInit = true;
+    } else if (!APP.jobTouched && document.activeElement !== jobSel) {
+      jobSel.value = st.job;
+    }
   }
   // C-259：首次（或用户未手动改动、未聚焦时）同步后端推理设备
   const devSel = $('#inComputeDevice');
@@ -401,9 +413,20 @@ function fillSkillForm(force) {
   const sel = $('#inSkillId');
   if (!sk || !sel) return;
   if (!force && APP.skillTouched) return;          // 用户改过就不覆盖
-  const slot = sel.value === 'aoe' ? sk.aoe : sk.single;
+  const slot = sel.value === 'aoe' ? sk.aoe
+    : (sel.value === 'melee_push' ? sk.melee_push : sk.single);
   if (!slot) {
-    // 没有群攻槽：把表单复位成单攻默认值，避免显示上一次的残留
+    // 槽位未配置：按槽位给一套合理默认，避免显示上一次的残留
+    if (sel.value === 'melee_push') {
+      $('#inSkillKey').value = 'ctrl';
+      $('#inReach').value = 80;
+      $('#inHeight').value = 90;
+      $('#inAoe').checked = true;
+      $('#inMinTargets').value = 1;
+      $('#inCooldown').value = 0.5;
+      drawReach();
+      return;
+    }
     if (sel.value === 'aoe') {
       $('#inSkillKey').value = '';
       $('#inReach').value = 150;
@@ -469,8 +492,10 @@ function drawReach() {
 
 /* ---------------- 事件绑定 ---------------- */
 $('#btnStart').addEventListener('click', async () => {
+  // C-261：时长留空 = 一直运行（传 "0"），不要对空串做意外回退
+  const secRaw = ($('#inSeconds').value || '').trim();
   const params = {
-    seconds: Number($('#inSeconds').value),
+    seconds: secRaw === '' ? '0' : Number(secRaw),
     map_id: ($('#inMap').value || '').trim(),
     home_pid: ($('#inHome').value || '').trim(),
     dry_run: $('#inDry').checked,
@@ -582,6 +607,15 @@ $('#btnVision').addEventListener('click', async () => {
   APP.devTouched = false;      // 已保存 → 允许后续轮询再同步
 });
 
+if ($('#inJob')) {
+  $('#inJob').addEventListener('change', async () => {
+    APP.jobTouched = true;
+    await cmd('update_params', {job: $('#inJob').value});
+    APP.jobTouched = false;      // 已保存 → 允许后续轮询同步
+    await pullState();
+  });
+}
+
 if ($('#inComputeDevice')) {
   $('#inComputeDevice').addEventListener('change', () => { APP.devTouched = true; });
 }
@@ -594,7 +628,8 @@ $('#btnSkill').addEventListener('click', async () => {
     reach: Number($('#inReach').value),
     height: Number($('#inHeight').value),
     aoe: $('#inAoe').checked,
-    min_targets: Number($('#inMinTargets').value || (id === 'aoe' ? 2 : 1)),
+    min_targets: Number($('#inMinTargets').value
+                        || (id === 'aoe' ? 2 : (id === 'melee_push' ? 1 : 1))),
     cooldown: Number($('#inCooldown').value || 0.65),
   });
   APP.skillTouched = false;      // 已保存 → 允许回显

@@ -197,6 +197,8 @@ class RuntimeEngine:
             st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
             # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
             st["skills"] = self._skills_snapshot()
+            # C-261：职业（冰雷 / 弓手）
+            st["job"] = str((self.cfg.get("grind") or {}).get("job") or "ice_lightning")
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -239,7 +241,9 @@ class RuntimeEngine:
             sk = self.cfg.get("skills")
             if isinstance(sk, dict) and sk.get("single"):
                 return {"single": dict(sk.get("single") or {}),
-                        "aoe": dict(sk.get("aoe") or {}) if sk.get("aoe") else None}
+                        "aoe": dict(sk.get("aoe") or {}) if sk.get("aoe") else None,
+                        "melee_push": (dict(sk.get("melee_push") or {})
+                                       if sk.get("melee_push") else None)}
         except Exception:
             pass
         g = self.cfg.get("grind") or {}
@@ -250,7 +254,9 @@ class RuntimeEngine:
                   "aoe": False,
                   "cooldown": float(g.get("attack_interval_sec", 0.65) or 0.65),
                   "min_targets": int(atk.get("min_targets", 1) or 1)}
-        return {"single": single, "aoe": None}
+        return {"single": single, "aoe": None,
+                "melee_push": {"key": "ctrl", "reach": 80.0, "height": 90.0,
+                               "aoe": True, "cooldown": 0.5, "min_targets": 1}}
 
     def topology(self, map_id: Optional[str] = None) -> dict:
         mid = str(map_id or self.state.get("map_id") or self._map_id)
@@ -452,9 +458,12 @@ class RuntimeEngine:
             try:
                 import grind_ui as G                        # noqa: PLC0415
                 cfg = load_config()
-                ui = {"dry_run": bool(params.get("dry_run", True)),
+                _sec = params.get("seconds")
+                if _sec is None or str(_sec).strip() == "":
+                    _sec = "0"                     # C-261：空 = 一直运行
+                ui = {"dry_run": bool(params.get("dry_run", False)),
                       "preview": bool(params.get("preview", False)),
-                      "seconds": str(params.get("seconds", "60")),
+                      "seconds": str(_sec),
                       "map_id": str(params.get("map_id") or self._map_id),
                       "home_pid": str(params.get("home_pid") or ""),
                       "grind_mode": str(params.get("grind_mode")
@@ -527,6 +536,11 @@ class RuntimeEngine:
             elif k == "map_id":
                 cfg["last_map_id"] = v
                 changed.append("last_map_id")
+            elif k == "job":          # C-261：职业白名单
+                jv = str(v).strip().lower()
+                if jv in ("ice_lightning", "archer"):
+                    cfg.setdefault("grind", {})["job"] = jv
+                    changed.append("job")
             elif k == "compute_device":       # C-259：顶层推理设备（白名单过滤）
                 dev = str(v).strip().lower()
                 if dev in ("auto", "dml", "directml", "cuda", "cpu"):
@@ -551,9 +565,10 @@ class RuntimeEngine:
         cfg = load_config()
         skills = cfg.setdefault("skills", {})
         sid = str(params.get("id") or "single")
-        if sid not in ("single", "aoe"):
+        if sid not in ("single", "aoe", "melee_push"):
             sid = "single"
-        is_aoe = sid == "aoe"
+        is_aoe = sid in ("aoe", "melee_push")
+        is_push = sid == "melee_push"
         try:
             entry = {
                 "key": str(params.get("key")
@@ -567,12 +582,16 @@ class RuntimeEngine:
             }
         except (TypeError, ValueError):
             return {"ok": False, "error": "技能参数非法"}
-        if is_aoe:
+        if is_push:
+            entry["min_targets"] = max(1, entry["min_targets"])   # 近战推怪下限 1
+            entry["reach"] = float(entry["reach"] or 80)
+            entry["height"] = float(entry["height"] or 90)
+        elif is_aoe:
             entry["min_targets"] = max(2, entry["min_targets"])
         else:
             entry["min_targets"] = max(1, entry["min_targets"])
         skills[sid] = entry
-        if not is_aoe:
+        if sid == "single":
             # 与桌面端 / 老主循环保持一致：single 就是 grind.attack_key + grind.attack
             g = cfg.setdefault("grind", {})
             g["attack_key"] = entry["key"]

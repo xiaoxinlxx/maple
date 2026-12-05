@@ -44,10 +44,16 @@
 
       <h3>控制</h3>
       <div class="row">
-        <label class="f">运行时长（秒）<input id="inSeconds" value="60" size="6"/></label>
+        <label class="f">运行时长（秒）<input id="inSeconds" placeholder="空=一直运行" size="10"/></label>
         <label class="f">地图编号<input id="inMap" placeholder="例如 211040000"/></label>
         <label class="f">回位平台<input id="inHome" placeholder="例如 6"/></label>
-        <label class="switch"><input type="checkbox" id="inDry" checked/><span>试运行（不发按键）</span></label>
+        <label class="f">职业
+          <select id="inJob">
+            <option value="ice_lightning">冰雷</option>
+            <option value="archer">弓手</option>
+          </select>
+        </label>
+        <label class="switch"><input type="checkbox" id="inDry"/><span>试运行（不发按键）</span></label>
       </div>
       <div class="row" style="margin-top:12px">
         <button class="act" id="btnStart">开始运行</button>
@@ -144,6 +150,7 @@
           <select id="inSkillId">
             <option value="single">单体攻击</option>
             <option value="aoe">群体攻击</option>
+            <option value="melee_push">近战推怪（弓手）</option>
           </select>
         </label>
         <label class="f">按键<input id="inSkillKey" value="ctrl" size="6"/></label>

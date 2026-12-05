@@ -127,8 +127,10 @@ def group_b():
     ui2 = {"dry_run": True, "preview": True, "seconds": "", "map_id": "",
            "home_pid": "", "grind_mode": "patrol"}
     args2 = G.build_run_args(base_cfg(), ui2)
-    check("B10 空值不拼 --map/--home-pid/--seconds",
-          "--map" not in args2 and "--home-pid" not in args2 and "--seconds" not in args2,
+    # C-261：空时长 = 一直运行，必须显式传 --seconds 0（不能落回 default=30）
+    check("B10 空 map/home 不拼参数；空时长显式 --seconds 0",
+          "--map" not in args2 and "--home-pid" not in args2
+          and "--seconds" in args2 and args2[args2.index("--seconds") + 1] == "0",
           f"{args2}")
     check("B11 预览开启 → --preview", "--preview" in args2 and "--no-preview" not in args2)
 
