@@ -1157,3 +1157,4 @@ python -m yolo_trainer_lab.cli --data <data.yaml> --model yolo11n --profile mapl
 4. **别跨图套用生成器参数**：`map103000805` 的参数只对该图有效。
 5. **别清空拓扑缓存求"重来"**：先确认失效条件，否则会掩盖真实 bug。
 6. **小地图 1px 不是 1px**：换算成世界坐标是 15~40px，抓绳容差只有 ±6~8px。
+- C-248：新地图接入走 `tools/extract_retro_maps.py --client-root <怀旧服根目录> --map-id <id>`（默认增量合并，保留既有 `x_offset`/围栏标定）；控制台「⑤ 怀旧服地图提取」是同一套逻辑的图形入口。

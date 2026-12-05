@@ -262,6 +262,33 @@ def save_config(cfg: Dict[str, Any], path: str = CONFIG_PATH) -> None:
     os.replace(tmp, path)
 
 
+def load_map_choices(offline_path: str = "", index_path: str = "") -> list:
+    """C-248：汇总"已有离线地图 + 名称索引"→ `[(map_id, 显示名)]`（按 id 升序）。"""
+    off = offline_path or os.path.join(ROOT, "assets", "maps_offline.json")
+    idx = index_path or os.path.join(ROOT, "assets", "map_name_index.json")
+    names = {}
+    try:
+        with open(off, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        for k, v in d.items():
+            if not str(k).isdigit():
+                continue
+            nm = (v or {}).get("name") if isinstance(v, dict) else None
+            names[int(k)] = str(nm or f"Map_{k}")
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(idx, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        for nm, mid in d.items():
+            if str(nm).startswith("_") or not str(mid).isdigit():
+                continue
+            names.setdefault(int(mid), str(nm))
+    except (OSError, ValueError):
+        pass
+    return sorted(names.items())
+
+
 def is_admin() -> bool:
     """Windows 管理员判定（非 Windows 一律按 True，便于跨平台跑单测）。"""
     if os.name != "nt":
@@ -509,6 +536,7 @@ class GrindConsole(tk.Tk):
         left = self._mk_frame(body, "bg")
         left.pack(side="left", fill="y")
         self._build_run_card(left)
+        self._build_extract_card(left)
         self._build_keys_card(left)
         self._build_box_card(left)
 
@@ -600,6 +628,158 @@ class GrindConsole(tk.Tk):
         self._mk_button(r4, "保存并启动", self.on_save_start, "accent_btn",
                         self.f_title).pack(side="left")
 
+    # ---------- 卡片：怀旧服地图提取（C-248） ----------
+    def _build_extract_card(self, parent) -> None:
+        c = self._card(parent, "⑤ 怀旧服地图提取")
+        r0 = self._mk_frame(c, "card")
+        r0.pack(fill="x", pady=2)
+        self._mk_label(r0, "客户端目录", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.e_client = self._mk_entry(r0, 12)
+        self.e_client.insert(0, str(self.cfg.get("retro_client_root") or ""))
+        self.e_client.pack(side="left", fill="x", expand=True)
+        self._mk_button(r0, "浏览", self.on_pick_client_dir, "card",
+                        self.f_ui, width=4).pack(side="left", padx=(4, 0))
+
+        r1 = self._mk_frame(c, "card")
+        r1.pack(fill="x", pady=2)
+        self._mk_label(r1, "地图ID/关键字", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.e_extract = self._mk_entry(r1, 12)
+        self.e_extract.pack(side="left", fill="x", expand=True)
+        self._mk_button(r1, "提取", self.on_extract_maps, "accent_btn",
+                        self.f_ui, width=4).pack(side="left", padx=(4, 0))
+
+        r2 = self._mk_frame(c, "card")
+        r2.pack(fill="x", pady=2)
+        self.var_merge = tk.BooleanVar(value=True)
+        self._mk_check(r2, "增量合并（保留已标定偏移）", self.var_merge).pack(side="left")
+
+        r3 = self._mk_frame(c, "card")
+        r3.pack(fill="x", pady=(4, 0))
+        self.var_map_pick = tk.StringVar(value="")
+        self.cmb_maps = ttk.Combobox(r3, textvariable=self.var_map_pick, state="readonly",
+                                     width=24, font=self.f_ui, values=[])
+        self.cmb_maps.pack(side="left", fill="x", expand=True)
+        self.cmb_maps.bind("<<ComboboxSelected>>", self._on_map_pick)
+        self._mk_button(r3, "刷新", self.refresh_map_list, "card",
+                        self.f_ui, width=4).pack(side="left", padx=(4, 0))
+        self.refresh_map_list()
+
+    def _on_map_pick(self, _evt=None) -> None:
+        txt = str(self.var_map_pick.get() or "")
+        mid = txt.split(" ", 1)[0].strip()
+        if not mid:
+            return
+        self.e_extract.delete(0, "end")
+        self.e_extract.insert(0, mid)
+        if hasattr(self, "e_map"):
+            self.e_map.delete(0, "end")
+            self.e_map.insert(0, mid)
+
+    def refresh_map_list(self) -> None:
+        """C-248：刷新可选地图列表（已有 offline + 名称索引）。"""
+        try:
+            items = load_map_choices()
+            vals = [f"{mid} {nm}" for mid, nm in items]
+            self.cmb_maps.configure(values=vals)
+            self._append(f"[ui] 地图列表已刷新：{len(vals)} 张\n", "[ui]")
+        except Exception as e:      # noqa: BLE001
+            self._append(f"[ui] 刷新地图列表失败：{e}\n", "[ui]")
+
+    def on_pick_client_dir(self) -> None:
+        try:
+            from tkinter import filedialog
+            d = filedialog.askdirectory(title="选择怀旧服客户端根目录（含 Data/Map）")
+            if not d:
+                return
+            self.e_client.delete(0, "end")
+            self.e_client.insert(0, d)
+            self._remember_client_root(d)
+            self._append(f"[ui] 怀旧服客户端目录：{d}\n", "[ui]")
+        except Exception as e:      # noqa: BLE001
+            self._append(f"[ui] 选择目录失败：{e}\n", "[ui]")
+
+    def _remember_client_root(self, path: str) -> None:
+        try:
+            cfg = self.cfg if self.cfg else load_config()
+            cfg["retro_client_root"] = str(path)
+            save_config(cfg)
+            self.cfg = cfg
+        except Exception:
+            pass
+
+    def on_extract_maps(self) -> None:
+        """C-248：后台线程提取，日志实时回到日志区。"""
+        if getattr(self, "_extract_running", False):
+            self._append("[地图提取] 已有任务在跑，等待完成…\n", "[ui]")
+            return
+        client = self.e_client.get().strip()
+        target = self.e_extract.get().strip()
+        if not client or not os.path.isdir(client):
+            messagebox.showwarning("需要目录", "先选择怀旧服客户端根目录（含 Data/Map）。")
+            return
+        if not target:
+            messagebox.showinfo("需要目标", "填地图 ID（如 211040000）或名称关键字（如 冰原）。")
+            return
+        merge = bool(self.var_merge.get())
+        self._remember_client_root(client)
+        self._extract_running = True
+        self._append(f"[地图提取] 开始：dir={client} target={target} merge={merge}\n", "[ui]")
+
+        def _work():
+            try:
+                import extract_retro_maps as X   # noqa: PLC0415
+                found = X.discover_map_files(client, "auto")
+                self.q.put(f"[地图提取] 扫描到 {len(found)} 张地图\n")
+                if str(target).isdigit():
+                    mids = [int(target)]
+                else:
+                    names = {}
+                    try:
+                        idx = X._read_json(X.NAME_INDEX_PATH)
+                        names = {int(v): k for k, v in idx.items()
+                                 if str(v).isdigit() and not str(k).startswith("_")}
+                    except Exception:
+                        names = {}
+                    mids = sorted([m for m, nm in names.items() if str(target) in str(nm)])
+                    if not mids:
+                        mids = sorted([m for m in found if str(target) in str(m)])
+                    self.q.put(f"[地图提取] 关键字「{target}」匹配 {len(mids)} 张\n")
+                if not mids:
+                    self.q.put("[地图提取] 没有匹配的地图\n")
+                    return
+                for mid in mids[:20]:
+                    info = found.get(mid) or {}
+                    try:
+                        entry = X.extract_one(mid, info, client)
+                    except Exception as e:      # noqa: BLE001
+                        self.q.put(f"[地图提取] #{mid} 失败：{e}\n")
+                        continue
+                    bad = X.validate_entry(entry)
+                    mm = entry.get("miniMap") or {}
+                    self.q.put(f"[地图提取] #{mid} {entry.get('name')} "
+                               f"foot={len(entry['footholds'])} rope={len(entry['ladderRopes'])} "
+                               f"portal={len(entry['portals'])} mob={len(entry['mobs'])} "
+                               f"canvas={'有' if mm.get('canvas') else '无'}\n")
+                    if bad:
+                        self.q.put(f"[地图提取] #{mid} 校验：{bad}\n")
+                    res = X.merge_offline_entry(X.OFFLINE_PATH, entry, overwrite=not merge)
+                    if entry.get("name"):
+                        X.merge_name_index(X.NAME_INDEX_PATH,
+                                           {str(entry["name"]): mid}, overwrite=not merge)
+                    self.q.put(f"[地图提取] 已写入 #{mid}"
+                               + (f"（保留 {len(res['kept_manual'])} 项手动参数）"
+                                  if res["kept_manual"] else "")
+                               + "\n")
+            except Exception as e:      # noqa: BLE001
+                self.q.put(f"[地图提取] 异常：{e}\n")
+            finally:
+                self._extract_running = False
+                self.q.put("__REFRESH_MAPS__\n")
+
+        threading.Thread(target=_work, daemon=True).start()
+
     # ---------- 卡片：按键/攻击 ----------
     def _build_keys_card(self, parent) -> None:
         c = self._card(parent, "② 按键与攻击")
@@ -654,6 +834,9 @@ class GrindConsole(tk.Tk):
         self.txt.pack(side="left", fill="both", expand=True)
         for kw in THEMES[DEFAULT_THEME]["hl"]:
             self.txt.tag_configure(f"hl_{kw}", foreground=self.th["log_fg"])
+        for _t, _tg in getattr(self, "_early_log", []):
+            self._append(_t, _tg)
+        self._early_log = []
         self._mk_label(f, "热键：F12 急停 / F7 松开全部方向键（由 run_grind 处理）",
                        "card", pick_font(8, root=self)).pack(anchor="w", padx=10, pady=(0, 6))
 
@@ -819,6 +1002,9 @@ class GrindConsole(tk.Tk):
             pass
 
     def _append(self, text: str, tag: Optional[str] = None) -> None:
+        if getattr(self, "txt", None) is None:
+            self._early_log = getattr(self, "_early_log", []) + [(text, tag)]
+            return
         self.txt.insert("end", text)
         if tag and f"hl_{tag}" in self.txt.tag_names():
             line_start = self.txt.index("end-2l linestart")
@@ -837,6 +1023,9 @@ class GrindConsole(tk.Tk):
         try:
             for _ in range(200):
                 line = self.q.get_nowait()
+                if line.strip() == "__REFRESH_MAPS__":
+                    self.refresh_map_list()      # C-248：提取完成 → 刷新可选地图
+                    continue
                 self._append(line)
                 self._sniff_state(line)
         except queue.Empty:

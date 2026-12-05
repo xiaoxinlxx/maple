@@ -4248,6 +4248,47 @@
   `python -m unittest discover -s tests -v` → **Ran 36 tests / OK / exit=0**。
 - **状态**：可用
 
+## D-196　怀旧服地图提取/导入模块 + 控制台入口（C-248）
+
+- **日期**：2026-12-05
+- **数据格式对齐**（先读再写，避免自造 schema）
+  - `assets/maps_offline.json`：`{ "地图ID字符串": { id, name, streetName, footholds[],
+    ladderRopes[], portals[], mobs[], npcs[], miniMap{canvas(base64 PNG), canvasWidth,
+    canvasHeight, width, height, centerX, centerY, magnification}, vrBounds }, "_meta": {...} }`
+  - `foothold` 字段：`id/groupId/layerId/x1/y1/x2/y2/prev/next/piece`；
+    `ladderRope`：`id/x/y1/y2/l/uf/page/isLadder`；
+    `portal`：`id/pn/pt/x/y/tm/tn/portalName/toMap/toName/type`。
+  - `assets/map_name_index.json` 是 **`{地图名: map_id}`**（反查表），不是 id→名。
+- **新增 `tools/extract_retro_maps.py`**
+  - 三种数据源 + `--source auto` 自动判断：
+    ① `wz`：复用 `WzMapReader` 读 `Data/Map/**/xxx.img`（实测本机 5363 张）；
+    ② `xml`：Harepacker 导出（`imgdir name=foothold/ladderRope/portal/life/miniMap`）；
+    ③ `json`：扁平（`foothold: [[id,x1,y1,x2,y2,prev], ...]`）或本项目格式。
+  - **编码兼容**：UTF-8 先试（自校验）；传统编码按"私用区/扩展区字符罚分"打分择优。
+    实测 `野猪的领土`(GBK) 与 `野豬的領土`(Big5) 都能解对、不会互相串
+    （big5 内容被 gb18030 解会出 `\ue019` 这类私用区字 → 罚分淘汰）。
+  - **canvas 归一**：base64 PNG / 十六进制字节 / `data:image/png;base64,` / 同名 `.png`
+    四种载荷统一成 base64 PNG 字符串（`MinimapLocator` 直接 `imdecode`）。
+  - **安全合并**：默认 `--merge` —— 写前 `.bak` 备份；保留旧条目的手动参数
+    `x_offset / y_offset / minimap_x_offset / custom_fence* / fence_* / rope_x_bias /
+    foot_offset_px / note`；`--overwrite` 才覆盖。名称索引同样"只加不改"。
+  - `validate_entry()` 拦"空壳"（缺 footholds 或缺 canvas）。
+  - CLI：`--map-id` / `--map-name` / `--all` / `--limit` / `--dry-run` / `--offline` / `--name-index`。
+- **控制台入口（`tools/grind_ui.py`）**
+  - 新增「⑤ 怀旧服地图提取」卡片：客户端目录（`浏览` + 记住到 `config.json.retro_client_root`）、
+    地图 ID/关键字、`增量合并（保留已标定偏移）` 勾选、`提取` 按钮、
+    已有地图下拉（`load_map_choices()` 汇总 offline + 名称索引，选后自动填到运行区 `地图 ID`）。
+  - 提取在**后台线程**跑，进度经 `queue` 实时进日志区；完成后发 `__REFRESH_MAPS__` 触发列表刷新。
+  - 顺手修：`_append()` 在日志框尚未创建时先缓存（提取卡片比日志卡片先建），建好后回放。
+- **验证**
+  - 真机客户端 dry-run：`--client-root …BeiDou-Client --map-id 211040000 --dry-run`
+    → `发现 5363 张地图`，`#211040000 footholds=170 ropes=11 portals=7 mobs=34 canvas=有`。
+  - 新增 `tests/test_c248_extract_maps.py` **55 项全通过**
+    （A 编码 6 项；B XML 14 项；C JSON/canvas 8 项；D 字段对齐 7 项；
+    E 合并保留标定 11 项；F 名称索引 5 项；G UI 纯函数 4 项）。
+    `python -m unittest discover -s tests -v` → **Ran 37 tests / OK / exit=0**。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

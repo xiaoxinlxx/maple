@@ -119,3 +119,9 @@
 - 除冒险岛类 2D 横版以外的游戏适配。
 - 多开/集群调度、账号批量管理（未列入本项目目标）。
 - 具体目标地图清单与挂机时长指标：**待确认**（目前仅有 map103000805 的参数存档线索）。
+
+## 地图数据来源（C-248）
+
+- 离线资产：`assets/maps_offline.json`（每图一条：footholds/ladderRopes/portals/mobs/npcs/miniMap） + `assets/map_name_index.json`（`{地图名: map_id}` 反查表）。
+- 新图接入：`python tools/extract_retro_maps.py --client-root <怀旧服根目录> --map-id <ID>`（支持 `--map-name 关键字` / `--all`；默认 `--merge` 合并并保留手动标定，`--overwrite` 强制覆盖）。
+- 图形入口：控制台「⑤ 怀旧服地图提取」（`tools/grind_ui.py`），目录记住在 `config.json.retro_client_root`。
