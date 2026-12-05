@@ -1,13 +1,13 @@
 {
- "frames": 3144,
+ "frames": 1659,
  "locate_fail": 0,
- "actions": 136,
- "state": "RECOVER",
+ "actions": 84,
+ "state": "CHASE_CD",
  "dot_norm": [
-  0.2044334975369458,
-  0.7526315789473684
+  0.583743842364532,
+  0.4473684210526316
  ],
- "targets": 9,
- "infer_ms": 40.46430002199486,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261205_123705.log"
+ "targets": 2,
+ "infer_ms": 57.808199955616146,
+ "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261205_131751.log"
 }

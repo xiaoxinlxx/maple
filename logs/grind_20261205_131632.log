@@ -1,0 +1,174 @@
+[2026-12-05 13:16:32] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --seconds 60 --grind-mode patrol --preview --input-driver interception --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 =====
+[13:16:32] [预览] 实时双窗预览=开（来源：CLI --preview）
+[13:16:32] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[13:16:32] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[13:16:32] [按键] 攻击=w 跳跃=alt
+[13:16:32] [窗口] hwnd=11666988 客户区=1366x768
+[13:16:33] 小地图标题: ['神秘岛', '结冰的平原Ⅱ']
+[13:16:33] [地图] 211040000
+[13:16:33] [地图数据] 来源=WZ img 211040000.img
+[13:16:33] [拓扑] 平台=14 梯绳=11
+[13:16:33] [小地图] 形态=待判定 canvas=203x95 x_offset=0.0
+[13:16:33] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=CPUExecutionProvider
+[13:16:33] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[13:16:34] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[13:16:34] [输入] driver=interception mode=interception dry_run=False
+[13:16:34] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[13:16:34] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[13:16:34] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[13:16:34] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[13:16:34] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[13:16:34] [debug] 可视化线程启动 preview=True video=None
+[13:16:34] [state] WAIT 快照过期 345464.73s(>0.75)
+[13:16:34] [locate] 小地图形态=full_thumb inner=203x95 canvas=203x95 x_offset=0.0（整图缩略图：跳过滑窗匹配，走线性换算）（该图未标定 x_offset：世界 X 只能同图内相对比较，跑 tools/calibrate_minimap.py 标定）
+[13:16:34] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[13:16:34] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[13:16:34] [bounds] 当帧无边界 → 用 #6 地图边界投影 [303,992]（world_x=730 anchor_x=661）
+[13:16:34] [state] DWELL 到达 x=661，停留 6.7s
+[13:16:34] [debug] 拓扑底图预渲染 520x270（14 平台 / 11 梯绳，3.7ms）
+[13:16:34] [state] IDLE 反应延迟 0.10s
+[13:16:34] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[13:16:34] [state] ATTACK 白狼 dx=9
+[13:16:34] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[13:16:34] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[13:16:34] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=6 world=(730,-521) locate_ok=True）
+[13:16:40] [state] APPROACH dx=234
+[13:16:40] [state] ATTACK 白狼 dx=200
+[13:16:41] [state] APPROACH dx=-470
+[13:16:41] [state] POSITION 走向 679（当前 657）
+[13:16:41] [state] IDLE 反应延迟 0.08s
+[13:16:41] [state] DWELL 到达 x=657，停留 4.1s
+[13:16:42] [control] tick 均值=2.23ms P95=1.30ms 最大=413.57ms >30ms=1/300  sensor=516.5ms/22次  换向被挡=4  lock=3 switch=0 abort=0 cd=0 cast=4 reach=39  最慢tick=414ms[无可分段]
+[13:16:43] [state] APPROACH dx=6
+[13:16:43] [state] DWELL 停留至 2.5s
+[13:16:43] [state] APPROACH dx=22
+[13:16:43] [state] DWELL 停留至 2.3s
+[13:16:44] [state] APPROACH dx=22
+[13:16:44] [state] DWELL 停留至 1.6s
+[13:16:44] [vision] 均值/P95 capture=14.6/19.5ms  tracker=2.5/2.9ms  bars=0.3/0.4ms  anchor=11.9/20.0ms  loop=34.8/75.7ms  yolo=43.4/47.0ms  platform=8.0/10.4ms  probe=9.2/14.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:61,nametag:10,none:4  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:16:45] [state] APPROACH dx=49
+[13:16:45] [state] DWELL 停留至 0.4s
+[13:16:45] [human] 停留中转身观望（left）
+[13:16:45] [state] APPROACH dx=4
+[13:16:46] [state] DWELL 停留至 0.1s
+[13:16:46] [state] POSITION 走向 667（当前 739）
+[13:16:46] [state] IDLE 反应延迟 0.11s
+[13:16:46] [state] POSITION 走向 667（当前 739）
+[13:16:46] [state] ATTACK 白狼 dx=-62
+[13:16:49] [control] tick 均值=0.85ms P95=1.29ms 最大=1.73ms >30ms=0/300  sensor=365.6ms/45次  换向被挡=25  lock=3 switch=0 abort=0 cd=0 cast=25 reach=39
+[13:16:49] [state] APPROACH dx=217
+[13:16:49] [state] ATTACK 野狼 dx=200
+[13:16:50] [state] APPROACH dx=204
+[13:16:50] [state] ATTACK 野狼 dx=196
+[13:16:51] [state] APPROACH dx=116
+[13:16:51] [state] POSITION 走向 696（当前 657）
+[13:16:51] [state] DWELL 到达 x=690，停留 4.8s
+[13:16:52] [state] APPROACH dx=100
+[13:16:53] [state] DWELL 停留至 2.9s
+[13:16:53] [human] 停留中转身观望（left）
+[13:16:54] [state] APPROACH dx=-48
+[13:16:54] [state] DWELL 停留至 1.8s
+[13:16:55] [human] 停留中转身观望（left）
+[13:16:56] [state] POSITION 走向 654（当前 707）
+[13:16:56] [state] IDLE 反应延迟 0.08s
+[13:16:56] [state] POSITION 走向 654（当前 707）
+[13:16:56] [vision] 均值/P95 tracker=2.3/3.2ms  yolo=43.2/47.5ms  bars=0.3/0.5ms  probe=8.5/12.5ms  platform=8.2/11.3ms  loop=37.2/78.8ms  capture=14.5/18.9ms  anchor=21.9/153.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:57,nametag:9,none:9 人物框=5  od锁=1 miss=0 兜底段=1 兜底tick=1 小地图=full_thumb
+[13:16:57] [human] 换向 right（间隙 37ms）
+[13:16:57] [state] ATTACK 野狼 dx=168
+[13:16:57] [control] tick 均值=0.85ms P95=1.30ms 最大=2.00ms >30ms=0/300  sensor=348.0ms/66次  换向被挡=25  lock=3 switch=0 abort=0 cd=0 cast=25 reach=71
+[13:16:59] [state] POSITION 走向 694（当前 648）
+[13:16:59] [state] ATTACK 野狼 dx=61
+[13:17:00] [state] APPROACH dx=-410
+[13:17:00] [state] ATTACK 野狼 dx=80
+[13:17:01] [state] APPROACH dx=-349
+[13:17:02] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=422，安全区 [503,930]）
+[13:17:02] [wfence] world x=422 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[13:17:02] [state] FENCE 世界围栏 #6 422→716
+[13:17:03] [wfence] 已退回安全区（x=519，需 ≤503 或 ≥930，或距中心 ≤70px）→ 解除围栏
+[13:17:03] [state] APPROACH dx=-476
+[13:17:03] [human] 换向 left（间隙 68ms）
+[13:17:03] [human] 换向 right（间隙 41ms）
+[13:17:03] [state] POSITION 走向 902（当前 747）
+[13:17:03] [state] APPROACH dx=-466
+[13:17:03] [human] 换向 left（间隙 32ms）
+[13:17:04] [human] 换向 right（间隙 34ms）
+[13:17:04] [state] POSITION 走向 865（当前 727）
+[13:17:04] [state] APPROACH dx=-480
+[13:17:04] [human] 换向 left（间隙 48ms）
+[13:17:04] [control] tick 均值=0.91ms P95=1.38ms 最大=2.04ms >30ms=0/300  sensor=4.8ms/94次  换向被挡=25  lock=3 switch=0 abort=0 cd=0 cast=25 reach=75
+[13:17:05] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=412，安全区 [503,930]）
+[13:17:05] [wfence] world x=412 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[13:17:05] [state] FENCE 世界围栏 #6 412→716
+[13:17:06] [vision] 均值/P95 yolo=42.8/47.2ms  bars=0.3/0.8ms  probe=9.6/15.8ms  platform=8.7/14.0ms  loop=33.7/77.6ms  capture=14.1/18.6ms  anchor=9.0/20.5ms  tracker=2.4/3.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:59,nametag:14,none:2 人物框=5  od锁=1 miss=0 兜底段=3 兜底tick=3 小地图=full_thumb
+[13:17:06] [wfence] 已退回安全区（x=517，需 ≤503 或 ≥930，或距中心 ≤70px）→ 解除围栏
+[13:17:06] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=414px）
+[13:17:06] [state] APPROACH dx=414
+[13:17:06] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[13:17:06] [stuck] 尝试下移（脱绳/落到下层）
+[13:17:07] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[13:17:08] [state] ATTACK 白狼 dx=189
+[13:17:10] [state] APPROACH dx=236
+[13:17:10] [state] ATTACK 白狼 dx=189
+[13:17:12] [state] APPROACH dx=274
+[13:17:12] [state] ATTACK 野狼 dx=16
+[13:17:12] [control] tick 均值=2.27ms P95=1.34ms 最大=414.86ms >30ms=1/300  sensor=354.3ms/118次  换向被挡=29  lock=3 switch=1 abort=0 cd=0 cast=29 reach=229  最慢tick=415ms[无可分段]
+[13:17:13] [state] POSITION 走向 825（当前 714）
+[13:17:13] [human] 长距离走动中短跳一次
+[13:17:13] [state] ATTACK 白狼 dx=8
+[13:17:14] [state] POSITION 走向 816（当前 742）
+[13:17:14] [state] DWELL 到达 x=775，停留 3.6s
+[13:17:15] [human] 停留中转身观望（left）
+[13:17:16] [state] APPROACH dx=-220
+[13:17:17] [state] ATTACK 白狼 dx=-188
+[13:17:18] [vision] 均值/P95 yolo=41.8/47.0ms  bars=0.3/0.6ms  probe=8.2/12.2ms  platform=7.7/11.1ms  loop=37.5/77.5ms  capture=14.1/18.8ms  anchor=26.7/167.7ms  tracker=2.3/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:38,nametag:26,none:7,hat:3 人物框=17  od锁=1 miss=0 兜底段=9 兜底tick=12 小地图=full_thumb
+[13:17:19] [state] APPROACH dx=-231
+[13:17:20] [state] ATTACK 白狼 dx=-202
+[13:17:20] [control] tick 均值=0.87ms P95=1.37ms 最大=2.27ms >30ms=0/300  sensor=359.1ms/138次  换向被挡=29  lock=3 switch=1 abort=0 cd=0 cast=29 reach=374
+[13:17:21] [state] APPROACH dx=-258
+[13:17:22] [state] ATTACK 白狼 dx=-202
+[13:17:23] [state] APPROACH dx=-248
+[13:17:24] [state] ATTACK 白狼 dx=-172
+[13:17:25] [state] APPROACH dx=-255
+[13:17:26] [state] ATTACK 白狼 dx=-162
+[13:17:27] [state] POSITION 走向 836（当前 655）
+[13:17:27] [state] IDLE 反应延迟 0.03s
+[13:17:27] [state] POSITION 走向 832（当前 655）
+[13:17:28] [control] tick 均值=0.88ms P95=1.31ms 最大=2.77ms >30ms=0/300  sensor=344.5ms/156次  换向被挡=29  lock=3 switch=1 abort=0 cd=0 cast=29 reach=565
+[13:17:28] [state] APPROACH dx=-248
+[13:17:28] [human] 换向 left（间隙 25ms）
+[13:17:28] [human] 换向 right（间隙 40ms）
+[13:17:28] [state] POSITION 走向 844（当前 744）
+[13:17:29] [state] APPROACH dx=-292
+[13:17:29] [human] 换向 left（间隙 54ms）
+[13:17:29] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1015，安全区 [507,926]）
+[13:17:29] [wfence] world x=1015 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[13:17:29] [state] FENCE 世界围栏 #6 1015→716
+[13:17:30] [vision] 均值/P95 yolo=42.7/47.3ms  bars=0.3/0.4ms  probe=9.3/11.2ms  platform=9.2/14.9ms  loop=37.9/80.6ms  capture=14.4/18.9ms  anchor=24.3/153.1ms  tracker=2.4/3.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:37,nametag:30,none:8 人物框=15  od锁=0 miss=1 兜底段=16 兜底tick=19 小地图=full_thumb
+[13:17:31] [wfence] 已退回安全区（x=889，需 ≤507 或 ≥926，或距中心 ≤70px）→ 解除围栏
+[13:17:31] [human] 换向 right（间隙 30ms）
+[13:17:31] [state] POSITION 走向 687（当前 611）
+[13:17:31] [state] ATTACK 白狼 dx=-170
+[13:17:31] [state] POSITION 走向 714（当前 624）
+[13:17:31] [state] ATTACK 白狼 dx=-144
+[13:17:31] [state] POSITION 走向 785（当前 638）
+[13:17:31] [human] 长距离走动中短跳一次
+[13:17:33] [state] DWELL 到达 x=766，停留 5.6s
+[13:17:33] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1002，安全区 [507,926]）
+[13:17:33] [wfence] world x=1002 越过平台 #6 硬边界 [372,1061] → 朝中心 716 走
+[13:17:33] [state] FENCE 世界围栏 #6 1002→716
+[13:17:34] [停止] 到达时长上限 60s
+[13:17:34] [debug] 可视化线程结束 frames=588 topo_frames=588 dropped=14
+[13:17:34] [control] tick 均值=0.77ms P95=1.21ms 最大=2.06ms >30ms=0/246  sensor=358.8ms/173次  换向被挡=29  lock=3 switch=1 abort=0 cd=0 cast=29 reach=565
+[13:17:34] [轨迹] 黄点 nx 采样 1189 次  min=0.4507 max=0.6478 跨度=0.1971
+[13:17:34]    t= 0.1s nx=0.5591 目标=0 状态=WAIT
+[13:17:34]    t= 7.5s nx=0.5197 目标=7 状态=ATTACK
+[13:17:34]    t=15.0s nx=0.5493 目标=5 状态=ATTACK
+[13:17:34]    t=22.5s nx=0.5591 目标=1 状态=POSITION
+[13:17:34]    t=29.9s nx=0.5049 目标=6 状态=APPROACH
+[13:17:34]    t=37.4s nx=0.5197 目标=4 状态=ATTACK
+[13:17:34]    t=44.9s nx=0.5443 目标=4 状态=ATTACK
+[13:17:34]    t=52.4s nx=0.6034 目标=1 状态=ATTACK
+[13:17:34]    t=59.8s nx=0.6330 目标=0 状态=FENCE
+[13:17:34] [结束] 视觉帧=1615 定位失败=0 动作=305 最后状态=FENCE
+[13:17:34] [结束] 位置=(968,-521) 平台=6 目标=0 推理=45.2ms
+[13:17:34] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261205_131632.log

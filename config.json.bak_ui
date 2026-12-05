@@ -123,7 +123,7 @@
       "cooldown_sec": 0.6
     },
     "patrol_edge_margin": 70,
-    "fence_margin_px": 40,
+    "fence_margin_px": 65,
     "patrol_positions": [
       0.5
     ],
@@ -185,7 +185,9 @@
     },
     "recover_clear_mobs": true,
     "recover_clear_cooldown_sec": 1.8,
-    "attack_empty_grace_ms": 100
+    "attack_empty_grace_ms": 100,
+    "fence_release_extra_px": 70,
+    "recover_clear_rope_radius_px": 180
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,
