@@ -20,6 +20,7 @@ PY = sys.executable
 
 # (显示名, 脚本相对路径)
 SUITES = [
+    ("tests/test_c257_scan_closed_loop", "tests/test_c257_scan_closed_loop.py"),
     ("tests/test_c256_climb_fixes", "tests/test_c256_climb_fixes.py"),
     ("tests/test_c255_web_control_plane", "tests/test_c255_web_control_plane.py"),
     ("tests/test_c253_apple_web", "tests/test_c253_apple_web.py"),

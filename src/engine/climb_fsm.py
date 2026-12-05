@@ -128,6 +128,11 @@ class ClimbSession:
         # 上一条绳用掉 6 次扫绳预算，下一条绳还没试就"没额度"了。
         self._grab_retry = 0
         self._recede_hold = 0.12
+        # C-257：扫绳闭环状态
+        self._scan_gain = 1.0        # 实测位移 / 期望位移（EMA 平滑）
+        self._scan_expect_px = 0.0   # 本轮期望位移（带符号）
+        self._scan_start_wx = None   # 本轮起点世界 x
+        self._scan_gain_used = 1.0
         self._scan_prev_resid = None
         self._scan_prev_dir = None
         self._last_wx = None
@@ -1792,22 +1797,31 @@ class ClimbSession:
                        and (float(prev_resid) * float(resid)) > 0.0
                        and abs(resid) > abs(prev_resid) + 8.0)
             _src = "" if resid_src == "world" else "/视野"
+            # C-257：**扫绳闭环 + 每轮必须换向**。
+            # 旧实现按固定毫秒/固定像素预算单向扫，连按同一方向会累积初速，
+            # 实际位移大于预算 → 越扫越偏（`_run_wolf_c256_climb.log`：残差
+            # +31 → -114 → -139，三次全往同一边扫走）。
+            _v = max(60.0, self._walk_speed())
+            _gain = max(0.4, min(2.5, float(getattr(self, "_scan_gain", 1.0) or 1.0)))
             if resid is not None and abs(resid) > 40.0:
-                # 单向大步：按"残差 / 走速(240px/s)"换算，但**夹到 scan_max_px
-                # 的位移预算**（≈0.17s），不让 ±80px 的定位噪声把角色冲过头。
                 back = "right" if resid < 0 else "left"
-                budget = max(float(self.cfg.scan_step_sec),
-                             min(0.28, float(self.cfg.scan_max_px) / 240.0))
-                hold = max(float(self.cfg.scan_step_sec),
-                           min(budget, abs(resid) / 240.0))
+                # 目标位移 = 残差 + 一点余量（越过绳轴），受 scan_max_px 约束
+                want = min(float(self.cfg.scan_max_px), abs(float(resid)) + 10.0)
                 mode = f"单向（残差 {resid:+.0f}px{_src}）"
             else:
                 back = "right" if (n % 2 == 1) else "left"
-                hold = float(self.cfg.scan_step_sec)
+                want = min(float(self.cfg.scan_max_px), 30.0)
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
+            # 闭环：按实测增益修正目标位移 → hold
+            want = max(12.0, want / _gain)
+            hold = max(float(self.cfg.scan_step_sec), min(0.22, want / _v))
+            # 每轮必须换向：单向重复会累积初速冲过头
+            _pd = getattr(self, "_scan_prev_dir", None)
+            if _pd in ("left", "right") and back == _pd:
+                back = "left" if _pd == "right" else "right"
+                mode += f"［强制换向，上次 {_pd}］"
             if (flipped and prev_resid is not None and resid is not None
                     and abs(resid) > 40.0):
-                # 同号且越扫越远：说明这一侧扫不到，反向回扫
                 back = "left" if back == "right" else "right"
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
             elif flipped and prev_resid is not None and resid is not None:
@@ -1815,8 +1829,17 @@ class ClimbSession:
             self._scan_prev_resid = resid
             self._scan_prev_src = resid_src
             self._scan_prev_dir = back
+            # 闭环测量：记下起点世界 x 与本轮期望位移（带符号）
+            try:
+                _w0 = self._eff_wx(wp)
+            except Exception:
+                _w0 = None
+            self._scan_start_wx = _w0
+            self._scan_expect_px = want * (1.0 if back == "right" else -1.0)
+            self._scan_gain_used = _gain
             self.log(f"[climb] 抓空（{el:.1f}s 仅上升 {rise:.0f}px）→ 扫绳 #{n} "
-                     f"{mode} 往{back} {hold * 1000:.0f}ms 后重抓")
+                     f"{mode} 往{back} {hold * 1000:.0f}ms"
+                     f"（目标 {want:.0f}px，增益 {_gain:.2f}）后重抓")
             # C-205：抓空模式自适应 —— 这一轮若是"站立抓"，说明 ↑ 的吸附框根本没
             # 覆盖到绳底（`stand_grab_gap` 之外的位形 / 判定框抖动）。下一轮强制
             # 走「起跳抓」，否则会 6 次都用同一招原地空耗 24s（真机 c204 原样复现）。
@@ -1940,7 +1963,42 @@ class ClimbSession:
             self._recede_released = False
             self._align_fail = 0
             self._recede_done_at = now          # C-227：扫绳收尾时刻（停稳窗起点）
+            self._recede_measure_gain(now)      # C-257：闭环增益标定
             self._goto(self._next_after_recede(), now)
+
+    def _recede_measure_gain(self, now: float) -> None:
+        """C-257：扫绳闭环测量 —— 实测位移 / 期望位移 → 修正 `_scan_gain`。
+
+        `gain = 实测/期望`，用 EMA(0.5) 平滑并夹在 [0.4, 2.5]。
+        增益 > 1 表示"按同样毫秒走得更远"（初速累积/加速），下一轮就自动缩短；
+        增益 < 1 表示"没走到"（被人/地形挡住），下一轮就加长。
+        只在期望位移 ≥12px 且实测可信时更新，避免噪声污染。
+        """
+        try:
+            exp = float(getattr(self, "_scan_expect_px", 0.0) or 0.0)
+            start = getattr(self, "_scan_start_wx", None)
+            if start is None or abs(exp) < 12.0:
+                return
+            wp = self._world()
+            if wp is None:
+                return
+            cur = self._eff_wx(wp)
+            if cur is None:
+                return
+            actual = float(cur) - float(start)
+            if abs(actual) < 3.0:               # 几乎没动：观测不可信，不改增益
+                return
+            ratio = actual / exp
+            if ratio <= 0.0:                    # 反向：按最大增益处理，下轮大幅缩短
+                ratio = 2.5
+            ratio = max(0.4, min(2.5, ratio))
+            old = float(getattr(self, "_scan_gain", 1.0) or 1.0)
+            new = max(0.4, min(2.5, 0.5 * old + 0.5 * ratio))
+            self._scan_gain = new
+            self.log(f"[climb] 扫绳闭环：期望 {exp:+.0f}px / 实测 {actual:+.0f}px "
+                     f"→ 增益 {old:.2f}→{new:.2f}")
+        except Exception:
+            pass
 
     def _next_after_recede(self) -> str:
         """扫绳后去哪：**跳过 WALK/ALIGN 直接重抓**。

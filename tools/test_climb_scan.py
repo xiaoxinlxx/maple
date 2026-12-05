@@ -170,11 +170,11 @@ def group_b():
           getattr(sess, "_recede_key", None) == "left",
           f"key={getattr(sess, '_recede_key', None)}")
     # C-205：单次扫描有 40px 位移预算（40/240 ≈ 0.167s），不再夹到 0.28s
-    _budget = ClimbCfg().scan_max_px / 240.0
-    check("B3 单向大步：步长 > scan_step_sec 且夹到 40px 预算",
-          float(getattr(sess, "_recede_hold", 0)) > ClimbCfg().scan_step_sec
-          and abs(float(getattr(sess, "_recede_hold", 0)) - _budget) < 1e-6,
-          f"hold={getattr(sess, '_recede_hold', None)}")
+    # C-257：步长按"目标位移 / walk_speed(125)"换算并夹到 ≤0.22s（不再用 240 的旧预算）
+    _hold = float(getattr(sess, "_recede_hold", 0))
+    check("B3 单向大步：步长 > scan_step_sec 且 ≤ 0.22s",
+          _hold > ClimbCfg().scan_step_sec and _hold <= 0.22 + 1e-6,
+          f"hold={_hold}")
 
     # 走完 RECEDE 后必须直接回 JUMP（跳过 WALK/ALIGN）
     t0 = sess.st.t_phase
@@ -206,8 +206,11 @@ def group_b():
         if len(downs) >= 4:
             break
     keys2 = [e[1] for e in rc2.drv.log if e[0] == "down" and e[1] in ("left", "right")][:4]
-    check("B6 残差 +78px → 连续往 left（单向推进，不左右交替）",
-          keys2 == ["left"] * len(keys2) and len(keys2) >= 3, f"keys={keys2}")
+    # C-257：**每轮强制换向**（单向连按会累积初速冲过头）
+    check("B6 残差 +78px → 首轮 left，之后强制换向（不单向连扫）",
+          keys2 and keys2[0] == "left"
+          and all(keys2[i] != keys2[i - 1] for i in range(1, len(keys2))),
+          f"keys={keys2}")
 
     # 步长随残差缩放：178px → 夹到上限 0.28s
     sess6, _ = make_session(world=(-494.0, 230.0), rope_world_x=-316.0)   # 残差 -178
@@ -216,10 +219,11 @@ def group_b():
         sess6.tick(1.0 + 0.1 * k)
         if sess6.st.phase == "RECEDE":
             break
-    check("B6b 残差 -178px → 往 right 且步长夹到 40px 预算",
+    check("B6b 残差 -178px → 往 right 且步长 ≤0.22s",
           getattr(sess6, "_recede_key", None) == "right"
-          and abs(float(getattr(sess6, "_recede_hold", 0)) - ClimbCfg().scan_max_px / 240.0) < 1e-6,
-          f"key={getattr(sess6, '_recede_key', None)} hold={getattr(sess6, '_recede_hold', None)}")
+          and float(getattr(sess6, "_recede_hold", 0)) <= 0.22 + 1e-6,
+          f"key={getattr(sess6, '_recede_key', None)} "
+          f"hold={getattr(sess6, '_recede_hold', None)}")
 
     # 残差很小（已接近）→ 退回左右交替微扫
     sess7, _ = make_session(world=(-322.0, 230.0), rope_world_x=-316.0)   # 残差 -6

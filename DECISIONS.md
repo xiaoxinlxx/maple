@@ -4636,6 +4636,37 @@
   - `python -m unittest discover -s tests -v` → **Ran 44 tests / OK / exit=0**。
 - **状态**：代码生效（实机待跑）
 
+## D-205　扫绳改闭环 + 每轮强制换向（C-257）
+
+- **日期**：2026-12-05
+- **实机问题**（`logs/_run_wolf_c256_climb.log`）
+  - `扫绳 #1 交替微扫（残差 +31px）往right 110ms`
+  - `扫绳 #2 单向（残差 -114px/视野）往right 167ms`
+  - `扫绳 #3 单向（残差 -139px）往right 167ms`
+  - 三次**全往同一边**，残差从 +31 一路偏到 -139 —— 固定毫秒预算假设"按 240px/s 匀速"，
+    但台面上连按同向会累积初速，实际位移远大于预算。
+- **1. 闭环换算**（`_tick_jump` 的扫绳分支）
+  - 目标位移 `want = min(scan_max_px, |resid| + 10)`（无残差时 30px）；
+    **先除以实测增益** `_scan_gain`，再 `hold = want / _walk_speed()`，
+    夹紧 `[scan_step_sec, 0.22]`（旧版用硬编码 240 与 0.28 上限）。
+  - 顺带修掉"`hold` 与预算脱钩"：现在 hold 完全由目标位移反算。
+- **2. 每轮强制换向**
+  - 若本轮方向与 `_scan_prev_dir` 相同 → **强制翻向**，日志追加 `［强制换向，上次 X］`。
+    单向连按是"越扫越远"的直接原因（同向加速累积）。
+- **3. RECEDE 收尾闭环测量**（`_recede_measure_gain`）
+  - 扫绳开始时记 `_scan_start_wx` 与带符号的 `_scan_expect_px`；
+    RECEDE 收尾（`hold + 0.25s`）时取当前世界 x →
+    `ratio = 实测 / 期望`，EMA(0.5) 更新 `_scan_gain`，夹在 `[0.4, 2.5]`。
+  - 反向位移按 2.5（最大增益）处理；实测 <3px 或期望 <12px 时跳过（观测量信不足）。
+  - 日志：`[climb] 扫绳闭环：期望 +30px / 实测 +60px → 增益 1.00→1.50`。
+- **4. 验证**
+  - 新增 `tests/test_c257_scan_closed_loop.py` **26 项全通过**
+    （A 强制换向 5 项；B 闭环换算 6 项；C 增益影响 5 项；D 收尾测量 7 项；E 日志/状态 3 项）。
+  - 连带更新 `tools/test_climb_scan.py` 3 处旧契约断言：B3（步长 ≤0.22s 而非 40/240）、
+    B6（改为「首轮 left，其后强制交替」）、B6b（步长 ≤0.22s）。
+  - `python -m unittest discover -s tests -v` → **Ran 45 tests / OK / exit=0**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
