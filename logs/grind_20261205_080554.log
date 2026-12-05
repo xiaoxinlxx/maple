@@ -1,0 +1,287 @@
+[2026-12-05 08:05:54] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --seconds 70 --input-driver interception =====
+[08:05:54] [预览] 实时双窗预览=开（来源：config.json）
+[08:05:54] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[08:05:54] [按键] 攻击=w 跳跃=alt
+[08:05:54] [窗口] hwnd=11666988 客户区=1366x768
+[08:05:56] 小地图标题: ['金银岛', '野猪的领士']
+[08:05:56] 小地图标题模糊匹配：['金银岛', '野猪的领士'] ≈ 「野猪的领土」 ratio=0.80
+[08:05:56] [地图] 101040001
+[08:05:57] [地图数据] 来源=WZ img 101040001.img
+[08:05:57] [拓扑] 平台=35 梯绳=8
+[08:05:57] [小地图] 形态=待判定 canvas=178x95 x_offset=0.0
+[08:05:57] [检测] best.onnx classes={'0': '黑斧木妖', '1': '野猪', '2': '幼魔精灵', '3': '幼魔精灵2'} provider=CPUExecutionProvider
+[08:05:57] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[08:05:57] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[08:05:57] [输入] driver=interception mode=interception dry_run=False
+[08:05:57] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[08:05:57] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[08:05:57] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[08:05:57] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[08:05:57] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[08:05:57] [debug] 可视化线程启动 preview=True video=None
+[08:05:57] [state] WAIT 快照过期 326826.90s(>0.75)
+[08:05:57] [locate] 小地图形态=full_thumb inner=178x95 canvas=178x95 x_offset=0.0（整图缩略图：跳过滑窗匹配，走线性换算）（该图未标定 x_offset：世界 X 只能同图内相对比较，跑 tools/calibrate_minimap.py 标定）
+[08:05:57] [debug] 拓扑底图预渲染 520x270（35 平台 / 8 梯绳，3.7ms）
+[08:05:57] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[08:05:57] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[08:05:57] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[08:05:57] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[08:05:57] [bounds] 当帧无边界 → 用 #25 地图边界投影 [102,326]（world_x=-411 anchor_x=253）
+[08:05:57] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[08:05:57] [state] POSITION 走向 142（当前 253）
+[08:05:57] [recover] 巡逻平台锁定 = #25（pid_now=25 vision=25 world=(-411,1518) locate_ok=True）
+[08:06:00] [state] DWELL 到达 x=142，停留 5.2s
+[08:06:00] [wfence] world x=-526 越过平台 #25 硬边界 [-562,-338] → 朝中心 -450 走
+[08:06:00] [state] FENCE 世界围栏 #25 -526→-450
+[08:06:01] [state] DWELL 停留至 4.3s
+[08:06:02] [human] 停留中转身观望（left）
+[08:06:03] [human] 停留中转身观望（left）
+[08:06:04] [state] ATTACK 野猪 dx=18
+[08:06:04] [state] DWELL 停留至 1.0s
+[08:06:04] [wfence] world x=-526 越过平台 #25 硬边界 [-562,-338] → 朝中心 -450 走
+[08:06:04] [state] FENCE 世界围栏 #25 -526→-450
+[08:06:05] [control] tick 均值=2.32ms P95=1.53ms 最大=415.86ms >30ms=1/300  sensor=7.1ms/77次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=416ms[无可分段]
+[08:06:05] [state] POSITION 走向 298（当前 145）
+[08:06:05] [state] IDLE 反应延迟 0.08s
+[08:06:05] [state] POSITION 走向 292（当前 145）
+[08:06:07] [platform] pid 25→13 held=N world=(-510,1816) resid=22 cands=[#13(y=1876,r=22) #5(y=2068,r=213) #25(y=1575,r=279) #3(y=2205,r=351)]
+[08:06:07] [vision] 均值/P95 capture=4.1/6.8ms  tracker=2.6/3.3ms  bars=0.3/0.6ms  anchor=15.3/25.5ms  loop=26.2/73.6ms  yolo=45.7/53.8ms  platform=8.5/11.9ms  probe=10.4/15.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:41,hat:16,nametag:16,none:2 人物框=18  od锁=0 miss=1 兜底段=1 兜底tick=10 小地图=full_thumb
+[08:06:07] [human] 长距离走动中短跳一次
+[08:06:07] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 1 次） cur_pid=13 home_pid=25 world=(-510,1816) path=True cands=[#13(y=1876,r=22) #5(y=2068,r=213) #25(y=1575,r=279) #3(y=2205,r=351)]
+[08:06:07] [state] RECOVER PathFSM 回 #25
+[08:06:07] [pathfsm] 启动 → 目标平台 #25
+[08:06:07] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:07] [pathfsm] 寻路耗时 12.7ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:07] [pathfsm] #13 → #25 无可行路径
+[08:06:07] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:07] [pathfsm] 结束 ok=False
+[08:06:07] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[08:06:07] [state] POSITION 走向 484（当前 154）
+[08:06:07] [state] RECOVER 回位冷却 1.6s
+[08:06:09] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 2 次） cur_pid=13 home_pid=25 world=(-595,1824) path=True cands=[#13(y=1886,r=24) #1(y=2265,r=403) #28(y=1395,r=467)]
+[08:06:09] [pathfsm] 启动 → 目标平台 #25
+[08:06:09] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:09] [pathfsm] 寻路耗时 9.6ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:09] [pathfsm] #13 → #25 无可行路径
+[08:06:09] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:09] [pathfsm] 结束 ok=False
+[08:06:09] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[08:06:09] [state] POSITION 走向 475（当前 77）
+[08:06:09] [state] RECOVER 回位冷却 1.6s
+[08:06:11] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 3 次） cur_pid=13 home_pid=25 world=(-532,1824) path=True cands=[#13(y=1875,r=13) #5(y=2065,r=203) #25(y=1575,r=287) #3(y=2205,r=343)]
+[08:06:11] [pathfsm] 启动 → 目标平台 #25
+[08:06:11] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:11] [pathfsm] 寻路耗时 10.1ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:11] [pathfsm] #13 → #25 无可行路径
+[08:06:11] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:11] [pathfsm] 结束 ok=False
+[08:06:11] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[08:06:11] [state] POSITION 走向 459（当前 123）
+[08:06:11] [state] RECOVER 回位冷却 7.6s
+[08:06:12] [control] tick 均值=0.77ms P95=1.31ms 最大=13.57ms >30ms=0/300  sensor=29.4ms/151次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:06:16] [vision] 均值/P95 yolo=40.3/50.9ms  bars=0.3/0.5ms  probe=9.4/13.0ms  platform=8.9/14.3ms  loop=25.0/70.8ms  capture=4.4/6.9ms  anchor=16.8/24.5ms  tracker=2.2/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=hat:38,nametag_fast:20,nametag:16,yolo:1 人物框=54  od锁=0 miss=38 兜底段=3 兜底tick=36 小地图=full_thumb
+[08:06:19] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 1 次） cur_pid=13 home_pid=25 world=(-491,1824) path=True cands=[#13(y=1877,r=15) #5(y=2076,r=213) #25(y=1575,r=287) #3(y=2205,r=343)]
+[08:06:19] [pathfsm] 启动 → 目标平台 #25
+[08:06:19] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:19] [pathfsm] 寻路耗时 11.9ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:19] [pathfsm] #13 → #25 无可行路径
+[08:06:19] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:19] [pathfsm] 结束 ok=False
+[08:06:19] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[08:06:19] [state] POSITION 走向 468（当前 173）
+[08:06:19] [human] 长距离走动中短跳一次
+[08:06:20] [state] RECOVER 回位冷却 1.6s
+[08:06:20] [control] tick 均值=0.57ms P95=1.05ms 最大=14.37ms >30ms=0/300  sensor=25.4ms/226次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:06:21] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 2 次） cur_pid=13 home_pid=25 world=(-381,1824) path=True cands=[#13(y=1883,r=21) #5(y=2079,r=217) #4(y=2145,r=283) #25(y=1575,r=287)]
+[08:06:21] [pathfsm] 启动 → 目标平台 #25
+[08:06:21] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:21] [pathfsm] 寻路耗时 12.2ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:21] [pathfsm] #13 → #25 无可行路径
+[08:06:21] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:21] [pathfsm] 结束 ok=False
+[08:06:21] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[08:06:21] [state] POSITION 走向 451（当前 266）
+[08:06:22] [state] RECOVER 回位冷却 1.6s
+[08:06:23] [recover] 平台 #13 ≠ #25 → PathFSM 回位（第 3 次） cur_pid=13 home_pid=25 world=(-342,1824) path=True cands=[#13(y=1883,r=21) #5(y=2083,r=221) #4(y=2145,r=283) #25(y=1575,r=287)]
+[08:06:23] [pathfsm] 启动 → 目标平台 #25
+[08:06:23] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:23] [pathfsm] 寻路耗时 14.6ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:23] [pathfsm] #13 → #25 无可行路径
+[08:06:23] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:23] [pathfsm] 结束 ok=False
+[08:06:23] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[08:06:23] [state] POSITION 走向 461（当前 315）
+[08:06:23] [human] 长距离走动中短跳一次
+[08:06:24] [state] RECOVER 回位冷却 7.6s
+[08:06:25] [vision] 均值/P95 yolo=42.5/51.5ms  bars=0.3/0.6ms  probe=9.2/14.3ms  platform=9.1/14.4ms  loop=24.7/69.9ms  capture=4.6/7.1ms  tracker=2.2/2.9ms  anchor=11.5/22.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:44,hat:27,nametag:3,none:1 人物框=39  od锁=1 miss=0 兜底段=4 兜底tick=56 小地图=full_thumb
+[08:06:27] [control] tick 均值=0.66ms P95=1.20ms 最大=15.53ms >30ms=0/300  sensor=11.1ms/302次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:06:29] [platform] pid 13→11 held=N world=(-150,1857) resid=26 cands=[#11(y=1921,r=26) #10(y=1948,r=53) #8(y=1983,r=88) #3(y=2205,r=310)]
+[08:06:31] [recover] 平台 #11 ≠ #25 → PathFSM 回位（第 1 次） cur_pid=11 home_pid=25 world=(-154,1857) path=True cands=[#13(y=1903,r=8) #11(y=1921,r=26) #10(y=1947,r=52) #8(y=1983,r=88)]
+[08:06:31] [pathfsm] 启动 → 目标平台 #25
+[08:06:31] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:31] [pathfsm] 寻路耗时 11.6ms（13→25，0 步；40Hz 预算 25ms）
+[08:06:31] [pathfsm] #13 → #25 无可行路径
+[08:06:31] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:31] [pathfsm] 结束 ok=False
+[08:06:31] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[08:06:31] [state] APPROACH dx=466
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:31] [state] APPROACH dx=468
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:31] [state] APPROACH dx=468
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:31] [state] APPROACH dx=468
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:31] [state] APPROACH dx=468
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:31] [state] APPROACH dx=454
+[08:06:31] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=454
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=454
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=454
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=439
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=439
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=439
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] APPROACH dx=439
+[08:06:32] [state] PATROL 接近目标但到平台边缘
+[08:06:32] [state] RECOVER 回位冷却 1.6s
+[08:06:33] [recover] 平台 #11 ≠ #25 → PathFSM 回位（第 2 次） cur_pid=11 home_pid=25 world=(-100,1857) path=True cands=[#11(y=1920,r=25) #3(y=2205,r=310)]
+[08:06:33] [pathfsm] 启动 → 目标平台 #25
+[08:06:33] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:33] [pathfsm] 寻路耗时 10.0ms（11→25，0 步；40Hz 预算 25ms）
+[08:06:33] [pathfsm] #11 → #25 无可行路径
+[08:06:33] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:33] [pathfsm] 结束 ok=False
+[08:06:33] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[08:06:33] [fence] x=553 越过围栏[492,552] -> 撤向 518
+[08:06:33] [state] FENCE 回撤中 553 -> 518
+[08:06:34] [state] APPROACH dx=414
+[08:06:34] [human] 换向 right（间隙 49ms）
+[08:06:34] [state] RECOVER 回位冷却 1.6s
+[08:06:35] [vision] 均值/P95 yolo=47.9/51.3ms  bars=0.3/0.7ms  probe=8.9/14.0ms  platform=9.3/15.7ms  loop=24.7/70.3ms  capture=4.7/7.5ms  anchor=3.6/14.8ms  tracker=2.1/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:68,nametag:7  od锁=1 miss=0 兜底段=4 兜底tick=56 小地图=full_thumb
+[08:06:35] [control] tick 均值=0.65ms P95=1.31ms 最大=12.96ms >30ms=0/300  sensor=24.9ms/377次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:06:35] [bounds] 当帧无有效平台边界 → 回退缓存 [499,614]（0.03s 前）
+[08:06:35] [platform] pid 11→3 held=N world=(-36,2147) resid=20 cands=[#3(y=2205,r=20) #26(y=1515,r=670)]
+[08:06:35] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 3 次） cur_pid=3 home_pid=25 world=(-36,2147) path=True cands=[#3(y=2205,r=20) #26(y=1515,r=670)]
+[08:06:35] [pathfsm] 启动 → 目标平台 #25
+[08:06:35] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:35] [pathfsm] 寻路耗时 10.4ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:35] [pathfsm] #3 → #25 无可行路径
+[08:06:35] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:35] [pathfsm] 结束 ok=False
+[08:06:35] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[08:06:35] [state] ATTACK 野猪 dx=173
+[08:06:36] [state] RECOVER 回位冷却 7.6s
+[08:06:37] [bounds] 长平台 2566px 超屏 → 裁到可见范围 [84,1366]（原 [84,2650]）
+[08:06:39] [bounds] 长平台 2566px 超屏 → 裁到可见范围 [119,1366]（原 [119,2685]）
+[08:06:41] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-75,2490]）
+[08:06:43] [control] tick 均值=0.56ms P95=1.03ms 最大=11.74ms >30ms=0/300  sensor=11.6ms/451次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=13
+[08:06:43] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-351,2214]）
+[08:06:43] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 1 次） cur_pid=3 home_pid=25 world=(613,2211) path=True cands=[#3(y=2265,r=16) #6(y=2055,r=194) #20(y=1695,r=554)]
+[08:06:43] [pathfsm] 启动 → 目标平台 #25
+[08:06:44] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:44] [pathfsm] 寻路耗时 14.0ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:44] [pathfsm] #3 → #25 无可行路径
+[08:06:44] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:44] [pathfsm] 结束 ok=False
+[08:06:44] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[08:06:44] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[08:06:44] [state] PATROL chase_budget_exceeded
+[08:06:44] [state] CHASE_CD right 冷却中
+[08:06:44] [state] ATTACK 黑斧木妖 dx=22
+[08:06:44] [state] RECOVER 回位冷却 1.6s
+[08:06:45] [vision] 均值/P95 yolo=48.7/53.5ms  bars=0.3/0.6ms  probe=7.7/11.4ms  platform=8.8/14.5ms  loop=26.0/72.3ms  capture=4.9/8.1ms  anchor=8.0/17.8ms  tracker=2.2/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:55,nametag:19,none:1  od锁=1 miss=0 兜底段=5 兜底tick=57 小地图=full_thumb
+[08:06:45] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-423,2142]）
+[08:06:46] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 2 次） cur_pid=3 home_pid=25 world=(671,2211) path=True cands=[#3(y=2265,r=16) #6(y=2055,r=194) #20(y=1695,r=554) #35(y=1335,r=914)]
+[08:06:46] [pathfsm] 启动 → 目标平台 #25
+[08:06:46] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:46] [pathfsm] 寻路耗时 8.8ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:46] [pathfsm] #3 → #25 无可行路径
+[08:06:46] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:46] [pathfsm] 结束 ok=False
+[08:06:46] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[08:06:46] [state] ATTACK 黑斧木妖 dx=62
+[08:06:46] [state] APPROACH dx=458
+[08:06:46] [state] RECOVER 回位冷却 1.6s
+[08:06:47] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-567,1998]）
+[08:06:48] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 3 次） cur_pid=3 home_pid=25 world=(830,2211) path=True cands=[#3(y=2265,r=16) #6(y=2055,r=194) #20(y=1695,r=554) #35(y=1335,r=914)]
+[08:06:48] [pathfsm] 启动 → 目标平台 #25
+[08:06:48] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:48] [pathfsm] 寻路耗时 8.6ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:48] [pathfsm] #3 → #25 无可行路径
+[08:06:48] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:48] [pathfsm] 结束 ok=False
+[08:06:48] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[08:06:48] [state] APPROACH dx=234
+[08:06:48] [state] RECOVER 回位冷却 7.6s
+[08:06:49] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-798,1767]）
+[08:06:50] [control] tick 均值=0.80ms P95=1.51ms 最大=14.89ms >30ms=0/300  sensor=12.6ms/525次  换向被挡=0  lock=0 switch=0 abort=1 cd=5 cast=0 reach=25
+[08:06:51] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1366]（原 [-982,1583]）
+[08:06:53] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1363]（原 [-1202,1363]）
+[08:06:55] [vision] 均值/P95 yolo=49.7/53.0ms  bars=0.3/0.6ms  probe=9.2/14.0ms  platform=9.4/15.5ms  loop=26.6/73.9ms  capture=5.1/8.6ms  anchor=7.4/15.2ms  tracker=2.2/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:69,nametag:4,none:2  od锁=1 miss=0 兜底段=6 兜底tick=58 小地图=full_thumb
+[08:06:55] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1285]（原 [-1280,1285]）
+[08:06:56] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 1 次） cur_pid=3 home_pid=25 world=(1352,2147) path=True cands=[#3(y=2205,r=20) #6(y=2055,r=130)]
+[08:06:56] [pathfsm] 启动 → 目标平台 #25
+[08:06:56] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:56] [pathfsm] 寻路耗时 9.1ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:56] [pathfsm] #3 → #25 无可行路径
+[08:06:56] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:56] [pathfsm] 结束 ok=False
+[08:06:56] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[08:06:56] [state] ATTACK 黑斧木妖 dx=-52
+[08:06:56] [state] APPROACH dx=-369
+[08:06:56] [state] RECOVER 回位冷却 1.6s
+[08:06:57] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1328]（原 [-1237,1328]）
+[08:06:58] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 2 次） cur_pid=3 home_pid=25 world=(1332,2147) path=True cands=[#3(y=2217,r=32) #6(y=2055,r=130) #30(y=1395,r=790)]
+[08:06:58] [pathfsm] 启动 → 目标平台 #25
+[08:06:58] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:06:58] [pathfsm] 寻路耗时 18.1ms（3→25，0 步；40Hz 预算 25ms）
+[08:06:58] [pathfsm] #3 → #25 无可行路径
+[08:06:58] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:06:58] [pathfsm] 结束 ok=False
+[08:06:58] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[08:06:58] [state] APPROACH dx=-405
+[08:06:58] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[08:06:58] [stuck] 尝试下移（脱绳/落到下层）
+[08:06:58] [focus] 点击游戏画面恢复键盘焦点（检测到无位移）: True
+[08:06:58] [state] RECOVER 回位冷却 1.6s
+[08:06:58] [control] tick 均值=2.06ms P95=1.29ms 最大=415.63ms >30ms=1/300  sensor=10.8ms/602次  换向被挡=0  lock=0 switch=0 abort=1 cd=5 cast=0 reach=29  最慢tick=416ms[无可分段]
+[08:06:59] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1322]（原 [-1243,1322]）
+[08:07:00] [recover] 平台 #3 ≠ #25 → PathFSM 回位（第 3 次） cur_pid=3 home_pid=25 world=(1335,2147) path=True cands=[#3(y=2215,r=30) #6(y=2055,r=130)]
+[08:07:00] [pathfsm] 启动 → 目标平台 #25
+[08:07:00] [pathfsm] 位置寻路无解 → 回退 find_path 复核
+[08:07:00] [pathfsm] 寻路耗时 10.8ms（3→25，0 步；40Hz 预算 25ms）
+[08:07:00] [pathfsm] #3 → #25 无可行路径
+[08:07:00] [pathfsm] 结束 ok=False 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.00ms
+[08:07:00] [pathfsm] 结束 ok=False
+[08:07:00] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[08:07:00] [state] POSITION 走向 1216（当前 655）
+[08:07:00] [human] 长距离走动中短跳一次
+[08:07:00] [state] RECOVER 回位冷却 7.6s
+[08:07:01] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1307]（原 [-1258,1307]）
+[08:07:03] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1311]（原 [-1254,1311]）
+[08:07:05] [vision] 均值/P95 yolo=49.6/57.1ms  bars=0.3/0.6ms  probe=9.7/13.1ms  platform=8.7/13.3ms  loop=27.0/74.5ms  capture=4.9/8.0ms  anchor=9.9/22.5ms  tracker=2.2/2.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:59,nametag:10,yolo:4,hat:1 人物框=9  od锁=1 miss=0 兜底段=8 兜底tick=62 小地图=full_thumb
+[08:07:05] [bounds] 长平台 2565px 超屏 → 裁到可见范围 [0,1357]（原 [-1208,1357]）
+[08:07:06] [control] tick 均值=0.58ms P95=1.04ms 最大=11.50ms >30ms=0/300  sensor=12.1ms/673次  换向被挡=0  lock=0 switch=0 abort=1 cd=5 cast=0 reach=29
+[08:07:07] [停止] 到达时长上限 70s
+[08:07:07] [debug] 可视化线程结束 frames=695 topo_frames=695 dropped=0
+[08:07:07] [control] tick 均值=0.56ms P95=0.73ms 最大=3.50ms >30ms=0/29  sensor=8.8ms/680次  换向被挡=0  lock=0 switch=0 abort=1 cd=5 cast=0 reach=29
+[08:07:07] [轨迹] 黄点 nx 采样 1383 次  min=0.0421 max=0.7612 跨度=0.7191
+[08:07:07]    t= 0.2s nx=0.1039 目标=0 状态=WAIT
+[08:07:07]    t= 8.9s nx=0.0702 目标=6 状态=POSITION
+[08:07:07]    t=17.5s nx=0.0758 目标=5 状态=RECOVER
+[08:07:07]    t=26.2s nx=0.1264 目标=5 状态=RECOVER
+[08:07:07]    t=34.9s nx=0.1938 目标=7 状态=PATROL
+[08:07:07]    t=43.6s nx=0.3230 目标=4 状态=RECOVER
+[08:07:07]    t=52.3s nx=0.5983 目标=11 状态=RECOVER
+[08:07:07]    t=61.0s nx=0.7163 目标=10 状态=RECOVER
+[08:07:07]    t=69.7s nx=0.7051 目标=7 状态=RECOVER
+[08:07:07] [结束] 视觉帧=2148 定位失败=0 动作=81 最后状态=RECOVER
+[08:07:07] [结束] 位置=(1304,2179) 平台=3 目标=7 推理=49.8ms
+[08:07:07] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261205_080554.log

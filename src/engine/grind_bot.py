@@ -1302,6 +1302,23 @@ class ControlWorker(threading.Thread):
             min_targets=int(acfg.get("min_targets", 1)),
             mode=str(acfg.get("mode", "aabb")))
         self.last_box = None
+        # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
+        # 关键词命中即排除：dead/dying/die/drop/尸体/掉落/特效/effect
+        try:
+            _names = []
+            for _src in (self.cfg.get("_detector_names"), self.cfg.get("_dual_names")):
+                if isinstance(_src, dict):
+                    _names.extend(str(v) for v in _src.values())
+            _kw = ("dead", "dying", "die", "drop", "corpse", "尸体", "掉落", "特效", "effect")
+            self._filter_class_names = sorted(
+                {n for n in _names if any(k in n.lower() for k in _kw)})
+            self.dbg["filter_classes"] = list(self._filter_class_names)
+        except Exception:
+            self._filter_class_names = []
+            try:
+                self.dbg["filter_classes"] = []
+            except Exception:
+                pass
         # C-193：--preview 用的控制快照。只放标量/小元组，控制线程每 tick 直接赋值，
         # 读侧（DebugViewer 线程）只读不写 —— GIL 下 dict 赋值是原子的，不需要锁。
         self.dbg: Dict[str, Any] = {}
@@ -1677,10 +1694,26 @@ class ControlWorker(threading.Thread):
             self._turn_pending_dir = None
             self._publish_cmd_dir()
 
+    # C-238：这些状态**不该画"锚点→目标"连线**（否则预览上留一条指向空气/墙的青线）
+    _NO_TARGET_STATES = ("RECOVER", "PATH", "WAIT", "FENCE", "DWELL", "PATROL",
+                         "IDLE", "POSITION", "STUCK")
+
     def _set_state(self, state: str, why: str = ""):
         if state != self.state:
             self.state = state
             self.log(f"[state] {state} {why}")
+            # C-238：切到非攻击/非追击状态 → 清掉残留的目标连线与目标盒
+            try:
+                if str(state) in self._NO_TARGET_STATES:
+                    self.dbg.pop("target_center", None)
+                    self.dbg.pop("rear_box", None)
+                    self.dbg.pop("attack_targets", None)
+                    if str(state) in ("RECOVER", "PATH"):
+                        # PathFSM 接管：旧攻击盒与巡逻目标点都已失效
+                        self.last_box = None
+                        self.dbg.pop("patrol_target", None)
+            except Exception:
+                pass
 
     def _emergency_pressed(self) -> bool:
         """F7：立即松开所有键（不退出程序），用于人工干预。"""
@@ -2744,6 +2777,10 @@ class ControlWorker(threading.Thread):
                         self._home_bounds_at = time.perf_counter()
 
         # —— 世界坐标硬围栏：以地图文件边界为准，屏幕投影失灵时也不会走下平台 ——
+        try:
+            self.dbg["fence_src"] = "world" if self._world_bounds_ok(snap) else "screen"
+        except Exception:
+            pass
         if self._world_fence(snap):
             return
 
@@ -2765,7 +2802,13 @@ class ControlWorker(threading.Thread):
             band = int(self.cfg.get("level_band_px", 70))
             feet_y = float(snap.player_anchor[1])
             hits = [m for m in hits
-                    if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
+                    if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
+                    and not self._is_filtered_mob(m)]
+            # C-238：预览用的"盒内命中集合"（同一批对象，供叠加层上绿色标出）
+            try:
+                self.dbg["attack_targets"] = list(hits)
+            except Exception:
+                pass
             if len(hits) >= max(1, self.attack_params.min_targets):
                 anchor_x = float(snap.player_anchor[0])
                 hits = self._prefer_locked_side(hits, anchor_x)
@@ -2777,9 +2820,15 @@ class ControlWorker(threading.Thread):
                 opp = "left" if self.facing == "right" else "right"
                 rear_box = build_box(snap.player_anchor, opp, self.attack_params,
                                      snap.frame_hw[1] if snap.frame_hw else 1366)
+                # C-238：回身盒送预览（虚线画），现场可核对"身后的怪为什么没被打"
+                try:
+                    self.dbg["rear_box"] = tuple(rear_box)
+                except Exception:
+                    pass
                 rear_hits = targets_in_box(snap.monsters, rear_box, self.attack_params)
                 rear_hits = [m for m in rear_hits
-                             if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band]
+                             if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
+                             and not self._is_filtered_mob(m)]
                 if len(rear_hits) >= max(1, self.attack_params.min_targets):
                     anchor_x = float(snap.player_anchor[0])
                     t = self._pick_target(rear_hits, anchor_x)
@@ -2862,6 +2911,14 @@ class ControlWorker(threading.Thread):
         return best
 
     # ---- 目标筛选 ----
+    def _is_filtered_mob(self, m) -> bool:
+        """C-238：dying/drop/尸体 等类别不作为攻击目标。"""
+        try:
+            _f = getattr(self, "_filter_class_names", None) or ()
+            return str(getattr(m, "name", "")) in set(_f)
+        except Exception:
+            return False
+
     def _same_level_targets(self, snap: Snapshot) -> List[Detection]:
         if not snap.monsters:
             return []
@@ -2882,7 +2939,8 @@ class ControlWorker(threading.Thread):
         _band = (float(self.cfg.get("level_band_px", 70))
                  if getattr(snap, "player_anchor", None) is not None else band)
         keep = [m for m in snap.monsters
-                if abs((m.bbox[1] + m.bbox[3]) - float(_ref)) <= _band]
+                if abs((m.bbox[1] + m.bbox[3]) - float(_ref)) <= _band
+                and not self._is_filtered_mob(m)]
         if not keep:
             keep = list(snap.monsters)
         cx = float(self.cfg.get("screen_center_x", 683))

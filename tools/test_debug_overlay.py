@@ -582,9 +582,10 @@ def group_i():
 
     geom = _topo_geometry(g, img.shape[1], img.shape[0])
     px, py = _topo_px(geom, 0.0, 300.0)
-    check("玩家世界坐标画成白十字+圆点",
-          _n_color(img, (255, 255, 255), rect=(px - 8, py - 8, 16, 16)) > 6,
-          f"n={_n_color(img, (255, 255, 255), rect=(px - 8, py - 8, 16, 16))}")
+    # C-211：拓扑里的玩家标记画在**脚底**（world_y + foot_offset≈45px），
+    # 这里把 ROI 下扩到 py+70，否则永远找不到那个白十字。
+    _n_cross = _n_color(img, (255, 255, 255), rect=(px - 10, py - 10, 20, 80))
+    check("玩家世界坐标画成白十字+圆点", _n_cross > 6, f"n={_n_cross}")
     check("当前平台高亮成黄色",
           _n_color(img, (0, 255, 255), rect=(max(0, px - 80), py - 2, 160, 5)) > 40,
           f"n={_n_color(img, (0, 255, 255), rect=(max(0, px - 80), py - 2, 160, 5))}")

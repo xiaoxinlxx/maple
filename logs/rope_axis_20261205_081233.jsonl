@@ -1,0 +1,13 @@
+{"t": 6.671, "event": "rope_axis_walk", "i": 1, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 153, "anchor_x": 119, "holds": 0, "sec": 6.37}
+{"t": 13.041, "event": "rope_axis_walk", "i": 2, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 170, "anchor_x": 119, "holds": 0, "sec": 6.37}
+{"t": 19.417, "event": "rope_axis_walk", "i": 3, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 153, "anchor_x": 119, "holds": 0, "sec": 6.38}
+{"t": 25.803, "event": "rope_axis_walk", "i": 4, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 93, "anchor_x": 119, "holds": 0, "sec": 6.38}
+{"t": 32.175, "event": "rope_axis_walk", "i": 5, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 170, "anchor_x": 119, "holds": 0, "sec": 6.37}
+{"t": 38.539, "event": "rope_axis_walk", "i": 6, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 208, "anchor_x": 119, "holds": 0, "sec": 6.36}
+{"t": 44.91, "event": "rope_axis_walk", "i": 7, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 201, "anchor_x": 119, "holds": 0, "sec": 6.37}
+{"t": 51.278, "event": "rope_axis_walk", "i": 8, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 212, "anchor_x": 119, "holds": 0, "sec": 6.37}
+{"t": 57.658, "event": "rope_axis_walk", "i": 9, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 173, "anchor_x": 119, "holds": 0, "sec": 6.38}
+{"t": 64.05, "event": "rope_axis_walk", "i": 10, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 170, "anchor_x": 119, "holds": 0, "sec": 6.39}
+{"t": 70.394, "event": "rope_axis_walk", "i": 11, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 117, "anchor_x": 119, "holds": 0, "sec": 6.34}
+{"t": 76.775, "event": "rope_axis_walk", "i": 12, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 151, "anchor_x": 119, "holds": 0, "sec": 6.38}
+{"t": 83.127, "event": "rope_axis_walk", "i": 13, "ok": false, "world_x": null, "world_y": null, "world_resid": null, "screen_resid": 154, "anchor_x": 119, "holds": 0, "sec": 6.35}

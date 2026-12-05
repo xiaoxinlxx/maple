@@ -644,6 +644,23 @@ def _draw_exclusion_regions(img, regions: Sequence[Dict[str, Any]]):
                  color, 0.34)
 
 
+def _dash_rect(img, p1, p2, color, thick=1, dash=6, gap=4):
+    """C-238：画虚线矩形（`rear_box` 等"非主判定"框用）。"""
+    x1, y1 = int(p1[0]), int(p1[1])
+    x2, y2 = int(p2[0]), int(p2[1])
+    if x2 < x1:
+        x1, x2 = x2, x1
+    if y2 < y1:
+        y1, y2 = y2, y1
+    step = max(2, int(dash) + int(gap))
+    for x in range(x1, x2, step):
+        cv2.line(img, (x, y1), (min(x + dash, x2), y1), color, thick)
+        cv2.line(img, (x, y2), (min(x + dash, x2), y2), color, thick)
+    for y in range(y1, y2, step):
+        cv2.line(img, (x1, y), (x1, min(y + dash, y2)), color, thick)
+        cv2.line(img, (x2, y), (x2, min(y + dash, y2)), color, thick)
+
+
 def draw_debug(frame: np.ndarray, snap: Any = None, control_state: str = "",
                path_fsm: Any = None, held_keys: Sequence[str] = (),
                fps: float = 0.0, extra: Optional[Dict[str, Any]] = None) -> np.ndarray:
@@ -726,9 +743,13 @@ def _draw_all(frame, snap, control_state, path_fsm, held_keys, fps, extra) -> np
     bounds = getattr(snap, "platform_bounds", None)
     if bounds and len(bounds) >= 2:
         l, r = int(bounds[0]), int(bounds[1])
+        # C-238：长平台会被裁到可视范围，容易误以为围栏"缩水"了。
+        # 这里明确标出**当前生效的是世界围栏还是屏幕围栏**。
+        _fsrc = str((extra or {}).get("fence_src") or "")
+        _ftag = {"world": "bounds·wfence", "screen": "bounds·sfence"}.get(_fsrc, "bounds")
         cv2.line(img, (l, 0), (l, img.shape[0]), (0, 200, 255), _uix(1))
         cv2.line(img, (r, 0), (r, img.shape[0]), (0, 200, 255), _uix(1))
-        _put(img, "bounds", (l + _uix(2), _uix(20)), (0, 200, 255))
+        _put(img, _ftag, (l + _uix(2), _uix(20)), (0, 200, 255))
 
     # 安全行走带：fence_lo / fence_hi 两条线 + 巡逻目标点（C-193 补齐 fence_hi）
     for key, color, label, thick in (("fence_lo", (255, 0, 255), "fence_lo", 2),
@@ -748,23 +769,58 @@ def _draw_all(frame, snap, control_state, path_fsm, held_keys, fps, extra) -> np
 
 
     # ---------- 怪物 / 攻击盒 ----------
+    # C-238：`Detection` 的置信度字段是 **`score`**（`conf` 不存在）——旧代码取 `m.conf`
+    # 永远是 None，预览里所有怪物都不显示置信度。这里优先 score，兼容 conf。
+    # 颜色按 `SKILL.md` Phase 4 区分三档：
+    #   · 攻击盒内命中      → 绿色（会被打）
+    #   · 同层候选（未进盒）→ 橙色（可追击）
+    #   · 异层/需过滤类别   → 暗灰（忽略）
+    _box = (extra or {}).get("attack_box")
+    _box_hits = (extra or {}).get("attack_targets")
+    _filter_cls = set((extra or {}).get("filter_classes") or ())
     mobs = getattr(snap, "monsters", None) or []
     for m in mobs:
         bb = getattr(m, "bbox", None)
         if not bb:
             continue
         x, y, w, h = [int(v) for v in bb[:4]]
-        cv2.rectangle(img, (x, y), (x + w, y + h), (0, 128, 255), _uix(1))
-        cf = getattr(m, "conf", None)
+        cf = getattr(m, "score", None)
+        if cf is None:
+            cf = getattr(m, "conf", None)
         nm = getattr(m, "name", "")
-        _put(img, f"{nm} {'' if cf is None else f'{cf:.2f}'}",
-             (x, max(_uix(12), y - _uix(4))), (0, 128, 255), 0.4)
+        _is_filtered = str(nm) in _filter_cls
+        _in_box = False
+        if _box_hits is not None:
+            _in_box = any(m is t for t in _box_hits)
+        elif _box and len(_box) == 4:
+            bx1, by1, bx2, by2 = [float(v) for v in _box]
+            _cx, _cy = x + w / 2.0, y + h / 2.0
+            _in_box = (bx1 <= _cx <= bx2 and by1 <= _cy <= by2)
+        if _is_filtered:
+            _color, _tag = (110, 110, 110), "ign"
+        elif _in_box:
+            _color, _tag = (0, 220, 60), "hit"
+        else:
+            _color, _tag = (0, 128, 255), "cand"
+        cv2.rectangle(img, (x, y), (x + w, y + h), _color, _uix(1))
+        _txt = f"{nm} {'' if cf is None else f'{float(cf):.2f}'}"
+        if _tag != "cand":
+            _txt += f" [{_tag}]"
+        _put(img, _txt, (x, max(_uix(12), y - _uix(4))), _color, 0.4)
 
     box = (extra or {}).get("attack_box")
     if box and len(box) == 4:
         x1, y1, x2, y2 = [int(v) for v in box]
         cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), _uix(1))
         _put(img, "attack_box", (x1 + _uix(2), max(_uix(12), y1 - _uix(4))), (0, 255, 0), 0.4)
+
+    # C-238：**rear_box（回身攻击盒）**用虚线画。`two_way=false` 时正面盒只盖住
+    # 朝向一侧，现场很容易误以为"身后的怪应该被打到"——把它画出来就一目了然。
+    _rear = (extra or {}).get("rear_box")
+    if _rear and len(_rear) == 4:
+        rx1, ry1, rx2, ry2 = [int(v) for v in _rear]
+        _dash_rect(img, (rx1, ry1), (rx2, ry2), (0, 200, 255), _uix(1))
+        _put(img, "rear_box", (rx1 + _uix(2), max(_uix(12), ry1 - _uix(4))), (0, 200, 255), 0.4)
 
     tgt = (extra or {}).get("target_center")
     if tgt is not None and anchor is not None:

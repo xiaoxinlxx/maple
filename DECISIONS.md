@@ -3913,6 +3913,53 @@
   `python -m unittest discover -s tests -v` → **Ran 28 tests / OK / exit=0**。
 - **状态**：生效（下次实跑即用新盒）
 
+## D-186　野猪领土模型接入、预览叠加层三档配色/rear_box/围栏来源、遗留套件清理（C-238）
+
+- **日期**：2026-12-05
+- **一、模型接入（`assets/map_name_index.json` 反查）**
+  - `野猪的领土 → 101040001`（另有 `野猪的领土Ⅱ → 101030001`，勿混淆）。
+  - 权重来自 `…\detect_20261204_224619\weights\best.onnx` + `model_meta.json`，
+    复制到仓库内 `models/101040001/`（**不把本机绝对路径写进代码**）。
+  - `config.json` 新增 `monster_models["101040001"] = "models/101040001/best.onnx"`。
+  - 类别核对：`{0:黑斧木妖, 1:野猪, 2:幼魔精灵, 3:幼魔精灵2}` —— **无 player 类**
+    （人物继续走 opencv/专用 player 模型），**无 dying/drop 类**（仍加了通用过滤关键词）。
+  - 训练指标：mAP50 **0.709**、mAP50-95 0.376；CPU 推理 **20~50ms**。
+- **二、预览叠加层（`debug_overlay.py` / `grind_bot.py` / `run_grind.py`）**
+  1. **置信度字段修正**：旧代码读 `m.conf`（`Detection` 无此字段）→ 永远空白；
+     改为优先 `m.score`、兼容 `conf`。并按 `SKILL.md` Phase 4 三档配色：
+     盒内命中 **绿(0,220,60)** / 同层候选 **橙(0,128,255)** / 过滤类别 **灰(110,110,110)**。
+  2. **切状态清残留**：`_set_state` 进入 `RECOVER/PATH/WAIT/FENCE/DWELL/PATROL/IDLE/POSITION/STUCK`
+     时清 `dbg["target_center"]`（不再留"指向空气的青线"）；进入 `RECOVER/PATH` 额外清
+     `last_box` 与 `dbg["patrol_target"]`。
+  3. **rear_box 虚线**：`two_way=false` 时把回身盒送预览，用 `_dash_rect` 画橙色虚线，
+     现场可直接核对"身后的怪为什么没被打"。
+  4. **围栏来源**：`dbg["fence_src"] = world|screen`，叠加层标签显示 `bounds·wfence` /
+     `bounds·sfence`，长平台被裁到可视范围时不再误判"围栏缩水"。
+  5. 过滤类别：`_is_filtered_mob()` 在攻击盒命中/回身盒命中/同层候选中统一排除
+     （关键词 `dead/dying/die/drop/corpse/尸体/掉落/特效/effect`），类别名由
+     `run_grind.py` 从 detector 注入 `cfg["_detector_names"]`。
+- **三、修掉一个自己引入的真 bug**：C-238 首次插入 `cfg["_detector_names"]` 时把
+  `try/except` 插进了 `if/else` 中间 → `else` 变成了 `try` 的 else，
+  **导致每次启动都走"未加载模型"并把 detector 置 None**（推理 0.0ms、目标 0）。
+  已恢复正确的 if/else 结构，复验 `推理=38.8ms / 目标=9`。
+- **四、遗留套件清理（AGENTS §4.3 不删证）**
+  - `tools/test_climb_visual.py`、`tools/test_climb_reanchor.py` 断言的是 C-225/227/230/231
+    **之前**的反锚定口径（单次写满 205/805px、无阶段门控）→ 文件保留，入口加
+    `_SUPERSEDED = True` 显式跳过并在文件头写明被哪 4 个新套件取代。
+  - `tools/test_debug_overlay.py` 的玩家十字断言受 C-211 脚底偏移(+45px)影响 →
+    ROI 下扩到 `py+70` 后通过。
+  - 仍显示失真的遗留件（**不在 `unittest discover` 名单内**）：
+    `test_land_confirm.py`（LAND_RESID_PX 45→52，C-221）、
+    `test_path_fsm_hop.py`（replan 时机，C-233）、
+    `test_platform_resolve.py`（滞回口径，C-228/229）、`test_rope.py` / `test_rope3.py`（早期爬绳）。
+    它们编码的是已被主动收紧的旧口径，不作为验收依据；需要时按新口径逐条重写。
+- **离线验证**：新增 `tests/test_c238_debug_overlay.py` **17 项全通过**
+  （A/B 置信度读 score + 三档颜色；C rear_box 虚线；D 围栏来源；E 状态切换清理）；
+  `python -m unittest discover -s tests -v` → **Ran 29 tests / OK / exit=0**。
+- **实机**：干跑 18s → `classes` 正确、`目标=6`、`推理=50.6ms`；
+  早前 4 分钟实跑 → `ATTACK 101 次`、识别 `野猪×71 / 黑斧木妖×14 / 幼魔精灵×12 / 幼魔精灵2×4`。
+- **状态**：生效
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

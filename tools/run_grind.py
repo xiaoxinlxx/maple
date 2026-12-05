@@ -367,6 +367,11 @@ def main():
             regions_base_size=cfg.get("recognition_exclusion_base_size"),
         )
         log(f"[检测] {os.path.basename(model_path)} classes={detector.names} provider={detector.provider}")
+        # C-238：把类别名交给控制线程，供 dying/drop 等类别过滤与预览标灰
+        try:
+            cfg.setdefault("_detector_names", dict(detector.names))
+        except Exception:
+            pass
         if detector.has_player_class:
             log(f"[检测] 人物类别命中 → ids={sorted(detector.player_ids)} "
                 f"conf={detector.player_conf:.2f}")
@@ -556,6 +561,12 @@ def main():
                             "target_pid": getattr(control, "home_pid", None),
                             "patrol_target": _dbg.get("patrol_target"),
                             "target_center": _dbg.get("target_center"),
+                            # C-238：回身盒（two_way=false 时才有）+ 攻击盒命中集合 +
+                            # 需过滤类别 + 当前生效的围栏来源（world=wfence / screen=sfence）
+                            "rear_box": _dbg.get("rear_box"),
+                            "attack_targets": _dbg.get("attack_targets"),
+                            "filter_classes": _dbg.get("filter_classes"),
+                            "fence_src": _dbg.get("fence_src"),
                             # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
                             # 否则全血时预览上写着 hp 16%，看的人会被带偏。
                             "bars_trusted": bool(

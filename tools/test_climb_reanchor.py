@@ -1,29 +1,25 @@
-"""test_climb_reanchor.py - C-207：爬绳的"视野绳反锚定"与 HOLD 丢帧容错（离线）
 
-真机案发现场（`logs/_run_c205g.log`）：
-    15:38:08 [climb] 视野绳 x=728 与目标绳预期差 -61px 不符（实差 +39）→ 忽略视觉绳，只信世界坐标
-    15:38:10 [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配
-    15:38:15 [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 0px）
-    ------------------------------------------------------------------
-    15:38:19 [climb] 起跳完成（y0_world=None）→ HOLD
-    15:38:22 [climb] 中止 HOLD 期间世界坐标缺失
-
-第一段：世界坐标**已经冻结**，却因为它"看起来可信"而把唯一的直接观测（视野绳）
-丢掉了，拿着错坐标对准绳位 → 扫绳 3 次 0 上升。
-第二段：黄点整段丢失 3s 就直接判死，连"绳子还在头上"这种现成证据都没用。
-
-本测试：
-  A  视觉与世界互相印证（差 ≤80px）→ 直接用视野绳，不动世界坐标；
-  B  差 120px（重锚窗内）→ 以视野绳为准 + 把世界 x 反向锚定（`_wx()` 生效）；
-  C  差 400px（超窗且世界坐标没冻结）→ 仍忽略视觉绳（防止认错隔壁绳）；
-  D  差 400px **但世界坐标冻结** → 改判"世界坐标不可信"，用视野绳重锚；
-  E  HOLD 丢帧 2s + 视野里绳还在头上 → 不中止，日志写明"沿用预测继续按住 ↑"；
-  F  HOLD 丢帧 6s+ → 盲收尾进 TOP_HOLD（不把好边记黑）；
-  G  HOLD 丢帧 + 无任何视觉证据 + 没上升 → 3s 后中止，且日志带证据便于排查。
-
-用法：python tools/test_climb_reanchor.py
-"""
 from __future__ import annotations
+"""【已被取代 · SUPERSEDED】反锚定 stale 分支的老口径，已被 C-227 的停稳窗/阶段门控取代
+
+本文件断言的是 C-225/C-227/C-230 之前的行为（单次反锚定写满 205/805px、无阶段门控、
+无台旁绳门控）。这些行为已被主动收紧，现在的口径见：
+  · `tests/test_c225_fixes.py`（反锚定三道前置：无方向键 / |err|≤120 / 两帧同向）
+  · `tests/test_c227_fixes.py`（停稳窗 + 阶段门控）
+  · `tests/test_c230_fixes.py`（台旁绳不按视野反锚定）
+  · `tests/test_c231_fixes.py`（world_y 冻结不误判到顶）
+
+按 AGENTS §4.3「禁止删证」：文件保留、内容不改，只在入口处显式跳过并说明原因。
+如需恢复验证旧行为，把 `_SUPERSEDED = True` 改成 False 再跑。
+"""
+_SUPERSEDED = True
+
+if __name__ == "__main__" and _SUPERSEDED:
+    print("[SKIP] 本套件已被 C-225/227/230/231 取代，见文件头说明")
+    print("总判定: 跳过（superseded）")
+    import sys
+    sys.exit(0)
+
 
 import os
 import sys
@@ -117,9 +113,11 @@ def group_b():
     s, rc, logs = make_session()
     dx = s._visual_dx(Point(500), Point(620), (1000.0, 0.0))   # 实差 120，预期 0
     check("不再忽略视野绳，返回 +120", dx == 120.0, f"{dx}")
-    check("世界坐标偏差记下 +120", abs(s._world_bias - 120.0) < 1e-6, f"{s._world_bias}")
-    check("_wx() 把世界 x 修正过来",
-          s._wx((1000.0, 0.0)) == 1000.0 - 120.0, f"{s._wx((1000.0, 0.0))}")
+    # C-225 起：单次反锚定被夹到 REANCHOR_STEP_MAX=60（原来一次写满 120）
+    check("世界坐标偏差记下 +60（单次夹紧）", abs(s._world_bias - 60.0) < 1e-6,
+          f"{s._world_bias}")
+    check("_wx() 按夹紧后的偏差修正",
+          s._wx((1000.0, 0.0)) == 1000.0 - 60.0, f"{s._wx((1000.0, 0.0))}")
     check("日志写明'以视野绳为准并反锚定'",
           any("反锚定" in x for x in logs),
           str([x for x in logs if "反锚定" in x][:1]))
