@@ -24,7 +24,8 @@
   "monster_models": {
     "105040304": "models/105040304/best.onnx",
     "104040000": "models/104040000/best.onnx",
-    "101040001": "models/101040001/best.onnx"
+    "101040001": "models/101040001/best.onnx",
+    "211040000": "models/211040000/best.onnx"
   },
   "monster_model_path": "models/105040304/best.onnx",
   "monster_infer_interval_frames": 3,
