@@ -4119,6 +4119,42 @@
   `python -m unittest discover -s tests -v` → **Ran 32 tests / OK / exit=0**。
 - **状态**：代码生效（实机待跑）
 
+## D-192　施法锁无限续期、空窗宽限、长按节奏收窄（C-244）
+
+- **日期**：2026-12-05
+- **现场**（`logs/_run_wolf_c243_b.log`）：
+  `换向被挡=147`、`cast=147`（两者同值 → 每次挡转都发生在施法锁内），
+  且 `PATROL→APPROACH→ATTACK` 在 62 秒里闪切 30+ 次。
+- **1. 施法锁无限续期**（`grind_bot._attack` / `_attack_hold_tick`）
+  - 旧：hold 模式每个 tick 都 `_ck.note_attack(now)` → `cast_until` 被不断推到
+    `now + cast_ms` → **长按期间永远处于"施法锁"里，转身/换向被永久挡住**。
+  - 修法：`_attack_hold_tick()` 改为返回 **acted**（本 tick 是否真的发了
+    `key_down` / `key_up` / `tap_async`）；只有 `acted` 为真才 `note_attack`。
+    空转 tick（恢复等待期、burst 间隔、保持按住未到点）一律 **acted=False**。
+- **2. 空窗宽限 `attack_empty_grace_ms`（默认 100ms）**
+  - `_tick()` 中：若 `state=="ATTACK"` 且 hold 模式、且距上次"盒内命中"
+    ≤ `attack_empty_grace_ms` 且本帧无命中 → **维持 ATTACK 并继续长按**，
+    写 `dbg["attack_grace"]` 剩余毫秒后 return。
+  - 目的：YOLO 偶发漏检 / 怪擦边 1~2 帧不再触发"松键→切 APPROACH→再按下来"的抖动。
+    `tap` 模式不受影响（保持原逻辑）。
+- **3. 长按节奏与防卡键**
+  - `attack_hold_human.repress_interval_range` **默认 [2.5,6.0] → [0.8,1.8]**
+    （吞键后不至于罚站太久）；下限保护 0.5 → 0.3s。
+  - `_release_attack()` 同步 **清掉 `_pending_release` 里的攻击键**
+    （`tap_burst` 排的定时松开若残留，会在后续 `key_down` 之后突然 `key_up`，
+    把长按打断成"闪一下"）。其它键（方向键）保留。
+  - F7 急停下补 `_release_attack()`（日志同步改为"松开全部方向键与攻击键"）。
+  - `path_fsm` / `climb_sess` 接管前若仍 `_holding_attack` → 强制 `_release_attack()`。
+- **顺带修一个自己引入的真 bug**：空窗宽限里写了函数内
+  `from src.engine.attack_range import build_box, targets_in_box` → 把 `build_box`
+  变成**局部名**，导致后面的主攻击判定 `UnboundLocalError`（单测立刻抓到）。
+  已改为直接用模块级导入。
+- **离线验证**：新增 `tests/test_c244_attack_lock.py` **24 项全通过**
+  （A1~A6 空转不续期 / acted 三态；B1~B6 宽限内保持、超时切换并松键、tap 不受影响；
+  C1~C9 `_release_attack` 清 holding + 待释放队列；D1~D3 配置默认值）。
+  `python -m unittest discover -s tests -v` → **Ran 33 tests / OK / exit=0**。
+- **状态**：代码生效（实机待跑；重点看 `换向被挡` 是否从 147 掉到个位数）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

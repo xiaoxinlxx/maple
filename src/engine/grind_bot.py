@@ -1316,6 +1316,7 @@ class ControlWorker(threading.Thread):
         self._attack_burst_at: float = 0.0
         self._recover_clear_cd: float = 0.0      # C-243：回位清路冷却
         self._recover_clear_total: int = 0
+        self._attack_last_hit_at: float = 0.0    # C-244：最后一次盒内命中（空窗宽限用）
         # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
         # 关键词命中即排除：dead/dying/die/drop/尸体/掉落/特效/effect
         try:
@@ -1633,6 +1634,15 @@ class ControlWorker(threading.Thread):
         self._attack_resume_at = 0.0
         self._attack_burst_left = 0
         self._attack_burst_at = 0.0
+        # C-244：**清掉待释放队列里的攻击键**。`tap_burst` 排的定时松开若残留，
+        # 会在后续 `key_down` 之后突然 `key_up`，把长按打断成"闪一下"。
+        try:
+            _akey = str(self.cfg.get("attack_key", "ctrl"))
+            _pend = getattr(self, "_pending_release", None)
+            if _pend:
+                self._pending_release = [(at, k) for (at, k) in _pend if k != _akey]
+        except Exception:
+            pass
 
     def _attack_hold_cfg(self):
         """读 `grind.attack_hold_human`（缺项用默认值）。"""
@@ -1651,9 +1661,11 @@ class ControlWorker(threading.Thread):
         }
 
     def _attack_hold_tick(self, now: float) -> bool:
-        """C-240：长按攻击的每 tick 推进（非阻塞，全部时间戳驱动）。
+        """C-240/C-244：长按攻击的每 tick 推进（非阻塞，全部时间戳驱动）。
 
-        返回 True 表示本 tick 已处理完（调用方可直接 return）。
+        返回 **acted**：本 tick 是否真的发出了按键动作
+        （`key_down` / `key_up` / `tap_async`）。空转 tick 返回 False —— 调用方据此
+        决定要不要续 `ChaseLock.cast_until`（C-244：空转不许续期）。
         """
         key = str(self.cfg.get("attack_key", "ctrl"))
         hc = self._attack_hold_cfg()
@@ -1662,9 +1674,9 @@ class ControlWorker(threading.Thread):
             # 转身保护期内不按攻击键（避免掐掉转身）
             self._release_attack()
             return True
-        # ① 拟人松手后的等待恢复期
+        # ① 拟人松手后的等待恢复期（空转，不发键）
         if now < float(self._attack_resume_at or 0.0):
-            return True
+            return False
         # ② 松手后补点按（burst）
         if int(getattr(self, "_attack_burst_left", 0)) > 0:
             if now >= float(getattr(self, "_attack_burst_at", 0.0)):
@@ -1672,13 +1684,15 @@ class ControlWorker(threading.Thread):
                 self._attack_burst_left -= 1
                 iv = self.human.gauss_range(*hc["tap_iv"])
                 self._attack_burst_at = now + max(0.15, iv)
-            return True
+                return True
+            return False
         # ③ 尚未按住 → 按下并排下一次松手
         if not getattr(self, "_holding_attack", False):
             self._key_down(key)
             self._holding_attack = True
             self._held_attack_key = key
-            self._attack_repress_at = now + max(0.5, self.human.gauss_range(*hc["repress"]))
+            _lo, _hi = hc["repress"]
+            self._attack_repress_at = now + max(0.3, self.human.gauss_range(float(_lo), float(_hi)))
             return True
         # ④ 正在按住且到点 → 拟人松手（非阻塞，不 sleep）
         if now >= float(getattr(self, "_attack_repress_at", 0.0)):
@@ -1689,8 +1703,8 @@ class ControlWorker(threading.Thread):
                 self._attack_burst_left = random.randint(1, 2)
                 self._attack_burst_at = self._attack_resume_at
             return True
-        # ⑤ 已在按住且未到点 → 什么都不发
-        return True
+        # ⑤ 已在按住且未到点 → **空转，不发任何键**（也就不能续施法锁）
+        return False
 
     def _release_moves(self):
         for k in ("left", "right"):
@@ -1831,9 +1845,10 @@ class ControlWorker(threading.Thread):
             _loop_t0 = t0
             if self._emergency_pressed():
                 self._release_moves()
+                self._release_attack()      # C-244：F7 也要松攻击键（含待释放队列）
                 if time.perf_counter() - getattr(self, "_last_emerg", 0) > 1.5:
                     self._last_emerg = time.perf_counter()
-                    self.log("[stop] 检测到 F7：已松开全部方向键（程序继续运行）")
+                    self.log("[stop] 检测到 F7：已松开全部方向键与攻击键（程序继续运行）")
             if self._hotkey_pressed():
                 self.log("[stop] 检测到 F12，急停")
                 self._stopped.set()
@@ -2849,6 +2864,12 @@ class ControlWorker(threading.Thread):
             self._set_state("DIALOG", "NPC 弹窗 → ESC")
             return
         if self.path_fsm is not None:
+            # C-244：PathFSM 接管前必须先松开攻击键（长按会占住按键、干扰跳绳读键）
+            try:
+                if getattr(self, "_holding_attack", False):
+                    self._release_attack()
+            except Exception:
+                pass
             # C-243：回位途中的清路攻击（地面 WALK/ALIGN 才允许，绝不在空中/挂绳打断）
             try:
                 if self._recover_active and self._recover_clear_attack(snap, now):
@@ -2872,6 +2893,12 @@ class ControlWorker(threading.Thread):
                 self._last_target_at = now
             return
         if self.climb_sess is not None:
+            # C-244：爬绳会话接管前先松攻击键（长按会在 HOLD 期吃键）
+            try:
+                if getattr(self, "_holding_attack", False):
+                    self._release_attack()
+            except Exception:
+                pass
             _t_seg = time.perf_counter()
             ph = self.climb_sess.tick(now)
             self._prof["climb"] = self._prof.get("climb", 0.0) + (time.perf_counter() - _t_seg) * 1000.0
@@ -2955,6 +2982,41 @@ class ControlWorker(threading.Thread):
             if self._recover_step(snap):
                 return
 
+        # C-244：**空窗宽限**。YOLO 偶发漏检 / 怪擦边 1~2 帧就切走，会让
+        # ATTACK↔APPROACH 高频闪切（真机 33 次切换里一大半是这个）+ 反复 key_up/key_down。
+        # 在 `attack_empty_grace_ms` 内维持 ATTACK 并继续长按。
+        _grace_ms = float(self.cfg.get("attack_empty_grace_ms", 100) or 0.0)
+        if (str(getattr(self, "state", "")) == "ATTACK"
+                and str(self.cfg.get("attack_mode", "tap")).lower() == "hold"
+                and _grace_ms > 0.0
+                and snap.player_anchor is not None):
+            _last_hit = float(getattr(self, "_attack_last_hit_at", 0.0) or 0.0)
+            if _last_hit > 0.0 and (now - _last_hit) * 1000.0 <= _grace_ms:
+                try:
+                    _ab = build_box(snap.player_anchor, self.facing, self.attack_params,
+                                    snap.frame_hw[1] if snap.frame_hw else 1366)
+                    self.last_box = _ab
+                    _band = int(self.cfg.get("level_band_px", 70))
+                    _fy = float(snap.player_anchor[1])
+                    _hit = [m for m in targets_in_box(snap.monsters, _ab, self.attack_params)
+                            if abs((m.bbox[1] + m.bbox[3]) - _fy) <= _band
+                            and not self._is_filtered_mob(m)]
+                except Exception:
+                    _hit = []
+                if not _hit:
+                    # 宽限期内：保持 ATTACK、继续长按，不做状态切换
+                    try:
+                        self.dbg["attack_targets"] = []
+                        self.dbg["attack_grace"] = round(_grace_ms - (now - _last_hit) * 1000.0, 1)
+                    except Exception:
+                        pass
+                    if str(self.cfg.get("attack_mode", "tap")).lower() == "hold":
+                        acted = self._attack_hold_tick(now)
+                        _ck0 = getattr(self, "_chase", None)
+                        if acted and _ck0 is not None:
+                            _ck0.note_attack(now)
+                    return
+
         # —— 攻击范围判定：优先用「角色脚底锚点 + 动态攻击盒」 ——
         if snap.player_anchor is not None:
             box = build_box(snap.player_anchor, self.facing, self.attack_params,
@@ -2972,6 +3034,7 @@ class ControlWorker(threading.Thread):
             except Exception:
                 pass
             if len(hits) >= max(1, self.attack_params.min_targets):
+                self._attack_last_hit_at = now      # C-244：空窗宽限的计时起点
                 anchor_x = float(snap.player_anchor[0])
                 hits = self._prefer_locked_side(hits, anchor_x)
                 t = self._pick_target(hits, anchor_x)
@@ -3140,9 +3203,12 @@ class ControlWorker(threading.Thread):
         # 期间不按任何移动键（`_release_moves()` 已在上面调用），
         # 每隔 `repress_interval_range` 秒拟人松开 `release_ms_range` 毫秒再重按。
         if str(self.cfg.get("attack_mode", "tap")).lower() == "hold":
-            self._attack_hold_tick(now)
+            acted = self._attack_hold_tick(now)
             self._last_attack = now
-            if _ck is not None:
+            # C-244：**只有真正发出按键动作才续施法锁**。空转 tick 若也 note_attack，
+            # `cast_until` 会被无限续期 → 换向永远被挡（真机 `换向被挡=147`、
+            # `cast=147` 与状态闪切同源）。
+            if acted and _ck is not None:
                 _ck.note_attack(now)
             return
 
