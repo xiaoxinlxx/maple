@@ -196,10 +196,13 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
         if _smv in ("coexist", "single_only", "aoe_only"):
             cfg.setdefault("skills", {})["mode"] = _smv
     _slot = str(ui.get("skill_slot") or "").strip()
-    if _slot in SKILL_SLOTS and ui.get("skill_key"):
+    # C-267：**只改射程/冷却时不得覆盖已设置的按键** —— 不传/空 key 一律保留原值
+    if _slot in SKILL_SLOTS:
         _sk = cfg.setdefault("skills", {})
         _entry = dict(_sk.get(_slot) or SKILL_DEFAULTS.get(_slot) or {})
-        _entry["key"] = str(ui.get("skill_key")).strip().lower()
+        _ui_key = str(ui.get("skill_key") or "").strip().lower()
+        if _ui_key:
+            _entry["key"] = _ui_key
         for _f, _t in (("skill_reach", float), ("skill_height", float),
                        ("skill_min", int), ("skill_cooldown", float)):
             _v = ui.get(_f)
@@ -212,15 +215,20 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
         if ui.get("skill_aoe") is not None:
             _entry["aoe"] = bool(ui["skill_aoe"])
         _sk[_slot] = _entry
+        cfg["_skill_slot_edited"] = _slot      # C-267：本次以槽位为准
         if _slot == "single":
             # 向后兼容：single 同步到 grind.attack_key / grind.attack（C-265 双向）
-            g["attack_key"] = _entry["key"]
-            _atk = g.setdefault("attack", {})
-            _atk["front"] = int(_entry.get("reach", 150))
-            _atk["back"] = int(_entry.get("reach", 150))
-            _atk["up"] = int(_entry.get("height", 100))
-            _atk["down"] = int(_entry.get("height", 100))
-            _atk["min_targets"] = int(_entry.get("min_targets", 1))
+            # C-267：只有键盘意图明确（非空 key）时才改 attack_key，避免"改射程把键改了"
+            # C-267：只有显式给出 key 时才连带改 grind.attack*，
+            # 否则"改射程/冷却"会顺手把攻击键与攻击盒一起覆盖掉。
+            if _ui_key:
+                g["attack_key"] = _entry["key"]
+                _atk = g.setdefault("attack", {})
+                _atk["front"] = int(_entry.get("reach", 150))
+                _atk["back"] = int(_entry.get("reach", 150))
+                _atk["up"] = int(_entry.get("height", 100))
+                _atk["down"] = int(_entry.get("height", 100))
+                _atk["min_targets"] = int(_entry.get("min_targets", 1))
 
     # C-266：窗口绑定 / 人物识别 / 输入驱动 / 药水
     if ui.get("window_title"):
@@ -324,6 +332,12 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
     try:
         _sk = cfg.setdefault("skills", {})
         _single = dict(_sk.get("single") or {})
+        # C-267：本次若显式编辑过技能槽（尤其 single），**不要再被 grind.attack 覆盖**
+        _edited = cfg.pop("_skill_slot_edited", "")
+        if _edited == "single":
+            _single.update(dict(_sk.get("single") or {}))
+            _sk["single"] = _single
+            return cfg
         _single.setdefault("aoe", False)
         _single.setdefault("min_targets", int((g.get("attack") or {}).get("min_targets", 1) or 1))
         _single.setdefault("cooldown", float(g.get("attack_interval_sec", 0.65) or 0.65))

@@ -825,7 +825,7 @@ class RuntimeEngine:
         return {"ok": True, "patrol_platforms": grind["patrol_platforms"]}
 
     def _set_skill(self, params: dict) -> dict:
-        """C-260：保存单攻/群攻技能槽，并在保存 single 时同步 `grind.*`（兼容桌面端）。"""
+        """C-267：保存技能槽。**未传 key 时保留原 key**（绝不回退 ctrl/alt 覆盖键位设置）。"""
         cfg = load_config()
         skills = cfg.setdefault("skills", {})
         _mode = str(params.get("mode") or "").strip().lower()
@@ -840,30 +840,41 @@ class RuntimeEngine:
             sid = "single"
         is_aoe = sid in ("aoe", "melee_push")
         is_push = sid == "melee_push"
+        _old = dict(skills.get(sid) or {})
+        _dflt = {"single": "ctrl", "aoe": "alt", "melee_push": "ctrl"}[sid]
+        # key：显式传入（含空串=清空）才动；未传或 None → 保留原值
+        _raw_key = params.get("key", None)
+        if _raw_key is None and "key" not in params:
+            key = str(_old.get("key") or (_dflt if not _old else ""))
+            _key_given = False
+        else:
+            key = str(_raw_key or "").strip().lower()
+            _key_given = True     # 显式空串 = 用户要清空该槽位按键
         try:
             entry = {
-                "key": str(params.get("key")
-                           or ("ctrl" if not is_aoe else "alt")).strip().lower(),
-                "reach": float(params.get("reach") or 150),
-                "height": float(params.get("height") or 100),
-                "aoe": bool(params.get("aoe", is_aoe)),
-                "cooldown": float(params.get("cooldown") or (0.6 if is_aoe else 0.65)),
+                "key": key,
+                "reach": float(params.get("reach") or _old.get("reach")
+                               or (80 if is_push else 150)),
+                "height": float(params.get("height") or _old.get("height")
+                                or (90 if is_push else 100)),
+                "aoe": bool(params.get("aoe", _old.get("aoe", is_aoe))),
+                "cooldown": float(params.get("cooldown") or _old.get("cooldown")
+                                  or (0.5 if is_push else (0.6 if is_aoe else 0.65))),
                 "min_targets": int(params.get("min_targets")
-                                   or (2 if is_aoe else 1)),
+                                   or _old.get("min_targets")
+                                   or (1 if is_push else (2 if is_aoe else 1))),
             }
         except (TypeError, ValueError):
             return {"ok": False, "error": "技能参数非法"}
         if is_push:
-            entry["min_targets"] = max(1, entry["min_targets"])   # 近战推怪下限 1
-            entry["reach"] = float(entry["reach"] or 80)
-            entry["height"] = float(entry["height"] or 90)
+            entry["min_targets"] = max(1, entry["min_targets"])
         elif is_aoe:
             entry["min_targets"] = max(2, entry["min_targets"])
         else:
             entry["min_targets"] = max(1, entry["min_targets"])
         skills[sid] = entry
-        if sid == "single":
-            # 与桌面端 / 老主循环保持一致：single 就是 grind.attack_key + grind.attack
+        # 只有「显式传入非空 key」且是单攻槽，才同步 grind.attack_key
+        if sid == "single" and _key_given and key:
             g = cfg.setdefault("grind", {})
             g["attack_key"] = entry["key"]
             atk = g.setdefault("attack", {})

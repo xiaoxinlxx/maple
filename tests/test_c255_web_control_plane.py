@@ -287,6 +287,11 @@ def group_f():
             for i, line in enumerate(txt.splitlines(), 1):
                 if line.strip().startswith(("#", "//", "*", "/*")):
                     continue
+                # C-267：UI 里的**说明文案**（前台(SendInput)/后台(PostMessage)/Interception）
+                # 不是 API 调用，扫描时跳过这些纯文字行
+                if any(m in line for m in ("前台(SendInput)", "后台(PostMessage)",
+                                           "Interception 驱动")):
+                    continue
                 for pat in banned:
                     if re.search(pat, line):
                         hits.append(f"{fn}:{i} {pat}")

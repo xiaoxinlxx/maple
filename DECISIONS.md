@@ -5054,6 +5054,49 @@
     词法级配平自检 **OK**（900 行）。
 - **状态**：可用
 
+## D-215　技能编辑器与键位设置去重 + 输入驱动说明（C-267）
+
+- **日期**：2026-12-06
+- **问题**：技能编辑器里也有一个「按键」输入框，与「键位设置」卡片重复；
+  更糟的是 `_set_skill()` 在未传 `key` 时会用默认 `"ctrl"/"alt"` 覆盖用户刚设好的键，
+  表现为"改了键位，一存技能射程又变回 ctrl"。
+- **1. 去重**
+  - `web/static/index.html`：删除 `#inSkillKey` 输入框，改为只读提示
+    `按键：<b id="skillKeyHint">—</b>（在「键位设置」卡片修改）`。
+  - `web/static/app.js`
+    - `fillSkillForm()` 不再读写 `#inSkillKey`，改调 `setSkillKeyHint()` 显示当前槽位的键；
+    - 聚焦保护正则从 `in(SkillKey|Reach|...)` 收窄为 `in(Reach|Height|MinTargets|Cooldown|Aoe)`；
+    - `#btnSkill` 提交只传 `id / reach / height / aoe / min_targets / cooldown`（**不传 key**）；
+    - `#btnKeys` 保存时**显式传空串**以清空 `aoe` / `melee_push` 槽的键
+      （不传 = 保留，传空 = 清空），保存后 `skillTouched=false` + `pullState()` 让技能表单重新回显。
+- **2. 后端保 key（`web/runtime_engine._set_skill`）**
+  - `params` 未提供 `key`（或为 `None`）→ **完整保留** `cfg["skills"][sid]["key"]`；
+    只有该槽位原本不存在且未传 key 时才用默认键。
+  - 显式传空串 → 清空该槽位键（用于 `#btnKeys` 置空）。
+  - **只有 sid=="single" 且显式传入非空 key** 才同步 `grind.attack_key` 与 `grind.attack.*`。
+  - 顺带修正：`melee_push` 的默认 `min_targets` 由 2 改回 1。
+- **3. 桌面端（`tools/grind_ui.py`）**
+  - `apply_ui_config()` 技能槽块：空 `skill_key` 不再写 `_entry["key"]`；
+    `grind.attack_key` / `grind.attack.*` 只在 `_ui_key` 非空时同步。
+  - 新增 `cfg["_skill_slot_edited"]` 标记：本次显式编辑过技能槽时，
+    后段 C-264 的"攻击盒 → skills.single"同步**直接让位返回**，
+    避免刚改的射程/高度被 `grind.attack` 的旧值覆盖（单测 E2 抓到）。
+- **4. 输入驱动说明**
+  - `index.html`「输入与药水」卡片下方补：
+    「前台(SendInput)需游戏窗口聚焦但兼容性最稳；后台(PostMessage)不抢焦点但部分客户端不认；
+    若启用 Interception 驱动则始终走内核级硬件注入，不受前后台切换影响。」
+  - 这两句属于**说明文案**，不是 API 调用；`test_c255` / `test_c258` 的禁用 API 扫描器
+    相应放宽：跳过含「前台(SendInput)/后台(PostMessage)/Interception 驱动」的纯文字行
+    （代码里的实际调用仍会被抓到）。
+- **5. 验证**
+  - 新增 `tests/test_c267_dedupe_keys.py` **39 项全通过**
+    （A 不传 key 保留 6 项；B 只在显式 key 时同步 4 项；C 改键后存射程 5 项；
+    D 显式清空 3 项；E 桌面去重 6 项；F 前端与安全约束 15 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 55 tests / OK / exit=0**（连跑 2 次稳定）。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js；
+    词法级配平自检 **OK**（906 行，`inSkillKey` 已完全移除）。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

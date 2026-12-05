@@ -212,6 +212,10 @@ def group_g():
                                     .read().splitlines(), 1):
                 if line.strip().startswith(("#", "//", "*", "/*")):
                     continue
+                # C-267：UI 说明文案（前台(SendInput)/后台(PostMessage)/Interception）不是 API 调用
+                if any(m in line for m in ("前台(SendInput)", "后台(PostMessage)",
+                                           "Interception 驱动")):
+                    continue
                 for pat in banned:
                     if re.search(pat, line):
                         hits.append(f"{fn}:{i} {pat}")

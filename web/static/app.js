@@ -536,11 +536,13 @@ if ($('#btnKeys')) {
     if (Number.isFinite(trig)) await cmd('update_params', {teleport_trigger_dist: trig});
     // 单攻键：同时写 grind.attack_key 与 skills.single.key（后端已双向同步）
     if (single) await cmd('update_params', {attack_key: single});
+    // 置空 = 明确清空该槽位按键（不传 key 才会保留旧值，所以这里显式传空串）
     const aoeKey = ($('#inAoeKey').value || '').trim().toLowerCase();
-    if (aoeKey) await cmd('set_skill', {id: 'aoe', key: aoeKey});
+    await cmd('set_skill', {id: 'aoe', key: aoeKey});
     const pushKey = ($('#inPushKey').value || '').trim().toLowerCase();
-    if (pushKey) await cmd('set_skill', {id: 'melee_push', key: pushKey});
+    await cmd('set_skill', {id: 'melee_push', key: pushKey});
     APP.keysTouched = false;
+    APP.skillTouched = false;      // 让技能表单按新 key 重新回显
     await pullState();
   });
 }
@@ -619,20 +621,25 @@ if ($('#btnInputSave')) {
 }
 
 /* ---------------- 技能槽（C-260） ---------------- */
+function setSkillKeyHint(key) {
+  const el = $('#skillKeyHint');
+  if (el) el.textContent = key ? key : '（未绑定，请在「键位设置」里设置）';
+}
+
 function fillSkillForm(force) {
   const sk = APP.skills;
   const sel = $('#inSkillId');
   if (!sk || !sel) return;
   if (!force && APP.skillTouched) return;          // 用户改过就不覆盖
   const _act = document.activeElement;
-  if (!force && _act && _act.id && /^in(SkillKey|Reach|Height|MinTargets|Cooldown|Aoe)$/
+  if (!force && _act && _act.id && /^in(Reach|Height|MinTargets|Cooldown|Aoe)$/
       .test(_act.id)) return;                        // C-264：正在编辑技能输入框就不覆盖
   const slot = sel.value === 'aoe' ? sk.aoe
     : (sel.value === 'melee_push' ? sk.melee_push : sk.single);
   if (!slot) {
     // 槽位未配置：按槽位给一套合理默认，避免显示上一次的残留
     if (sel.value === 'melee_push') {
-      $('#inSkillKey').value = 'ctrl';
+      setSkillKeyHint('');
       $('#inReach').value = 80;
       $('#inHeight').value = 90;
       $('#inAoe').checked = true;
@@ -642,7 +649,7 @@ function fillSkillForm(force) {
       return;
     }
     if (sel.value === 'aoe') {
-      $('#inSkillKey').value = '';
+      setSkillKeyHint('');
       $('#inReach').value = 150;
       $('#inHeight').value = 100;
       $('#inAoe').checked = true;
@@ -653,7 +660,7 @@ function fillSkillForm(force) {
     }
   }
   if (!slot) return;
-  $('#inSkillKey').value = slot.key || 'ctrl';
+  setSkillKeyHint(slot.key || '');
   $('#inReach').value = slot.reach != null ? slot.reach : 150;
   $('#inHeight').value = slot.height != null ? slot.height : 100;
   $('#inAoe').checked = !!slot.aoe;
@@ -667,7 +674,7 @@ if ($('#inSkillId')) {
     APP.skillTouched = false;
     fillSkillForm(true);
   });
-  ['#inSkillKey', '#inReach', '#inHeight', '#inMinTargets', '#inCooldown'].forEach((sel) => {
+  ['#inReach', '#inHeight', '#inMinTargets', '#inCooldown'].forEach((sel) => {
     const el = $(sel);
     if (el) el.addEventListener('input', () => { APP.skillTouched = true; });
   });
@@ -847,7 +854,6 @@ $('#btnSkill').addEventListener('click', async () => {
   const id = $('#inSkillId').value;
   await cmd('set_skill', {
     id: id,
-    key: $('#inSkillKey').value,
     reach: Number($('#inReach').value),
     height: Number($('#inHeight').value),
     aoe: $('#inAoe').checked,

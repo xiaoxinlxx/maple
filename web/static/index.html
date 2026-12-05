@@ -153,8 +153,8 @@
             <option value="aoe">群体攻击</option>
             <option value="melee_push">近战推怪（弓手）</option>
           </select>
-        </label>
-        <label class="f">按键<input id="inSkillKey" value="ctrl" size="6"/></label>
+        </label>        <span class="f" style="color:var(--dim)">按键：<b id="skillKeyHint">—</b>
+          （在「键位设置」卡片修改）</span>
         <label class="f">射程<input id="inReach" value="150" size="6"/></label>
         <label class="f">高度<input id="inHeight" value="100" size="6"/></label>
         <label class="switch"><input type="checkbox" id="inAoe"/><span>群体判定</span></label>
@@ -224,6 +224,10 @@
       </div>
       <p style="color:var(--dim);font-size:12px;margin:8px 0 0">
         喝药前请先标定当前端的血/蓝条 ROI（status_bars），否则读数恒为伪值。
+      </p>
+      <p style="color:var(--dim);font-size:12px;margin:6px 0 0;line-height:1.6">
+        前台(SendInput)需游戏窗口聚焦但兼容性最稳；后台(PostMessage)不抢焦点但部分客户端不认；
+        若启用 Interception 驱动则始终走内核级硬件注入，不受前后台切换影响。
       </p>
     </div>
 
