@@ -4705,6 +4705,37 @@
     **待有 Node 环境时补跑。**
 - **状态**：可用
 
+## D-207　控制台新增 YOLO 推理设备选择（`compute_device`）（C-259）
+
+- **日期**：2026-12-05
+- **字段位置**：`config.json` **顶层** `"compute_device"`（`src/vision/yolo_detector.py`
+  已支持 `auto` / `dml` / `cuda` / `cpu`，`auto` = CUDA → DirectML → CPU 自动降级）。
+- **1. 桌面控制台（`tools/grind_ui.py`）**
+  - 新增 `COMPUTE_DEVICE_LABELS = {自动 (CUDA→DML→CPU): auto, DirectML (Win独显/核显): dml,
+    CUDA (N卡): cuda, CPU: cpu}` 与合法集合 `COMPUTE_DEVICE_VALID`（含 `directml` 别名）。
+  - `apply_ui_config()`：`strip().lower()` 后合法才写 `cfg["compute_device"]`；
+    **非法值保持原值**（不静默改配置）；仅当字段缺失/为空时补 `"auto"`。
+    （首版写成 `elif`，导致"字段缺失 + 非法值"不补默认，被单测 A 抓到后修正。）
+  - `_build_run_card()` 新增「推理设备」下拉（`var_compute_device`，走 `_mk_option` 映射）；
+    载入时反向映射回中文显示名，`_ui_values()` 映射回英文配置值。
+- **2. Web 后端（`web/runtime_engine.py`）**
+  - `snapshot()` 增加 `"compute_device"`（缺省回落 `"auto"`）。
+  - `_update_params()` 增加 `k == "compute_device"`：`str(v).strip().lower()`，
+    仅属于 `("auto","dml","directml","cuda","cpu")` 才写入并计入 `changed`（非法值静默忽略）。
+- **3. Web 前端（`web/static/`）**
+  - `index.html`：视觉识别卡片新增 `#inComputeDevice`，四选项（自动 / DirectML / CUDA / CPU）。
+  - `app.js`：`pullState()` 首次同步（`APP.devInit`）；之后仅在**未聚焦**且
+    **用户未手动改过**（`APP.devTouched`）时覆盖，避免 700ms 轮询冲掉未保存的选择；
+    `#btnVision` 保存时一并提交 `compute_device`，保存成功后 `devTouched=false` 允许再同步。
+- **4. 验证**
+  - 新增 `tests/test_c259_compute_device.py` **41 项全通过**
+    （A 读写与非法过滤 13 项；B 显示名映射 7 项；C Web snapshot/update 8 项；D 前端 13 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 47 tests / OK / exit=0**。
+  - 桌面冒烟：下拉显示「自动 (CUDA→DML→CPU)」→ 写入 `auto`；切到「DirectML」→ 写入 `dml`。
+  - **`node --check web/static/app.js` 未执行**：本机仍未安装 Node.js。
+    词法级配平自检 **OK**（587 行，含 `inComputeDevice` / `devTouched`）。**待有 Node 环境补跑。**
+- **状态**：可用（下次启动主程序生效）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

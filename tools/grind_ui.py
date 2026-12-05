@@ -99,6 +99,14 @@ def theme_names():
 # ---------------------------------------------------------------- 显示名映射（C-254）
 MODE_LABELS = {"单台巡逻": "patrol", "全图扫荡": "full"}
 ATTACK_MODE_LABELS = {"长按攻击": "hold", "逐次点按": "tap"}
+# C-259：YOLO 推理设备（对应 config.json 顶层 compute_device）
+COMPUTE_DEVICE_LABELS = {
+    "自动 (CUDA→DML→CPU)": "auto",
+    "DirectML (Win独显/核显)": "dml",
+    "CUDA (N卡)": "cuda",
+    "CPU": "cpu",
+}
+COMPUTE_DEVICE_VALID = ("auto", "dml", "directml", "cuda", "cpu")
 
 # ================================================================
 #  纯函数区（离线单测直接调）
@@ -132,6 +140,14 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
     只动 UI 覆盖到的字段，其余键原样保留（避免把 `monster_models`、
     `recognition_exclusion_regions` 等大对象写丢）。
     """
+    # C-259：推理设备写在**顶层**（yolo_detector 从 config 顶层读）
+    _dev = ui.get("compute_device")
+    _d = str(_dev).strip().lower() if _dev is not None else ""
+    if _d in COMPUTE_DEVICE_VALID:
+        cfg["compute_device"] = _d
+    elif not str(cfg.get("compute_device") or "").strip():
+        cfg["compute_device"] = "auto"        # 缺省或空值才补默认，非法值保持原值
+
     g = cfg.setdefault("grind", {})
 
     # 按键 / 模式
@@ -583,6 +599,14 @@ class GrindConsole(tk.Tk):
         self.var_mode = tk.StringVar(value="patrol")
         self._mk_option(r2, self.var_mode, MODE_LABELS).pack(side="left", fill="x", expand=True)
 
+        r_dev = self._mk_frame(c, "card")
+        r_dev.pack(fill="x", pady=2)
+        self._mk_label(r_dev, "推理设备", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.var_compute_device = tk.StringVar(value="auto")
+        self._mk_option(r_dev, self.var_compute_device,
+                        COMPUTE_DEVICE_LABELS).pack(side="left", fill="x", expand=True)
+
         r3 = self._mk_frame(c, "card")
         r3.pack(fill="x", pady=2)
         self.var_autosw = tk.BooleanVar(value=False)
@@ -824,6 +848,9 @@ class GrindConsole(tk.Tk):
         self.e_home.insert(0, str((g.get("home_pid") or "")))
         _m = str(g.get("mode") or "patrol")
         self.var_mode.set({v: k for k, v in MODE_LABELS.items()}.get(_m, _m))
+        _dev = str(self.cfg.get("compute_device") or "auto").lower()
+        self.var_compute_device.set(
+            {v: k for k, v in COMPUTE_DEVICE_LABELS.items()}.get(_dev, "自动 (CUDA→DML→CPU)"))
         self.var_autosw.set(bool((g.get("auto_switch") or {}).get("enabled", False)))
         self.var_potion.set(bool((g.get("potions") or {}).get("enabled", False)))
         self.e_attack_key.insert(0, str(g.get("attack_key") or "w"))
@@ -849,6 +876,7 @@ class GrindConsole(tk.Tk):
             "map_id": self.e_map.get().strip(),
             "home_pid": self.e_home.get().strip(),
             "grind_mode": MODE_LABELS.get(self.var_mode.get(), self.var_mode.get()),
+            "compute_device": COMPUTE_DEVICE_LABELS.get(self.var_compute_device.get(), "auto"),
             "auto_switch": bool(self.var_autosw.get()),
             "potions": bool(self.var_potion.get()),
             "attack_key": self.e_attack_key.get().strip(),

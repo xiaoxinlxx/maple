@@ -119,6 +119,14 @@
             <option value="none">关闭识别（仅巡逻）</option>
           </select>
         </label>
+        <label class="f">推理设备
+          <select id="inComputeDevice">
+            <option value="auto">自动 (CUDA→DML→CPU)</option>
+            <option value="dml">DirectML (Win独显/核显)</option>
+            <option value="cuda">CUDA (N卡)</option>
+            <option value="cpu">CPU</option>
+          </select>
+        </label>
         <label class="f">跳帧步长<input id="inStride" value="1" size="4"/></label>
         <label class="switch"><input type="checkbox" id="inFacing" checked/><span>朝向检测</span></label>
         <button class="act ghost" id="btnVision">保存视觉设置</button>

@@ -193,6 +193,8 @@ class RuntimeEngine:
             st["running"] = self.proc is not None and self.proc.poll() is None
             st["pid"] = getattr(self.proc, "pid", None) if st["running"] else None
             st["uptime"] = round(time.time() - self.started_at, 1)
+            # C-259：YOLO 推理设备（顶层 compute_device）
+            st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -504,6 +506,11 @@ class RuntimeEngine:
             elif k == "map_id":
                 cfg["last_map_id"] = v
                 changed.append("last_map_id")
+            elif k == "compute_device":       # C-259：顶层推理设备（白名单过滤）
+                dev = str(v).strip().lower()
+                if dev in ("auto", "dml", "directml", "cuda", "cpu"):
+                    cfg["compute_device"] = dev
+                    changed.append("compute_device")
         if changed:
             save_config(cfg)
             self.cfg = cfg

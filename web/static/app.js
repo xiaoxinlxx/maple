@@ -21,6 +21,8 @@ const APP = {
   stateTimer: null,
   lastFrameUrl: null,
   miniOpen: false,
+  devInit: false,        // C-259：推理设备只初始化一次
+  devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
 };
 
 /* ---------------- 基础请求 ---------------- */
@@ -143,6 +145,16 @@ async function pullState() {
   $('#ovFsm').textContent = st.fsm_state || '-';
 
   setBar('hp', st.hp); setBar('mp', st.mp); setBar('exp', st.exp);
+  // C-259：首次（或用户未手动改动、未聚焦时）同步后端推理设备
+  const devSel = $('#inComputeDevice');
+  if (devSel && st.compute_device) {
+    if (!APP.devInit) {
+      devSel.value = st.compute_device;
+      APP.devInit = true;
+    } else if (!APP.devTouched && document.activeElement !== devSel) {
+      devSel.value = st.compute_device;
+    }
+  }
   if (st.map_id && !$('#inMap').value) $('#inMap').value = st.map_id;
 }
 
@@ -515,8 +527,14 @@ $('#btnVision').addEventListener('click', async () => {
     model: $('#inModel').value,
     stride: Number($('#inStride').value),
     facing_detect: $('#inFacing').checked,
+    compute_device: $('#inComputeDevice').value,   // C-259：下次启动主程序生效
   });
+  APP.devTouched = false;      // 已保存 → 允许后续轮询再同步
 });
+
+if ($('#inComputeDevice')) {
+  $('#inComputeDevice').addEventListener('change', () => { APP.devTouched = true; });
+}
 
 $('#btnSkill').addEventListener('click', async () => {
   await cmd('set_skill', {
