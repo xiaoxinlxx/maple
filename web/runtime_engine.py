@@ -224,6 +224,24 @@ class RuntimeEngine:
             st["teleport_trigger_dist"] = float(_g.get("teleport_trigger_dist", 260) or 260)
             st["teleport_cooldown_sec"] = float(_g.get("teleport_cooldown_sec", 0.55) or 0.55)
             st["teleport_distance"] = float(_ph.get("teleport_distance", 0) or 0)
+            # C-266：窗口绑定 / 人物识别 / 输入驱动 / 药水 / 角色预设
+            st["window_title"] = str(self.cfg.get("window_title") or "冒险岛怀旧服")
+            st["window_process"] = str(self.cfg.get("window_process")
+                                       or "Maplestory_Classic.exe")
+            st["window_hwnd"] = int(self.cfg.get("window_hwnd") or 0)
+            st["player_detector_mode"] = str(self.cfg.get("player_detector_mode") or "fusion")
+            st["player_hat_to_feet"] = float(self.cfg.get("player_hat_to_feet", 62.0) or 62.0)
+            st["player_yolo_confidence"] = float(self.cfg.get("player_yolo_confidence", 0.5) or 0.5)
+            st["player_nametag_masked"] = bool(self.cfg.get("player_nametag_masked", True))
+            st["player_profile"] = str(self.cfg.get("player_profile") or "default")
+            st["player_profiles"] = list((self.cfg.get("player_profiles") or {}).keys())
+            st["input_driver"] = str(self.cfg.get("input_driver") or "auto")
+            st["input_mode"] = str(self.cfg.get("input_mode") or "foreground")
+            st["potions_cfg"] = {"enabled": bool((_g.get("potions") or {}).get("enabled", False)),
+                                 "hp_key": str((_g.get("potions") or {}).get("hp_key", "1")),
+                                 "mp_key": str((_g.get("potions") or {}).get("mp_key", "2")),
+                                 "hp_threshold": (_g.get("potions") or {}).get("hp_threshold", 0.55),
+                                 "mp_threshold": (_g.get("potions") or {}).get("mp_threshold", 0.30)}
             return st
 
     def push_log(self, line: str, level: str = "info") -> None:
@@ -282,6 +300,39 @@ class RuntimeEngine:
         return {"single": single, "aoe": None,
                 "melee_push": {"key": "ctrl", "reach": 80.0, "height": 90.0,
                                "aoe": True, "cooldown": 0.5, "min_targets": 1}}
+
+    def list_windows(self) -> list:
+        """C-266：只读枚举可见窗口（`WindowManager.list_visible_windows()`）。
+
+        仅读取 Win32 窗口元数据（标题/进程/尺寸），**不抓屏、不读游戏内存、不注入输入**。
+        """
+        try:
+            from src.core.window import WindowManager      # noqa: PLC0415
+            wm = WindowManager(
+                target_process_name=str(self.cfg.get("window_process") or "Maplestory_Classic.exe"),
+                target_window_title=str(self.cfg.get("window_title") or "冒险岛怀旧服"))
+            raw = wm.list_visible_windows() or []
+        except Exception as e:      # noqa: BLE001
+            self.push_log(f"[窗口] 枚举失败：{e}", "warn")
+            return []
+        out = []
+        for w in raw:
+            try:
+                if isinstance(w, dict):
+                    out.append({"hwnd": int(w.get("hwnd") or 0),
+                                "title": str(w.get("title") or ""),
+                                "process": str(w.get("process") or ""),
+                                "width": int(w.get("width") or 0),
+                                "height": int(w.get("height") or 0)})
+                else:
+                    out.append({"hwnd": int(getattr(w, "hwnd", 0) or 0),
+                                "title": str(getattr(w, "title", "") or ""),
+                                "process": str(getattr(w, "process", "") or ""),
+                                "width": int(getattr(w, "width", 0) or 0),
+                                "height": int(getattr(w, "height", 0) or 0)})
+            except (TypeError, ValueError):
+                continue
+        return out
 
     def topology(self, map_id: Optional[str] = None) -> dict:
         mid = str(map_id or self.state.get("map_id") or self._map_id)
@@ -413,8 +464,19 @@ class RuntimeEngine:
         try:
             from src.core.window import WindowManager          # noqa: PLC0415
             from src.vision.capture import ScreenCapture       # noqa: PLC0415
-            wm = WindowManager()
-            hwnd = wm.find_game_window()
+            wm = WindowManager(
+                target_process_name=str(self.cfg.get("window_process") or "Maplestory_Classic.exe"),
+                target_window_title=str(self.cfg.get("window_title") or "冒险岛怀旧服"))
+            hwnd = 0
+            _h = int(self.cfg.get("window_hwnd") or 0)
+            if _h:
+                try:
+                    wm.select_window(_h)
+                    hwnd = _h
+                except Exception:
+                    hwnd = 0
+            if not hwnd:
+                hwnd = wm.find_game_window()
             if not hwnd:
                 return None
             cap = ScreenCapture(wm, use_async_thread=False, prefer_wgc=True, max_fps=15)
@@ -447,6 +509,8 @@ class RuntimeEngine:
         if action == "set_override":
             return self.set_override(bool(params.get("active")),
                                      params.get("game_type", ""), params.get("phase", ""))
+        if action == "list_windows":          # C-266：只读枚举可见窗口
+            return {"ok": True, "windows": self.list_windows()}
         if action in ("pause", "resume", "toggle_pause"):
             return self._set_paused(action)
         if action == "set_map":
@@ -493,7 +557,10 @@ class RuntimeEngine:
                       "home_pid": str(params.get("home_pid") or ""),
                       "grind_mode": str(params.get("grind_mode")
                                         or (cfg.get("grind") or {}).get("mode") or "patrol"),
-                      "input_driver": "interception"}
+                      "input_driver": str(params.get("input_driver")
+                                          or cfg.get("input_driver") or "auto"),
+                      "input_mode": str(params.get("input_mode")
+                                        or cfg.get("input_mode") or "foreground")}
                 G.apply_ui_config(cfg, ui)
                 args = G.build_run_args(cfg, ui)
             except Exception as e:                          # noqa: BLE001
@@ -504,6 +571,18 @@ class RuntimeEngine:
             env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             try:
+                _wt = str((self.cfg or {}).get("window_title") or "")
+                _wp = str((self.cfg or {}).get("window_process") or "")
+                _wh = int((self.cfg or {}).get("window_hwnd") or 0)
+                if _wt:
+                    args += ["--window-title", _wt]
+                if _wp:
+                    args += ["--window-process", _wp]
+                if _wh:
+                    args += ["--hwnd", str(_wh)]
+                _prof = str((self.cfg or {}).get("player_profile") or "")
+                if _prof:
+                    args += ["--player-profile", _prof]
                 self.proc = subprocess.Popen(
                     [py, RUN_GRIND] + args, cwd=ROOT,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -576,6 +655,71 @@ class RuntimeEngine:
                     grind["mode"] = mv
                     cfg["mode"] = mv
                     changed.append("mode")
+            elif k in ("window_title", "window_process"):   # C-266：窗口绑定
+                sv = str(v or "").strip()
+                if sv:
+                    cfg[k] = sv
+                    changed.append(k)
+            elif k == "window_hwnd":                        # C-266：句柄（0=清除）
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fv) or fv < 0:
+                    continue
+                cfg["window_hwnd"] = int(fv)
+                changed.append("window_hwnd")
+            elif k == "player_detector_mode":               # C-266：人物识别方式
+                pm = str(v or "").strip().lower()
+                if pm in ("fusion", "opencv", "yolo"):
+                    cfg["player_detector_mode"] = pm
+                    changed.append("player_detector_mode")
+            elif k in ("player_hat_to_feet", "player_yolo_confidence"):
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fv):
+                    continue
+                cfg[k] = fv
+                changed.append(k)
+            elif k == "player_nametag_masked":
+                cfg[k] = bool(v)
+                changed.append(k)
+            elif k == "player_profile":                     # C-266：角色预设
+                pv = str(v or "").strip()
+                profs = cfg.get("player_profiles") or {}
+                if pv and isinstance(profs, dict) and pv in profs:
+                    cfg["player_profile"] = pv
+                    _pr = profs.get(pv) or {}
+                    if _pr.get("job"):
+                        cfg.setdefault("grind", {})["job"] = str(_pr["job"]).strip().lower()
+                    if _pr.get("player_hat_to_feet") is not None:
+                        cfg["player_hat_to_feet"] = float(_pr["player_hat_to_feet"])
+                    changed.append("player_profile")
+            elif k in ("input_driver", "input_mode"):        # C-266：输入驱动/模式
+                iv = str(v or "").strip().lower()
+                if (k == "input_driver" and iv in ("auto", "interception", "win32")) or \
+                        (k == "input_mode" and iv in ("foreground", "background")):
+                    cfg[k] = iv
+                    changed.append(k)
+            elif k == "potions":                             # C-266：药水开关/按键/阈值
+                if isinstance(v, dict):
+                    pot = grind.setdefault("potions", {})
+                    for pk, pv2 in v.items():
+                        if pk in ("hp_key", "mp_key"):
+                            pot[pk] = str(pv2 or "").strip()[:16]
+                        elif pk == "enabled":
+                            pot[pk] = bool(pv2)
+                        elif pk in ("hp_threshold", "mp_threshold"):
+                            try:
+                                fv = float(pv2)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv):
+                                continue
+                            pot[pk] = fv if fv <= 1.0 else fv / 100.0
+                    changed.append("potions")
             elif k == "jump_key":     # C-265：跳跃键
                 jk = str(v or "").strip().lower()
                 if jk:

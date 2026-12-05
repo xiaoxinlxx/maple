@@ -201,6 +201,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--home-pid", type=int, default=0,
                     help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
                          "与出生平台不同时，先用 PathFSM 走过去再巡逻")
+    ap.add_argument("--window-title", default="",
+                    help="游戏窗口标题（默认取 config.window_title）")
+    ap.add_argument("--window-process", default="",
+                    help="游戏进程名（默认取 config.window_process）")
+    ap.add_argument("--hwnd", type=int, default=0,
+                    help="直接绑定窗口句柄（仅本次运行有效）")
+    ap.add_argument("--player-profile", default="",
+                    help="玩家角色预设名（config.player_profiles 的键）")
     ap.add_argument("--player-mode", default="",
                     choices=("", "fusion", "opencv", "yolo"),
                     help="人物识别模式覆盖（不填=读 config.player_detector_mode）；"
@@ -283,10 +291,23 @@ def main():
             return 2
     log(f"[按键] 攻击={grind.get('attack_key')} 跳跃={grind.get('jump_key')}")
 
-    wm = WindowManager()
-    hwnd = wm.find_game_window()
+    # C-266：窗口绑定 —— 优先 --hwnd，其次 --window-* / config
+    _wtitle = args.window_title or str(cfg.get("window_title") or "冒险岛怀旧服")
+    _wproc = args.window_process or str(cfg.get("window_process") or "Maplestory_Classic.exe")
+    wm = WindowManager(target_process_name=_wproc, target_window_title=_wtitle)
+    hwnd = 0
+    if getattr(args, "hwnd", 0):
+        try:
+            hwnd = int(args.hwnd)
+            wm.select_window(hwnd)
+            log(f"[窗口] 按 --hwnd 绑定：{hwnd}")
+        except Exception as e:      # noqa: BLE001
+            log(f"[窗口] --hwnd 绑定失败（{e}），回退按标题/进程查找")
+            hwnd = 0
     if not hwnd:
-        log("[失败] 没找到游戏窗口")
+        hwnd = wm.find_game_window()
+    if not hwnd:
+        log(f"[失败] 没找到游戏窗口（title={_wtitle!r} process={_wproc!r}）")
         return 2
     rect = wm.get_client_rect()
     log(f"[窗口] hwnd={hwnd} 客户区={rect['width']}x{rect['height']}")
@@ -468,7 +489,22 @@ def main():
                 "或改用管理员运行")
             return 3
 
+    # C-266：玩家角色预设（模板目录 + 参数 + 职业）
+    _prof_name = getattr(args, "player_profile", "") or str(cfg.get("player_profile") or "default")
+    _profiles = cfg.get("player_profiles") or {}
+    _prof = dict(_profiles.get(_prof_name) or {}) if isinstance(_profiles, dict) else {}
+    _tpl_dir = str(_prof.get("template_dir") or "").strip()
+    if _tpl_dir and not os.path.isabs(_tpl_dir):
+        _tpl_dir = os.path.join(ROOT, _tpl_dir)
+    if _prof:
+        cfg["player_hat_to_feet"] = _prof.get("player_hat_to_feet",
+                                              cfg.get("player_hat_to_feet", 62.0))
+        if _prof.get("job"):
+            cfg.setdefault("grind", {})["job"] = str(_prof["job"]).strip().lower()
+        log(f"[人物] 预设={_prof_name} 模板目录={_tpl_dir or '（默认 assets/templates）'}"
+            f" 职业={cfg['grind'].get('job')}")
     vision = VisionWorker(wm, locator, detector, tracker,
+                          template_dir=_tpl_dir,
                           yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
                           log=log, graph=graph,
                           hat_to_feet=float(cfg.get("player_hat_to_feet", 62.0) or 62.0),

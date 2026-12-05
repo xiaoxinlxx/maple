@@ -24,6 +24,9 @@ const APP = {
   devInit: false,        // C-259：推理设备只初始化一次
   devTouched: false,     // C-259：用户手动改过就不再被轮询覆盖
   stateSeq: 0,           // C-264：pullState 请求序号（防晚到响应覆写）
+  winTouched: false,
+  playerTouched: false,
+  inputTouched: false,
   keysTouched: false,    // C-265：用户改过键位就不被轮询覆盖
   combatInit: false,     // C-263：战斗配置只初始化一次
   combatTouched: false,  // C-263：用户改过就不被轮询覆盖
@@ -445,6 +448,41 @@ function fillCombat(st) {
     set('#inAoeKey', keyOf('aoe') || '');
     set('#inPushKey', keyOf('melee_push') || '');
   }
+  // C-266：窗口 / 人物 / 输入 / 药水
+  if (!APP.winTouched) {
+    set('#inWinTitle', st.window_title || '冒险岛怀旧服');
+    set('#inWinProc', st.window_process || 'Maplestory_Classic.exe');
+    set('#inWinHwnd', st.window_hwnd || 0);
+  }
+  if (!APP.playerTouched) {
+    set('#inPlayerMode', st.player_detector_mode || 'fusion');
+    set('#inHatToFeet', st.player_hat_to_feet != null ? st.player_hat_to_feet : 62);
+    set('#inPlayerConf', st.player_yolo_confidence != null ? st.player_yolo_confidence : 0.5);
+    const nm = $('#inNametagMasked');
+    if (nm) nm.checked = !!st.player_nametag_masked;
+    const pp = $('#inPlayerProfile');
+    if (pp && Array.isArray(st.player_profiles) && st.player_profiles.length) {
+      const cur = st.player_profile || 'default';
+      const names = st.player_profiles.join('|');
+      if (pp.dataset.names !== names) {
+        pp.innerHTML = st.player_profiles.map(
+          (n) => '<option value="' + n + '">' + n + '</option>').join('');
+        pp.dataset.names = names;
+      }
+      pp.value = cur;
+    }
+  }
+  if (!APP.inputTouched) {
+    set('#inInputDriver', st.input_driver || 'auto');
+    set('#inInputMode', st.input_mode || 'foreground');
+    const pc = st.potions_cfg || {};
+    const pchk = $('#inPotions');
+    if (pchk) pchk.checked = !!pc.enabled;
+    set('#inHpKey', pc.hp_key || '1');
+    set('#inMpKey', pc.mp_key || '2');
+    set('#inHpThr', pc.hp_threshold != null ? pc.hp_threshold : 0.55);
+    set('#inMpThr', pc.mp_threshold != null ? pc.mp_threshold : 0.30);
+  }
   APP.combatInit = true;
 }
 
@@ -503,6 +541,79 @@ if ($('#btnKeys')) {
     const pushKey = ($('#inPushKey').value || '').trim().toLowerCase();
     if (pushKey) await cmd('set_skill', {id: 'melee_push', key: pushKey});
     APP.keysTouched = false;
+    await pullState();
+  });
+}
+
+/* ---------------- 窗口 / 人物 / 输入（C-266） ---------------- */
+function markTouched(sel, flag) {
+  ['input', 'change'].forEach((ev) => {
+    const el = $(sel);
+    if (el) el.addEventListener(ev, () => { APP[flag] = true; });
+  });
+}
+[['#inWinTitle', 'winTouched'], ['#inWinProc', 'winTouched'], ['#inWinHwnd', 'winTouched'],
+ ['#inPlayerMode', 'playerTouched'], ['#inHatToFeet', 'playerTouched'],
+ ['#inPlayerConf', 'playerTouched'], ['#inNametagMasked', 'playerTouched'],
+ ['#inPlayerProfile', 'playerTouched'],
+ ['#inInputDriver', 'inputTouched'], ['#inInputMode', 'inputTouched'],
+ ['#inPotions', 'inputTouched'], ['#inHpKey', 'inputTouched'], ['#inMpKey', 'inputTouched'],
+ ['#inHpThr', 'inputTouched'], ['#inMpThr', 'inputTouched']].forEach(
+  (p) => markTouched(p[0], p[1]));
+
+if ($('#btnWinList')) {
+  $('#btnWinList').addEventListener('click', async () => {
+    const r = await cmd('list_windows');
+    const sel = $('#inWinPick');
+    if (!sel) return;
+    const wins = (r && r.windows) || [];
+    sel.innerHTML = '<option value="">（选择窗口）</option>' + wins.map(
+      (w) => '<option value="' + w.hwnd + '">' + (w.process || '?') + ' · '
+        + (w.title || '').slice(0, 28) + ' · ' + w.width + 'x' + w.height + '</option>').join('');
+  });
+  $('#inWinPick').addEventListener('change', () => {
+    const v = $('#inWinPick').value;
+    if (v) { const el = $('#inWinHwnd'); if (el) { el.value = v; APP.winTouched = true; } }
+  });
+}
+
+if ($('#btnWinSave')) {
+  $('#btnWinSave').addEventListener('click', async () => {
+    await cmd('update_params', {window_title: ($('#inWinTitle').value || '').trim()});
+    await cmd('update_params', {window_process: ($('#inWinProc').value || '').trim()});
+    const h = Number($('#inWinHwnd').value || 0);
+    if (Number.isFinite(h)) await cmd('update_params', {window_hwnd: h});
+    APP.winTouched = false;
+    await pullState();
+  });
+}
+
+if ($('#btnPlayerSave')) {
+  $('#btnPlayerSave').addEventListener('click', async () => {
+    await cmd('update_params', {player_detector_mode: $('#inPlayerMode').value});
+    const hat = Number($('#inHatToFeet').value);
+    if (Number.isFinite(hat)) await cmd('update_params', {player_hat_to_feet: hat});
+    const conf = Number($('#inPlayerConf').value);
+    if (Number.isFinite(conf)) await cmd('update_params', {player_yolo_confidence: conf});
+    await cmd('update_params', {player_nametag_masked: $('#inNametagMasked').checked});
+    await cmd('update_params', {player_profile: $('#inPlayerProfile').value});
+    APP.playerTouched = false;
+    await pullState();
+  });
+}
+
+if ($('#btnInputSave')) {
+  $('#btnInputSave').addEventListener('click', async () => {
+    await cmd('update_params', {input_driver: $('#inInputDriver').value});
+    await cmd('update_params', {input_mode: $('#inInputMode').value});
+    await cmd('update_params', {potions: {
+      enabled: $('#inPotions').checked,
+      hp_key: $('#inHpKey').value,
+      mp_key: $('#inMpKey').value,
+      hp_threshold: Number($('#inHpThr').value),
+      mp_threshold: Number($('#inMpThr').value),
+    }});
+    APP.inputTouched = false;
     await pullState();
   });
 }

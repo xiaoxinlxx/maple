@@ -79,7 +79,8 @@ class VisionWorker(threading.Thread):
                  exclusion_regions=None,
                  regions_base_size=None,
                  nametag_masked: bool = True,
-                 nametag_masked_thr: float = 0.60):
+                 nametag_masked_thr: float = 0.60,
+                 template_dir: str = ""):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -104,9 +105,15 @@ class VisionWorker(threading.Thread):
         self.locate_fail = 0
         self._death = None
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        _tpl = os.path.join(_root, "assets", "templates", "player_nametag.png")
+        # C-266：支持自定义模板目录（玩家角色预设），空则回落 assets/templates
+        _tdir = str(template_dir or "").strip()
+        if _tdir and os.path.isdir(_tdir):
+            _tpl_dir = _tdir
+        else:
+            _tpl_dir = os.path.join(_root, "assets", "templates")
+        self.template_dir = _tpl_dir
         self._anchor_locator = (
-            PlayerLocator(os.path.dirname(_tpl), hat_to_feet=float(hat_to_feet),
+            PlayerLocator(_tpl_dir, hat_to_feet=float(hat_to_feet),
                           exclusion_regions=exclusion_regions,
                           regions_base_size=regions_base_size,
                           nametag_masked=bool(nametag_masked),

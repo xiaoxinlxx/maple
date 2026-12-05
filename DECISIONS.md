@@ -5005,6 +5005,55 @@
     词法级配平自检 **OK**（789 行，`btnKeys` / `keysTouched` 均在）。
 - **状态**：可用（实机待跑；瞬移需在冰雷职业 + 有瞬移技能时验证）
 
+## D-214　窗口绑定 / 人物识别与角色预设 / 输入驱动与药水可配（C-266）
+
+- **日期**：2026-12-06
+- **1. 游戏窗口绑定**
+  - `config.json` 新增 `window_title="冒险岛怀旧服"`、`window_process="Maplestory_Classic.exe"`、
+    `window_hwnd=0`（0=按标题/进程查找；非 0 仅本次运行绑定）。
+  - `tools/run_grind.py` 新增 `--window-title` / `--window-process` / `--hwnd`：
+    先 `WindowManager(target_process_name=_wproc, target_window_title=_wtitle)`，
+    有 `--hwnd` 则 `wm.select_window(hwnd)`，失败或未给则回落 `wm.find_game_window()`；
+    找不到时日志打印 title/process 便于排查。
+  - `web/runtime_engine.py`：新增只读 `list_windows()` 与 `command("list_windows")`，
+    内部只调 `WindowManager.list_visible_windows()`（**只读窗口元数据，不抓屏/不读内存/不注入**）；
+    `_grab_screen()` 与 `_start()` 都改用配置的窗口参数（并透传 `--window-*` / `--hwnd`）。
+  - `web/server.py`：`ALLOWED_ACTIONS` 增加 `list_windows`。
+- **2. 人物识别与角色预设**
+  - `player_detector_mode`（fusion / opencv / yolo）+ `player_hat_to_feet` +
+    `player_yolo_confidence` + `player_nametag_masked` 全部可在两端读写；
+    `--player-mode` 仍写入 `cfg["player_detector_mode"]`。
+  - 新增 `player_profiles`（dict：名字 → `{template_dir, player_hat_to_feet, job}`）与
+    `player_profile`（当前选中项）。`run_grind.py` 解析预设：相对路径基于仓库根、
+    `player_hat_to_feet` 覆盖、`job` 覆盖 `grind.job`，并透传 `template_dir=_tpl_dir` 给 `VisionWorker`。
+  - `VisionWorker.__init__` 新增 `template_dir` 参数：目录存在则用之，否则回落
+    `assets/templates`（**向后兼容**：不传参 = 旧行为）。
+- **3. 输入驱动与药水**
+  - 移除 `runtime_engine._start()` 里硬编码的 `"input_driver": "interception"`，
+    改读 `params` → `cfg` → 默认 `"auto"`；新增 `input_mode`（foreground/background）。
+  - `_update_params()` 白名单：`input_driver ∈ {auto, interception, win32}`、
+    `input_mode ∈ {foreground, background}`、`potions`（dict：`enabled` / `hp_key` / `mp_key` /
+    `hp_threshold` / `mp_threshold`，阈值 >1 视为百分数自动除 100，非有限值拒绝）。
+  - 桌面端删掉 `_ui_values()` 里写死的 `"input_driver": "interception"`（否则 UI 选择永远被覆盖）。
+- **4. 界面**
+  - Web 新增三张卡片：「游戏窗口」（标题/进程/句柄/刷新列表/保存）、
+    「人物识别与角色」（模式/帽底脚底/置信度/铭牌验证/角色预设）、
+    「输入与药水」（驱动/模式/喝药开关/HP·MP 键与阈值，附标定提示）。
+  - 桌面端新增「③ 窗口与人物识别」卡片（含「刷新窗口」按钮，枚举后填入下拉）。
+  - `app.js` 新增 `winTouched` / `playerTouched` / `inputTouched` 三个守卫，
+    编辑态与聚焦时不被 700ms 轮询覆盖。
+- **5. 验证**
+  - 新增 `tests/test_c266_window_player_input.py` **95 项全通过**
+    （A 配置与引擎 21 项；B list_windows 5 项；C CLI 7 项；D template_dir 4 项；
+    E 桌面端 15 项；F 前端 20+ 项）。
+  - 连带更新：`test_c264` C6（`potions` 由 bool 升级为 dict 形式）。
+  - `python -m unittest discover -s tests -v` → **Ran 54 tests / OK / exit=0**（连跑 2 次稳定）。
+  - Web 端到端：`/api/state` 回显 `window_title/player_detector_mode/input_driver/input_mode/player_profile`；
+    `POST /api/command {"action":"list_windows"}` → 200，本机枚举到 10 个窗口。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js；
+    词法级配平自检 **OK**（900 行）。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

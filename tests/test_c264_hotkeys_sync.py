@@ -128,7 +128,7 @@ def group_c():
     orig = RE.save_config
     RE.save_config = lambda c: None
     try:
-        for key, val in (("auto_switch", False), ("potions", True),
+        for key, val in (("auto_switch", False), ("potions", {"enabled": True}),
                          ("patrol_platforms", [1, 2]), ("stride", 3)):
             r = eng.command("update_params", {key: val})
             check(f"C6 保存 {key}", bool(r.get("changed")), f"{r.get('changed')}")

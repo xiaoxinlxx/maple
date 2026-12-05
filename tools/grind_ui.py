@@ -123,6 +123,11 @@ COMPUTE_DEVICE_VALID = ("auto", "dml", "directml", "cuda", "cpu")
 # C-261：职业（冰雷 / 弓手）
 JOB_LABELS = {"冰雷": "ice_lightning", "弓手": "archer"}
 JOB_VALID = ("ice_lightning", "archer")
+# C-266：人物识别方式 / 输入驱动 / 输入模式
+PLAYER_MODE_LABELS = {"融合模式 (fusion)": "fusion", "纯模板 (opencv)": "opencv",
+                      "纯 YOLO (yolo)": "yolo"}
+INPUT_DRIVER_LABELS = {"自动": "auto", "Interception": "interception", "Win32": "win32"}
+INPUT_MODE_LABELS = {"前台": "foreground", "后台": "background"}
 
 # ================================================================
 #  纯函数区（离线单测直接调）
@@ -217,6 +222,54 @@ def apply_ui_config(cfg: Dict[str, Any], ui: Dict[str, Any]) -> Dict[str, Any]:
             _atk["down"] = int(_entry.get("height", 100))
             _atk["min_targets"] = int(_entry.get("min_targets", 1))
 
+    # C-266：窗口绑定 / 人物识别 / 输入驱动 / 药水
+    if ui.get("window_title"):
+        cfg["window_title"] = str(ui["window_title"]).strip()
+    if ui.get("window_process"):
+        cfg["window_process"] = str(ui["window_process"]).strip()
+    if ui.get("window_hwnd") not in (None, ""):
+        try:
+            cfg["window_hwnd"] = int(float(ui["window_hwnd"]))
+        except (TypeError, ValueError):
+            pass
+    if ui.get("player_detector_mode"):
+        _pmv = str(ui["player_detector_mode"]).strip().lower()
+        if _pmv in ("fusion", "opencv", "yolo"):
+            cfg["player_detector_mode"] = _pmv
+    for _k in ("player_hat_to_feet", "player_yolo_confidence"):
+        _vv = ui.get(_k)
+        if _vv not in (None, ""):
+            try:
+                cfg[_k] = float(_vv)
+            except (TypeError, ValueError):
+                pass
+    if ui.get("player_nametag_masked") is not None:
+        cfg["player_nametag_masked"] = bool(ui["player_nametag_masked"])
+    if ui.get("player_profile"):
+        cfg["player_profile"] = str(ui["player_profile"]).strip()
+    if ui.get("input_driver"):
+        _idv = str(ui["input_driver"]).strip().lower()
+        if _idv in ("auto", "interception", "win32"):
+            cfg["input_driver"] = _idv
+    if ui.get("input_mode"):
+        _imv = str(ui["input_mode"]).strip().lower()
+        if _imv in ("foreground", "background"):
+            cfg["input_mode"] = _imv
+    if ui.get("potions_enabled") is not None:
+        _pot = g.setdefault("potions", {})
+        _pot["enabled"] = bool(ui["potions_enabled"])
+        if ui.get("hp_key"):
+            _pot["hp_key"] = str(ui["hp_key"]).strip()
+        if ui.get("mp_key"):
+            _pot["mp_key"] = str(ui["mp_key"]).strip()
+        for _pk, _uk in (("hp_threshold", "hp_threshold"), ("mp_threshold", "mp_threshold")):
+            _pv = ui.get(_uk)
+            if _pv not in (None, ""):
+                try:
+                    _pf = float(_pv)
+                    _pot[_pk] = _pf if _pf <= 1.0 else _pf / 100.0
+                except (TypeError, ValueError):
+                    pass
     if ui.get("job"):
         _j = str(ui["job"]).strip().lower()
         if _j in JOB_VALID:
@@ -615,6 +668,7 @@ class GrindConsole(tk.Tk):
         self._build_run_card(left)
         self._build_extract_card(left)
         self._build_keys_card(left)
+        self._build_win_card(left)
         self._build_skill_card(left)
         self._build_box_card(left)
 
@@ -907,9 +961,105 @@ class GrindConsole(tk.Tk):
         self.e_burst = self._row(c, "连点概率")
         self.e_tap_iv = self._row(c, "连点间隔（秒）")
 
+    # ---------- 卡片：窗口与识别（C-266） ----------
+    def _build_win_card(self, parent) -> None:
+        c = self._card(parent, "③ 窗口与人物识别")
+        self.e_win_title = self._row(c, "窗口标题")
+        self.e_win_proc = self._row(c, "进程名")
+        self.e_win_hwnd = self._row(c, "句柄 hwnd(0=自动)")
+        r = self._mk_frame(c, "card")
+        r.pack(fill="x", pady=2)
+        self.var_win_pick = tk.StringVar(value="")
+        self.om_win = self._mk_option(r, self.var_win_pick,
+                                      {"（先点刷新窗口）": ""})
+        self.om_win.pack(side="left", fill="x", expand=True)
+        self._mk_button(r, "刷新窗口", self.on_refresh_windows, "card",
+                        self.f_ui).pack(side="left", padx=6)
+
+        r2 = self._mk_frame(c, "card")
+        r2.pack(fill="x", pady=2)
+        self._mk_label(r2, "人物识别方式", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.var_player_mode = tk.StringVar(value="融合模式 (fusion)")
+        self._mk_option(r2, self.var_player_mode,
+                        PLAYER_MODE_LABELS).pack(side="left", fill="x", expand=True)
+        self.e_hat_feet = self._row(c, "帽底到脚底(px)")
+        self.e_player_conf = self._row(c, "YOLO 置信度")
+
+        r3 = self._mk_frame(c, "card")
+        r3.pack(fill="x", pady=2)
+        self.var_nametag = tk.BooleanVar(value=True)
+        self._mk_check(r3, "铭牌文字级验证", self.var_nametag).pack(side="left")
+        self._mk_label(r3, "角色预设", "card", self.f_ui, width=10,
+                       anchor="w").pack(side="left", padx=(12, 2))
+        self.var_profile = tk.StringVar(value="default")
+        try:
+            _profs = list((self.cfg.get("player_profiles") or {}).keys()) or ["default"]
+        except Exception:
+            _profs = ["default"]
+        self.om_profile = self._mk_option(
+            r3, self.var_profile, {p: p for p in _profs})
+        self.om_profile.pack(side="left", fill="x", expand=True)
+
+        r4 = self._mk_frame(c, "card")
+        r4.pack(fill="x", pady=2)
+        self._mk_label(r4, "输入驱动", "card", self.f_ui, width=17,
+                       anchor="w").pack(side="left")
+        self.var_input_driver = tk.StringVar(value="自动")
+        self._mk_option(r4, self.var_input_driver,
+                        INPUT_DRIVER_LABELS).pack(side="left", fill="x", expand=True)
+        self._mk_label(r4, "输入模式", "card", self.f_ui, width=10,
+                       anchor="w").pack(side="left", padx=(12, 2))
+        self.var_input_mode = tk.StringVar(value="前台")
+        self._mk_option(r4, self.var_input_mode,
+                        INPUT_MODE_LABELS).pack(side="left", fill="x", expand=True)
+
+        r5 = self._mk_frame(c, "card")
+        r5.pack(fill="x", pady=2)
+        self.var_potions = tk.BooleanVar(value=False)
+        self._mk_check(r5, "自动喝药（需先标定血蓝条 ROI）", self.var_potions).pack(side="left")
+        self.e_hp_key = self._row(c, "HP 键")
+        self.e_mp_key = self._row(c, "MP 键")
+        self.e_hp_thr = self._row(c, "HP 阈值(0~1)")
+        self.e_mp_thr = self._row(c, "MP 阈值(0~1)")
+
+    def on_refresh_windows(self) -> None:
+        """只读枚举可见窗口（不抓屏、不注入、不读游戏内存）。"""
+        try:
+            from src.core.window import WindowManager
+            wm = WindowManager(
+                target_process_name=str(self.cfg.get("window_process")
+                                        or "Maplestory_Classic.exe"),
+                target_window_title=str(self.cfg.get("window_title")
+                                        or "冒险岛怀旧服"))
+            wins = wm.list_visible_windows() or []
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("枚举窗口失败", str(e))
+            return
+        mapping = {}
+        for w in wins:
+            try:
+                if isinstance(w, dict):
+                    hwnd, title = int(w.get("hwnd") or 0), str(w.get("title") or "")
+                    proc = str(w.get("process") or "")
+                    wh = f"{int(w.get('width') or 0)}x{int(w.get('height') or 0)}"
+                else:
+                    hwnd, title = int(getattr(w, "hwnd", 0) or 0), str(getattr(w, "title", "") or "")
+                    proc = str(getattr(w, "process", "") or "")
+                    wh = f"{int(getattr(w, 'width', 0) or 0)}x{int(getattr(w, 'height', 0) or 0)}"
+            except (TypeError, ValueError):
+                continue
+            mapping[f"{hwnd} · {proc} · {title[:24]} · {wh}"] = str(hwnd)
+        try:
+            self.om_win.configure(values=list(mapping.keys()))
+            self._win_map = mapping
+            self._append(f"[ui] 枚举到 {len(mapping)} 个窗口\n", "[ui]")
+        except Exception:
+            pass
+
     # ---------- 卡片：技能分槽 ----------
     def _build_skill_card(self, parent) -> None:
-        c = self._card(parent, "③ 技能分槽（单攻 / 群攻 / 近战推怪）")
+        c = self._card(parent, "④ 技能分槽（单攻 / 群攻 / 近战推怪）")
         r0 = self._mk_frame(c, "card")
         r0.pack(fill="x", pady=2)
         self._mk_label(r0, "槽位", "card", self.f_ui, width=17, anchor="w").pack(side="left")
@@ -962,7 +1112,7 @@ class GrindConsole(tk.Tk):
 
     # ---------- 卡片：攻击盒 ----------
     def _build_box_card(self, parent) -> None:
-        c = self._card(parent, "④ 攻击范围微调")
+        c = self._card(parent, "⑤ 攻击范围微调")
         self.e_front = self._row(c, "前方")
         self.e_back = self._row(c, "后方")
         self.e_up = self._row(c, "上方")
@@ -1046,6 +1196,31 @@ class GrindConsole(tk.Tk):
         self.var_skill_mode.set({v: k for k, v in SKILL_MODE_LABELS.items()}
                                 .get(_sm, "单群共存"))
         self._load_skill_slot()
+        # C-266：窗口 / 人物 / 输入 / 药水
+        for _e, _v in ((self.e_win_title, self.cfg.get("window_title") or "冒险岛怀旧服"),
+                       (self.e_win_proc, self.cfg.get("window_process")
+                        or "Maplestory_Classic.exe"),
+                       (self.e_win_hwnd, self.cfg.get("window_hwnd") or 0),
+                       (self.e_hat_feet, self.cfg.get("player_hat_to_feet", 62.0)),
+                       (self.e_player_conf, self.cfg.get("player_yolo_confidence", 0.5)),
+                       (self.e_hp_key, (g.get("potions") or {}).get("hp_key", "1")),
+                       (self.e_mp_key, (g.get("potions") or {}).get("mp_key", "2")),
+                       (self.e_hp_thr, (g.get("potions") or {}).get("hp_threshold", 0.55)),
+                       (self.e_mp_thr, (g.get("potions") or {}).get("mp_threshold", 0.30))):
+            try:
+                _e.delete(0, "end")
+                _e.insert(0, str(_v))
+            except Exception:
+                pass
+        _pm = str(self.cfg.get("player_detector_mode") or "fusion").lower()
+        self.var_player_mode.set({v: k for k, v in PLAYER_MODE_LABELS.items()}.get(_pm, "融合模式 (fusion)"))
+        self.var_nametag.set(bool(self.cfg.get("player_nametag_masked", True)))
+        self.var_profile.set(str(self.cfg.get("player_profile") or "default"))
+        _idv = str(self.cfg.get("input_driver") or "auto").lower()
+        self.var_input_driver.set({v: k for k, v in INPUT_DRIVER_LABELS.items()}.get(_idv, "自动"))
+        _imv = str(self.cfg.get("input_mode") or "foreground").lower()
+        self.var_input_mode.set({v: k for k, v in INPUT_MODE_LABELS.items()}.get(_imv, "前台"))
+        self.var_potions.set(bool((g.get("potions") or {}).get("enabled", False)))
         _job = str(g.get("job") or "ice_lightning").lower()
         self.var_job.set({v: k for k, v in JOB_LABELS.items()}.get(_job, "冰雷"))
         self.var_autosw.set(bool((g.get("auto_switch") or {}).get("enabled", False)))
@@ -1081,6 +1256,22 @@ class GrindConsole(tk.Tk):
             "grind_mode": MODE_LABELS.get(self.var_mode.get(), self.var_mode.get()),
             "compute_device": COMPUTE_DEVICE_LABELS.get(self.var_compute_device.get(), "auto"),
             "job": JOB_LABELS.get(self.var_job.get(), "ice_lightning"),
+            "window_title": self.e_win_title.get().strip(),
+            "window_process": self.e_win_proc.get().strip(),
+            "window_hwnd": self.e_win_hwnd.get().strip(),
+            "player_detector_mode": PLAYER_MODE_LABELS.get(
+                self.var_player_mode.get(), "fusion"),
+            "player_hat_to_feet": self.e_hat_feet.get().strip(),
+            "player_yolo_confidence": self.e_player_conf.get().strip(),
+            "player_nametag_masked": bool(self.var_nametag.get()),
+            "player_profile": self.var_profile.get(),
+            "input_driver": INPUT_DRIVER_LABELS.get(self.var_input_driver.get(), "auto"),
+            "input_mode": INPUT_MODE_LABELS.get(self.var_input_mode.get(), "foreground"),
+            "potions_enabled": bool(self.var_potions.get()),
+            "hp_key": self.e_hp_key.get().strip(),
+            "mp_key": self.e_mp_key.get().strip(),
+            "hp_threshold": self.e_hp_thr.get().strip(),
+            "mp_threshold": self.e_mp_thr.get().strip(),
             "skills_mode": SKILL_MODE_LABELS.get(self.var_skill_mode.get(), "coexist"),
             "skill_slot": self._cur_slot(),
             "skill_key": self.e_sk_key.get().strip(),
@@ -1107,7 +1298,6 @@ class GrindConsole(tk.Tk):
             "box_up": self.e_up.get().strip(),
             "box_down": self.e_down.get().strip(),
             "box_two_way": bool(self.var_two_way.get()),
-            "input_driver": "interception",
         }
 
     # ---------- 动作 ----------
