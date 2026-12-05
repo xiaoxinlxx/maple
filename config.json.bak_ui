@@ -183,7 +183,7 @@
         0.85
       ]
     },
-    "recover_clear_mobs": true,
+    "recover_clear_mobs": false,
     "recover_clear_cooldown_sec": 1.8,
     "attack_empty_grace_ms": 100,
     "fence_release_extra_px": 70,
@@ -191,7 +191,7 @@
     "fence_left_margin_px": null,
     "fence_right_margin_px": null,
     "custom_fence_bounds": {},
-    "recover_clear_mode": "clear_all",
+    "recover_clear_mode": "off",
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20
