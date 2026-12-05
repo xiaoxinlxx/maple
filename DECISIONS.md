@@ -4332,6 +4332,52 @@
   - 干跑冒烟：`x_offset=-11.6` 生效，`#6` x=1030 触发围栏后**保持 FENCE 未被 #1 误解除**。
 - **状态**：代码生效（实机待跑）
 
+## D-198　攻击卡键根治 + 跨平台追怪拦截 + 围栏滞后前瞻（C-250）
+
+- **日期**：2026-12-05
+- **问题取证**（`logs/_run_wolf_c249_fence.log`）：9 次贴崖、2 次 RECOVER（其中一次是
+  跨平台追怪走到隔壁台子）、`换向被挡=163`；另有"清场时每 tick 先松后按"导致打不出招。
+- **1. `_release_attack()` 不再漏松键**
+  - 旧实现只在 `_holding_attack` 为真时 `key_up`。`tap_burst` 排了定时松开但**还没到点**
+    就切状态时（`_holding_attack=False`、`_pending_release` 里有攻击键），键会一直按着。
+  - 新判据：`_holding_attack` **或** `_held_attack_key` 非空 **或** `_pending_release` 含
+    `attack_key` → 显式 `key_up`（对 `_held_attack_key` 与 `attack_key` 各发一次，幂等），
+    再清 `_holding_attack/_held_attack_key/_attack_resume_at/_attack_burst_*/待释放里的攻击键`。
+- **2. 补齐退出/中断路径**
+  - `_tick` 贴崖保护分支：`_release_moves()` 后补 `_release_attack()`。
+  - `ControlWorker.stop()`（**不是** VisionWorker.stop）：`_release_attack()` +
+    `_release_moves()` + 遍历 `_pending_release` 逐个 `key_up` 并清空。
+- **3. 清场与 PathFSM 交权顺序**
+  - `_tick` 的 `path_fsm` 分支改为**先问清场**：`_recover_active and _recover_clear_attack(...)`
+    接管时直接 `return`，不再先统一松键（否则每 tick 松→按→松→按，攻击等于没打）。
+  - `_recover_clear_attack` 内所有"退出清场"分支统一走 `_rc_abort(reason)`：松攻击键 +
+    关 `_recover_clearing` + 清时间戳；覆盖 `mode=off`、`pf is None`、离开地面、超绳半径、无锚点。
+- **4. `_approach_blocked_by_fence()` 世界坐标版**（不再 `_world_bounds_ok` 直接放行）
+  - `target_wx = snap.world_x + (target.center_x - player_anchor_x)`；
+    当前平台 `node` + `_resolve_world_fence_bounds(node, pid)` 得 `[lo, hi]`。
+  - **跨台**：`target_wx < x_min-15` 或 `> x_max+15` → 拦截 + 清 `ChaseLock.side`。
+  - **贴边反复横跳**：目标在 `[x_min-15, lo)` 且角色 `wx <= lo+20`，或目标在
+    `(hi, x_max+15]` 且 `wx >= hi-20` → 拦截 + 清 `ChaseLock.side`（回落巡逻）。
+  - `graph`/`node` 不可用时退回旧行为，交给 `_world_fence()` 兜住。
+- **5. `_edge_guard()` 与世界围栏统一**
+  - 改用 `_resolve_world_fence_bounds()` 的 `[lo, hi]`，不再用 `safe_margin=25`
+    （旧逻辑在 #6 要到 x≥1036 才拦，围栏 981 早就该拦了）。
+- **6. `_world_fence()` 方向滞后前瞻**
+  - 新配置 `fence_lag_lead_px: 20`：按住 left/right 时按方向提前 20px 判越界
+    （对应 SKILL Phase3 的 `obs_lag_sec`，补偿小地图 5Hz + 传输延迟）。
+    **只在入栏判定生效**，`_wfence_active` 期间用原始 `wx` 做滞回（否则回撤方向的前瞻
+    会把自己提前放出来 —— 单测 F4 抓到过）。
+- **7. 配置微调**：`fence_margin_px` **65 → 80**（规范 75~85）；`approach_ratio` 保持 3.2
+  （跨台过滤已从源头拦掉，不需要靠比例收紧）。
+- **验证**
+  - 新增 `tests/test_c250_attack_fence.py` **44 项全通过**
+    （A 漏松键 6 项 + burst 实测 2 项；B 贴崖/stop 8 项；C 清场提前退出松键 7 项；
+    D 跨台/贴边拦截 9 项；E `_edge_guard` 统一 3 项；F 滞后前瞻 5 项；G 配置 4 项）。
+  - 连带更新被改语义的旧断言：`test_c244` C8（改良实现注释）、`test_c245` D1（margin 区间）。
+  - `python -m unittest discover -s tests -v` → **Ran 39 tests / OK / exit=0**。
+  - 干跑冒烟通过；三段新逻辑源码扫描均**无 `time.sleep`**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

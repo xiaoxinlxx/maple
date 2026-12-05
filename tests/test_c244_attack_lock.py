@@ -267,8 +267,10 @@ def group_c():
     check("C7 F7 分支调用 _release_attack", "_release_attack()" in src, "未找到")
     # path_fsm / climb_sess 接管前松键
     src_tick = inspect.getsource(ControlWorker._tick)
+    # C-250 改了实现：先问清场，不清场才松键 —— 断言"交权前会松键"这件事仍在
     check("C8 path_fsm 接管前松攻击键",
-          "PathFSM 接管前必须先松开攻击键" in src_tick)
+          ("不由清场接管时" in src_tick and "_release_attack()" in src_tick)
+          or "PathFSM 接管前必须先松开攻击键" in src_tick)
     check("C9 climb_sess 接管前松攻击键",
           "爬绳会话接管前先松攻击键" in src_tick)
 

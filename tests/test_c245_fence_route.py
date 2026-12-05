@@ -306,8 +306,9 @@ def group_d():
     print("\n--- D. 配置默认值 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     g = cfg.get("grind") or {}
-    check("D1 fence_margin_px = 65", int(g.get("fence_margin_px", 0)) == 65,
-          f"={g.get('fence_margin_px')}")
+    # C-250：margin 从 65 提到 80（规范 75~85，越界前多留 15px 缓冲）
+    _m = int(g.get("fence_margin_px", 0))
+    check("D1 fence_margin_px ∈ [75,85]（C-250 提到 80）", 75 <= _m <= 85, f"={_m}")
     check("D2 fence_release_extra_px = 70", float(g.get("fence_release_extra_px", 0)) == 70.0,
           f"={g.get('fence_release_extra_px')}")
     # C-246 把默认半径从 180 收到 110（只在紧邻目标绳时清路）

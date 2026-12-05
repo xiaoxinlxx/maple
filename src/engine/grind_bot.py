@@ -511,9 +511,24 @@ class VisionWorker(threading.Thread):
         return list(self._last_players)
 
     def stop(self):
-        # C-240：退出前先松攻击键（防长按残留）
+        # C-240/C-250：退出前先松**全部**键（攻击 + 方向），防长按残留
         try:
             self._release_attack()
+        except Exception:
+            pass
+        try:
+            self._release_moves()
+        except Exception:
+            pass
+        try:
+            _pend = getattr(self, "_pending_release", None)
+            if _pend:
+                for _at, _k in list(_pend):
+                    try:
+                        self._key_up(str(_k))
+                    except Exception:
+                        pass
+                self._pending_release = []
         except Exception:
             pass
         self._stopped.set()
@@ -1510,6 +1525,26 @@ class ControlWorker(threading.Thread):
 
     # ---- 工具 ----
     def stop(self):
+        # C-250：退出前松**全部**键（攻击 + 方向 + 待释放队列），防长按残留
+        try:
+            self._release_attack()
+        except Exception:
+            pass
+        try:
+            self._release_moves()
+        except Exception:
+            pass
+        try:
+            _pend = getattr(self, "_pending_release", None)
+            if _pend:
+                for _at, _k in list(_pend):
+                    try:
+                        self._key_up(str(_k))
+                    except Exception:
+                        pass
+                self._pending_release = []
+        except Exception:
+            pass
         self._stopped.set()
         sens = getattr(self, "_rope_sensor", None)
         if sens is not None:
@@ -1654,12 +1689,28 @@ class ControlWorker(threading.Thread):
         self._pending_actions = keep
 
     def _release_attack(self):
-        """C-240：幂等松开攻击键（切状态/急停/退出时兜底，防卡键）。"""
-        if getattr(self, "_holding_attack", False):
-            try:
-                self._key_up(self._held_attack_key or str(self.cfg.get("attack_key", "ctrl")))
-            except Exception:
-                pass
+        """C-240/C-250：幂等松开攻击键（切状态/急停/退出时兜底，防卡键）。
+
+        C-250：**只要有任何"键可能仍按着"的迹象就必须真发一次 `key_up`** ——
+        `tap_burst` 排了定时松开但还没到点时切状态，旧代码只看 `_holding_attack`
+        就会漏松，游戏里攻击键一直按着（实机表现为"打不出招但一直在挥"）。
+        三个判据任一成立就松：`_holding_attack` / `_held_attack_key` / 待释放队列里有它。
+        """
+        _akey = str(self.cfg.get("attack_key", "ctrl"))
+        _pend_keys = []
+        try:
+            _pend_keys = [k for _at, k in (getattr(self, "_pending_release", None) or [])]
+        except Exception:
+            _pend_keys = []
+        _need_up = (bool(getattr(self, "_holding_attack", False))
+                    or bool(getattr(self, "_held_attack_key", None))
+                    or (_akey in _pend_keys))
+        if _need_up:
+            for _k in {self._held_attack_key or _akey, _akey}:
+                try:
+                    self._key_up(str(_k))
+                except Exception:
+                    pass
         self._holding_attack = False
         self._held_attack_key = None
         self._attack_resume_at = 0.0
@@ -2327,14 +2378,27 @@ class ControlWorker(threading.Thread):
 
         **绝不在 JUMP/HOLD/TOP_HOLD 打断**（会直接掉层）。
         """
+        def _rc_abort(reason=""):
+            """C-250：清场中止 —— 必须松攻击键，否则键会一直按着。"""
+            if getattr(self, "_recover_clearing", False):
+                if reason:
+                    self.log(f"[recover] 清场中止（{reason}）→ 松开攻击键")
+            self._recover_clearing = False
+            self._recover_clear_idle_since = 0.0
+            self._recover_clear_until = 0.0
+            self._recover_clear_next_tap = 0.0
+            try:
+                self._release_attack()
+            except Exception:
+                pass
+            return False
+
         mode = str(self.cfg.get("recover_clear_mode", "clear_all") or "clear_all").lower()
         if mode == "off" or not bool(self.cfg.get("recover_clear_mobs", True)):
-            self._recover_clearing = False
-            return False
+            return _rc_abort()
         pf = self.path_fsm
         if pf is None:
-            self._recover_clearing = False
-            return False
+            return _rc_abort()
         st = str(getattr(pf, "state", "") or "")
         _cs = getattr(pf, "climb", None) or getattr(self, "climb_sess", None)
         _ground = st == "WALK"
@@ -2342,10 +2406,9 @@ class ControlWorker(threading.Thread):
             _ph = str(getattr(getattr(_cs, "st", None), "phase", "") or "")
             _ground = _ph in ("WALK", "ALIGN")
         if not _ground:
-            self._recover_clearing = False
-            return False
+            return _rc_abort("离开地面阶段")
         if snap is None or snap.player_anchor is None:
-            return False
+            return _rc_abort("无角色锚点")
 
         # —— 目标绳距离门控 ——
         _rope_x = None
@@ -2361,8 +2424,7 @@ class ControlWorker(threading.Thread):
         _radius = float(self.cfg.get("recover_clear_rope_radius_px", 110) or 0.0)
         if _rope_x is not None and getattr(snap, "locate_ok", True):
             if abs(float(getattr(snap, "world_x", 0.0)) - _rope_x) > _radius:
-                self._recover_clearing = False
-                return False
+                return _rc_abort("超出绳半径 %.0fpx" % _radius)
 
         # —— 找绳周 / 攻击盒内的同层活怪 ——
         try:
@@ -2781,6 +2843,17 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
         wx = float(snap.world_x)
+        # C-250：**方向滞后前瞻**（对应 SKILL Phase3 的 `obs_lag_sec`）。小地图 5Hz +
+        # 传输延迟会让角色"已经出界 30~40px 才被看到"，等真越界再撤常常来不及。
+        # 按住方向时按 `fence_lag_lead_px`（默认 20px）提前判越界。
+        try:
+            _lead = float(self.cfg.get("fence_lag_lead_px", 20) or 0.0)
+            _hd = str(getattr(self, "_held_dir", "") or "")
+            if _lead > 0.0 and _hd in ("left", "right") \
+                    and not getattr(self, "_wfence_active", False):
+                wx = wx + _lead if _hd == "right" else wx - _lead
+        except Exception:
+            pass
         # C-245：**回撤滞回**。越界后必须退回 `margin + fence_release_extra_px` 才算安全，
         # 否则"刚退回 1px 就解围栏 → 又在崖边吃击退/obs_lag 掉下去"（真机 #1 边缘反复掉层）。
         _extra = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
@@ -3136,17 +3209,21 @@ class ControlWorker(threading.Thread):
             self._set_state("DIALOG", "NPC 弹窗 → ESC")
             return
         if self.path_fsm is not None:
-            # C-244：PathFSM 接管前必须先松开攻击键（长按会占住按键、干扰跳绳读键）
+            # C-250：**先问清场**。清场自己管着攻击键，若先统一松键再让清场按下，
+            # 每 tick 都会"松→按→松→按"，攻击等于没打（实机"打不出招"的根因）。
+            _clearing = False
             try:
-                if getattr(self, "_holding_attack", False):
-                    self._release_attack()
+                if self._recover_active:
+                    _clearing = bool(self._recover_clear_attack(snap, now))
             except Exception:
-                pass
-            # C-243：回位途中的清路攻击（地面 WALK/ALIGN 才允许，绝不在空中/挂绳打断）
+                _clearing = False
+            if _clearing:
+                self._flush_pending_release(now)
+                return
+            # 不由清场接管时，交权给 PathFSM 前松攻击键（长按会占住按键、干扰跳绳读键）
             try:
-                if self._recover_active and self._recover_clear_attack(snap, now):
-                    self._flush_pending_release(now)
-                    return
+                if getattr(self, "_holding_attack", False) or getattr(self, "_held_attack_key", None):
+                    self._release_attack()
             except Exception:
                 pass
             _t_seg = time.perf_counter()
@@ -3318,6 +3395,7 @@ class ControlWorker(threading.Thread):
                         self.log(f"[fence] 贴崖（x={_wx0:.0f} 越界于 [{_l0:.0f},{_h0:.0f}]）"
                                  f"且朝向崖外 {_out_dir} → 本 tick 不追击")
                         self._release_moves()
+                        self._release_attack()      # C-250：贴崖时同步松攻击键
                         return
         except Exception:
             pass
@@ -3401,9 +3479,56 @@ class ControlWorker(threading.Thread):
         D-121 的成因之一：`_approach` 只看世界坐标的 edge_guard，围栏（`_fence_guard`）
         又在本 tick 提前返回，于是"追边缘怪"能一路走出平台。这里补上闸门。
         """
+        # C-250：**世界坐标模式下也要拦跨平台怪**。原实现在 `_world_bounds_ok` 时直接
+        # `return False`（"交给 _world_fence 兜住"），结果贴崖追隔壁台子的怪 → 掉层
+        # （`_run_wolf_c249_fence.log` 有 9 次贴崖、2 次 RECOVER 就是这类）。
+        if self._world_bounds_ok(snap) and self.graph is not None:
+            pid = self._platform_now(snap)
+            nodes = getattr(self.graph, "nodes", None) or {}
+            node = nodes.get(int(pid)) if pid is not None else None
+            if node is not None and float(getattr(node, "length", 0.0)) >= 120.0:
+                lo, hi, _src = self._resolve_world_fence_bounds(node, pid)
+                wx = float(getattr(snap, "world_x", 0.0))
+                # 目标怪的世界 X：角色屏幕位移直接加世界位移（同平台内近似成立）
+                try:
+                    tgt_wx = wx + (float(target.center[0]) - float(snap.player_anchor[0]))
+                except Exception:
+                    tgt_wx = wx
+                _pad = 15.0
+                # ① 跨平台：目标在隔壁台子 → 直接不追（贴崖走过去必掉）
+                if tgt_wx < float(node.x_min) - _pad or tgt_wx > float(node.x_max) + _pad:
+                    self.log(f"[fence] 目标 {getattr(target, 'name', '?')} 世界 x={tgt_wx:.0f} "
+                             f"在本平台 #{pid} [{node.x_min:.0f},{node.x_max:.0f}] 外（跨台）→ 不追")
+                    try:
+                        if self._chase is not None:
+                            self._chase.side = None        # 放弃该方向追击锁
+                    except Exception:
+                        pass
+                    return True
+                # ② 贴边：怪在围栏缓冲带外、角色已贴围栏 → 拦住，回落巡逻
+                if tgt_wx < lo and wx <= lo + 20.0:
+                    self.log(f"[fence] 目标 {getattr(target, 'name', '?')} 在左围栏外"
+                             f"（{tgt_wx:.0f} < {lo:.0f}，角色 {wx:.0f}）→ 不追，先回安全区")
+                    try:
+                        if self._chase is not None:
+                            self._chase.side = None
+                    except Exception:
+                        pass
+                    return True
+                if tgt_wx > hi and wx >= hi - 20.0:
+                    self.log(f"[fence] 目标 {getattr(target, 'name', '?')} 在右围栏外"
+                             f"（{tgt_wx:.0f} > {hi:.0f}，角色 {wx:.0f}）→ 不追，先回安全区")
+                    try:
+                        if self._chase is not None:
+                            self._chase.side = None
+                    except Exception:
+                        pass
+                    return True
+                return False
+            # 平台未知/太短：退回旧行为（交给 `_world_fence()` 兜住）
+            return False
         if self._world_bounds_ok(snap):
-            # 世界边界以地图为准（D-052），屏幕 band 会误判"屏幕右侧的怪在围栏外"；
-            # 越界风险由 `_world_fence()` 与 `_edge_guard()` 在世界坐标上兜住。
+            # 有世界边界但拿不到 graph 节点：交给 `_world_fence()` 兜住
             return False
         band = self._safe_band(snap)
         if band is None:                  # 边界不可信：不追怪（交给巡逻停稳）
@@ -3645,10 +3770,16 @@ class ControlWorker(threading.Thread):
             node = None
         if node is None:
             return False
-        margin = float(self.cfg.get("safe_margin", 25))
+        # C-250：用统一的围栏边界（含不对称 margin / 自定义区间），不再只用 safe_margin=25，
+        # 否则追击步进会先冲进围栏缓冲带再被拉回。
+        try:
+            lo, hi, _src = self._resolve_world_fence_bounds(node, snap.platform_id)
+        except Exception:
+            margin = float(self.cfg.get("safe_margin", 25))
+            lo, hi = float(node.x_min) + margin, float(node.x_max) - margin
         if direction == "right":
-            return snap.world_x >= node.x_max - margin
-        return snap.world_x <= node.x_min + margin
+            return float(snap.world_x) >= hi
+        return float(snap.world_x) <= lo
 
     def _check_stuck(self, snap: Snapshot):
         if self.dry_run:
