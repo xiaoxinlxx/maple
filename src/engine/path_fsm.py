@@ -435,6 +435,16 @@ class PathFSM:
         # C-234：**分级惩罚**。旧的 `120 * fails` 让关键绳边偶发失败 1 次就被踢出规划
         # （`(25,41)` 3 次扫绳抓空 → 360s 惩罚 → 整条主绳路线被弃用，改走 5~7 连跳窄台）。
         _f = int(self._fails.get(key, 0))
+        # C-243：**唯一回位通路不许拉黑**。RECOVER 时若这条边是通往 home_pid 的
+        # 少数/唯一爬升边，被怪打断几次就锁死 → 永远回不去。这里把它的惩罚封顶。
+        try:
+            if self._is_only_route(edge):
+                _cap = min(float(self.FAIL_PENALTY_3), self._orphan_cap())
+                pen += _cap
+                self._pen_cache[ck] = pen
+                return pen
+        except Exception:
+            pass
         if _f <= 0:
             pass
         elif _f == 1:
@@ -501,6 +511,58 @@ class PathFSM:
                 # 也不轻易规划 5~7 连跳的窄台绕行链路。
                 pen += min(2.50, (self.NARROW_LANDING_PX - width) * self.NARROW_LANDING_PENALTY * 3.0)
         return pen
+
+    def _orphan_cap(self) -> float:
+        """C-243：唯一通路的惩罚上限（远小于 FAIL_PENALTY_MAX，但仍贵于正常边）。"""
+        return 150.0
+
+    def _is_only_route(self, edge) -> bool:
+        """C-243：这条边是否属于"通往目标平台的少数（≤2 条）爬升边"。
+
+        判定很轻：只数图上**action 为爬绳/跳跃上行**且 `to_id == target_pid` 或
+        能直接跨到目标层的边，≤2 条就认为稀缺 → 不该被重罚锁死。
+        """
+        if self.target_pid is None:
+            return False
+        act = str(getattr(edge, "action", "") or "")
+        if not (act.startswith("JUMP") or act.startswith("CLIMB")):
+            return False
+        nodes = getattr(self.graph, "nodes", None) or {}
+        _dst = nodes.get(getattr(edge, "to_id", None))
+        _goal = nodes.get(int(self.target_pid))
+        if _dst is None or _goal is None:
+            return False
+        try:
+            # 只关心"朝目标方向推进"的边（上升或与目标同层）
+            if float(_dst.y) > float(_goal.y) + 120.0:
+                return False
+        except (TypeError, ValueError):
+            return False
+        # PlatformGraph 没有 `edges` 列表 → 用 `get_edges_from(pid)` 逐节点数
+        _cnt = 0
+        _get = getattr(self.graph, "get_edges_from", None)
+        if not callable(_get):
+            return False
+        for _pid in list(nodes.keys()):
+            try:
+                _lst = _get(int(_pid)) or ()
+            except Exception:
+                continue
+            for e in _lst:
+                _a = str(getattr(e, "action", "") or "")
+                if not (_a.startswith("JUMP") or _a.startswith("CLIMB")):
+                    continue
+                _n = nodes.get(getattr(e, "to_id", None))
+                if _n is None:
+                    continue
+                try:
+                    if float(_n.y) <= float(_dst.y) + 60.0:
+                        _cnt += 1
+                except (TypeError, ValueError):
+                    continue
+                if _cnt > 2:
+                    return False
+        return 1 <= _cnt <= 2
 
     def _feasible(self, edge) -> bool:
         # C-207：纯几何判定（reach_test 每次要跑最多 90 步跳跃仿真），按边缓存。

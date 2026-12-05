@@ -182,7 +182,9 @@
         0.45,
         0.85
       ]
-    }
+    },
+    "recover_clear_mobs": true,
+    "recover_clear_cooldown_sec": 1.8
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

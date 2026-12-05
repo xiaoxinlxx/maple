@@ -26,7 +26,7 @@ from typing import Any, Callable, List, Optional
 class ClimbCfg:
     walk_tol: float = 12.0          # 世界坐标横移容差
     align_tol: float = 14.0         # 屏幕对齐容差
-    prehold: float = 0.18           # UP 预压
+    prehold: float = 0.10           # C-243：UP 预压 0.18 → 0.10（绳脚少挨撞，起手仍够）
     jump_hold: float = 0.085        # 跳键驻留
     air_steer_max: float = 0.0      # 斜跳补正上限（0=关闭；实测补正会把角色带偏）
     min_rise: int = 55              # 最小上升（世界 y）
@@ -135,6 +135,11 @@ class ClimbSession:
         self._so_step_until = 0.0
         self._anchor_y_prev = None
         self._anchor_y_since = 0.0
+        # C-243：受击无敌帧（被怪打断时的快抓窗口）
+        self._iframe_until = 0.0
+        self._iframe_hits = 0
+        self._last_steady = None        # (now, wx, anchor_x)
+        self._knock_events = 0
         self._hold_miss = 0
         self._reanchor_skip = 0
         self._reanchor_prev_err = None
@@ -554,6 +559,7 @@ class ClimbSession:
         _a, _r, wp = self._sense(now)
         if wp is None:
             return
+        self._detect_knock(now, wp, _a)      # C-243：受击无敌帧检测
         # 补偿黄点→世界坐标的系统性偏差（实测残差均值 +6.2px，见 D-096 的 50 次统计）
         target_x = self.st.rope_world_x - float(getattr(self, "rope_x_bias", 6.5))
         # 参考 `05_战斗状态机` §walk_to_x：把目标夹进 [x_min+margin, x_max-margin]，
@@ -692,6 +698,7 @@ class ClimbSession:
         anchor, rope, wp = self._sense(now)
         if wp is None or self.st.rope_world_x is None:
             return
+        self._detect_knock(now, wp, anchor)  # C-243：受击无敌帧检测
         _wx = self._wx(wp)
         if _wx is None:
             return
@@ -825,6 +832,50 @@ class ClimbSession:
         except Exception:
             return None
 
+    IFRAME_SEC = 1.4          # C-243：受击无敌帧窗口
+    KNOCK_DWX = 20.0          # 世界 x 单帧突变阈值
+    KNOCK_DANCHOR = 25.0      # 屏幕锚点 x 单帧突变阈值
+
+    def _detect_knock(self, now: float, wp=None, anchor=None) -> bool:
+        """C-243：**未按方向键却横向突变** → 判"刚受击"，开无敌帧快抓窗口。
+
+        只看 `WALK/ALIGN/JUMP 停稳期`；主动按方向键走位/斜跳时不算。
+        """
+        try:
+            wx = None if wp is None else float(wp[0])
+        except (TypeError, ValueError):
+            wx = None
+        try:
+            ax = None if anchor is None else float(anchor[0])
+        except (TypeError, ValueError, IndexError):
+            ax = None
+        prev = getattr(self, "_last_steady", None)
+        self._last_steady = (now, wx, ax)
+        if prev is None:
+            return False
+        _pt, _pwx, _pax = prev
+        if (now - float(_pt)) > 0.45:      # 隔太久不判（避免把正常位移当击退）
+            return False
+        _held = getattr(getattr(self, "st", None), "held_dir", None)
+        if _held is not None:              # 主动在按方向 → 不是击退
+            return False
+        _phase = str(getattr(getattr(self, "st", None), "phase", "") or "")
+        if _phase not in ("WALK", "ALIGN", "JUMP"):
+            return False
+        _jump = 0.0
+        if wx is not None and _pwx is not None:
+            _jump = max(_jump, abs(wx - _pwx))
+        if ax is not None and _pax is not None:
+            _jump = max(_jump, abs(ax - _pax) * 0.8)   # 屏幕 px 折算
+        if _jump >= self.KNOCK_DWX or (ax is not None and _pax is not None
+                                       and abs(ax - _pax) >= self.KNOCK_DANCHOR):
+            self._knock_events = getattr(self, "_knock_events", 0) + 1
+            self._iframe_until = now + float(self.IFRAME_SEC)
+            self.log(f"[climb] 疑似受击击退（横向突变 {_jump:.0f}px，未按方向键）"
+                     f"→ 开无敌帧快抓 {self.IFRAME_SEC:.1f}s")
+            return True
+        return False
+
     def _eff_wx(self, wp) -> Optional[float]:
         """C-214：滞后补偿位置 `wx + vx * obs_lag_sec`（`SKILL.md` Phase 3）。
 
@@ -865,8 +916,10 @@ class ClimbSession:
     def _tick_jump(self, now: float):
         """按时间戳分步：**先停稳 → 按住 UP → 跳**（斜跳补正可选）。"""
         drv = self.rc.drv
-        settle = 0.18
-        prehold = max(0.10, self.cfg.prehold)
+        # C-243：**受击无敌帧内快抓** —— 不在怪堆里罚站。
+        _in_iframe = now < float(getattr(self, "_iframe_until", 0.0))
+        settle = 0.04 if _in_iframe else 0.18
+        prehold = 0.06 if _in_iframe else max(0.06, self.cfg.prehold)
 
         # 0) 停稳（刚到绳下时角色可能还在滑行，立刻按 UP 容易被吃键）
         if not getattr(self, "_settle_done", False):
@@ -882,6 +935,12 @@ class ClimbSession:
             # C-226：12 → **6px**。7~12px 的偏差必须修，否则起跳后 HOLD 首帧 Δx 常落 18~54px。
             _pre_aligned = (getattr(self, "_jump_screen_diff", None) is not None
                             and abs(float(self._jump_screen_diff)) <= 6.0)
+            # C-243：无敌帧内阈值放宽到 14px —— 别为 8px 误差再罚站一次
+            if _in_iframe and getattr(self, "_jump_screen_diff", None) is not None:
+                if abs(float(self._jump_screen_diff)) <= 14.0:
+                    _pre_aligned = True
+                    self.log(f"[climb] 无敌帧内已对准（屏幕差 {float(self._jump_screen_diff):+.0f}px）"
+                             f"→ 跳过起跳前微修正，直接 ↑+跳")
             if dxs is not None and _pre_aligned:
                 self.log(f"[climb] ALIGN 已对准（屏幕差 {self._jump_screen_diff:+.0f}）"
                          f"→ 跳过起跳前修正，直接按住 ↑ 起跳")

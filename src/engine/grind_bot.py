@@ -1314,6 +1314,8 @@ class ControlWorker(threading.Thread):
         self._attack_resume_at: float = 0.0      # 松手后等待重新按下的时刻
         self._attack_burst_left: int = 0         # 本次松手后还要补几次短点按
         self._attack_burst_at: float = 0.0
+        self._recover_clear_cd: float = 0.0      # C-243：回位清路冷却
+        self._recover_clear_total: int = 0
         # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
         # 关键词命中即排除：dead/dying/die/drop/尸体/掉落/特效/effect
         try:
@@ -2266,6 +2268,70 @@ class ControlWorker(threading.Thread):
         except Exception as exc:
             return f"候选计算异常:{exc}"
 
+    def _recover_clear_attack(self, snap: Snapshot, now: float) -> bool:
+        """C-243：RECOVER 回位途中的**清路攻击**。
+
+        只在"地面行走"阶段、且同层怪已进入攻击盒（或紧贴朝向 120px 内）时，
+        发一次短促 tap（不进入长按），然后冷却 `recover_clear_cooldown_sec`。
+
+        **绝不在 JUMP/HOLD/TOP_HOLD 空中或挂绳阶段打断**（那会直接掉层）。
+        """
+        if not bool(self.cfg.get("recover_clear_mobs", True)):
+            return False
+        if now < float(getattr(self, "_recover_clear_cd", 0.0)):
+            return False
+        pf = self.path_fsm
+        if pf is None:
+            return False
+        st = str(getattr(pf, "state", "") or "")
+        _ground = False
+        if st == "WALK":
+            _ground = True
+        elif st == "CLIMB":
+            _cs = getattr(self, "climb_sess", None)
+            _ph = str(getattr(getattr(_cs, "st", None), "phase", "") or "")
+            _ground = _ph in ("WALK", "ALIGN")
+        if not _ground:
+            return False
+        if snap is None or snap.player_anchor is None:
+            return False
+        # 同层怪（用现有同层判据），且必须在攻击盒内或紧贴朝向 120px 内
+        try:
+            cands = self._same_level_targets(snap)
+        except Exception:
+            cands = list(getattr(snap, "monsters", None) or [])
+        if not cands:
+            return False
+        try:
+            from src.engine.attack_range import build_box, targets_in_box
+            box = build_box(snap.player_anchor, self.facing, self.attack_params,
+                            snap.frame_hw[1] if snap.frame_hw else 1366)
+            hits = targets_in_box(cands, box, self.attack_params)
+        except Exception:
+            hits = []
+        if not hits:
+            # 盒外但紧贴朝向 120px 内也算"堵路"
+            ax = float(snap.player_anchor[0])
+            for m in cands:
+                dx = float(m.center[0]) - ax
+                if (dx >= 0) if self.facing == "right" else (dx <= 0):
+                    if abs(dx) <= 120.0:
+                        hits.append(m)
+                        break
+        if not hits:
+            return False
+        key = str(self.cfg.get("attack_key", "ctrl"))
+        self._release_moves()
+        self._release_attack()          # 清路只点一发，不继承长按
+        self._tap_async(key, 70)
+        self._recover_clear_cd = now + float(self.cfg.get("recover_clear_cooldown_sec", 1.8))
+        self._recover_clear_total = getattr(self, "_recover_clear_total", 0) + 1
+        t = hits[0]
+        self.log(f"[recover] 清路攻击 {getattr(t, 'name', '?')}"
+                 f"（冷却 {float(self.cfg.get('recover_clear_cooldown_sec', 1.8)):.1f}s，"
+                 f"累计 {self._recover_clear_total} 次）")
+        return True
+
     def _recover_step(self, snap: Snapshot) -> bool:
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
 
@@ -2783,6 +2849,13 @@ class ControlWorker(threading.Thread):
             self._set_state("DIALOG", "NPC 弹窗 → ESC")
             return
         if self.path_fsm is not None:
+            # C-243：回位途中的清路攻击（地面 WALK/ALIGN 才允许，绝不在空中/挂绳打断）
+            try:
+                if self._recover_active and self._recover_clear_attack(snap, now):
+                    self._flush_pending_release(now)
+                    return
+            except Exception:
+                pass
             _t_seg = time.perf_counter()
             self.path_fsm.tick(now)
             self._prof["pathfsm"] = self._prof.get("pathfsm", 0.0) + (time.perf_counter() - _t_seg) * 1000.0

@@ -4083,6 +4083,42 @@
   （`[失败] 没找到游戏窗口`，exit=2），等开图后再实测。
 - **状态**：代码/配置生效，待真机
 
+## D-191　RECOVER 回位不再被怪反复打断：无敌帧快抓 + 回程清路 + 唯一通路不锁死（C-243）
+
+- **日期**：2026-12-05
+- **现场**：结冰的平原Ⅱ（211040000）#1 宽 3140px，回位去跳绳时被狼反复撞开 →
+  `ClimbSession` 在绳脚罚站 → 抓起跳被吃 → 掉层再回位，循环。
+- **1. `ClimbSession`：受击无敌帧快抓**（`climb_fsm.py`）
+  - 新增 `_detect_knock(now, wp, anchor)`：在 **WALK/ALIGN/JUMP 停稳期**、
+    **未按任何方向键**、且 0.45s 内横向突变 `max(|Δwx|, 0.8×|Δanchor_x|) ≥ 20px`
+    （或 `|Δanchor_x| ≥ 25px`）→ 判"刚受击"，`_iframe_until = now + IFRAME_SEC(1.4)`。
+  - `_tick_jump` 内 `now < _iframe_until` 时：`settle 0.18 → 0.04`、`prehold → 0.06`；
+    且若 `|_jump_screen_diff| ≤ 14px` → **跳过起跳前微修正**直接 `↑+跳`
+    （常态阈值仍 6px，只有无敌帧内放宽到 14px）。
+  - `ClimbCfg.prehold` **0.18 → 0.10**（宽台非受击时也少挨撞）；下限由 0.10 放宽到 0.06，
+    让无敌帧能用 0.06。
+- **2. `GrindBot._recover_clear_attack()`：回程清路**（`grind_bot.py` + `config.json`）
+  - 新增配置：`grind.recover_clear_mobs = true`、`grind.recover_clear_cooldown_sec = 1.8`
+    （带默认值，旧配置不受影响）。
+  - 触发条件（**全部满足**）：① 开关开且不在冷却；② PathFSM 处于**地面行走**
+    （`state=="WALK"`，或 `state=="CLIMB"` 且 `climb.st.phase in ("WALK","ALIGN")`）——
+    **绝不在 JUMP/HOLD/TOP_HOLD 打断**；③ 同层怪进入攻击盒，或紧贴朝向 120px 内。
+  - 动作：`_release_moves()` + `_release_attack()` + `_tap_async(attack_key, 70)`
+    （**只点一发，不进长按**），记冷却并打日志
+    `[recover] 清路攻击 <怪名>（冷却 1.8s，累计 N 次）`。
+  - 调用点在 `_tick()` 的 `path_fsm.tick(now)` **之前**，且仅 `_recover_active` 时。
+- **3. `PathFSM`：唯一回位通路不许锁死**（`path_fsm.py`）
+  - 新增 `_is_only_route(edge)`：用 `graph.get_edges_from(pid)` 数"朝目标方向"的爬绳/跳跃边
+    （注意 `PlatformGraph` **没有 `edges` 列表**，必须逐节点枚举），≤2 条视为稀缺通路。
+  - 命中时 `edge_penalty` 直接返回 `min(FAIL_PENALTY_3=120, _orphan_cap()=150)`，
+    **不再累加到 5000**（拉黑）；多路径时行为不变。
+- **离线验证**：新增 `tests/test_c243_recover_clear.py` **26 项全通过**
+  （A1~A9 击退检测三态 + 无敌帧 settle/微修正 + 常态对照；B1 prehold=0.10；
+  C1~C11 清路 11 项（含 CLIMB/HOLD 与 JUMP 绝不触发、盒外 110px 触发/250px 不触发、开关关闭）；
+  D1~D5 唯一通路封顶 120 vs 多路径 5000）。
+  `python -m unittest discover -s tests -v` → **Ran 32 tests / OK / exit=0**。
+- **状态**：代码生效（实机待跑）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
