@@ -130,7 +130,11 @@ async function pullState() {
   $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
   $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
 
-  $('#ovRun').textContent = st.running ? '运行中' : '未运行';
+  $('#ovRun').textContent = st.paused ? '已暂停'
+    : (st.running ? '运行中' : '未运行');
+  if ($('#btnPause')) {
+    $('#btnPause').textContent = st.paused ? '恢复运行（F9）' : '暂停（F9）';
+  }
   $('#ovHunt').textContent = st.hunt_enabled ? '开启' : '关闭';
   $('#ovPlat').textContent = st.platform_id == null ? '-' : '#' + st.platform_id;
   $('#ovPos').textContent = (st.world_x == null) ? '-'
@@ -249,7 +253,14 @@ function topoBounds() {
   const t = APP.topo;
   if (!t || !t.platforms.length) return {x0: 0, x1: 100, y0: 0, y1: 100};
   const xs = [], ys = [];
-  t.platforms.forEach((p) => { xs.push(p.x_min, p.x_max); ys.push(p.y); });
+  // C-258：优先用 lines 的真实端点（斜坡/台阶都在里面），无 lines 才回退 x_min/x_max/y
+  t.platforms.forEach((p) => {
+    if (Array.isArray(p.lines) && p.lines.length) {
+      p.lines.forEach((l) => { xs.push(l.x1, l.x2); ys.push(l.y1, l.y2); });
+    } else {
+      xs.push(p.x_min, p.x_max); ys.push(p.y);
+    }
+  });
   t.ropes.forEach((r) => { xs.push(r.x); ys.push(r.y1, r.y2); });
   const pad = 40;
   return {x0: Math.min.apply(null, xs) - pad, x1: Math.max.apply(null, xs) + pad,
@@ -283,12 +294,26 @@ function drawTopo() {
   let out = '';
   if (!t) { svg.innerHTML = ''; return; }
   t.platforms.forEach((p) => {
-    const x = px(p.x_min), w = Math.max(4, px(p.x_max) - px(p.x_min)), y = py(p.y);
-    out += '<rect x="' + x + '" y="' + (y - 3) + '" width="' + w + '" height="6" rx="3"'
-        + ' fill="rgba(0,122,255,.55)" stroke="rgba(255,255,255,.9)" stroke-width="1"/>';
-    if (w > 46) {
-      out += '<text x="' + (x + 4) + '" y="' + (y - 8)
+    const hasLines = Array.isArray(p.lines) && p.lines.length > 0;
+    if (hasLines) {
+      // C-258：按真实折线段画（斜坡 y1≠y2 也画出来），圆角端点
+      p.lines.forEach((l) => {
+        out += '<line x1="' + px(l.x1) + '" y1="' + py(l.y1) + '" x2="' + px(l.x2)
+            + '" y2="' + py(l.y2) + '" stroke="rgba(0,122,255,.62)" stroke-width="4"'
+            + ' stroke-linecap="round"/>';
+      });
+      const cxp = px(p.center_x == null ? (p.x_min + p.x_max) / 2 : p.center_x);
+      const cyp = py(p.center_y == null ? p.y : p.center_y);
+      out += '<text x="' + (cxp + 4) + '" y="' + (cyp - 9)
           + '" font-size="10" fill="#6E6E73">#' + p.id + '</text>';
+    } else {
+      const x = px(p.x_min), w = Math.max(4, px(p.x_max) - px(p.x_min)), y = py(p.y);
+      out += '<rect x="' + x + '" y="' + (y - 3) + '" width="' + w + '" height="6" rx="3"'
+          + ' fill="rgba(0,122,255,.55)" stroke="rgba(255,255,255,.9)" stroke-width="1"/>';
+      if (w > 46) {
+        out += '<text x="' + (x + 4) + '" y="' + (y - 8)
+            + '" font-size="10" fill="#6E6E73">#' + p.id + '</text>';
+      }
     }
   });
   t.ropes.forEach((r) => {
@@ -401,6 +426,48 @@ $('#btnHunt').addEventListener('click', async () => {
 });
 
 $('#btnRefreshLogs').addEventListener('click', pullLogs);
+
+/* ---------------- 暂停 / 恢复（C-258） ---------------- */
+async function togglePause() {
+  const res = await cmd('toggle_pause');
+  if (res && typeof res.paused === 'boolean') {
+    flashPause(res.paused);
+  }
+  await pullState();
+}
+
+function flashPause(paused) {
+  const pill = $('#pillPause');
+  if (pill) {
+    pill.textContent = paused ? '已暂停' : '运行中';
+    pill.className = 'pill ' + (paused ? 'warn' : 'ok');
+    return;
+  }
+  APP.paused = !!paused;
+}
+
+if ($('#btnPause')) $('#btnPause').addEventListener('click', togglePause);
+
+/* 快捷键：F9 暂停/恢复、F10 恢复、Esc 停止；输入框内或接管中一律忽略 */
+window.addEventListener('keydown', async (ev) => {
+  const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || ev.target.isContentEditable) {
+    return;                        // 不抢输入
+  }
+  if (APP.override) return;        // 接管中不动作
+  if (ev.key === 'F9') {
+    ev.preventDefault();
+    await togglePause();
+  } else if (ev.key === 'F10') {
+    ev.preventDefault();
+    await cmd('resume');
+    await pullState();
+  } else if (ev.key === 'Escape') {
+    ev.preventDefault();
+    await cmd('stop');
+    await pullState();
+  }
+});
 
 $('#btnTopoLoad').addEventListener('click', loadTopology);
 $('#btnTopoReset').addEventListener('click', () => { TOPOVIEW.reset(); drawTopo(); });

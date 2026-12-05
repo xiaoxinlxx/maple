@@ -256,6 +256,7 @@ class ClimbSession:
                     self.log(f"[climb] 视野绳 x={float(rope.x):.0f} 与目标绳预期差 {exp:+.0f}px "
                              f"不符（实差 {dx:+.0f}，差 {err:+.0f}px 超出重锚窗且离角色"
                              f" >{self.VIS_NEAR_PX:.0f}px）→ 忽略视觉绳，只信世界坐标")
+                    self._vis_rope_ignored = True     # C-258：供起跳前修正护栏使用
                 return None
         return dx
 
@@ -1106,6 +1107,16 @@ class ClimbSession:
                     self.log(f"[climb] 世界与视野不一致（world={float(_wresid):+.0f} "
                              f"视野={float(dxs):+.0f}，差 {_wv_gap:.0f}px > "
                              f"{self.VIS_TRUST_PX:.0f}）→ 以视野为准，允许完整修正")
+                # C-258：**扫绳后 + 视野不可信 → 禁止大步修正**。
+                # 实机 `_run_wolf_c256_climb.log`：扫绳刚把角色挪到位，起跳前又按
+                # `|dxs|>45` 的视野差修 100+px，把角色推离绳轴 → 下一跳必抓空。
+                _vis_untrust = (abs(float(dxs)) > 45.0
+                                or bool(getattr(self, "_vis_rope_ignored", False)))
+                if _vis_untrust and int(getattr(self, "_grab_retry", 0) or 0) > 0:
+                    self.log(f"[climb] 扫绳后视野不可信（Δ={float(dxs):+.0f}px"
+                             f"{'，已忽略视觉绳' if getattr(self, '_vis_rope_ignored', False) else ''}）"
+                             f" → 禁止大步起跳前修正")
+                    dxs = None
                 _hold_cap = 0.08 if _aligned else 0.18
                 # C-221：绳在台沿外侧时，台边本来就在安全边界上，117~180ms 的同向修正
                 # 会直接走出台沿掉层（真机 41→48、20→30）。上限压到 60ms。
@@ -1494,8 +1505,21 @@ class ClimbSession:
             _prev = getattr(self, "_start_wy_last", None)
             self._start_wy_last = wy
             if self._start_wy is None:
-                if _prev is not None and (wy - _prev) > self.DROP_JITTER_PX:
-                    # 单帧向上抖（y 变小）→ 不采信，等下一帧
+                # C-258：单帧相对上一帧向上跳 ≥32px（y 变小）→ 视为异常，先记一次；
+                # 只有**连续 2 帧**都保持这个高位才认账（真爬升会持续，抖动会回来）。
+                _dy_up = None if _prev is None else (float(_prev) - float(wy))
+                if _dy_up is not None and _dy_up >= 32.0:
+                    _streak = int(getattr(self, "_start_wy_streak", 0) or 0)
+                    if _streak < 1:
+                        self._start_wy_streak = _streak + 1
+                        _hist.clear()
+                        self.log(f"[climb] 起跳瞬间 world_y 向上跳 {_dy_up:.0f}px "
+                                 f"（{_prev:.0f}→{wy:.0f}）→ 疑似观测抖动，暂不采纳为基准")
+                        return False
+                else:
+                    self._start_wy_streak = 0
+                if _prev is not None and _dy_up is not None and _dy_up >= self.DROP_JITTER_PX:
+                    # 超过抖动阈值：即便连续，也只当一次观测（不写历史）
                     return False
                 _hist.append(wy)
                 if len(_hist) < self.DROP_BASE_MIN_SAMPLES:

@@ -4667,6 +4667,44 @@
   - `python -m unittest discover -s tests -v` → **Ran 45 tests / OK / exit=0**。
 - **状态**：代码生效（实机待跑）
 
+## D-206　拓扑改用 PlatformGraph 折线 / 暂停快捷键（F9）/ 扫绳后修正护栏（C-258）
+
+- **日期**：2026-12-05
+- **1. Web 拓扑拆分与斜坡消失**
+  - `web/runtime_engine.build_topology()` 不再用 `abs(y1 - f.y1) > 24` 手串 foothold，
+    改调 `PlatformGraphBuilder.build_from_map_dict(entry, merge_short_platforms=True)`。
+  - 每个平台输出 `id / x_min / x_max / y / center_x / center_y / length / layer` 外，
+    新增 **`lines`**（取自 `node.raw_lines`）与 `foothold_ids`，完整保留合并后的折线段。
+  - 实测：211040000 → 14 平台 / 76 折线段 / 斜坡段 4；104040000 → 23 平台 / 153 段 / 斜坡 40。
+  - `app.js`：`topoBounds()` 用 `p.lines` 端点算包围盒；`drawTopo()` 优先按 `lines` 画
+    `<line stroke-linecap="round">`（真实斜坡/台阶），标签放 `center_x/center_y`，无 lines 才回退 `<rect>`。
+- **2. 暂停快捷键**
+  - 主程序 `ControlWorker`：新增 `paused` 状态 + **F9（0x78，可 `cfg["pause_hotkey_vk"]` 配置）**
+    边沿触发 `_poll_pause_hotkey()`；切到暂停立即 `_release_moves()` + `_release_attack()` +
+    `ChaseLock.cast_until=0`，主循环跳过 `_tick()`（仅保留 F7 松键、F12 退出），
+    日志 `[pause] 检测到 F9：已暂停/已恢复`。暂停态 `time.sleep(0.02)` 降占用（唯一的睡眠点）。
+  - Web：`ALLOWED_ACTIONS` 增加 `pause / resume / toggle_pause`；`RuntimeEngine._set_paused()`
+    更新 `snapshot()["paused"]`，并写 `logs/pause_request.txt` 与主程序通信（**只用文件，零注入**）。
+  - 前端：总览加「暂停 / 恢复」按钮 + 快捷键提示（F9 暂停切换 / F10 恢复 / Esc 停止）；
+    `keydown` 绑定在焦点为 `INPUT/SELECT/TEXTAREA/contenteditable` 或 `APP.override` 时直接忽略。
+- **3. 残余问题修复**
+  - `climb_fsm`：扫绳轮次且视野不可信（`|dxs| > 45` 或已 `_vis_rope_ignored`）→
+    **禁止大步"起跳前修正"**（实机把角色推离绳轴 100+px）；忽略视觉绳处打 `_vis_rope_ignored` 标记。
+  - `climb_fsm._dropped_layer()`：`start_wy` 采样时若单帧相对上一帧向上跳 ≥32px，
+    先记 `_start_wy_streak` 并清空历史（需连续 2 帧才认账），日志「疑似观测抖动，暂不采纳为基准」。
+  - `grind_bot._approach_blocked_by_fence()`：跨台拦截日志 **1.5s 节流**，
+    节流窗口内累计次数并在下一条日志里报「1.5s 内另有 N 次同类拦截已省略」。
+- **4. 验证**
+  - 新增 `tests/test_c258_topo_pause.py` **59 项全通过**
+    （A 建图 11 项、B 前端渲染 5 项、C 暂停 11 项、D Web 16 项、E 护栏 7 项、F 节流 3 项、G 安全 2 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 46 tests / OK / exit=0**。
+  - Web 端到端（独立进程）：`/api/topology?map=211040000` → 14 平台 / 首个 `lines=7`；
+    `POST pause` → `{"paused": true}`；`/api/state.paused` 同步为 True；`toggle_pause` 复位。
+  - **`node --check` 未执行**：本机仍未安装 Node.js。改用词法级配平自检：
+    剥离字符串/注释/正则后括号配平 **OK**（569 行、含 F9/togglePause/p.lines）。
+    **待有 Node 环境时补跑。**
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

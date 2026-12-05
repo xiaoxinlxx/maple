@@ -1346,6 +1346,11 @@ class ControlWorker(threading.Thread):
             self._fence_override = None
         self._wfence_active: bool = False        # C-245：世界围栏回撤滞回
         self._wfence_pid = None                  # C-249：锁定触发围栏的平台
+        # C-258：暂停（F9 边沿切换，可配置 VK）
+        self.paused: bool = False
+        self._pause_hotkey_vk = int(cfg.get("pause_hotkey_vk", 0x78) or 0x78)
+        self._pause_key_prev: bool = False
+        self._pause_log_at: float = 0.0
         self.fence_left_margin = 0               # C-246：左右不对称内缩（0=回退 fence_margin）
         self.fence_right_margin = 0
         self._fence_override = None              # C-246：CLI --fence-bounds 覆盖
@@ -1902,6 +1907,41 @@ class ControlWorker(threading.Thread):
             except Exception:
                 pass
 
+    def _pause_hotkey_down(self) -> bool:
+        """C-258：读 F9（默认 0x78）的物理按键状态（只读，不注入）。"""
+        try:
+            import ctypes                                  # noqa: PLC0415
+            vk = int(getattr(self, "_pause_hotkey_vk", 0x78) or 0x78)
+            return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+        except Exception:
+            return False
+
+    def _poll_pause_hotkey(self, now: float) -> None:
+        """C-258：**边沿触发**切换暂停/恢复；暂停期间立刻松全部键。"""
+        down = self._pause_hotkey_down()
+        prev = bool(getattr(self, "_pause_key_prev", False))
+        self._pause_key_prev = down
+        if down and not prev:
+            self.paused = not bool(getattr(self, "paused", False))
+            if self.paused:
+                try:
+                    self._release_moves()
+                except Exception:
+                    pass
+                try:
+                    self._release_attack()
+                except Exception:
+                    pass
+                try:
+                    _ck = getattr(self, "_chase", None)
+                    if _ck is not None:
+                        _ck.cast_until = 0.0
+                except Exception:
+                    pass
+            if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
+                self._pause_log_at = now
+                self.log(f"[pause] 检测到 F9：{'已暂停' if self.paused else '已恢复'}")
+
     def _emergency_pressed(self) -> bool:
         """F7：立即松开所有键（不退出程序），用于人工干预。"""
         try:
@@ -1935,6 +1975,19 @@ class ControlWorker(threading.Thread):
                 self.log("[stop] 检测到 F12，急停")
                 self._stopped.set()
                 break
+            # C-258：F9 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
+            try:
+                self._poll_pause_hotkey(time.perf_counter())
+            except Exception:
+                pass
+            if getattr(self, "paused", False):
+                try:
+                    self._release_moves()
+                    self._release_attack()
+                except Exception:
+                    pass
+                time.sleep(0.02)          # 暂停态不占 CPU；这是唯一允许的睡眠点
+                continue
             snap = self.vision.snapshot()
             self._prof = {}
             self._tick(snap)
@@ -3537,8 +3590,16 @@ class ControlWorker(threading.Thread):
                 _pad = 15.0
                 # ① 跨平台：目标在隔壁台子 → 直接不追（贴崖走过去必掉）
                 if tgt_wx < float(node.x_min) - _pad or tgt_wx > float(node.x_max) + _pad:
-                    self.log(f"[fence] 目标 {getattr(target, 'name', '?')} 世界 x={tgt_wx:.0f} "
-                             f"在本平台 #{pid} [{node.x_min:.0f},{node.x_max:.0f}] 外（跨台）→ 不追")
+                    # C-258：跨台拦截日志 1.5s 节流（每 tick 刷屏会淹没真信息）
+                    _now_l = time.perf_counter()
+                    if _now_l - float(getattr(self, "_xfence_log_at", 0.0)) > 1.5:
+                        self._xfence_log_at = _now_l
+                        self._xfence_skip = getattr(self, "_xfence_skip", 0)
+                        self.log(f"[fence] 目标 {getattr(target, 'name', '?')} 世界 x={tgt_wx:.0f} "
+                                 f"在本平台 #{pid} [{node.x_min:.0f},{node.x_max:.0f}] 外（跨台）→ 不追"
+                                 f"（1.5s 内另有 {self._xfence_skip} 次同类拦截已省略）")
+                    else:
+                        self._xfence_skip = int(getattr(self, "_xfence_skip", 0)) + 1
                     try:
                         if self._chase is not None:
                             self._chase.side = None        # 放弃该方向追击锁

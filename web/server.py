@@ -38,6 +38,7 @@ ALLOWED_ACTIONS = {
     "start", "stop",
     "update_params", "select_patrol", "set_skill", "key_test",
     "set_override", "set_map",
+    "pause", "resume", "toggle_pause",       # C-258
 }
 # 允许逐字段传数值的动作（其余动作里的数值也要过 isfinite）
 NUMERIC_KEYS = {

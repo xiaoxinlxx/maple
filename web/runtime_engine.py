@@ -88,32 +88,53 @@ def load_map_entry(map_id: str, cfg: Optional[Dict[str, Any]] = None) -> Optiona
 
 
 def build_topology(entry: dict) -> dict:
-    """返回前端画布需要的静态层：平台 / 绳索 / 传送门 / 小地图元数据。"""
-    fhs = entry.get("footholds") or []
+    """返回前端画布需要的静态层：平台 / 绳索 / 传送门 / 小地图元数据。
+
+    C-258：**改用 `PlatformGraphBuilder.build_from_map_dict()` 建图**，
+    不再用 `abs(y1 - f.y1) > 24` 手动串 foothold（那样会把长平台拆成多段、
+    斜坡/台阶也会丢）。每个平台带 `lines`（取自 `node.raw_lines`）以完整保留折线段。
+    """
     plats: List[dict] = []
-    seen = set()
-    by_id = {f.get("id"): f for f in fhs}
-    for f in fhs:
-        fid = f.get("id")
-        if fid in seen:
-            continue
-        chain, cur = [], f
-        guard = set()
-        while cur is not None and cur.get("id") not in guard:
-            guard.add(cur.get("id"))
-            seen.add(cur.get("id"))
-            chain.append(cur)
-            nxt = cur.get("next")
-            cur = by_id.get(nxt) if nxt else None
-            if cur is not None and abs(int(cur.get("y1", 0)) - int(f.get("y1", 0))) > 24:
-                break
-        xs = [int(c.get("x1", 0)) for c in chain] + [int(c.get("x2", 0)) for c in chain]
-        ys = [int(c.get("y1", 0)) for c in chain] + [int(c.get("y2", 0)) for c in chain]
-        if not xs:
-            continue
-        plats.append({"id": len(plats) + 1, "x_min": min(xs), "x_max": max(xs),
-                      "y": min(ys), "length": max(xs) - min(xs),
-                      "pieces": [c.get("id") for c in chain]})
+    try:
+        from src.engine.platform_graph import PlatformGraphBuilder   # noqa: PLC0415
+        graph = PlatformGraphBuilder.build_from_map_dict(
+            entry, merge_short_platforms=True)
+        for node in (getattr(graph, "nodes", None) or {}).values():
+            lines = []
+            for raw in (getattr(node, "raw_lines", None) or []):
+                try:
+                    lines.append({"x1": int(raw.get("x1", 0)), "y1": int(raw.get("y1", 0)),
+                                  "x2": int(raw.get("x2", 0)), "y2": int(raw.get("y2", 0))})
+                except (TypeError, ValueError):
+                    continue
+            plats.append({
+                "id": int(getattr(node, "id", len(plats) + 1)),
+                "x_min": int(getattr(node, "x_min", 0)),
+                "x_max": int(getattr(node, "x_max", 0)),
+                "y": int(getattr(node, "y", 0)),
+                "center_x": float(getattr(node, "center_x", 0.0)),
+                "center_y": float(getattr(node, "center_y", getattr(node, "y", 0))),
+                "length": float(getattr(node, "length", 0.0)),
+                "layer": int(getattr(node, "layer", 0) or 0),
+                "lines": lines,
+                "foothold_ids": list(getattr(node, "foothold_ids", None) or []),
+            })
+        plats.sort(key=lambda p: (p["y"], p["x_min"]))
+    except Exception as e:      # noqa: BLE001
+        # 建图失败就退回"每个 foothold 一段"的最小实现（至少不空）
+        for f in (entry.get("footholds") or []):
+            plats.append({"id": len(plats) + 1,
+                          "x_min": int(f.get("x1", 0)), "x_max": int(f.get("x2", 0)),
+                          "y": int(f.get("y1", 0)),
+                          "center_x": (int(f.get("x1", 0)) + int(f.get("x2", 0))) / 2.0,
+                          "center_y": float(f.get("y1", 0)),
+                          "length": abs(int(f.get("x2", 0)) - int(f.get("x1", 0))),
+                          "layer": 0,
+                          "lines": [{"x1": int(f.get("x1", 0)), "y1": int(f.get("y1", 0)),
+                                     "x2": int(f.get("x2", 0)), "y2": int(f.get("y2", 0))}],
+                          "foothold_ids": [f.get("id")]})
+        print(f"[topology] PlatformGraphBuilder 失败：{e}，已退回逐 foothold 视图")
+
     ropes = [{"id": r.get("id"), "x": int(r.get("x", 0)),
               "y1": int(r.get("y1", 0)), "y2": int(r.get("y2", 0)),
               "is_ladder": bool(r.get("isLadder", True))}
@@ -152,7 +173,7 @@ class RuntimeEngine:
             "map_id": self._map_id, "map_name": "", "platform_id": None,
             "world_x": None, "world_y": None, "facing": "right",
             "hp": 1.0, "mp": 1.0, "exp": 0.0, "exp_per_hour": 0.0,
-            "fps": 0.0, "elapsed": 0.0, "fsm_state": "-",
+            "fps": 0.0, "elapsed": 0.0, "fsm_state": "-", "paused": False,
             "override_active": False, "override_game_type": "", "override_phase": "",
             "override_started_at": 0.0,
         }
@@ -372,12 +393,34 @@ class RuntimeEngine:
         if action == "set_override":
             return self.set_override(bool(params.get("active")),
                                      params.get("game_type", ""), params.get("phase", ""))
+        if action in ("pause", "resume", "toggle_pause"):
+            return self._set_paused(action)
         if action == "set_map":
             self._map_id = str(params.get("map_id") or self._map_id)
             with self._lock:
                 self.state["map_id"] = self._map_id
             return {"ok": True, "map_id": self._map_id}
         return {"ok": False, "error": f"未知动作：{action}"}
+
+    def _set_paused(self, action: str) -> dict:
+        """C-258：暂停/恢复。主程序在跑时优先写"暂停请求"文件给它读；
+        否则只改本地状态（前端按钮仍可用，便于试运行阶段演示）。"""
+        with self._lock:
+            cur = bool(self.state.get("paused", False))
+            want = {"pause": True, "resume": False}.get(action, not cur)
+            self.state["paused"] = want
+            running = self.proc is not None and self.proc.poll() is None
+        # 与主程序通信：写一个请求文件（主程序只读，不涉及任何注入/内存读取）
+        try:
+            os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+            with open(os.path.join(ROOT, "logs", "pause_request.txt"), "w",
+                      encoding="utf-8") as f:
+                f.write("pause" if want else "resume")
+        except OSError:
+            pass
+        self.push_log("[pause] " + ("已暂停" if want else "已恢复")
+                      + ("（已同步给主程序）" if running else "（主程序未运行，仅记录状态）"))
+        return {"ok": True, "paused": want, "running": running}
 
     def _start(self, params: dict) -> dict:
         with self._lock:
