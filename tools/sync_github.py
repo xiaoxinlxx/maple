@@ -252,7 +252,7 @@ def ensure_repo() -> None:
 
 def local_files() -> list[str]:
     ensure_repo()
-    out = subprocess.run([GIT, "-C", ROOT, "ls-files"], capture_output=True, check=True)
+    out = subprocess.run([GIT, "-C", ROOT, "-c", "core.quotepath=false", "ls-files"], capture_output=True, check=True)
     return [p for p in out.stdout.decode("utf-8", "replace").splitlines() if p.strip()]
 
 
@@ -260,7 +260,7 @@ def stage_and_index() -> dict:
     """把工作区全部暂存，返回 {path: (mode, blob_sha)}（git 归一化后的真实 blob）。"""
     ensure_repo()
     subprocess.run([GIT, "-C", ROOT, "add", "-A"], capture_output=True, check=True)
-    out = subprocess.run([GIT, "-C", ROOT, "ls-files", "-s"], capture_output=True, check=True)
+    out = subprocess.run([GIT, "-C", ROOT, "-c", "core.quotepath=false", "ls-files", "-s"], capture_output=True, check=True)
     index = {}
     for line in out.stdout.decode("utf-8", "replace").splitlines():
         if not line.strip():
@@ -273,7 +273,7 @@ def stage_and_index() -> dict:
 
 def deleted_paths() -> list[str]:
     """本地相对 HEAD 被删除、但远端可能还存在的路径。"""
-    out = subprocess.run([GIT, "-C", ROOT, "status", "--porcelain", "-uall"],
+    out = subprocess.run([GIT, "-C", ROOT, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
                          capture_output=True, check=True)
     paths = []
     for line in out.stdout.decode("utf-8", "replace").splitlines():
@@ -302,7 +302,7 @@ def prune_missing(remote_paths) -> set:
 
 def changed_paths() -> list[str]:
     """相对本地 HEAD 的改动文件（含未跟踪的新文件）。"""
-    out = subprocess.run([GIT, "-C", ROOT, "status", "--porcelain", "-uall"],
+    out = subprocess.run([GIT, "-C", ROOT, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
                          capture_output=True, check=True)
     paths = []
     for line in out.stdout.decode("utf-8", "replace").splitlines():
