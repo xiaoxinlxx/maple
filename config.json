@@ -193,8 +193,8 @@
     "attack_empty_grace_ms": 100,
     "fence_release_extra_px": 70,
     "recover_clear_rope_radius_px": 110,
-    "fence_left_margin_px": null,
-    "fence_right_margin_px": null,
+    "fence_left_margin_px": 200,
+    "fence_right_margin_px": 200,
     "custom_fence_bounds": {},
     "recover_clear_mode": "off",
     "recover_clear_max_sec": 4.5,
@@ -301,7 +301,7 @@
       "cooldown": 0.6,
       "min_targets": 2
     },
-    "mode": "coexist",
+    "mode": "aoe_only",
     "aoe_min_targets": 2,
     "note": "C-284：aoe_only 模式阈值固定 1（1 只也放群攻、绝不回落单体）；coexist 下群攻范围内活怪 ≥ aoe_min_targets（默认 2，只能调高）即强制群攻，群攻盒外/单攻盒内的死区会先贴进群攻射程再打。single.aoe 字段在 single 槽的语义是「双向判定（back=reach）」而非群攻——single.reach=320 远大于 aoe.reach=150 时，机器人会先贴进 150 再出群攻，320 只作为单体/追击的兜底射程。"
   },
