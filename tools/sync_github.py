@@ -98,6 +98,26 @@ def is_skipped(path: str) -> bool:
     return os.path.splitext(p)[1].lower() in SKIP_EXTS
 
 
+# ---- C-283：仓库白名单（用户决定：GitHub 只放源码与日志，2026-12-06）----
+# 白名单外的一切（参考包/原型/驱动/地图缓存/项目文档/快照/cmd 启动器…）：
+#   ① 本地照常保留；② 远端存在的一律从树里摘除；③ 之后的新文件也进不了仓库。
+KEEP_DIRS = ("src/", "web/", "tools/", "tests/", "logs/")
+KEEP_TOP = {".gitignore", ".gitattributes", "config.json"}
+KEEP_LOG_EXTS = (".log", ".md", ".json", ".jsonl")
+
+
+def in_keep_set(path: str) -> bool:
+    p = path.replace("\\", "/").lstrip("./")
+    top = p.split("/", 1)[0] if "/" in p else p
+    if top in ("src", "web", "tools", "tests"):
+        return True
+    if p in KEEP_TOP:
+        return True
+    if p.startswith("logs/"):
+        return os.path.splitext(p)[1].lower() in KEEP_LOG_EXTS
+    return False
+
+
 def write_log_index(top: int = 30) -> None:
     """C-210：生成 logs/INDEX.md —— 按时间倒序列出最近日志与体积。
 
@@ -389,9 +409,12 @@ def main():
     if not args.all_files:
         skipped = [p for p in files if is_skipped(p)]
         files = [p for p in files if not is_skipped(p)]
+    # C-283：白名单外一律不上传（参考包/原型/驱动/地图缓存/文档/快照…只留本地）
+    outside = [p for p in files if not in_keep_set(p)]
+    files = [p for p in files if in_keep_set(p)]
     print(f"\n本地跟踪文件：{len(index)} 个（已 git add -A 归一化）")
-    print(f"本次上传：{len(files)} 个；按'只要必要文件'规则跳过 {len(skipped)} 个"
-          f"（原理图/驱动 exe/精灵帧 png/录像/权重；--all-files 可关闭过滤）")
+    print(f"白名单内可上传：{len(files)} 个；跳过 {len(skipped)} 个二进制/素材 + "
+          f"{len(outside)} 个白名单外（参考包/原型/文档等，只留本地）")
 
     ref = api("GET", f"/repos/{args.repo}/git/ref/heads/{args.branch}", token)
     parent = ref["object"]["sha"]
@@ -411,8 +434,9 @@ def main():
 
     CHUNK = 40      # 单次提交的文件上限（GitHub 对大 tree 请求会超时）
 
-    # 删除：git 标记的 + 远端有但本地没有的（后者更可靠）
+    # 删除：git 标记的 + 远端有但本地没有的（后者更可靠）+ 白名单外的远端残留（C-283）
     deleted = set(deleted_paths()) | prune_missing(remote.keys())
+    deleted |= {p for p in remote if not in_keep_set(p)}
 
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:
@@ -448,9 +472,11 @@ def main():
             print(f"\n新增 {len(added)} / 修改 {len(changed)} / 未变 {same}")
             for p in (added + changed)[:40]:
                 print("   ~", p)
+            if _del:
+                print(f"   - 将删除 {len(_del)} 个（白名单外/本地已删）")
             print("\n[dry-run] 未提交")
             return 0
-        if not (added or changed):
+        if not (added or changed or _del):
             print("\n已是最新，无需提交 ✅")
             return 0
         # ---- 分块提交：GitHub 单次 tree 太大直接超时（本次 123 文件就炸了）----
