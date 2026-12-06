@@ -1,0 +1,39 @@
+# requirements_snapshot.txt — 由旧电脑 .venv 导出（pip freeze 原样）
+# 生成时间：2026-12-06 09:01:08
+# 新电脑建议：python -m venv .venv && .venv\Scripts\pip install -r requirements_snapshot.txt
+# 注意：onnxruntime / onnxruntime-directml / onnxruntime-gpu 三者互斥，按新机显卡只装一个。
+
+# ---- 核心（手工标注版本）----
+# onnxruntime == 1.32.0
+# opencv-python == 5.1.0.95
+# numpy == 2.5.5
+# rapidocr-onnxruntime == 1.4.4
+# pillow == 13.0.0
+# pywin32 == 312
+# requests == 2.34.2
+# PyYAML == 6.0.4
+
+# ---- pip freeze 全量 ----
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+flatbuffers==25.12.19
+idna==3.20
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
+packaging==26.4
+pillow==13.0.0
+protobuf==7.36.2
+psutil==7.2.2
+pyclipper==1.4.0
+pycryptodome==4.6.0
+pywin32==312
+PyYAML==6.0.4
+rapidocr-onnxruntime==1.4.4
+requests==2.34.2
+shapely==2.2.0
+six==1.17.0
+tqdm==4.70.1
+urllib3==2.8.0
+windows-capture==2.0.1

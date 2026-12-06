@@ -1,4 +1,0 @@
-{"t": 0.041, "event": "route_plan", "pid": 6, "world": [314.7, -129.0], "rope_id": 4, "kind": "绳索", "rope_world_x": 336.0}
-{"t": 0.564, "event": "grab_climb_start", "y0": 441, "gap": 41, "use_jump": true}
-{"t": 14.844, "event": "grab_climb_result", "ok": false, "y0": 441, "best": 422, "rise": 19, "after": [655, 441]}
-{"t": 14.844, "event": "route_grab", "pid": 6, "rope_id": 4, "kind": "绳索", "rope_world_x": 336.0, "world": [314.74, -128.98], "ok": false}

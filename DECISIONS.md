@@ -5659,3 +5659,137 @@
 4. **教训**：复测失败先截图看画面再怀疑代码——本轮三次"复现失败"里两次是弹窗、一次才是真缺陷。
 
 **影响**：`minimap_locator.py` locate() 一处；新增 `tools/dialog_guard.py`；实测验收指标进 C-208 行。
+
+## D-218　新机（控制机）推理设备定案：RTX 2060 → DirectML，不用 CUDA（C-270）
+
+- **背景**：项目从旧机（无 NVIDIA、CPU 推理 36.8ms/帧）迁到新机，显卡变成 **RTX 2060 6GB**
+  （驱动 610.88 / CUDA UMD 13.3），但**没装 CUDA toolkit 与 cuDNN**，`ort.get_available_providers()`
+  只有 `CPUExecutionProvider` —— 也就是说按原快照装 CPU 版等于白扔一张卡。
+- **实测**（i5-12600KF + RTX 2060 6GB / 1366×768 空帧 / imgsz 640 / 模型 211040000 / 10 次采样）：
+  - 纯 `session.run`：CPU 22.6ms，DirectML **7.9ms**；
+  - `YoloDetector.detect()` 端到端（含预处理+后处理）：CPU 35.6ms（P95 37.0），DirectML **11.2ms（P95 13.6）**。
+  - 全量 58 套单测在 DML 环境下与 CPU 环境**失败集合完全一致**（只有 3 个缺图用例），无新增回归。
+- **决定**：装 `onnxruntime-directml`（1.24.4），`config.compute_device` 由 `auto` 改为 **`directml`**。
+  不选 `onnxruntime-gpu`：需要另装 CUDA 12.x + cuDNN 9 两套运行库（GB 级），收益与 DML 同级。
+- **代价/风险**：`onnxruntime` 与 `onnxruntime-directml` 共用同一模块名，后装者生效；`rapidocr` 也走这份 DML 版
+  （不支持 DML 的算子自动落 CPU）。回滚一条命令：`.*\Scripts\pip install --force-reinstall onnxruntime==1.32.0`。
+- **待确认**：DirectML 首帧有 shader 编译开销，长时挂机的 P95 需在真机看 `[检测]` 统计后再定；
+  若游戏机（旧机，无独显）也要跑推理，它那边必须保持 CPU 版。
+- **影响**：`config.json` 一处；`yolo_detector` 原有 `device in ("dml","directml")` 分支即生效，未改代码。
+
+## D-219　双机架构：帧走 TCP、键鼠走 TCP HID 网关；SHM 不跨机（C-271）
+
+- **背景**：旧机此后只作**纯游戏主机**，脚本与控制台只在新机。需要把"抓帧"和"发键"这两件必须贴着游戏做的事，
+  跨机搬到控制机侧。
+- **先纠正一个前提**：用户设想的「只读共享内存 SHM」**只在同一台机器内成立**，两机之间没有共享内存，
+  必须走网络（或者采集卡）。本决定按"网线 + 轻量 agent"落地，采集卡+硬件 HID 作为终态另议。
+- **决定**：
+  1. 帧：游戏机 BitBlt 抓客户区 → 可选 JPEG(Pillow) → 长度前缀包（`MPL1`）→ 控制机 `TcpFrameSource`。
+     控制机侧**只保留最新一帧**（慢消费者丢旧帧并计数），视觉线程 `read()` 永不阻塞、断线时返回 `None` 让
+     旧快照继续驱动控制环（符合 AGENTS §5.1）。
+  2. 键鼠：控制机 `TcpHidSink` 把 `key_down/key_up/press_key` **全部变成入队即返回**，`press_key` 的按住时长由
+     队列到期时间实现；发送线程单条连接串行写。
+  3. **安全阀**：断线重连后、以及队列积压超过 `max_backlog_sec=1.0s` / `queue_max=512` 时，**先清队列再发
+     `RELEASE_ALL`**。宁可少走一步，也不让某个方向键卡在按下状态（旧机的角色会一直朝墙跑）。
+  4. 握手：首包 `HELLO(token)`，agent 用 `hmac` 不在场也无所谓——token 明文比对 + 只允许内网；空 token 仅限回环调试。
+  5. 游戏机端只放 **一个文件** `tools/host_agent.py`（标准库 + 可选 Pillow），**不含任何业务逻辑**：
+     不认识地图、不跑状态机、不做识别。这就是"零脚本残留"的边界——注入动作必须有一方执行，
+     真正"主机零软件"只能上硬件 HID。
+- **影响**：新增 `src/net/`（3 文件）、`tools/host_agent.py`、`tests/test_net_dual_machine.py`；
+  `run_grind` 增 5 个参数与 tcp 分支；`config.json` 增 `capture_source/input_sink/net`。
+  本地模式默认不变（`capture_source=local`），双机只是可选路径。
+- **未做/待确认**：Web 控制台与桌面控制台**没有**双机开关，切双机目前要改 `config.json`
+  （`capture_source/input_sink=tcp` + `net.host`）或走 CLI 参数；Web 端启动子进程时自动继承配置，所以改配置即可生效。
+  采集卡（零软件）与硬件 HID 未实现，只在 `FrameSource` 抽象上留了扩展位。
+
+## D-220　迁移后路径清理：旧机绝对路径全部置空，缺图返回空拓扑（C-272）
+
+- **背景**：迁移包里 `config.client_root` / `retro_client_root` 仍是旧机的 `C:/Users/56993/…` 与
+  `D:/Program Files\MXD`，本机都不存在；`window_hwnd` 已清零；`input_mode` 仍是 `background`。
+- **决定**：
+  1. 两个客户端根目录**置空**，靠 `candidate_client_roots()` 的候选链解析（CLI → 配置 → 仓库同级
+     `../BeiDou-Client` → `../BeiDou_Shapes_v4_Release/BeiDou-Client`），找不到就走离线 JSON。
+     不写任何本机绝对路径，避免"换机再改一遍"。
+  2. `input_mode: background → foreground`：C-57 已实测 PostMessage 被客户端忽略，`background` 是已知无效默认值。
+  3. `web/runtime_engine.build_topology()` 对 `entry is None` 返回**空拓扑**：此前会 `AttributeError`
+     直接把 `/api/topology` 打成 500（3 个用例的失败也是从这个异常开始的）。
+  4. 文档里的旧机路径**不删**（属历史证据，AGENTS §4.3 禁止删证），只在 STATUS §6 标明"本机不适用"。
+- **影响**：`config.json`、`web/runtime_engine.py` 各一处；新增 `config.json.bak_predual` 备份。
+
+## D-221　打包 wz 客户端也能读：`PackMapReader` + 字符串密钥 BMS 探测（C-273）
+
+- **背景**：旧机时代只面对"散装 `.img`"一种布局（`WzMapReader` 固定 `4D23C72B`/GMS 密钥）。
+  实际运行客户端（`D:/MXD/mxd`，V229.3）是**打包**布局：
+  ```
+  Data/Map/Map/Map2/
+      Map2.wz       # 只有目录项
+      Map2_000.wz   # 真正的 img（1742 张，29MB）
+      _Canvas/      # 小地图等画布的外链目标
+  ```
+  一个散装 `.img` 都没有，`WzMapReader.map_path()` 必然 `FileNotFoundError`；
+  而且 `WzFile.open(..., region="GMS")` 读出来的 img 名是乱码（`¤ž\x0f”xÊí\xa0vXl\x0cð`），
+  `EMS` 同样乱码，只有 **`BMS`** 能解成 `200000000.img` —— 即该客户端用的是 BMS 字符串密钥。
+- **决定**：
+  1. 新增 `src/vision/wz_pack_reader.py`：`PackMapReader` 用 `wzpy.WzPackage` 把
+     `MapN.wz + MapN_000.wz + _Canvas` 拼成虚拟目录树；密钥按 `BMS → GMS → EMS` 探测
+     （判据：img 名解出来是 9 位纯数字）。
+  2. 小地图画布在打包客户端是 **1×1 占位 + `_outlink`**（`Map/Map/Map2/_Canvas/211040000.img/miniMap/canvas`）。
+     `wzpy` 自带的 `resolve_canvas_link()` 只剥**一层**顶层前缀，对四段前缀无效（实测仍拿到 1×1），
+     所以自己按段剥前缀导航；并且**必须先看外链再看像素**（占位节点自带 1 个像素，`has_pixels()` 是 True）。
+  3. `_adapt_tree()` 会先用占位节点的 `width/height` 写 `miniMap.canvasWidth/Height`（于是记成 1×1），
+     解码后再用真实 canvas 尺寸纠正回来。
+  4. 对外用 `CombinedMapReader` 统一接口：**散装 img 优先，打包兜底**，
+     `offline_maps._make_reader()` 与 `tools/extract_retro_maps.py` 都改用它，调用方不需要分支。
+- **实测**（`D:/MXD` → `D:/MXD/mxd/Data/Map`）：`211040000` 109 foothold / 12 rope / 5 portal，耗时 0.14s；
+  `101000000` 336 / 14 / 25，0.05s；`discover --source wz_pack` 枚举 **21189 张**，0.7s。
+- **代价/风险**：每次 `load_map` 要开包（0.01~0.15s，带签名缓存）；打包地图解析失败时
+  只会回退到离线 JSON，不会回退到"另一个客户端"。
+- **影响**：新增 `src/vision/wz_pack_reader.py`；改 `src/vision/offline_maps.py`（`map_root_of` / `_make_reader`）、
+  `src/vision/wz_map_reader.py`（parser_root 默认值）、`tools/extract_retro_maps.py`（`--source wz_pack`）；
+  `config.json` 增 `wz_pack_region`。
+
+## D-222　三个"客户端"的身份：测试客户端 / 怀旧服(Unity) / 正式服 V229 —— 地图不能混用（C-273 / C-274）
+
+- **背景**：所有者给的路径是"测试客户端 `…\BeiDou_Shapes_v4_Release\BeiDou-Client`，实际运行客户端 `D:/MXD`"。
+  实测 `D:/MXD` 下有**两个**客户端，而且都不是 WZ 主线：
+  | 路径 | 可执行 | 版本 | 数据形态 |
+  |---|---|---|---|
+  | `D:/MXD/mxd` | `MapleStory.exe` 1.0.0.124 | `LocalVersion3.xml` = **V229.3**（zone5_8848_v3） | 打包 `.wz`（BMS 密钥），69GB |
+  | `D:/MXD/mxdclassic` | `Maplestory_Classic.exe` | Unity **6000.3**，`app.info` = `Nexon / 冒险岛怀旧服` | Addressables bundle，**无 WZ** |
+  | `…\BeiDou-Client` | `BeiDou.exe` 1.0.0.1 | v83 系私服/测试端 | 散装 `.img`（5363 张） |
+- **关键证据（小地图 canvas 实测尺寸）**：
+  | map | 怀旧服(Unity PNG 去透明边) | 测试客户端 | 正式服 V229 |
+  |---|---|---|---|
+  | 101000000 | 174×310 | 179×322 | **100×150** |
+  | 211040000 | 209×91 | 203×95 | 202×87 |
+  → 怀旧服与测试客户端属同一地图族（v83 系，尺寸差 2~4% 来自打包裁边），
+  而 **V229 的 101000000 只有 100×150，是重制后的地图**，两者绝不能互换。
+- **决定**：
+  1. `config.client_root` = **测试客户端**（散装 img，读图最快、无密钥问题）；
+     `config.retro_client_root` = **`D:/MXD`**（按所有者口径），`map_root_of()` 自动解析到 `D:/MXD/mxd/Data/Map`。
+  2. 离线缓存里缺失的 `211040000` / `101000000` **用测试客户端补**（`C-274`）：两者同族，
+     而 V229 数据是重制地图，写进去会让寻路跑到错误地形上。
+  3. **"从实际运行客户端提取"的正确落点不是 WZ**：怀旧服（`mxdclassic`）的地图在
+     `StreamingAssets/aa/w/json_573635e18aaf09bb1af0a8f165b71c75.bundle` 的
+     `Assets/WzAssets/Json/Map/Map/MapN/{map}.wzjson`，格式是自定义 **`WZJS`** 二进制
+     （头 `WZJS` + 版本 5 + 节点流 + 字符串池，池里能看到 `x1 y1 x2 y2 … foothold … miniMap canvas width height centerX centerY mag`），
+     小地图则是 `Assets/WzAssets/SpriteSheet/CN/Map/Map/MapN/{map}_0.png`（UnityPy 可直接导出，已验证）。
+     **该二进制尚未解码**，列为下一步（待所有者确认是否投入）。
+- **风险**：测试客户端是"BeiDou_Shapes"（带地图改造能力），其 foothold 计数明显多于官方
+  （`101000000` 1203 条 vs V229 336 条），若与怀旧服真实地形有出入，实际表现为
+  "走路贴到不存在的平台"或"该上的坡没有 foothold"。真机验收时必须用怀旧服截图复核。
+- **未做**：`WZJS` 解码器；怀旧服窗口标题/进程名实测；从怀旧服直接导出整张地图。
+
+## D-223　引入 UnityPy（仅取证用）与回滚方式（C-273）
+
+- **为什么引入**：要判断"实际运行客户端"的地图数据长什么样、能不能取，必须读 Unity Addressables bundle。
+  纯手写 Unity bundle 解析是几千行且无必要 —— `UnityPy 1.25.4` 是现成只读实现。
+- **边界**：只在**取证/离线分析**用（本轮用它导出了小地图 PNG、确认 `*.wzjson` 的 `WZJS` 结构），
+  **运行链路（run_grind / VisionWorker / PathFSM）不 import UnityPy**，游戏机侧更不需要。
+- **回滚**：`.venv\Scripts\pip uninstall -y UnityPy tpk_ar texture2ddecoder pyfmodex fmod_toolkit etcpak astc-encoder-py brotli lz4`
+  （这些是它的连带依赖；不影响 onnxruntime / opencv 等主链路包）。
+- **发现（供后续解码用）**：
+  - 地图 JSON：`aa/w/json_573635e18aaf09bb1af0a8f165b71c75.bundle`，2000 条 key，路径 `Assets/WzAssets/Json/Map/Map/MapN/{map}.wzjson`；
+  - 小地图：`aa/w/spritesheet_fa1998bbc1509b70c09550e4d5a164c7.bundle`，`…/Map/MapN/{map}_0.png`（Sprite，需按 alpha 裁边）；
+  - `MonoBehaviour` 无 TypeTree（IL2CPP），`obj.read()` 读字段会 `Expected to read N bytes, but only read 44`，
+    只能 `deref().get_raw_data()` 拿原始字节，再按 `WZJS` 头自己解。

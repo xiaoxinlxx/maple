@@ -1,6 +1,20 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-04 ｜ 交接状态：正常（最新为 C-209 / D-159；§3「本轮验收（C-207/C-208）」可信，更早章节按历史读）
+> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 58/58 全绿；真机验收要等游戏机接上（最新 C-274 / D-223）
+>
+> **C-273 / C-274 速览（双客户端 + 补图）**：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 img），
+> `config.retro_client_root` = `D:\MXD`（→ `D:\MXD\mxd`，V229 打包 wz，**BMS** 字符串密钥，新增 `PackMapReader` 可读）。
+> 真正挂机的**怀旧服是 `D:\MXD\mxdclassic`（Unity）**，地图为 `WZJS` 二进制、小地图为 PNG，**尚未解码**（D-222）。
+> `assets/maps_offline.json` 已补 211040000（测试客户端：170 foothold / canvas 203×95）与
+> 101000000（1203 / 179×322），`unittest discover` 由 55/3 变为 **58 全绿**。
+>
+> **C-272 速览（新机迁移 + 双机链路）**：本目录是 2026-12-06 从旧机拷来的迁移包（见 `_bundle_meta.json`），
+> `.venv` / `logs/` / `.secrets` 都是新机上重建的。**开工前先读 `STATUS.md` §6「本机环境基线」**——
+> 那里写了三份客户端的区别、真实性能（DirectML 11.2ms vs CPU 35.6ms）与地图版本差异证据。
+> 双机：游戏机只放 **`tools/host_agent.py` 一个文件**（`--token/--title/--inject`），控制机用
+> `run_grind.py --capture-source tcp --input-sink tcp --net-host <IP> --net-token <口令>`；
+> 本机回环已跑通（视觉帧 471 / 退出码 0）。**待确认**：挂机实际开 `Maplestory_Classic.exe` 还是 `BeiDou.exe`、
+> 游戏机是否仍装 Interception、双机最终走网线还是采集卡。
 >
 > **C-196 速览（player 模型接入）**：`models/player/{best.onnx,model_meta.json}` 已入库并接入主链路——
 > `run_grind.py` 自动加载（`config.player_model_path`），怪物/player 两 ONNX 由 `DualDetector` 错帧轮值
@@ -605,6 +619,28 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 ## 3. 接手后的第一步
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。
+
+### 第零步（2026-12-06 迁移到新机后先做）：确认环境没退化（约 2 分钟）
+```powershell
+.venv\Scripts\python.exe -V                                  # 必须是 3.12.x（不要用系统默认的 3.13）
+.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 58 / OK（C-274 起已全绿）
+node --check web\static\app.js                               # 期望 exit 0（旧机没装 Node，这一项一直没验过）
+```
+- **三份客户端别混**（`STATUS.md` §6 / D-222）：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 `.img`）；
+  `config.retro_client_root` = `D:\MXD`（解析到 `D:\MXD\mxd`，V229 打包 wz，BMS 密钥）；真正挂机的
+  **怀旧服是 `D:\MXD\mxdclassic`（Unity，地图为 `WZJS` 二进制，尚未解码）**。
+- 补图命令（C-274 已补 211040000 / 101000000，换客户端重跑时才需要）：
+```powershell
+.venv\Scripts\python.exe tools\extract_retro_maps.py --client-root "C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client" --map-id 101000000
+.venv\Scripts\python.exe tools\extract_retro_maps.py --client-root D:\MXD --source wz_pack --map-id 211040000   # 打包源
+```
+- 双机链路自检（不需要游戏）：先起 agent，再让控制机连它
+```powershell
+.venv\Scripts\python.exe tools\host_agent.py --source pattern --inject log --token t --port 8765 --seconds 30
+.venv\Scripts\python.exe tools\run_grind.py --capture-source tcp --input-sink tcp --net-host 127.0.0.1 `
+    --net-port 8765 --net-token t --dry-run --seconds 8 --map 104040000 --offline-only --no-yolo
+```
+  期望：`[双机] 帧源=tcp … 首帧=…`、`[输入] driver=tcp`、视觉帧数百、**退出码 0**、agent 侧逐条打印键事件。
 
 ### 第一步（2026-11-30 起，按这个走）：定点跑一次，确认链路没退化（约 3 分钟）
 ```powershell

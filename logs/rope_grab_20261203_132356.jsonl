@@ -1,4 +1,0 @@
-{"t": 25.434, "event": "rope_grab_try", "i": 1, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.07, "jump_screen_diff": null, "jump_world_resid": null}
-{"t": 50.716, "event": "rope_grab_try", "i": 2, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.07, "jump_screen_diff": null, "jump_world_resid": null}
-{"t": 76.029, "event": "rope_grab_try", "i": 3, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.1, "jump_screen_diff": null, "jump_world_resid": null}
-{"t": 101.319, "event": "rope_grab_try", "i": 4, "ok": false, "pid_before": null, "pid_after": null, "reason": "abort:总超时", "sec": 25.08, "jump_screen_diff": null, "jump_world_resid": null}

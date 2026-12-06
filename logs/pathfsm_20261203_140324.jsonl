@@ -1,2 +1,0 @@
-{"t": 115.618, "event": "pathfsm_landing_dev", "action": "JUMP_LEFT", "from_id": 1, "to_id": 5, "wx": 361.0, "lo": 324.2, "hi": 332.5, "dev": 28.6, "landing_x": "（landing_x=332）"}
-{"t": 116.965, "event": "pathfsm_walk_off", "expect": 5, "actual": 1, "x": 216.7, "target": -320.6, "sec": 0.203, "edge": "(5, 11, 'JUMP_LEFT', None)"}

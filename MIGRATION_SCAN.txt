@@ -1,0 +1,34 @@
+# 迁移体检报告（旧电脑残留项）
+
+共 5 条需要在新电脑确认：
+
+- [ ] 绝对路径：client_root = C:\Users\56993\Desktop\LXX\BeiDou_Shapes_v4_Release\BeiDou-Client
+- [ ] 绝对路径：retro_client_root = D:/Program Files/MXD
+- [ ] 旧窗口句柄：window_hwnd = 11666988（新电脑必须清零，否则会走回退查找）
+- [ ] 窗口指纹：window_title = '北斗'（新电脑若客户端不同需改）
+- [ ] 窗口指纹：window_process = 'Maplestory.exe'（新电脑若客户端不同需改）
+
+## 排除清单（未进迁移包）
+- .claude/
+- .dsh/
+- .git/
+- .idea/
+- .mypy_cache/
+- .pytest_cache/
+- .ruff_cache/
+- .secrets/
+- .venv/
+- .vscode/
+- __pycache__/
+- _probe/
+- _unpacked/
+- datasets/
+- env/
+- logs/
+- node_modules/
+- output/
+- outputs/
+- runs/
+- venv/
+- 日志/录像/截图：logs/*.log、*.jsonl、*.mp4、*.png
+- `.secrets/`（含 GitHub token，属凭据，**不要拷进 U 盘**）

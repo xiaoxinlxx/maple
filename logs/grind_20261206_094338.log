@@ -1,0 +1,10 @@
+[2026-12-06 09:43:38] ===== 启动 tools/run_grind.py --seconds 3 --dry-run =====
+[09:43:38] [预览] 实时双窗预览=开（来源：config.json）
+[09:43:38] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[09:43:38] [按键] 攻击=q 跳跃=alt
+[09:43:38] [失败] 没找到游戏窗口（title='北斗' process='Maplestory.exe'）
+[2026-12-06 09:43:38] ===== 启动 tools/run_grind.py --capture-source tcp --seconds 3 --dry-run =====
+[09:43:38] [预览] 实时双窗预览=开（来源：config.json）
+[09:43:38] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[09:43:38] [按键] 攻击=q 跳跃=alt
+[09:43:38] [失败] capture_source=tcp 但没给游戏机地址（--net-host 或 config.net.host）

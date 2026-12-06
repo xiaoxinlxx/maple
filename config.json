@@ -1,6 +1,6 @@
 {
   "preview": true,
-  "client_root": "C:\\Users\\56993\\Desktop\\LXX\\BeiDou_Shapes_v4_Release\\BeiDou-Client",
+  "client_root": "C:/Users/admin/Desktop/TLZ/BeiDou_Shapes_v4_Release/BeiDou-Client",
   "client_size": [
     1366,
     768
@@ -17,9 +17,9 @@
   "player_model_path": "models/player/best.onnx",
   "player_model_every": 2,
   "player_infer_imgsz": 416,
-  "input_mode": "background",
+  "input_mode": "foreground",
   "movement_speed_percent": 100,
-  "compute_device": "auto",
+  "compute_device": "directml",
   "monster_backend": "yolo",
   "monster_models": {
     "105040304": "models/105040304/best.onnx",
@@ -265,7 +265,7 @@
   "path_landing_x_tol": 22.0,
   "mode": "patrol",
   "ui_theme": "cyberpunk",
-  "retro_client_root": "D:/Program Files/MXD",
+  "retro_client_root": "D:/MXD",
   "physics": {
     "teleport_distance": 180
   },
@@ -298,7 +298,7 @@
   },
   "window_title": "北斗",
   "window_process": "Maplestory.exe",
-  "window_hwnd": 11666988,
+  "window_hwnd": 0,
   "input_driver": "auto",
   "player_profiles": {
     "default": {
@@ -308,5 +308,21 @@
     }
   },
   "player_profile": "default",
-  "web_hotkey_enabled": true
+  "web_hotkey_enabled": true,
+  "capture_source": "local",
+  "input_sink": "local",
+  "net": {
+    "host": "",
+    "port": 8765,
+    "token": "",
+    "connect_timeout_sec": 2.0,
+    "reconnect_sec": 0.5,
+    "stale_sec": 1.0
+  },
+  "vision": {
+    "model": "best",
+    "stride": 1,
+    "facing_detect": true
+  },
+  "wz_pack_region": "auto"
 }

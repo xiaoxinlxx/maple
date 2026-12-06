@@ -1,4 +1,4 @@
-# STATUS.md — 项目状态
+﻿# STATUS.md — 项目状态
 
 > 最近更新：2026-12-03 ｜ 更新人：AI 员工（lead）
 > 本文件只记录**事实状态**。不确定的东西一律写"待确认"，不写猜测。
@@ -352,3 +352,46 @@
 | C-267 | **技能编辑器与键位设置去重**：① Web 删除 `#inSkillKey`，改只读 `#skillKeyHint`；`fillSkillForm/btnSkill` 不再传 key；`btnKeys` 置空即清槽位键（显式空串）。② `_set_skill` 未传 key 时**保留原 key**，仅 single + 显式非空 key 才同步 `grind.attack_key`/`grind.attack*`；`melee_push` 默认 min_targets 修正为 1。③ 桌面 `apply_ui_config` 空 key 不覆盖键，并加 `_skill_slot_edited` 标记让「攻击盒→single」同步让位。④ 补「前台 SendInput / 后台 PostMessage / Interception」说明文案。新增 **39 项新测全通过**；`unittest discover` → **Ran 55 / OK / exit=0** | D-215 | 2026-12-06 |
 | C-268 | **全局 F9 启动 + 窗口失效回退 + 快速退出诊断**：① `RuntimeEngine` 加 20Hz 守护线程只读 `GetAsyncKeyState(0x78)` 边沿触发 `_start`（`web_hotkey_enabled` 可关，零合成输入）；② `run_grind` 判 `select_window` 返回值，False → 提示并回退 `find_game_window()`；`get_client_rect()` 为 None → 清晰日志 + 退出码 2；`_pump` 遇窗口类错误自动 `clear_stale_hwnd()`；③ `build_run_args` 补 `--input-mode`；④ 非 0 退出（尤其 5s 内）→ error 级日志带退出码 + 最后一条 `[失败]`；⑤ 前端 F9 不重复启动并刷日志。新增 **35 项新测全通过**；`unittest discover` → **Ran 56 / OK / exit=0** | D-216 | 2026-12-06 |
 | C-269 | **启动秒退修复**：根因是 C-266 引入的 `VisionWorker` 里 `_tpl` 未定义 → `NameError` （现改用 `_tpl_dir/player_nametag.png`）。另：① `run_grind` 失效 `--hwnd` → 提示 + 回退 + 清除 `config.window_hwnd`；`get_client_rect()` None → 中文错误 + 退出码 2；② `_start()` 传 `--hwnd` 前用`IsWindow` 校验，无效则清零改按标题/进程探测；③ `_diagnose_hint` 六类原因归类 + `_pump` error 日志带「退出码/原因/最后一条」。真实验证：Web 路径干跑 10s → 退出码 0、零 error。新增 **41 项新测全通过**；`unittest discover` → **Ran 57 / OK / exit=0** | D-217 | 2026-12-06 |
+| C-270 | **新机（开发/控制机）环境落地**：Python **3.12.10** 建 `.venv`，按 `requirements_snapshot.txt` 装齐 22 个包（numpy 2.5.5 / opencv 5.1 / rapidocr 1.4.4 / pywin32 312 / windows-capture 2.0.1 等），`node --check web/static/app.js` **exit 0**（旧机缺 Node，此项首次跑）。显卡由"无独显"变为 **RTX 2060 6GB**（驱动 610.88 / CUDA UMD 13.3，**未装 CUDA toolkit 与 cuDNN**，故 `CUDAExecutionProvider` 不可用）→ 改装 **onnxruntime-directml 1.24.4**（provider 实测 `DmlExecutionProvider`），`config.compute_device` 由 `auto` 改为 **`directml`**。**实测（i5-12600KF + RTX 2060、1366×768 空帧、imgsz 640、模型 211040000、10 次采样）**：`detect()` 端到端 **DirectML 11.2ms（P95 13.6）vs CPU 35.6ms（P95 37.0）**，纯推理 7.9ms vs 22.6ms。全量回归 58 套 **55 通过 / 3 失败**（失败全是缺 211040000 离线地图数据，见 §6） | D-218 | 2026-12-06 |
+| C-271 | **双机链路落地（控制机 ↔ 游戏机）**：新增 `src/net/{protocol,frame_source,hid_sink}.py` + 游戏机端单文件 `tools/host_agent.py`（BitBlt 抓帧 / 可选 JPEG(Pillow) / SendInput 或 Interception 注入 / 无游戏时 `--source pattern` 自检）。控制机侧 `TcpFrameSource`（只留最新帧、慢消费者丢旧帧、断线重连）与 `TcpHidSink`（**全方法立即返回**，按下/松开入队；断线与积压超 1.0s 一律先 `RELEASE_ALL`；重连成功也先全松）。`run_grind` 新增 `--capture-source tcp|local`、`--input-sink tcp|local`、`--net-host/--net-port/--net-token`，tcp 模式**跳过本地窗口绑定**、`vision.cap` 挂 `RemoteScreenCapture`（RopeClimber/RopeSensor 复用）。**本机回环端到端实测**：agent(pattern) + `run_grind --capture-source tcp --input-sink tcp --dry-run --seconds 8` → 视觉帧 **471**、`driver=tcp`、退出码 **0**、键事件在 agent 侧逐条命中（`left DOWN/UP`、`q DOWN/UP`、`RELEASE_ALL`）。新增 **35 项双机单测全通过**（协议 10 / 帧源 10 / HID 9 / 适配器 6） | D-219 | 2026-12-06 |
+| C-272 | **旧机路径清理 + 缺图兜底**：`config.client_root`（旧 `C:\Users\56993\…\BeiDou-Client`）与 `retro_client_root`（旧 `D:/Program Files/MXD`）**置空**，改由"CLI > 同级 `../BeiDou-Client` 候选"解析；`window_hwnd` 保持 0；新增 `capture_source / input_sink / net{host,port,token,connect_timeout_sec,reconnect_sec,stale_sec}`；`input_mode` 由 `background` 改 **`foreground`**（C-57 已证 PostMessage 被客户端忽略）。`web/runtime_engine.build_topology()` 对"离线缓存无此图且无客户端可回退"返回**空拓扑**而非 500（原会 `AttributeError: 'NoneType'`）。代码里已无写死的客户端绝对路径（仅 `tools/build_migration_bundle.py` 的迁移输出路径与文档历史记录保留） | D-220 | 2026-12-06 |
+| C-273 | **双客户端路径落地 + 打包 WZ 读取器**：`config.client_root` 定为**测试客户端** `C://Users//admin//Desktop//TLZ//BeiDou_Shapes_v4_Release//BeiDou-Client`（BeiDou.exe 1.0.0.1，散装 `.img` 5363 张，`config.ini` 1366×768、本地服 127.0.0.1:8484）；`retro_client_root` 定为**实际运行客户端** `D://MXD`。`map_root_of()` 增加国服启动器布局回退（`<root>/mxd/Data/Map`，实测 `D://MXD → D://MXD//mxd//Data//Map`）。新增 `src/vision/wz_pack_reader.py`：`PackMapReader` 用 `wzpy.WzPackage` 把 `MapN.wz + MapN_000.wz + _Canvas` 拼成虚拟树，字符串密钥按 **BMS→GMS→EMS** 探测（实测该客户端为 **BMS**，GMS 读出来是乱码），1×1 占位 canvas 顺 `_outlink` 按段剥前缀导航后解码；`CombinedMapReader` 对外统一「散装 img 优先、打包兜底」。`extract_retro_maps.py` 增 `--source wz_pack`，实测 `D://MXD` 枚举出 **21189 张**打包地图（0.7s）；`offline_maps._make_reader()` 改用 `CombinedMapReader` | D-221 | 2026-12-06 |
+| C-274 | **补齐 211040000 / 101000000 → 回归 58/58 全绿**：从测试客户端提取并 merge 进 `assets/maps_offline.json`（写前 `.bak` 备份）：`211040000` 170 foothold / 11 ropes / 7 portals / canvas 203×95；`101000000` 1203 foothold / 37 ropes / 55 portals / canvas 179×322。`build_topology()` 复核：211040000 → **14 平台 / 11 绳索**，101000000 → **87 平台 / 37 绳索**，104040000（旧数据）→ 23 / 8 未受影响。`python -m unittest discover -s tests` → **Ran 58 / OK（34.9s）**，此前 3 个缺图红全部转绿（`test_c253_apple_web` / `test_c255_web_control_plane` / `test_c258_topo_pause`） | D-222 | 2026-12-06 |
+
+---
+
+## 6. 本机环境基线（2026-12-06 迁移后，C-270 / C-272 / C-273）
+
+> 本节只写**本机实测到的事实**，不是文档承诺值。
+
+- 解释器：`.venv\Scripts\python.exe` = **3.12.10**（用 `py -3.12` 建的）；系统默认 `python` 是 3.13.14，**不要**用它跑本项目。
+- 依赖：`requirements_snapshot.txt` 全量装齐；另加 **onnxruntime-directml 1.24.4**（与 CPU 版 `onnxruntime 1.32.0` 同名模块，实际生效的是 DML 版）；C-273 起另有 **UnityPy 1.25.4**（只用于读怀旧服 Unity 资源取证，运行链路不依赖）。
+- 推理设备：`config.compute_device = directml` → provider 实测 `DmlExecutionProvider`；**无 CUDA toolkit / cuDNN**，`CUDAExecutionProvider` 不可用（若被改成 `cuda`，代码会静默回退 CPU，detect 从 11ms 掉到 36ms，属性能退化，D-218）。
+- 性能（i5-12600KF + RTX 2060 6GB，1366×768 空帧，imgsz 640，模型 211040000，10 次采样）：
+  `YoloDetector.detect()` 端到端 **11.2ms 均值 / 13.6ms P95**（CPU 35.6 / 37.0）；纯 `session.run` 7.9ms（CPU 22.6ms）。
+- 单测：`python -m unittest discover -s tests` → **Ran 65 / OK（35.1s）**（C-274 补图后 58 全绿，C-273 另加 7 项打包读取器单测）；`node --check web/static/app.js` → **exit 0**。
+- 客户端（三份，用途不同，**别混**，详见 D-222）：
+  1. **测试客户端** `C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client`
+     —— `BeiDou.exe` 1.0.0.1，`Data/Map` 是**散装 `.img`**（5363 张），`config.ini` 已锁 1366×768 + 本地服 `127.0.0.1:8484`。
+     `config.client_root` 指向它，读图走 `WzMapReader`。
+  2. **实际运行客户端（怀旧服）** `D:\MXD\mxdclassic` —— Unity 6000.3，`app.info` 写明 `Nexon / 冒险岛怀旧服`。
+     **没有 WZ**：地图数据在 `StreamingAssets/aa/w/*.bundle` 里的 `Assets/WzAssets/Json/Map/.../*.wzjson`
+     （自定义 `WZJS` 二进制）＋小地图 PNG `Assets/WzAssets/SpriteSheet/CN/Map/.../{map}_0.png`。
+  3. **正式服 V229.3** `D:\MXD\mxd` —— `MapleStory.exe` 1.0.0.124，69GB，`Data/Map/Map/MapN/MapN_000.wz`
+     是**打包 wz**，字符串密钥是 **BMS**（GMS/EMS 解出来是乱码）。`config.retro_client_root = D:\MXD` 经
+     `map_root_of()` 解析到 `D:\MXD\mxd\Data\Map`，读图走 `PackMapReader`（21189 张，0.7s 枚举完）。
+- **三份客户端的地图不是同一版**（小地图实测尺寸，同一张图的 canvas 宽×高）：
+  | map | 怀旧服(Unity) | 测试客户端 | 正式服 V229 |
+  |---|---|---|---|
+  | 101000000 | 174×310 | 179×322 | **100×150** |
+  | 211040000 | 209×91 | 203×95 | 202×87 |
+  → 怀旧服与测试客户端同族（v83 系），**V229 完全不同**，不能拿 V229 的地图数据做本项目建图。
+- 离线缓存现状：`assets/maps_offline.json` 有 **104040000 / 105040304 / 211040000 / 101000000**（后两张 C-274 用**测试客户端**补）。
+- 双机回环已验证：`tools/host_agent.py --source pattern --inject log` + `run_grind --capture-source tcp --input-sink tcp --dry-run --seconds 8` → 视觉帧 471、退出码 0（详见 C-271 / D-219）。
+
+**待确认**：
+1. 挂机时实际开的是哪一个客户端：`D:\MXD\mxdclassic\Maplestory_Classic.exe`（怀旧服，Unity）还是 `BeiDou.exe`（测试客户端）？
+   前者才符合"从实际运行客户端提取"，但其地图是 `WZJS` 二进制，**当前解码器尚未实现**（见下一步）。
+2. 双机最终走"网线 + host_agent"还是"采集卡 + 硬件 HID"——后者才是游戏机真正零软件。
+3. 游戏机是否仍装着 Interception 驱动（决定 agent 用 `--inject interception` 还是 `sendinput`）。
+4. 怀旧服窗口的 `window_title` / `window_process`（`Maplestory_Classic.exe` 只是文件名，标题待实测）。

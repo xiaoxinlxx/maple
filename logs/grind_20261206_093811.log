@@ -1,0 +1,8 @@
+[2026-12-06 09:38:11] ===== 启动 tools/run_grind.py --seconds 3 --dry-run =====
+[09:38:11] [预览] 实时双窗预览=开（来源：config.json）
+[09:38:11] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[09:38:11] [按键] 攻击=q 跳跃=alt
+[09:38:11] [失败] 没找到游戏窗口（title='北斗' process='Maplestory.exe'）
+[2026-12-06 09:38:11] ===== 启动 tools/run_grind.py --list-keys =====
+[09:38:11] [预览] 实时双窗预览=开（来源：config.json）
+[09:38:11] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）

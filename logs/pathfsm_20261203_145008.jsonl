@@ -1,8 +1,0 @@
-{"t": 5.191, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1163.0, "target": -316.0, "sec": 0.203, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 13.243, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1146.9, "target": -316.0, "sec": 0.204, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 17.154, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1163.0, "target": -316.0, "sec": 0.203, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 21.252, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1179.0, "target": -316.0, "sec": 0.204, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 25.229, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1163.0, "target": -316.0, "sec": 0.204, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 29.165, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1179.0, "target": -316.0, "sec": 0.203, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 31.683, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1163.0, "target": -316.0, "sec": 0.203, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}
-{"t": 34.321, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1163.0, "target": -316.0, "sec": 0.203, "edge": "(1, 5, 'JUMP_CLIMB_ROPE_UP', 2)"}

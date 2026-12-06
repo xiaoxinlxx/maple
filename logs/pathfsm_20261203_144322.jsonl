@@ -1,1 +1,0 @@
-{"t": 105.862, "event": "pathfsm_walk_off", "expect": 5, "actual": 1, "x": 200.6, "target": -320.6, "sec": 0.203, "edge": "(5, 11, 'JUMP_LEFT', None)"}

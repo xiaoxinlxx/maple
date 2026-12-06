@@ -14,6 +14,13 @@
 >
 > 运行基线（用户确认，2026-11-27）：**冒险岛单机版**，版本与**冒险岛怀旧服国服**一致（具体版本数字待确认，见 `ENVIRONMENT.md` §3.1）；**窗口 1366×768**；首个职业 **冰雷法师（群攻）**；推理保留 **CPU 与 GPU 双后端**，本机无 NVIDIA 只跑 CPU，训练放到有显卡的机器。
 >
+> 客户端口径（2026-12-06 实测补充，C-273 / D-222）：
+> - **测试客户端**（开发自测、散装 `.img`）：`C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client` → `config.client_root`
+> - **实际运行客户端（怀旧服，Unity）**：`D:\MXD\mxdclassic`（`app.info = Nexon / 冒险岛怀旧服`），地图数据是 `WZJS` 二进制，**尚未解码**
+> - **正式服 V229.3（打包 wz，BMS 密钥）**：`D:\MXD\mxd` → `config.retro_client_root = D:\MXD`
+> - 三者地图**不是同一版**（101000000 小地图：怀旧服 174×310 / 测试客户端 179×322 / V229 100×150），禁止互换。
+> （2026-12-06 迁移后更新：控制机为 **i5-12600KF + RTX 2060 6GB**，推理走 **DirectML**；游戏改由旧机承载，双机拓扑见 §6。训练仍在外部显卡机。）
+>
 > 数据与模型来源（2026-11-27）：训练集由外部 `WZ_YOLO_Generator` 从 WZ 精灵**合成**（1366×768，见 `YOLO_SUITE.md`，已确认为本客户端专用）；训练由 `YOLO_Trainer_Lab` CLI 完成；本项目只消费 `best.onnx` + `model_meta.json`。地图信息（平台/梯绳/传送门/刷怪点）与怪物各动作帧以本地 WZ 直读为准（D-029/D-030，`tools/export_mob_frames.py`）。
 
 闭环链路：
@@ -125,3 +132,24 @@
 - 离线资产：`assets/maps_offline.json`（每图一条：footholds/ladderRopes/portals/mobs/npcs/miniMap） + `assets/map_name_index.json`（`{地图名: map_id}` 反查表）。
 - 新图接入：`python tools/extract_retro_maps.py --client-root <怀旧服根目录> --map-id <ID>`（支持 `--map-name 关键字` / `--all`；默认 `--merge` 合并并保留手动标定，`--overwrite` 强制覆盖）。
 - 图形入口：控制台「⑤ 怀旧服地图提取」（`tools/grind_ui.py`），目录记住在 `config.json.retro_client_root`。
+
+## 6. 运行拓扑（双机，C-271 / D-219）
+
+> 2026-12-06 起：旧电脑**只作纯游戏主机**（不安装本项目代码、不跑控制台），新电脑作**开发 + 控制运行机**。
+
+```
+[游戏机 旧PC]                                     [控制机 新PC]
+ 客户端 1366×768                                   tools/host_agent.py  ← 只是一个文件
+   └ host_agent.py ── 帧(JPEG/TCP 8765) ──────────▶ TcpFrameSource → VisionWorker
+   └ host_agent.py ◀─ 键名事件(TCP 8765) ────────── TcpHidSink ← ControlWorker
+```
+
+- **为什么不用共享内存**：SHM 只在同机进程间有效，跨机必须走网络或采集卡。
+- **"游戏机零残留"的边界**：注入按键必须有一方执行，所以游戏机上至少要有 `host_agent.py`
+  （标准库 + 可选 Pillow，无业务逻辑）。要做到**真正零软件**，只能上「采集卡 + 硬件 HID」，成本更高，
+  当前**未采纳**（待确认）。
+- **安全阀**：HID 通道断线重连后、或指令队列积压 > 1.0s，一律先 `RELEASE_ALL` 再继续；
+  绝不允许方向键卡在按下状态（那会让角色一直撞墙）。
+- **默认仍是单机**：`config.capture_source=local` / `input_sink=local`。切双机 = 改这两项 + `net.host`
+  （Web 控制台启动子进程时继承 `config.json`，所以改配置即生效；CLI 也可用 `--capture-source tcp` 显式覆盖）。
+- **待确认**：新机客户端位置/窗口标题/进程名；双机最终走网线还是采集卡+硬件 HID；游戏机是否仍装 Interception。

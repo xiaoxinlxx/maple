@@ -1,13 +1,13 @@
 {
- "frames": 347,
- "locate_fail": 0,
- "actions": 18,
- "state": "APPROACH",
+ "frames": 471,
+ "locate_fail": 471,
+ "actions": 0,
+ "state": "WAIT",
  "dot_norm": [
-  0.5738916256157636,
-  0.5736842105263158
+  0.0,
+  0.0
  ],
- "targets": 9,
- "infer_ms": 40.52749997936189,
- "log": "C:\\Users\\56993\\Desktop\\LXX\\焚绝_0921\\logs\\grind_20261206_083114.log"
+ "targets": 0,
+ "infer_ms": 0.0,
+ "log": "c:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261206_093224.log"
 }

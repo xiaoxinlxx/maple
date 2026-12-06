@@ -1,9 +1,0 @@
-{"t": 4.584, "event": "pathfsm_walk_off", "expect": 1, "actual": 2, "x": 1194.7, "target": 1228.5, "sec": 0.378, "edge": "(1, 2, 'JUMP_UP', None)"}
-{"t": 4.624, "event": "pathfsm_done", "ok": true, "edges": 0, "replans": 1, "max_tick_ms": 18.78, "position_plans": 1, "walk_deviations": 1, "stall_recoveries": 0, "early_fails": 0, "landing_devs": 0}
-{"t": 31.024, "event": "down_jump_try", "i": 1, "ok": false, "frm": 2, "to": 1, "after": null, "sec": 26.4}
-{"t": 113.224, "event": "pathfsm_done", "ok": true, "edges": 2, "replans": 5, "max_tick_ms": 57.97, "position_plans": 5, "walk_deviations": 0, "stall_recoveries": 0, "early_fails": 0, "landing_devs": 0}
-{"t": 119.894, "event": "pathfsm_done", "ok": true, "edges": 0, "replans": 1, "max_tick_ms": 32.81, "position_plans": 1, "walk_deviations": 0, "stall_recoveries": 0, "early_fails": 1, "landing_devs": 0}
-{"t": 119.934, "event": "down_jump_try", "i": 9, "ok": true, "frm": 2, "to": 1, "after": 1, "sec": 6.7}
-{"t": 121.083, "event": "pathfsm_done", "ok": true, "edges": 1, "replans": 1, "max_tick_ms": 27.26, "position_plans": 1, "walk_deviations": 0, "stall_recoveries": 0, "early_fails": 0, "landing_devs": 0}
-{"t": 125.177, "event": "pathfsm_done", "ok": true, "edges": 0, "replans": 1, "max_tick_ms": 35.21, "position_plans": 1, "walk_deviations": 0, "stall_recoveries": 0, "early_fails": 0, "landing_devs": 0}
-{"t": 125.218, "event": "down_jump_try", "i": 10, "ok": true, "frm": 2, "to": 1, "after": 1, "sec": 4.1}

@@ -1,5 +1,0 @@
-{"t": 26.431, "event": "path_climb", "edge": "1->5", "ladder": 2, "ok": false}
-{"t": 55.908, "event": "path_climb", "edge": "1->5", "ladder": 2, "ok": false}
-{"t": 81.85, "event": "path_climb", "edge": "1->5", "ladder": 2, "ok": false}
-{"t": 108.054, "event": "path_climb", "edge": "1->5", "ladder": 2, "ok": false}
-{"t": 108.067, "event": "path_done", "ok": false, "target": 23, "world": [-296.6, 164.4]}
