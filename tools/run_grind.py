@@ -303,6 +303,14 @@ def main():
             if ok is False:
                 log(f"[窗口] --hwnd {hwnd} 已失效，自动回退按标题/进程查找")
                 hwnd = 0
+                # C-269：顺手把过期的 window_hwnd 从 config 里清掉，下次不用再试错的句柄
+                try:
+                    if int(cfg.get("window_hwnd") or 0):
+                        cfg["window_hwnd"] = 0
+                        save_config(cfg)
+                        log("[窗口] 已清除 config.window_hwnd（下次自动按标题/进程查找）")
+                except Exception as _e:      # noqa: BLE001
+                    log(f"[窗口] 清除 config.window_hwnd 失败（忽略）：{_e}")
             else:
                 log(f"[窗口] 按 --hwnd 绑定：{hwnd}")
         except Exception as e:      # noqa: BLE001

@@ -100,7 +100,7 @@
       "mode": "aabb"
     },
     "control_hz": 40,
-    "attack_key": "w",
+    "attack_key": "q",
     "jump_key": "alt",
     "attack_interval_sec": 0.65,
     "reach_x": 200,
@@ -279,15 +279,15 @@
       "min_targets": 2
     },
     "single": {
-      "key": "w",
-      "reach": 150.0,
+      "key": "q",
+      "reach": 320.0,
       "height": 100.0,
       "aoe": false,
       "cooldown": 0.65,
       "min_targets": 1
     },
     "melee_push": {
-      "key": "ctrl",
+      "key": "e",
       "reach": 150.0,
       "height": 100.0,
       "aoe": true,

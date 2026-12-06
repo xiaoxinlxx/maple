@@ -207,6 +207,16 @@ class RuntimeEngine:
                                                daemon=True, name="f9-hotkey")
         self._hotkey_thread.start()
 
+    def _hwnd_valid(self, hwnd: int) -> bool:
+        """C-269：只读校验句柄是否仍是有效窗口（`IsWindow`，零注入/零读内存）。"""
+        try:
+            if os.name != "nt":
+                return bool(hwnd)
+            import ctypes                                  # noqa: PLC0415
+            return bool(ctypes.windll.user32.IsWindow(int(hwnd)))
+        except Exception:
+            return False
+
     def clear_stale_hwnd(self, reason: str = "") -> bool:
         """C-268：子进程报窗口类错误时清除过期 `window_hwnd`，避免每次都失败。"""
         try:
@@ -647,6 +657,11 @@ class RuntimeEngine:
                 _wt = str((self.cfg or {}).get("window_title") or "")
                 _wp = str((self.cfg or {}).get("window_process") or "")
                 _wh = int((self.cfg or {}).get("window_hwnd") or 0)
+                if _wh and not self._hwnd_valid(_wh):
+                    # C-269：句柄已失效 → 清掉并继续按标题/进程探测（不传 --hwnd）
+                    self.push_log(f"[窗口] 句柄 {_wh} 已失效，自动回退按标题/进程查找", "warn")
+                    self.cfg["window_hwnd"] = 0
+                    _wh = 0
                 if _wt:
                     args += ["--window-title", _wt]
                 if _wp:
@@ -665,6 +680,25 @@ class RuntimeEngine:
             threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
             self.push_log("已启动打怪主程序：" + " ".join(args))
             return {"ok": True}
+
+    # ---------------- C-269：快速退出原因归类 ----------------
+    _EXIT_HINTS = (
+        (("没找到游戏窗口", "窗口没找到", "title="), "找不到游戏窗口（标题/进程名对不上，或游戏未启动）"),
+        (("取不到游戏客户区", "客户区"), "取不到客户区（窗口最小化/已关闭/权限级不同被 UIPI 拦）"),
+        (("抓帧", "capture", "截图失败", "BitBlt", "WGC"), "抓帧失败（窗口不可见或被遮挡/驱动异常）"),
+        (("小地图", "OCR", "标题"), "小地图标题 OCR 失败（可能未传 --map 且自动识别不出地图）"),
+        (("模型", "onnx", "best.onnx", "NoSuchFile"), "模型/地图文件缺失（检查 models/ 与 assets/）"),
+        (("地图", "map_id", "map.json", "拓扑"), "地图数据缺失或地图 ID 无法解析"),
+        (("Access is denied", "拒绝访问", "admin", "管理员", "UIPI"), "权限不足（需以管理员运行以加载 Interception）"),
+    )
+
+    def _diagnose_hint(self, tail: str, alltext: str) -> str:
+        """把最后一条失败/全部失败文本归类成一句人话原因。"""
+        hay = f"{tail}\n{alltext}"
+        for keys, hint in self._EXIT_HINTS:
+            if any(k.lower() in hay.lower() for k in keys):
+                return hint
+        return ""
 
     def _pump(self, proc: subprocess.Popen) -> None:
         t0 = time.time()
@@ -696,10 +730,11 @@ class RuntimeEngine:
             if any(k in (_tail or "") for k in ("已失效", "没找到游戏窗口",
                                                "取不到游戏客户区", "客户区")):
                 self.clear_stale_hwnd(_tail[:60])
+            _hint = self._diagnose_hint(_tail, "".join(fails))
             msg = (f"[失败] 打怪主程序退出码={rc}"
-                   + ("（启动后 %.1fs 内退出，疑似窗口/抓帧/地图/UIPI 问题）" % _elapsed
-                      if _quick else "")
-                   + (f"：{_tail}" if _tail else ""))
+                   + ("（启动后 %.1fs 内退出）" % _elapsed if _quick else "")
+                   + (f"｜原因：{_hint}" if _hint else "")
+                   + (f"｜最后一条：{_tail}" if _tail else ""))
             self.push_log(msg, "error")
         else:
             self.push_log("打怪主程序已退出")

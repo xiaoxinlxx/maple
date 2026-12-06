@@ -118,7 +118,8 @@ class VisionWorker(threading.Thread):
                           regions_base_size=regions_base_size,
                           nametag_masked=bool(nametag_masked),
                           nametag_masked_thr=float(nametag_masked_thr))
-            if os.path.isfile(_tpl) else None)
+            if os.path.isfile(os.path.join(_tpl_dir, "player_nametag.png"))
+            else None)
         # C-186：人物识别三模式调度（opencv / yolo / fusion）
         #   "fusion" 在模型不含 player 类别时自动退化到 "opencv"，不报错。
         _m = str(player_mode or "fusion").strip().lower()

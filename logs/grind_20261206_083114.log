@@ -1,0 +1,68 @@
+[2026-12-06 08:31:14] ===== 启动 C:\Users\56993\Desktop\LXX\焚绝_0921\tools\run_grind.py --map 211040000 --seconds 10 --grind-mode patrol --dry-run --no-preview --input-driver auto --input-mode background --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 北斗 --window-process Maplestory.exe --hwnd 11666988 --player-profile default =====
+[08:31:14] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[08:31:14] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[08:31:14] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[08:31:14] [按键] 攻击=q 跳跃=alt
+[08:31:14] [窗口] 按 --hwnd 绑定：11666988
+[08:31:14] [窗口] hwnd=11666988 客户区=1366x768
+[08:31:14] [地图] 211040000
+[08:31:14] [地图数据] 来源=WZ img 211040000.img
+[08:31:14] [拓扑] 平台=14 梯绳=11
+[08:31:14] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[08:31:15] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=CPUExecutionProvider
+[08:31:15] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[08:31:15] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=416 按需触发(miss>=2)
+[08:31:15] [输入] driver=interception mode=interception dry_run=True
+[08:31:15] [人物] 预设=default 模板目录=C:\Users\56993\Desktop\LXX\焚绝_0921\assets/templates 职业=ice_lightning
+[08:31:15] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[08:31:15] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[08:31:15] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[08:31:15] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[08:31:15] [state] WAIT 快照过期 414746.76s(>0.75)
+[08:31:15] [locate] 小地图形态=full_thumb inner=203x95 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[08:31:15] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[08:31:15] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[08:31:15] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[08:31:15] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[08:31:15] [state] IDLE 平台边界不可信 → 原地停稳
+[08:31:15] [state] ATTACK 野狼 dx=102
+[08:31:15] [state] APPROACH dx=118
+[08:31:15] [state] ATTACK 野狼 dx=138
+[08:31:15] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(789,-328) locate_ok=True）
+[08:31:16] [state] APPROACH dx=168
+[08:31:16] [state] ATTACK 白狼 dx=-95
+[08:31:17] [state] APPROACH dx=-12
+[08:31:17] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1155,1984]）
+[08:31:18] [state] ATTACK 野狼 dx=-67
+[08:31:18] [state] APPROACH dx=-30
+[08:31:18] [state] ATTACK 野狼 dx=0
+[08:31:19] [state] APPROACH dx=32
+[08:31:19] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1155,1984]）
+[08:31:19] [state] ATTACK 野狼 dx=65
+[08:31:19] [state] APPROACH dx=107
+[08:31:21] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1155,1984]）
+[08:31:22] [control] tick 均值=1.49ms P95=2.27ms 最大=3.14ms >30ms=0/300  sensor=9.2ms/63次  换向被挡=0  lock=3 switch=0 abort=0 cd=0 cast=0 reach=43
+[08:31:23] [state] ATTACK 野狼 dx=-5
+[08:31:23] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1155,1984]）
+[08:31:23] [state] APPROACH dx=-6
+[08:31:23] [vision] 均值/P95 capture=4.8/6.8ms  tracker=2.5/3.1ms  bars=0.3/0.4ms  anchor=4.7/6.4ms  loop=21.8/58.3ms  yolo=43.1/50.2ms  platform=2.5/5.6ms  probe=2.2/4.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:71,nametag:3,none:1  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[08:31:24] [chase] 换边 left→right（TTL 1.0s 已过，目标 野狼 dx=86px）
+[08:31:24] [human] 换向 right（间隙 35ms）
+[08:31:25] [停止] 到达时长上限 10s
+[08:31:25] [teleport] 急停/退出 → 已清零瞬移冷却/settle
+[08:31:25] [control] tick 均值=1.44ms P95=2.09ms 最大=2.78ms >30ms=0/95  sensor=5.7ms/82次  换向被挡=0  lock=35 switch=1 abort=0 cd=0 cast=0 reach=47
+[08:31:25] [轨迹] 黄点 nx 采样 198 次  min=0.5739 max=0.5739 跨度=0.0000
+[08:31:25]    t= 0.1s nx=0.5739 目标=0 状态=WAIT
+[08:31:25]    t= 1.3s nx=0.5739 目标=9 状态=APPROACH
+[08:31:25]    t= 2.5s nx=0.5739 目标=8 状态=APPROACH
+[08:31:25]    t= 3.7s nx=0.5739 目标=10 状态=ATTACK
+[08:31:25]    t= 4.9s nx=0.5739 目标=11 状态=APPROACH
+[08:31:25]    t= 6.1s nx=0.5739 目标=9 状态=APPROACH
+[08:31:25]    t= 7.4s nx=0.5739 目标=9 状态=APPROACH
+[08:31:25]    t= 8.6s nx=0.5739 目标=10 状态=APPROACH
+[08:31:25]    t= 9.8s nx=0.5739 目标=9 状态=APPROACH
+[08:31:25] [结束] 视觉帧=347 定位失败=0 动作=18 最后状态=APPROACH
+[08:31:25] [结束] 位置=(789,-328) 平台=None 目标=9 推理=40.5ms
+[08:31:25] [结束] 日志: C:\Users\56993\Desktop\LXX\焚绝_0921\logs\grind_20261206_083114.log
+[08:31:25] [提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：
+[08:31:25]         .venv\Scripts\python.exe tools\run_grind.py --seconds 120

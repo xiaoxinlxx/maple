@@ -5135,6 +5135,38 @@
     进程 `Maplestory.exe`，硬编码会误判）。
 - **状态**：可用
 
+## D-217　启动秒退根因（`_tpl` NameError）+ 无效句柄清理 + 退出原因归类（C-269）
+
+- **日期**：2026-12-06
+- **真正的秒退根因**：C-266 给 `VisionWorker` 加 `template_dir` 时把 `_tpl` 换成了
+  `_tpl_dir`，但 `self._anchor_locator` 的条件判断仍写着 `if os.path.isfile(_tpl)` →
+  **`NameError: name '_tpl' is not defined`**，`run_grind.py` 在构造视觉线程时就崩，
+  表现为"点启动后 1~2 秒静默退出、退出码 1"。现改为
+  `os.path.isfile(os.path.join(_tpl_dir, "player_nametag.png"))`。
+  实测：修复后 Web 路径 `_start` → 干跑 10s → **退出码 0，error 日志 0 条**。
+- **1. 无效 `--hwnd` 回退 + 清理（`tools/run_grind.py`）**
+  - `select_window()` 返回 `False` → 打中文提示 → `hwnd = 0` → `find_game_window()`；
+    并顺手把 `cfg["window_hwnd"]` 归零后 `save_config()`，**避免下次再拿旧句柄试错**。
+  - `get_client_rect()` 返回 `None` → `[失败] 取不到游戏客户区（… UIPI 拦截）` + `return 2`，
+    不再触发 `TypeError`。
+- **2. 启动前句柄校验（`web/runtime_engine.py`）**
+  - 新增 `_hwnd_valid(hwnd)`：只读 `user32.IsWindow`（零注入、零读内存）。
+  - `_start()` 传 `--hwnd` 前先校验：无效 → warn 日志 + `cfg["window_hwnd"]=0`，不再传参，
+    直接按 `window_title` / `window_process` 探测（用户无需手填进程名）。
+- **3. 退出原因归类（`_diagnose_hint`）**
+  - 六类关键字 → 人话原因：找不到窗口 / 取不到客户区 / 抓帧失败 / 小地图 OCR（未传 `--map`）/
+    模型或地图文件缺失 / 权限不足（UIPI）。
+  - `_pump()` 非 0 退出的 error 日志格式：
+    `[失败] 打怪主程序退出码=N（启动后 x.xs 内退出）｜原因：…｜最后一条：…`。
+- **4. 验证**
+  - 新增 `tests/test_c269_startup_quickexit.py` **41 项全通过**
+    （A 回退与判空 13 项；B `_hwnd_valid` 4 项；C `_start` 句柄校验 7 项；
+    D 原因归类 7 项；E `_pump` 诊断 6 项；F `_tpl` 回归 4 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 57 tests / OK / exit=0**（连跑 2 次稳定）。
+  - 真实启动验证（Web 引擎路径，`dry_run` 10s）：启动返回 `ok`，**退出码 0**，无 error 日志。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js；词法配平自检 **OK**（909 行）。
+- **状态**：可用（可开始实机测试启动）
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）
