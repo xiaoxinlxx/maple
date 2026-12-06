@@ -11,6 +11,11 @@
 1. `wz`  —— 标准客户端 `Data/Map/**/xxx.img`（现成 `WzMapReader` 直接读）
 2. `xml` —— Harepacker / HaRepacker 等工具"导出 XML"的目录（`<imgdir name="foothold">`）
 3. `json`—— 同工具导出的 JSON 目录，或本项目自己导出的 offline 片段
+4. `unity` —— **怀旧服（Unity）客户端**的 `StreamingAssets/aa/w` bundle（D-225）
+   > **新地图一律用这个源**：`python tools/extract_retro_maps.py --source unity --map-id 104040000`
+   > 它会自动从 `config.json: unity_client_root`（或 `--client-root`）找到客户端，
+   > 解 `json_*.bundle` 里的 WZJS 二进制 + `spritesheet_*.bundle` 里的小地图贴图（自动裁边）。
+   > 首载要读 640MB + 260MB 两个 bundle（约 11s），之后同一个进程内复用。
 
 字段对齐（与 `assets/maps_offline.json` 100% 一致）
 ---------------------------------------------------
@@ -401,6 +406,22 @@ def load_wz_map(client_root: str, map_id: int) -> dict:
 
 
 # ================================================================
+#  数据源：怀旧服 Unity WZJS（D-225）
+# ================================================================
+def unity_reader(client_root: str):
+    """取/建怀旧服读取器（`offline_maps` 里按根目录复用，避免重复读 640MB bundle）。"""
+    from src.vision.offline_maps import _make_unity_reader, unity_data_root_of
+
+    data_root = unity_data_root_of(client_root) or client_root
+    return _make_unity_reader(data_root)
+
+
+def load_unity_map(client_root: str, map_id: int) -> dict:
+    """从怀旧服 bundle 读单张地图（含小地图贴图裁边后的 base64 PNG）。"""
+    return unity_reader(client_root).load_map(int(map_id), with_canvas=True)
+
+
+# ================================================================
 #  归一化 → 本项目 offline schema
 # ================================================================
 def normalize_map(raw: dict, map_id=None, name: str = "", street: str = "") -> dict:
@@ -595,12 +616,17 @@ def merge_name_index(index_path: str, names: dict, overwrite: bool = False,
 #  发现地图文件
 # ================================================================
 def discover_map_files(client_root: str, source: str = "auto") -> dict:
-    """扫描客户端目录，返回 `{map_id: {"kind": "wz|wz_pack|xml|json", "path": ...}}`。
+    """扫描客户端目录，返回 `{map_id: {"kind": "wz|wz_pack|xml|json|unity", "path": ...}}`。
 
     C-273：实际运行客户端（v229 / 国服启动器）没有散装 `.img`，地图都在
     `Data/Map/Map/MapN/MapN_000.wz` 里，这里额外把打包地图也算进来。
+    D-225：怀旧服（Unity）没有 `.img`/`.wz`，地图全在一个 Addressables bundle 里，
+    `--source unity` 时改由 `UnityMapReader.list_map_ids()` 枚举。
     """
     found = {}
+    if source == "unity":
+        return _discover_unity_maps(client_root)
+
     root = client_root
     for base in (os.path.join(root, "Data", "Map"), root, os.path.join(root, "Map")):
         if not os.path.isdir(base):
@@ -654,12 +680,25 @@ def _discover_pack_maps(root: str) -> dict:
     return out
 
 
+def _discover_unity_maps(client_root: str) -> dict:
+    """枚举怀旧服 bundle 里的地图（1750 张量级，只列 id 不解析，约 10s）。"""
+    try:
+        reader = unity_reader(client_root)
+        ids = reader.list_map_ids()
+    except Exception as exc:                      # noqa: BLE001
+        print(f"[失败] 怀旧服 bundle 枚举失败：{exc}")
+        return {}
+    return {int(mid): {"kind": "unity", "path": f"unity:{mid}"} for mid in ids}
+
+
 def extract_one(mid: int, info: dict, client_root: str, name: str = "",
                 street: str = "") -> dict:
     """按发现结果提取单张地图并 normalize。"""
     kind = info.get("kind")
     if kind in ("wz", "wz_pack"):
         raw = load_wz_map(client_root, mid)
+    elif kind == "unity":
+        raw = load_unity_map(client_root, mid)
     elif kind == "xml":
         raw = parse_harepacker_xml(info["path"], map_id=mid)
     elif kind == "json":
@@ -677,10 +716,12 @@ def extract_one(mid: int, info: dict, client_root: str, name: str = "",
 #  CLI
 # ================================================================
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description="怀旧服地图数据提取与导入（C-248）")
-    ap.add_argument("--client-root", default="", help="怀旧服客户端根目录（含 Data/Map）")
-    ap.add_argument("--source", default="auto", choices=("auto", "wz", "wz_pack", "xml", "json"),
-                    help="数据源类型（默认 auto：散装 .img → 打包 .wz → xml/json）")
+    ap = argparse.ArgumentParser(description="怀旧服地图数据提取与导入（C-248 / D-225）")
+    ap.add_argument("--client-root", default="",
+                    help="怀旧服客户端根目录（含 Data/Map；--source unity 时给到 mxdclassic 那层也可）")
+    ap.add_argument("--source", default="auto",
+                    choices=("auto", "wz", "wz_pack", "xml", "json", "unity"),
+                    help="数据源类型（默认 auto：散装 .img → 打包 .wz → xml/json；新地图用 unity）")
     ap.add_argument("--map-id", type=int, default=0, help="按地图 ID 提取")
     ap.add_argument("--map-name", default="", help="按地图名关键字提取（需名称索引）")
     ap.add_argument("--all", action="store_true", help="全量提取")
@@ -717,11 +758,27 @@ def main() -> int:
     args = build_parser().parse_args()
     client_root = args.client_root.strip()
     if not client_root:
-        client_root = str(_read_json(os.path.join(ROOT, "config.json"))
-                          .get("retro_client_root") or "")
+        cfg = _read_json(os.path.join(ROOT, "config.json"))
+        client_root = str(cfg.get("retro_client_root") or "")
+        if not client_root and args.source == "unity":
+            # D-225：怀旧服默认路径（与新地图提取口径一致）
+            client_root = str(cfg.get("unity_client_root") or "D:/MXD/冒险岛online")
     if not client_root or not os.path.isdir(client_root):
         print("[失败] 请用 --client-root 指定怀旧服客户端目录（或先在控制台里选一次）")
         return 2
+
+    if args.source == "unity":
+        # D-225：给的是启动器根（如 D:/MXD）时，往下找到真正含 StreamingAssets/aa/w 的那层，
+        # 不靠 UnityMapReader 的递归扫描兜底（那在大目录上不可控）。
+        from src.vision.offline_maps import first_unity_root, unity_data_root_of
+        data_root = unity_data_root_of(client_root) or first_unity_root()
+        if not data_root:
+            print(f"[失败] {client_root} 里找不到 StreamingAssets/aa/w，"
+                  f"请 --client-root 指到怀旧服客户端本体（含 mxdclassic 那层）")
+            return 2
+        if os.path.abspath(data_root) != os.path.abspath(client_root):
+            print(f"[定位] {client_root} 无 StreamingAssets/aa/w，改用 {data_root}")
+        client_root = data_root
 
     names = _load_name_table(args.name_table)
     found = discover_map_files(client_root, args.source)

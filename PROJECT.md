@@ -16,9 +16,10 @@
 >
 > 客户端口径（2026-12-06 实测补充，C-273 / D-222）：
 > - **测试客户端**（开发自测、散装 `.img`）：`C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client` → `config.client_root`
-> - **实际运行客户端（怀旧服，Unity）**：`D:\MXD\mxdclassic`（`app.info = Nexon / 冒险岛怀旧服`），地图数据是 `WZJS` 二进制，**尚未解码**
-> - **正式服 V229.3（打包 wz，BMS 密钥）**：`D:\MXD\mxd` → `config.retro_client_root = D:\MXD`
+> - **实际运行客户端（怀旧服，Unity）**：`D:\MXD\冒险岛online\mxdclassic`（`app.info = Nexon / 冒险岛怀旧服`），地图数据是 `WZJS` 二进制 —— **2026-12-06 已解码（C-276 / D-225），它是新地图元数据的唯一来源**
+> - **正式服 V229.3（打包 wz，BMS 密钥）**：`D:\MXD\mxd`（2026-12-06 后被所有者清理，仅剩 `Launcher3Configs`；`config.retro_client_root = D:\MXD` 仍在，但读图请改走怀旧服）
 > - 三者地图**不是同一版**（101000000 小地图：怀旧服 174×310 / 测试客户端 179×322 / V229 100×150），禁止互换。
+> - **新增地图一律从怀旧服取**：`python tools/extract_retro_maps.py --source unity --map-id <ID>`（D-225）。
 > （2026-12-06 迁移后更新：控制机为 **i5-12600KF + RTX 2060 6GB**，推理走 **DirectML**；游戏改由旧机承载，双机拓扑见 §6。训练仍在外部显卡机。）
 >
 > 数据与模型来源（2026-11-27）：训练集由外部 `WZ_YOLO_Generator` 从 WZ 精灵**合成**（1366×768，见 `YOLO_SUITE.md`，已确认为本客户端专用）；训练由 `YOLO_Trainer_Lab` CLI 完成；本项目只消费 `best.onnx` + `model_meta.json`。地图信息（平台/梯绳/传送门/刷怪点）与怪物各动作帧以本地 WZ 直读为准（D-029/D-030，`tools/export_mob_frames.py`）。

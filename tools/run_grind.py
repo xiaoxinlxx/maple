@@ -39,7 +39,8 @@ from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector, DualDetector
 from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
-                                     candidate_client_roots, load_map_dict)
+                                     candidate_client_roots, candidate_unity_roots,
+                                     load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
 
@@ -407,10 +408,16 @@ def main():
     # `--client-root` 与 config.client_root；都没有就读 map_pipeline 导出的离线 JSON，
     # 两者都没有才报错，且错误消息里列清每个候选的具体状态。
     roots = candidate_client_roots(cfg, extra=[args.client_root])
+    # D-225：新地图（离线缓存里没有）优先从怀旧服 WZJS 出数据——它才是实际在跑的那个端。
+    # 缓存已命中时默认不动它，除非 config: map_prefer_unity=true（强制以怀旧服为准）。
+    unity_roots = [] if args.offline_only else candidate_unity_roots(cfg)
     try:
         map_dict, map_source = load_map_dict(map_id, roots,
                                              offline_path=args.offline_maps,
-                                             allow_wz=not args.offline_only)
+                                             allow_wz=not args.offline_only,
+                                             unity_roots=unity_roots,
+                                             allow_unity=not args.offline_only,
+                                             prefer_unity=bool(cfg.get("map_prefer_unity")))
     except MapSourceError as exc:
         log("[失败] 地图数据不可用：")
         for line in str(exc).splitlines():
@@ -419,12 +426,13 @@ def main():
     graph = PlatformGraphBuilder.build_from_map_dict(
         map_dict, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
-    _kind = "离线JSON" if map_source.startswith("offline:") else "WZ img"
+    _kind = ("离线JSON" if map_source.startswith("offline:")
+             else "怀旧服WZJS" if map_source.startswith("unity:") else "WZ img")
     log(f"[地图数据] 来源={_kind} {map_source.split(':', 1)[1]}")
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
     if _kind == "离线JSON":
         log("[地图数据] 当前无客户端/该 .img：用的是离线缓存（canvas 与 foothold 同源，"
-            "定位不受影响）；新图请先跑 tools/map_pipeline.py --map <id> 同步")
+            "定位不受影响）；新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>")
 
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)),

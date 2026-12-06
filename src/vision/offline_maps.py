@@ -104,6 +104,88 @@ def _config_client_root() -> Optional[str]:
         return None
 
 
+def _config_value(key: str) -> Optional[str]:
+    """读 `config.json` 的任意顶层字符串键；失败返回 None。"""
+    try:
+        with open(os.path.join(PROJECT_ROOT, "config.json"), encoding="utf-8-sig") as f:
+            return json.load(f).get(key)
+    except Exception:
+        return None
+
+
+# --------------------------------------------------- 怀旧服（Unity WZJS）来源
+def unity_data_root_of(client_root: str) -> str:
+    """怀旧服客户端里含 `StreamingAssets/aa/w` 的目录；不是则返回空串。
+
+    实测布局（D-222）：启动器根 `D:/MXD/冒险岛online` 下是
+    `mxdclassic/Maplestory_Classic_Data/StreamingAssets/aa/w`，
+    所以除了直接给 `<root>/...` 还试 `<root>/mxdclassic/...`。
+    """
+    if not client_root:
+        return ""
+    root = os.path.abspath(client_root)
+    for rel in (
+        ("StreamingAssets", "aa", "w"),
+        ("mxdclassic", "Maplestory_Classic_Data", "StreamingAssets", "aa", "w"),
+        ("Maplestory_Classic_Data", "StreamingAssets", "aa", "w"),
+        ("Data", "StreamingAssets", "aa", "w"),
+    ):
+        if os.path.isdir(os.path.join(root, *rel)):
+            return os.path.abspath(root)
+    return ""
+
+
+def candidate_unity_roots(
+    cfg: Optional[Dict[str, Any]] = None,
+    extra: Optional[Iterable[str]] = None,
+) -> List[str]:
+    """怀旧服候选根目录：`--unity-root` → `config.json: unity_client_root` → `D:/MXD/冒险岛online`。"""
+    roots: List[str] = []
+
+    def _add(path: Any) -> None:
+        if not path:
+            return
+        text = str(path).strip().strip('"')
+        if not text:
+            return
+        full = os.path.abspath(os.path.expanduser(text))
+        if full not in roots:
+            roots.append(full)
+
+    for path in (extra or []):
+        _add(path)
+    _add((cfg or {}).get("unity_client_root"))
+    _add("D:/MXD/冒险岛online")
+    return roots
+
+
+def first_unity_root(cfg: Optional[Dict[str, Any]] = None,
+                     extra: Optional[Iterable[str]] = None) -> str:
+    """按候选顺序返回第一个真的含 `StreamingAssets/aa/w` 的怀旧服根目录；都没有返回空串。"""
+    if cfg is None:
+        cfg = {"unity_client_root": _config_value("unity_client_root")}
+    for root in candidate_unity_roots(cfg, extra):
+        found = unity_data_root_of(root)
+        if found:
+            return found
+    return ""
+
+
+_UNITY_READERS: Dict[str, Any] = {}
+
+
+def _make_unity_reader(client_root: str):
+    """按根目录复用 `UnityMapReader`：bundle 环境首载 ~10s，不能每次重建。"""
+    from src.vision.unity_map_reader import UnityMapReader
+
+    key = os.path.abspath(client_root)
+    reader = _UNITY_READERS.get(key)
+    if reader is None:
+        reader = UnityMapReader(key)
+        _UNITY_READERS[key] = reader
+    return reader
+
+
 def first_client_root(cfg: Optional[Dict[str, Any]] = None,
                       extra: Optional[Iterable[str]] = None) -> str:
     """按候选顺序返回第一个**真的有 `Data/`** 的客户端根目录；都没有返回空串。
@@ -262,17 +344,53 @@ def load_map_dict(
     client_roots: Sequence[str] = (),
     offline_path: str = DEFAULT_OFFLINE_PATH,
     allow_wz: bool = True,
+    unity_roots: Sequence[str] = (),
+    allow_unity: bool = True,
+    prefer_unity: bool = False,
 ) -> Tuple[Dict[str, Any], str]:
-    """按「本地 WZ → 离线 JSON」取地图字典，返回 `(map_dict, source)`。
+    """取地图字典，返回 `(map_dict, source)`。
 
-    `source` 形如 `wz:104040000.img` / `offline:assets/maps_offline.json`，
-    调用方直接打进日志，方便判断这一次到底吃了哪份数据。
+    取源顺序（D-225）：
+      1. `prefer_unity` 或**离线缓存里没有这张图**时：怀旧服 WZJS（实际在跑的那个端）
+      2. 散装 `.img` 的 WZ（测试/对照客户端）
+      3. `assets/maps_offline.json`
 
-    两者都拿不到时抛 `MapSourceError`，消息里列出每个候选根目录的状态
-    （没有 Data/Map / 没有该 .img / 解析失败），避免"到底缺什么"靠猜。
+    为什么不是无条件「怀旧服优先」：`UnityMapReader` 首次要读 640MB bundle（~11s）＋
+    另一份 260MB 贴图 bundle，缓存已命中时没必要付这个代价。但**新地图必须走怀旧服**——
+    否则会拿到对照客户端那份可能被改过的数据（`104040000` 的 portal 就是这样对不上的）。
+
+    `source` 形如 `unity:104040000` / `wz:104040000.img` / `offline:assets/maps_offline.json`。
+    全部拿不到时抛 `MapSourceError`，消息里列出每个候选根目录的状态，不靠猜。
     """
     map_id = int(map_id)
     tried: List[str] = []
+    cached = load_offline_entry(map_id, offline_path)
+
+    use_unity = allow_unity and bool(unity_roots) and (prefer_unity or cached is None)
+    if use_unity:
+        for root in unity_roots:
+            data_root = unity_data_root_of(root)
+            if not data_root:
+                tried.append(f"{root}: 无 StreamingAssets/aa/w")
+                continue
+            try:
+                reader = _make_unity_reader(data_root)
+                has = reader.has_map(map_id)
+            except Exception as exc:
+                tried.append(f"{root}: 怀旧服解析器不可用（{exc}）")
+                continue
+            if not has:
+                tried.append(f"{root}: 怀旧服 bundle 里无该地图")
+                continue
+            try:
+                payload = reader.load_map(map_id)
+            except Exception as exc:
+                tried.append(f"{root}: 怀旧服解析失败（{exc}）")
+                continue
+            if payload:
+                return payload, f"unity:{map_id}"
+    elif not allow_unity and unity_roots:
+        tried.append("（--no-unity：本次已跳过怀旧服 WZJS）")
 
     if allow_wz:
         for root in client_roots:
@@ -296,9 +414,8 @@ def load_map_dict(
             if payload:
                 return payload, f"wz:{os.path.basename(reader.map_path(map_id))}"
 
-    entry = load_offline_entry(map_id, offline_path)
-    if entry:
-        return entry, f"offline:{_display_path(offline_path)}"
+    if cached:
+        return cached, f"offline:{_display_path(offline_path)}"
 
     if not allow_wz:
         tried.append("（--offline-only：本次已跳过本地 WZ）")
@@ -308,6 +425,7 @@ def load_map_dict(
         f"  已尝试客户端：\n  {detail}\n"
         f"  离线缓存：{_display_path(offline_path)}"
         f"{'（文件不存在）' if not os.path.isfile(offline_path) else '（无该地图）'}\n"
-        f"  修复：用 --client-root 指向已解包的客户端（含 Data/Map），或先跑 "
-        f"`python tools/map_pipeline.py --map {map_id} --stage generate` 自动导出离线地图。"
+        f"  修复：用 --unity-root 指向怀旧服（含 mxdclassic/…/StreamingAssets/aa/w，"
+        f"推荐，新地图一律从这里出数据），或 --client-root 指向已解包的客户端（含 Data/Map），"
+        f"或先跑 `python tools/extract_retro_maps.py --map {map_id}` 导出离线地图。"
     )

@@ -5779,6 +5779,9 @@
   （`101000000` 1203 条 vs V229 336 条），若与怀旧服真实地形有出入，实际表现为
   "走路贴到不存在的平台"或"该上的坡没有 foothold"。真机验收时必须用怀旧服截图复核。
 - **未做**：`WZJS` 解码器；怀旧服窗口标题/进程名实测；从怀旧服直接导出整张地图。
+- **后续（2026-12-06，见 D-225）**：`WZJS` **已解码**，上面"未做"三项中的解码与整图导出已完成；
+  怀旧服现为**新地图元数据的唯一来源**，客户端根目录由 `config.json: unity_client_root` 指定
+  （`D:/MXD/冒险岛online`）。本条的"三端不可混用"结论不变。
 
 ## D-223　引入 UnityPy（仅取证用）与回滚方式（C-273）
 
@@ -5815,3 +5818,79 @@
   首次同步摘掉的 618 个文件里有 5 个就是 `参考/` 的正牌文档（现按 UTF-8 名重传）。
   已给 `ls-files` / `status` 统一加 `-c core.quotepath=false`，复跑 `--dry-run` 不再出现"不在索引里"告警，
   远端 397 个 blob **零乱码名**。
+
+## D-225　WZJS 二进制解码完成：怀旧服成为新地图元数据的**唯一来源**（C-276）
+
+- **背景**：D-222 定下"从实际运行客户端提取"，但 `WZJS` 未解码，落地的是测试客户端散装 img。
+  所有者清理客户端后只剩 `D:/MXD/冒险岛online`（`mxdclassic` 为运行端），要求验证能否直接从它提元数据。
+
+- **结论：能，且已跑通。** 新模块 `src/vision/unity_map_reader.py`（纯字节解析，不依赖游戏/不依赖 WZ）。
+
+- **WZJS 格式（实测，v5）**
+  | 区段 | 偏移 | 内容 |
+  |---|---|---|
+  | MonoBehaviour 头 | `0x00..0x2B` | `m_Name` = 地图 id 字符串 |
+  | 自定义头 | `0x2C..0xBB` | 一组相对 `0xBC` 的偏移/计数；`+44`=nodeCount、`+152`=短名池偏移、`+156`=短名偏移表偏移 |
+  | 魔数 | `0xBC` | `"WZJS"` + u32 版本(5) |
+  | 节点表 | `0xC0` 起 | 32 字节 × nodeCount，8 个 int32：`[id, 父id, 类型(2=容器/6,11,18=值), 名字索引, 值槽位, 首子记录, 子节点数, 所属父记录]` |
+  | 值区 | 节点表后 | 定长值按节点顺序连续存放 |
+  | 短名池 / 偏移表 | 值区后 | 去重名 + 偏移表（**主表 + 以 0 分隔的尾表**，两段合起来才是全部名字） |
+  值区三类块的记录长度与字段：
+  - `foothold` = 24B `(x1,y1,x2,y2,prev,next)`
+  - `ladderRope` = 24B `(x,y1,y2,page,uf,isLadder)`（`page` 实测 1..5）
+  - `portal` = 16B `(x,y,tm,pt)`
+  - `miniMap` = portal 值区**前 24 字节**的 6 个 int `(width,height,centerX,centerY,mag,pad)`
+  块定位判据（无 TypeTree、只能靠特征）：「字段合法 + 段长中位数 ≥ 15」——foothold 段长只会是 0 或 15 的倍数，
+  索引表差值只有 1~2，据此可把值区和索引表区分开。
+
+- **小地图**：贴图在 `aa/w/spritesheet_fa1998bbc1509b70c09550e4d5a164c7.bundle`（1007 张 Texture2D，名 `{mapId}_0`），
+  导出后按 alpha `getbbox()` 裁边 → base64 PNG，直接喂 `MinimapLocator`。
+
+- **关键坑（都已修，勿回退）**
+  1. `obj.deref().get_raw_data()` 会 `TypeError`，必须 `obj.get_raw_data()`（无 TypeTree）。
+  2. 按名字找对象不能 `endswith("/{id}.wzjson")`，`peek_name()` 只给纯 id → 用 `basename(name) == id`。
+  3. **foothold id 不可信**：WZJS 不保存 foothold id，`prev/next` 的旧 id 空间与记录顺序无对应
+     （104040000 互指率仅 2%），必须按几何端点衔接重建（`_infer_links`，容差 20px）。
+  4. 短名偏移表只读主表会漏名（369 vs 384）→ 必须把 0 分隔的尾表也拼上。
+  5. `_scan_ladders` 判据原为 `page in (1,2,3)`，漏掉 211040000 的 page=4/5 → 改 `1..8`。
+  6. 块首可能有上一段的尾巴被当成 foothold（211040000 首条 `(-85,1,0,0,0,0)`）→ `_is_foothold_junk` 剔除。
+
+- **验证（可复现）**
+  - `211040000`：foothold 170 / ladderRope 11 / portal 7 与测试客户端 img 导出**逐条一致**（硬证据）。
+  - 小地图尺寸与 D-222 表完全吻合（`211040000` → 209×91、`101000000` → 174×310）。
+  - `list_map_ids()` = **1750 张**；`load_map(211040000, with_canvas=True)` 首载 10.8s、产物可直接
+    `PlatformGraphBuilder.build_from_map_dict()` 建出 14 平台 / 11 梯绳。
+  - 测试：`tests/test_unity_map_reader.py` 16 项（含 `test_211040000_matches_img_export_exactly`），全绿。
+
+- **已知偏差（不是 bug，别去"修"）**：`104040000` foothold 181 条**集合一致**但记录顺序不同；
+  portal 18 条**条目不同**——两端是同一张图的不同版本（几何未变、出生点被服务器改过）。
+  判据：测试客户端 ref 的坐标如 `(-83,118)`/`(-77,-526)` 在整个 WZJS 文件里 `raw.find()` 均不存在；
+  且两条带真实 `tm` 的门 `(-322,215,104030000)`/`(1625,216,100000000)` 两端完全一致。
+  ⇒ 缓存里的 `104040000` 若要用怀旧服口径，必须显式重导（见下条 3）。
+
+- **落地（这次改了什么）**
+  1. `src/vision/offline_maps.py`：
+     - 新增 `unity_data_root_of()`（识别 `mxdclassic/Maplestory_Classic_Data/StreamingAssets/aa/w`）、
+       `candidate_unity_roots()`、`first_unity_root()`、`_make_unity_reader()`（**按根目录复用**，bundle 只读一次）。
+     - `load_map_dict()` 新增 `unity_roots` / `allow_unity` / `prefer_unity`。取源顺序：
+       **离线缓存缺失该图 → 怀旧服 WZJS → 散装 img → 离线 JSON**；
+       `prefer_unity=True` 时无条件以怀旧服为准。之所以不无条件优先：首载要读 640MB+260MB 两个 bundle（~11s）。
+     - `source` 前缀新增 `unity:{mapId}`，调用方可直接判别。
+  2. `tools/extract_retro_maps.py`：新增 `--source unity`（`--map-id/--all/--dry-run` 全支持），
+     给启动器根（`D:/MXD`）时会自动下钻到真正含 `StreamingAssets/aa/w` 的那层并打印 `[定位]`。
+  3. `tools/run_grind.py`：把 `candidate_unity_roots(cfg)` 传进去；`config.json` 新增
+     `unity_client_root = D:/MXD/冒险岛online`、`map_prefer_unity = false`。
+  4. 取证脚本 `tools/_probe_wzjs.py`、`tools/_probe_regions.py` 保留（可用于 dump 任意地图原始 wzjson）。
+
+- **口径（以后新增地图一律照此）**
+  ```
+  python tools/extract_retro_maps.py --source unity --map-id <地图ID>
+  ```
+  产物直接进 `assets/maps_offline.json`（自动 `.bak` 备份、保留 `x_offset` 等手动标定）。
+  **不要**再用测试客户端补新图：它是 v83 系改造端，foothold 计数明显偏多（`101000000` 1203 vs V229 336），
+  写进去会让寻路贴在并不存在的平台上。
+
+- **代价 / 待确认**
+  - 怀旧服 bundle 首载 ~11s、常驻内存约 1GB 量级（UnityPy 载入 640MB json bundle + 260MB 贴图 bundle）。
+    进程内复用生效，但**每个新进程都要重付一次**；若嫌慢，可后续做「wzjson 原始字节落地缓存」。
+  - 怀旧服窗口标题 / 进程名、游戏机是否装 Interception、双机走网线还是采集卡+HID —— 仍**待确认**（同 D-222）。

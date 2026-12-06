@@ -67,7 +67,11 @@ def _client_root(cfg: Dict[str, Any]) -> str:
 
 
 def load_map_entry(map_id: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[dict]:
-    """离线资产优先；缺了就回退读客户端 `.img`（只读，不碰游戏内存）。"""
+    """离线资产优先；缺了就回退读客户端（怀旧服 WZJS → 散装 .img，只读，不碰游戏内存）。
+
+    D-225：怀旧服是实际在跑的那个端，新图应当优先从它出数据；离线缓存命中时仍然走缓存
+    （避免每次打开页面都读 640MB bundle）。
+    """
     cfg = cfg if cfg is not None else load_config()
     try:
         with open(OFFLINE_PATH, encoding="utf-8-sig") as f:
@@ -76,6 +80,16 @@ def load_map_entry(map_id: str, cfg: Optional[Dict[str, Any]] = None) -> Optiona
         if isinstance(entry, dict):
             return entry
     except (OSError, ValueError):
+        pass
+    try:
+        import extract_retro_maps as X     # noqa: PLC0415
+        from src.vision.offline_maps import first_unity_root
+        unity_root = first_unity_root(cfg)
+        if unity_root:
+            reader = X.unity_reader(unity_root)
+            if reader.has_map(int(map_id)):
+                return reader.load_map(int(map_id), with_canvas=True)
+    except Exception:
         pass
     root = _client_root(cfg)
     if root and os.path.isdir(root):

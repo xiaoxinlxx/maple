@@ -1,12 +1,22 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 58/58 全绿；真机验收要等游戏机接上（最新 C-274 / D-223）
+> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 81/81 全绿（skip 7）；真机验收要等游戏机接上（最新 C-276 / D-225）
+>
+> **C-276 / D-225 速览（WZJS 解码 → 怀旧服成为新地图唯一来源）**：
+> `src/vision/unity_map_reader.py` 已能直读 `D:\MXD\冒险岛online` 的 Addressables bundle——
+> `list_map_ids()` = **1750 张**，`load_map(..., with_canvas=True)` 出 foothold/ladderRope/portal/miniMap(canvas)。
+> **验证**：`211040000` 与测试客户端 img 逐条一致（170/11/7），小地图 209×91 与 D-222 表吻合。
+> **新增地图就用这条**：`python tools/extract_retro_maps.py --source unity --map-id <ID>`
+> （`config.unity_client_root = D:/MXD/冒险岛online`；给 `D:/MXD` 会自动下钻并打印 `[定位]`）。
+> `run_grind` 在「离线缓存缺该图」时会自动走怀旧服（日志 `来源=怀旧服WZJS`）；`config.map_prefer_unity=true` 可无条件以怀旧服为准。
+> 已知偏差：`104040000` 两端是同一张图的不同版本（几何一致、portal 被改过），要用怀旧服口径须显式 `--overwrite` 重导。
 >
 > **C-273 / C-274 速览（双客户端 + 补图）**：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 img），
-> `config.retro_client_root` = `D:\MXD`（→ `D:\MXD\mxd`，V229 打包 wz，**BMS** 字符串密钥，新增 `PackMapReader` 可读）。
-> 真正挂机的**怀旧服是 `D:\MXD\mxdclassic`（Unity）**，地图为 `WZJS` 二进制、小地图为 PNG，**尚未解码**（D-222）。
+> `config.retro_client_root` = `D:\MXD`（→ `D:\MXD\mxd`，V229 打包 wz，**BMS** 字符串密钥，新增 `PackMapReader` 可读；
+> 该目录已被所有者清理，仅剩 `Launcher3Configs`）。真正挂机的**怀旧服是 `D:\MXD\冒险岛online\mxdclassic`（Unity）**，
+> 地图为 `WZJS` 二进制、小地图为 PNG，**已解码（D-225）**。
 > `assets/maps_offline.json` 已补 211040000（测试客户端：170 foothold / canvas 203×95）与
-> 101000000（1203 / 179×322），`unittest discover` 由 55/3 变为 **58 全绿**。
+> 101000000（1203 / 179×322）。
 >
 > **C-272 速览（新机迁移 + 双机链路）**：本目录是 2026-12-06 从旧机拷来的迁移包（见 `_bundle_meta.json`），
 > `.venv` / `logs/` / `.secrets` 都是新机上重建的。**开工前先读 `STATUS.md` §6「本机环境基线」**——
@@ -623,13 +633,18 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 ### 第零步（2026-12-06 迁移到新机后先做）：确认环境没退化（约 2 分钟）
 ```powershell
 .venv\Scripts\python.exe -V                                  # 必须是 3.12.x（不要用系统默认的 3.13）
-.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 58 / OK（C-274 起已全绿）
+.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 81 / OK（skip 7；C-276 起）
 node --check web\static\app.js                               # 期望 exit 0（旧机没装 Node，这一项一直没验过）
 ```
 - **三份客户端别混**（`STATUS.md` §6 / D-222）：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 `.img`）；
-  `config.retro_client_root` = `D:\MXD`（解析到 `D:\MXD\mxd`，V229 打包 wz，BMS 密钥）；真正挂机的
-  **怀旧服是 `D:\MXD\mxdclassic`（Unity，地图为 `WZJS` 二进制，尚未解码）**。
-- 补图命令（C-274 已补 211040000 / 101000000，换客户端重跑时才需要）：
+  `config.retro_client_root` = `D:\MXD`（V229 打包 wz，**已被所有者清理**）；真正挂机的
+  **怀旧服是 `D:\MXD\冒险岛online\mxdclassic`（Unity，地图为 `WZJS` 二进制，已解码）**。
+- **新地图取元数据（唯一口径，D-225）**：
+```powershell
+.venv\Scripts\python.exe tools\extract_retro_maps.py --source unity --map-id 104040000
+# 全量 / 限量：--all --limit 20 ；只看看不写：--dry-run ；强制覆盖缓存：--overwrite
+```
+- 补图命令（测试客户端/打包源，仅在需要 v83 改造版数据时才用；C-274 曾补 211040000 / 101000000）：
 ```powershell
 .venv\Scripts\python.exe tools\extract_retro_maps.py --client-root "C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client" --map-id 101000000
 .venv\Scripts\python.exe tools\extract_retro_maps.py --client-root D:\MXD --source wz_pack --map-id 211040000   # 打包源
