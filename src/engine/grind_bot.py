@@ -27,7 +27,7 @@ from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog, LocateResult
-from src.vision.player_dot import find_player_dot
+from src.vision.player_dot import find_player_dot, StaticBgFilter
 from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import (PlayerLocator, AnchorTracker, AnchorResult,
                                        regions_as_rects)
@@ -114,6 +114,10 @@ class VisionWorker(threading.Thread):
         self.frames = 0
         self.locate_fail = 0
         self._death = None
+        # C-287：静态背景黄块过滤（任务灯泡/黄砖长期驻留的同色块）。
+        # confirm=60 次 @5Hz ≈ 12s 驻留才判背景；观测框尺寸突变（换图）走 reset()。
+        self._static_bg = StaticBgFilter(confirm_frames=60, ttl_sec=120.0)
+        self._static_bg_box = None
         _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         # C-266：支持自定义模板目录（玩家角色预设），空则回落 assets/templates
         _tdir = str(template_dir or "").strip()
@@ -857,15 +861,33 @@ class VisionWorker(threading.Thread):
                 if box:
                     bx, by, bw, bh = box
                     inner = frame[by:by + bh, bx:bx + bw]
+                    # C-287：观测框尺寸突变（>25%）≈ 换图 → 静态背景证据全部作废
+                    _prev_box = getattr(self, "_static_bg_box", None)
+                    if (_prev_box is not None
+                            and (abs(bw - _prev_box[0]) > 0.25 * max(1, _prev_box[0])
+                                 or abs(bh - _prev_box[1]) > 0.25 * max(1, _prev_box[1]))):
+                        self._static_bg.reset()
+                    self._static_bg_box = (bw, bh)
                     # C-203：把"静态 NPC 点 + 动态冻结点"喂给黄点检测器，
                     # 从源头挡掉城镇里与玩家同色的 NPC 图标。
                     _exc, _frz = self._dot_exclude_pts(_now, box)
+                    # C-287：静态背景黄块（任务灯泡/黄砖）并入排斥集——
+                    # 时间维度证据（同一格驻留 ≥12s 且从未被采纳）单独取证。
+                    _exc = _exc + [tuple(p) for p in self._static_bg.banned_pts(_now)]
                     dot = (find_player_dot(
                         inner, prev=prev_dot,
                         exclude_pts=_exc,
                         exclude_radius=float(getattr(self.locator,
                                                      "npc_exclude_radius", 4.0) or 0.0),
                         frozen_pts=_frz) if inner.size else None)
+                    # C-287：喂时间维度证据——全部候选都参与计数；
+                    # 被采纳的点及其 6px 邻域豁免（玩家站桩不会把自己ban掉）。
+                    try:
+                        self._static_bg.observe(
+                            getattr(find_player_dot, "last_candidates", []) or [],
+                            _now, accepted_xy=dot)
+                    except Exception:
+                        pass
                     _froze = self._track_dot_freeze(_now, dot)
                     if _froze:
                         # 咬住的假点已被拉黑 → 松掉先验，逼下一帧重新做全局挑选。
@@ -3730,6 +3752,16 @@ class ControlWorker(threading.Thread):
         if rc is None:
             self.log("[pathfsm] 未配置 climber，忽略")
             return False
+        # C-287：瞬移边（TELEPORT_*）执行配置 —— 从 grind/physics 聚合给 PathFSM。
+        # teleport_key 为空时 PathFSM 自动过滤全部瞬移边（A* 不会规划出来）。
+        _g_cfg = (self.cfg.get("grind") or {}) if isinstance(self.cfg, dict) else {}
+        _ph_cfg = (self.cfg.get("physics") or {}) if isinstance(self.cfg, dict) else {}
+        _tp_cfg = {
+            "key": str(_g_cfg.get("teleport_key") or ""),
+            "settle_sec": float(_g_cfg.get("teleport_settle_sec", 0.39) or 0.39),
+            "cooldown_sec": float(_g_cfg.get("teleport_cooldown_sec", 0.55) or 0.55),
+            "distance_px": float(_ph_cfg.get("teleport_distance", 180.0) or 180.0),
+        }
         self.path_fsm = PathFSM(getattr(rc, "graph", None), rc, self._world_fn,
                                 log=self.log, run_log=getattr(self, "run_log", None),
                                 map_probe=getattr(self, "_map_probe", None),
@@ -3738,7 +3770,8 @@ class ControlWorker(threading.Thread):
                                 allow_portal=bool(self.cfg.get("path_allow_portal", False)),
                                 # C-203：同一世界坐标上多条边连续失败 → 是定位冻结
                                 # 而不是拓扑不可行，这里让视觉线程换一个黄点。
-                                on_loc_freeze=self._on_path_loc_freeze)
+                                on_loc_freeze=self._on_path_loc_freeze,
+                                teleport=_tp_cfg)
         # C-245：patrol 模式**锁直达路线** —— 回位绳失败几次也不要换横跨全图的绕路
         try:
             if str(self.cfg.get("mode", "")).lower() == "patrol":

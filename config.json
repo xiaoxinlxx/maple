@@ -128,7 +128,7 @@
       "max_drop": 0.75
     },
     "patrol_edge_margin": 70,
-    "fence_margin_px": 200,
+    "fence_margin_px": 170,
     "patrol_positions": [
       0.5
     ],

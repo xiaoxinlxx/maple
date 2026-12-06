@@ -60,9 +60,29 @@ SAME_PLACE_Y_PX = 240.0
 # 260 ≈ 13~16 canvas px：足够吸收"这一帧又滑了几格"，又不至于把相邻楼层算进来。
 HINT_Y_PX_DEFAULT = 260.0
 FOOT_OFFSET_PX = 45.0       # 黄点(身体中心) 与脚下站立面的固定高度差
-                            # 注意：config `minimap_feet_offset_world`=38 是爬绳侧的口径，
-                            # 两者相差 7px 远小于小地图 y 量化(16px)，判定时由
-                            # `platform_resolve` 的滞回吸收，不再各自为政（D-126）。
+                            # C-287：启动时 `configure_foot_offset(cfg)` 会用 config 的
+                            # `minimap_feet_offset_world` / `player_hat_to_feet`（实配 38）
+                            # 覆盖本值——与爬绳侧 / `platform_resolve` / PathFSM 统一口径，
+                            # 不再"locator 45 / climber 38"各自为政（D-126 的 7px 差由
+                            # 滞回吸收改为源头统一）。
+
+
+def configure_foot_offset(cfg) -> float:
+    """C-287：统一 feet_offset 口径——优先 config，返回最终生效值。
+
+    优先级：`minimap_feet_offset_world` > `player_hat_to_feet` > 保持 45.0。
+    只在 10~120px 合理区间内采纳，防手填乱值；必须在 MinimapLocator 使用前调用
+    （run_grind 启动时调用一次；纯内存赋值，无 IO）。
+    """
+    global FOOT_OFFSET_PX
+    try:
+        v = float((cfg or {}).get("minimap_feet_offset_world")
+                  or (cfg or {}).get("player_hat_to_feet") or 0.0)
+    except (TypeError, ValueError):
+        return FOOT_OFFSET_PX
+    if 10.0 <= v <= 120.0:
+        FOOT_OFFSET_PX = v
+    return FOOT_OFFSET_PX
 # 客户端渲染小地图时可能对 Canvas 做缩放（实测森林迷宫Ⅳ约 1.12×）。
 # 匹配时按这些倍率逐个试，取最高分；首次命中后优先复用上次倍率。
 SCALE_CANDIDATES = (1.0, 1.05, 1.08, 1.12, 1.16, 1.20, 0.95, 0.90, 1.25)

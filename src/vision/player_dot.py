@@ -99,6 +99,83 @@ def _dist2(a: Sequence[float], b: Sequence[float]) -> float:
     return dx * dx + dy * dy
 
 
+class StaticBgFilter:
+    """C-287：静态背景黄块过滤（SKILL Phase 2 的"静态 canvas 背景减除"轻量实现）。
+
+    背景：任务灯泡 / 黄砖纹理这类**长期驻留在 canvas 固定位置**的黄色小块，
+    面积与宽高比都能通过 `_blobs` 的形状过滤（它们就是"画上去的一个点"），
+    与玩家黄点在单帧上无法区分。但有一个不可伪装的差异——**时间维度**：
+    玩家会动，背景不会。
+
+    原理：对每个检测到的候选按 3px 网格量化计数；同一格连续出现
+    `confirm_frames` 次（5Hz 定位 → 默认 60 次 = 12 秒）且期间**从未**被
+    采纳为玩家点（`accepted_xy` 附近 6px 内的候选不计）→ 判为静态背景，
+    在 `ttl_sec` 内作为 `exclude_pts` 返回。玩家站桩（DWELL 6s）远短于
+    12s，且站桩期间它的候选每帧都被 `accepted_xy` 豁免，不会误伤。
+
+    纯内存、无 IO；跨图要重建（换图时调用 `reset()`）。
+    """
+
+    QUANT_PX = 3.0             # 位置量化网格（吸收 ±1px 的质心抖动）
+    ACCEPT_GUARD_PX = 6.0      # 被采纳玩家点附近多少 px 内的候选不计数
+
+    def __init__(self, confirm_frames: int = 60, ttl_sec: float = 120.0):
+        self.confirm_frames = max(2, int(confirm_frames))
+        self.ttl_sec = max(1.0, float(ttl_sec))
+        self._hits: dict = {}            # (qx, qy) -> [count, last_seen]
+        self._banned: dict = {}          # (qx, qy) -> banned_until（中心坐标,）
+
+    def reset(self) -> None:
+        self._hits.clear()
+        self._banned.clear()
+
+    @classmethod
+    def _key(cls, xy) -> tuple:
+        return (int(float(xy[0]) // cls.QUANT_PX), int(float(xy[1]) // cls.QUANT_PX))
+
+    def observe(self, cands, now: float, accepted_xy=None) -> None:
+        """喂一帧的全部候选（含被连续性淘汰的），累计静态证据。"""
+        ax = float(accepted_xy[0]) if accepted_xy is not None else None
+        ay = float(accepted_xy[1]) if accepted_xy is not None else None
+        guard2 = self.ACCEPT_GUARD_PX ** 2
+        seen = set()
+        for c in (cands or ()):
+            k = self._key(c)
+            seen.add(k)
+            if ax is not None and (c[0] - ax) ** 2 + (c[1] - ay) ** 2 <= guard2:
+                self._hits.pop(k, None)      # 玩家点本体 / 紧邻它的候选：证据清零
+                continue
+            ent = self._hits.get(k)
+            if ent is None:
+                self._hits[k] = [1, now]
+                continue
+            ent[0] += 1
+            ent[1] = now
+            if ent[0] >= self.confirm_frames:
+                cx = (k[0] + 0.5) * self.QUANT_PX
+                cy = (k[1] + 0.5) * self.QUANT_PX
+                self._banned[k] = (now + self.ttl_sec, (cx, cy))
+                self._hits.pop(k, None)
+        # 本帧没再出现的格子：计数保留但不再增长（下次出现继续累计）
+        for k in list(self._hits.keys()):
+            if k not in seen and now - self._hits[k][1] > self.ttl_sec:
+                self._hits.pop(k, None)
+
+    def banned_pts(self, now: float) -> List[Tuple[float, float]]:
+        """当前生效的静态背景点（内画布坐标），供 `exclude_pts` 合并。"""
+        out = []
+        for k, (until, center) in list(self._banned.items()):
+            if now > until:
+                self._banned.pop(k, None)    # TTL 过期：背景可能被客户端清掉，重新取证
+                continue
+            out.append(center)
+        return out
+
+    def stats(self) -> dict:
+        return {"tracking": len(self._hits), "banned": len(self._banned),
+                "confirm_frames": self.confirm_frames, "ttl_sec": self.ttl_sec}
+
+
 def filter_excluded(
     cands: Sequence[Tuple[float, float, int]],
     exclude_pts: Optional[Sequence[Sequence[float]]] = None,

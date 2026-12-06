@@ -34,6 +34,10 @@ DEFAULT_HOLD_PX = 110.0       # 无候选达标时，"沿用上一平台"的最�
 DEFAULT_HYSTERESIS_PX = 25.0  # 沿用上一平台的额外宽容（远小于层间距 64px）
 PLATFORM_TIE_PX = 12.0        # 残差差在 12px 内视为"同一高度"，改用跨度大小决胜
 PLATFORM_TIE_LAYER_PX = 26.0  # C-229：跨度决胜仅限"同一水平层"（表面高差 ≤26px）
+# C-287：默认脚底偏移统一到 config 口径（`minimap_feet_offset_world` / 
+# `player_hat_to_feet`，实配 38.0）。此默认值只是兜底——调用方应显式传
+# config 值（RopeClimber 已传 `feet_offset_world`，locator 用 `FOOT_OFFSET_PX`）。
+DEFAULT_FOOT_OFFSET_PX = 38.0
 
 
 @dataclass
@@ -50,7 +54,7 @@ class PlatformHit:
 
 
 def resolve_platform(graph, wx: float, wy: float, *,
-                     foot_offset: float = 45.0,
+                     foot_offset: float = DEFAULT_FOOT_OFFSET_PX,
                      accept_px: float = DEFAULT_ACCEPT_PX,
                      hold_px: float = DEFAULT_HOLD_PX,
                      hysteresis_px: float = DEFAULT_HYSTERESIS_PX,

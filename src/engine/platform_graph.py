@@ -126,6 +126,7 @@ class PlatformEdge:
 class PlatformGraph:
     """平台有向拓扑图，提供路径规划与查询"""
     ladder_bottom_y_tolerance_px: float = 35.0
+    character_speed_pct: float = 1.0          # C-287：builder 注入覆盖；旧图/测试桩缺省 1.0
     def __init__(
         self,
         map_id: int = 0,
@@ -990,6 +991,31 @@ class PlatformGraph:
 
         return []  # 无法连通
 
+    def _h_cost(self, node_id: int, cur_x: float, to_id: int, to_x: float,
+                speed: float) -> float:
+        """C-287：A* 启发式（**可采纳下界**，单位与 metric 相同 = 0.01s）。
+
+        真实剩余成本 = Σ(边动作成本) + Σ(行走时间)；而
+          - 剩余行走时间 ≥ 净水平位移 / speed（任何动作的水平速度都不超过 speed）；
+          - 只要还没到目标，至少还要走一条边，其成本 ≥ 该节点最小出边成本。
+        两者都各自己是下界，取 max 仍是下界 → 可采纳。缓存最小出边成本
+        （图建好后是静态的）避免热路径反复扫边。
+        """
+        h = abs(float(cur_x) - float(to_x)) / max(1.0, float(speed))
+        if int(node_id) != int(to_id):
+            cache = getattr(self, "_min_out_cost", None)
+            if cache is None:
+                cache = self._min_out_cost = {}
+            nid = int(node_id)
+            m = cache.get(nid)
+            if m is None:
+                m = min((float(e.cost) for e in self.get_edges_from(nid)),
+                        default=0.0)
+                cache[nid] = m
+            if m > h:
+                h = m
+        return h * 100.0
+
     def find_path_from_position(
         self,
         from_id: int,
@@ -999,26 +1025,46 @@ class PlatformGraph:
         edge_penalty_fn: Optional[Any] = None,
         allow_portal: bool = True,
         return_metric: bool = False,
+        to_x: Optional[float] = None,
+        speed_pct: Optional[float] = None,
     ) -> Any:
         """按当前世界 X 和每条边的落点寻路，供 F6 巡逻及临时目标使用。
 
         同一长平台的不同落点不是同一状态；否则一次极远的横向
         移动会被错误地算作零成本，休息途中便会绕过整张地图。
+
+        C-287：
+          - `to_x`：目标平台内的期望落点（缺省回退 `target_node.center_x`）；
+          - `speed_pct`：角色移速系数（`movement_speed_percent / 100`），缺省读
+            `self.character_speed_pct`（builder 注入，旧图缺省 1.0），
+            不再把步行速度写死 125/250；
+          - A* 启发式 `_h_cost`（可采纳下界）剪枝，减少无用节点展开。
         """
         if from_id not in self.nodes or to_id not in self.nodes:
             return ([], None) if return_metric else []
         if from_id == to_id:
             return ([], (0, 0, 0)) if return_metric else []
+        target_node = self.get_node(to_id)
+        # 落点 X：显式 to_x 优先，并夹进目标平台范围内（防手填越界）
+        to_xf = (target_node.center_x if to_x is None else float(to_x))
+        to_xf = max(float(target_node.x_min), min(float(target_node.x_max), to_xf))
         speed = 250.0 if getattr(self, "enable_teleport", False) else 125.0
+        try:
+            pct = float(speed_pct) if speed_pct is not None \
+                else float(getattr(self, "character_speed_pct", 1.0) or 1.0)
+        except (TypeError, ValueError):
+            pct = 1.0
+        pct = max(0.2, min(3.0, pct))
+        speed *= pct
         sequence = 0
         origin_x = float(from_x)
         start = (0, 0, 0)
-        queue = [(start, sequence, int(from_id), origin_x, [])]
+        h0 = self._h_cost(int(from_id), origin_x, to_id, to_xf, speed)
+        queue = [((h0, 0, 0), sequence, int(from_id), origin_x, [], start)]
         best = {(int(from_id), round(origin_x / 5.0)): start}
-        target_node = self.get_node(to_id)
 
         while queue:
-            metric, _sequence, node_id, current_x, route = heapq.heappop(queue)
+            _f, _sequence, node_id, current_x, route, metric = heapq.heappop(queue)
             state = (node_id, round(current_x / 5.0))
             if metric != best.get(state):
                 continue
@@ -1065,7 +1111,7 @@ class PlatformGraph:
                 # 起跳线的行走，以及边自身的横向位移。
                 travel = (abs(current_x - departure_x) + abs(arrival_x - departure_x)) / speed
                 if edge.to_id == to_id:
-                    travel += abs(arrival_x - float(target_node.center_x)) / speed
+                    travel += abs(arrival_x - float(to_xf)) / speed
                 cost = max(0, int(round((float(edge.cost) + extra + travel) * 100.0)))
                 new_metric = (
                     metric[0] + cost,
@@ -1076,8 +1122,12 @@ class PlatformGraph:
                 if new_metric < best.get(next_state, (math.inf, math.inf, math.inf)):
                     best[next_state] = new_metric
                     sequence += 1
+                    f = (new_metric[0] + self._h_cost(int(edge.to_id), arrival_x,
+                                                      to_id, to_xf, speed),
+                         new_metric[1], new_metric[2])
                     heapq.heappush(
-                        queue, (new_metric, sequence, int(edge.to_id), arrival_x, route + [edge])
+                        queue, (f, sequence, int(edge.to_id), arrival_x,
+                                route + [edge], new_metric)
                     )
         return ([], None) if return_metric else []
 
@@ -2045,6 +2095,7 @@ class PlatformGraphBuilder:
         merge_short_platforms: bool = True,
         enable_teleport: bool = False,
         teleport_distance_px: float = 150.0,
+        movement_speed_percent: float = 100.0,
     ) -> PlatformGraph:
         map_id = map_data.get('id') or map_data.get('info', {}).get('mapId', 0)
         street = map_data.get('streetName') or map_data.get('info', {}).get('streetName', '')
@@ -2061,6 +2112,12 @@ class PlatformGraphBuilder:
         )
         graph.enable_teleport = bool(enable_teleport)
         graph.teleport_distance_px = float(teleport_distance_px)
+        # C-287：角色移速系数（movement_speed_percent / 100）注入图，
+        # `find_path_from_position` 动态缩放步行速度，不再写死 125/250。
+        try:
+            graph.character_speed_pct = max(0.2, min(3.0, float(movement_speed_percent) / 100.0))
+        except (TypeError, ValueError):
+            graph.character_speed_pct = 1.0
         graph.portals = [
             dict(portal) for portal in (map_data.get("portals", []) or [])
             if isinstance(portal, dict)

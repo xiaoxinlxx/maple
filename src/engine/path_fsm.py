@@ -199,16 +199,30 @@ class PathFSM:
                  run_log=None, map_probe: Optional[Callable] = None,
                  blocked_edges: Optional[set] = None,
                  allow_portal: bool = False,
-                 on_loc_freeze: Optional[Callable] = None):
+                 on_loc_freeze: Optional[Callable] = None,
+                 teleport: Optional[dict] = None):
         self.graph = graph
         self.rc = climber
-        # C-200：本状态机只执行物理动作（走 / 跳 / 爬绳），没有"走到传送点再按上"
-        # 的实现（那是 CombatFSM.walk_through_portal 的活）。旧代码让 A* 默认
         # `allow_portal=True`，于是 101000000 这类有多组同图传送门的地图会规划出
         # 「#10 --PORTAL--> #81」这种一步窜 3121px 的"最短路"，真机跑到传送点后
         # VERIFY 永远等不到平台变化，1.2s 后记失败再规划，又选中同一条边 → 死循环。
         # 默认关掉；真要跑传送由上层换用 CombatFSM。
         self.allow_portal = bool(allow_portal)
+        # C-287：瞬移边（TELEPORT_*）执行配置。None/无 key → TELEPORT_* 边在
+        # `_feasible_geom` 里全部判不可行（自动过滤），A* 不会规划出来。
+        # 结构：{"key": "x", "settle_sec": 0.39, "cooldown_sec": 0.55, "distance_px": 180}
+        tp = dict(teleport or {})
+        self.tp_cfg = tp
+        self.tp_key = str(tp.get("key") or "").strip().lower()
+        self.tp_settle_sec = float(tp.get("settle_sec", 0.39) or 0.39)
+        self.tp_cooldown_sec = float(tp.get("cooldown_sec", 0.55) or 0.55)
+        self.tp_distance_px = float(tp.get("distance_px", 180.0) or 180.0)
+        self.tp_last_cast_at = 0.0
+        self._tp_stage = 0
+        self._tp_stage_at = 0.0
+        self._tp_dir_key: Optional[str] = None
+        self._portal_stage = 0
+        self._portal_at = 0.0
         self.world_fn = world_fn
         self.log = log
         self.rl = run_log
@@ -485,11 +499,17 @@ class PathFSM:
         （目标就在上一层 / 只能靠绳子上下）依然是最优解。
         """
         act = str(getattr(edge, "action", "")).upper()
+        _is_tp = act.startswith("TELEPORT_")
         if act == "DOWN_JUMP":
             pass                                  # 下跳也是切层动作，要计基础代价
+        elif _is_tp:
+            pass                                  # C-287：瞬移也切层，基础罚 × 0.6（快、落点准）
         elif not act.startswith("JUMP") or act.startswith("JUMP_CLIMB"):
             return 0.0
-        pen = float(self.LAYER_SWITCH_PENALTY)
+        pen = float(self.LAYER_SWITCH_PENALTY) * (0.6 if _is_tp else 1.0)
+        # C-287：冷却计价 —— 瞬移链路每多一段就多等一次 cooldown（不能当免费连发）
+        if _is_tp:
+            pen += max(0.0, self.tp_cooldown_sec)
         nodes = getattr(self.graph, "nodes", None) or {}
         src = nodes.get(getattr(edge, "from_id", None))
         dst = nodes.get(getattr(edge, "to_id", None))
@@ -607,6 +627,9 @@ class PathFSM:
 
     def _feasible_geom(self, edge) -> bool:
         act = str(getattr(edge, "action", ""))
+        if act.startswith("TELEPORT_"):
+            # C-287：瞬移边几何计价 —— 未配置瞬移键 = 全部过滤；距离超 teleport_distance = 过滤
+            return self._teleport_geom_ok(edge)
         if act.startswith("JUMP_CLIMB") or act == "DOWN_JUMP":
             return True
         try:
@@ -633,6 +656,43 @@ class PathFSM:
             return True
         except Exception:
             return True
+
+    def _teleport_ready(self) -> bool:
+        """C-287：瞬移通道是否可用（有键位 + 有距离）。未配置时 TELEPORT_* 全过滤。"""
+        return bool(self.tp_key) and self.tp_distance_px > 0.0
+
+    def _teleport_geom_ok(self, edge) -> bool:
+        """瞬移边的几何可行性：施法距离 ≤ teleport_distance_px（含冷却计价交给罚函数）。"""
+        if not self._teleport_ready():
+            return False
+        try:
+            src = self.graph.nodes.get(edge.from_id)
+            dst = self.graph.nodes.get(edge.to_id)
+            if src is None or dst is None:
+                return False
+            tx = getattr(edge, "takeoff_x", None)
+            tx = edge.trigger_x if tx is None else tx
+            if tx is None:
+                return False
+            lx = getattr(edge, "landing_x", None)
+            act = str(getattr(edge, "action", "") or "")
+            s_y = self._surf_of(src, tx)
+            d_y = self._surf_of(dst, lx) if lx is not None else float(dst.y)
+            if act.endswith("_UP"):
+                rise = s_y - d_y                     # 上行量（正 = 向上）
+                return self.TP_MIN_INTERVAL <= rise <= self.tp_distance_px
+            if act.endswith("_DOWN"):
+                drop = d_y - s_y                     # 下行量（正 = 向下）
+                return -20.0 <= drop                 # 下行瞬移不设上限（重力免费）
+            if act.endswith(("_LEFT", "_RIGHT")):
+                if lx is None:
+                    return False
+                dx = abs(float(lx) - float(tx))
+                return (self.TP_MIN_INTERVAL <= dx <= self.tp_distance_px
+                        and abs(d_y - s_y) <= 80.0)   # 横向瞬移允许小高差
+            return False
+        except Exception:
+            return False
 
     @staticmethod
     def _surf_of(node, x) -> float:
@@ -690,6 +750,9 @@ class PathFSM:
         # 必须包含 down 与 jump_key：否则 DOWN_JUMP 失败/中止时 down 会粘住（角色一直趴在地上）
         keys = ["left", "right", "up", "down",
                 getattr(self.rc, "jump_key", "space"), "space", "alt"]
+        # C-287：瞬移/传送相位中止时不能粘键
+        if getattr(self, "tp_key", ""):
+            keys.append(self.tp_key)
         for k in dict.fromkeys(keys):
             try:
                 self.rc.drv.key_up(k)
@@ -742,7 +805,8 @@ class PathFSM:
         # C-233：**单边全局兜底 EDGE_TIMEOUT**。相位内部的超时（WALK_TIMEOUT=12s 等）
         # 一旦被某个无条件 return 的分支绕过，整条边会无限拖时间
         # （`_run_c232.log` 的 21→25 卡了近 12 分钟）。这里做最后一道闸。
-        if st in ("WALK", "JUMP", "VERIFY") and getattr(self, "edge", None) is not None:
+        if st in ("WALK", "JUMP", "VERIFY", "TELEPORT", "PORTAL") \
+                and getattr(self, "edge", None) is not None:
             if (now - float(getattr(self, "t_state", now))) > self.EDGE_TIMEOUT:
                 self._fail_edge(now, f"{st} 相位超时 {self.EDGE_TIMEOUT:.0f}s（全局兜底）")
                 return
@@ -756,6 +820,10 @@ class PathFSM:
             self._prof_phase("CLIMB", self._tick_climb, now)
         elif st == "JUMP":
             self._prof_phase("JUMP", self._tick_jump, now)
+        elif st == "TELEPORT":
+            self._prof_phase("TELEPORT", self._tick_teleport, now)
+        elif st == "PORTAL":
+            self._prof_phase("PORTAL", self._tick_portal, now)
         elif st == "VERIFY":
             self._prof_phase("VERIFY", self._tick_verify, now)
 
@@ -1427,7 +1495,8 @@ class PathFSM:
 
     def _is_jump_edge_action(self) -> bool:
         act = str(getattr(getattr(self, "edge", None), "action", "") or "")
-        return act.startswith(("JUMP_UP", "JUMP_LEFT", "JUMP_RIGHT")) and not act.startswith("JUMP_CLIMB")
+        return (act.startswith(("JUMP_UP", "JUMP_LEFT", "JUMP_RIGHT", "TELEPORT_"))
+                and not act.startswith("JUMP_CLIMB"))
 
     def _commit_next_action(self, now: float) -> None:
         """C-235：走位结束 → 按边类型切入下一相位（与"到位"分支同一套分派）。"""
@@ -1436,11 +1505,111 @@ class PathFSM:
             self._start_climb(now)
         elif act == "CLIMB_ROPE_DOWN":
             self._start_rope_down(now)
+        elif act.startswith("TELEPORT_"):
+            # C-287：瞬移边 → 走位已到 trigger_x，进入施法相位（松方向→按键→settle→VERIFY）
+            self._tp_stage = 0
+            self._tp_stage_at = now
+            self._tp_dir_key = None
+            self._goto("TELEPORT", now)
+        elif act == "PORTAL":
+            # C-287：同图传送门 → 站稳后按 up，位置/平台变化交 VERIFY 核对
+            self._portal_stage = 0
+            self._portal_at = 0.0
+            self._goto("PORTAL", now)
         else:
             self._dj_stage = 0
             self._dj_retry = 0
             self._goto("JUMP", now)
             self._jump_stage = 0
+
+    # ---------------- TELEPORT（C-287：瞬移边非阻塞执行） ----------------
+    TP_DIR_SETTLE = 0.15          # 到位后先松键停稳的静置时长
+    TP_KEY_HOLD_SEC = 0.08        # 瞬移键按下时长（点按）
+    TP_MIN_INTERVAL = 40.0        # 有效瞬移的最小层距（再小就该用 JUMP_UP）
+
+    def _tick_teleport(self, now: float):
+        """TELEPORT_UP/LEFT/RIGHT/DOWN 的非阻塞施法时序。
+
+        走位（WALK 相位）已把角色带到 trigger_x 停稳；这里：
+          stage 0  松方向键静置 0.15s（泄掉走位残余横速，瞬移落点不带偏移）；
+          stage 1  横向瞬移按住方向键 + 按下瞬移键（0.08s）；
+          stage 2  松瞬移键与方向键，进入 `teleport_settle_sec` 护栏（等客户端
+                   完成位移渲染，避免 VERIFY 用旧位置误判）；
+          stage 3  settle 到点 → VERIFY 核对落点平台。
+        冷却未到（`tp_cooldown_sec`）时在 stage 1 原地等待，不白按。
+        """
+        drv = self.rc.drv
+        stage = int(getattr(self, "_tp_stage", 0))
+        if stage == 0:
+            self._release_walk_key()
+            self._tp_stage = 1
+            self._tp_stage_at = now + self.TP_DIR_SETTLE
+            self.log(f"[pathfsm] 瞬移就位 x={self._walk_target:.0f}"
+                     f"（{getattr(self.edge, 'action', '')}）→ 静置 {self.TP_DIR_SETTLE*1000:.0f}ms")
+            return
+        if stage == 1:
+            if now < float(self._tp_stage_at):
+                return
+            # 冷却护栏：刚放过一次瞬移时等冷却，防止连按白按（技能没转好）
+            _cd_left = self.tp_last_cast_at + self.tp_cooldown_sec - now
+            if _cd_left > 0.0:
+                return
+            _act = str(getattr(self.edge, "action", "") or "")
+            if _act.endswith("_LEFT"):
+                self._tp_dir_key = "left"
+            elif _act.endswith("_RIGHT"):
+                self._tp_dir_key = "right"
+            else:
+                self._tp_dir_key = None          # UP/DOWN 不按方向
+            if self._tp_dir_key:
+                drv.key_down(self._tp_dir_key)
+            drv.key_down(self.tp_key)
+            self._tp_stage = 2
+            self._tp_stage_at = now + self.TP_KEY_HOLD_SEC
+            return
+        if stage == 2:
+            if now < float(self._tp_stage_at):
+                return
+            drv.key_up(self.tp_key)
+            if self._tp_dir_key:
+                drv.key_up(self._tp_dir_key)
+                self._tp_dir_key = None
+            self.tp_last_cast_at = now
+            self._tp_stage = 3
+            self._tp_stage_at = now + max(0.10, self.tp_settle_sec)
+            self.log(f"[pathfsm] 瞬移键已放（settle {self.tp_settle_sec:.2f}s）→ VERIFY")
+            return
+        # stage 3：settle 护栏到点 → 交 VERIFY
+        if now >= float(self._tp_stage_at):
+            self._goto("VERIFY", now)
+
+    # ---------------- PORTAL（C-287：同图传送门，allow_portal=True 才可达） ----------------
+    PORTAL_UP_HOLD = 0.45         # 按住 up 的时长（传送门触发）
+    PORTAL_STAND = 0.12           # 按键前停稳
+
+    def _tick_portal(self, now: float):
+        """走到传送门点后按 `up`，平台/地图变化由 VERIFY 统一核对。
+
+        地图切换的情况 `_tick_inner` 顶部的 map_probe 分支会直接判"完成"。
+        """
+        drv = self.rc.drv
+        stage = int(getattr(self, "_portal_stage", 0))
+        if stage == 0:
+            self._release_walk_key()
+            self._portal_stage = 1
+            self._portal_at = now + self.PORTAL_STAND
+            return
+        if stage == 1:
+            if now < float(self._portal_at):
+                return
+            drv.key_down("up")
+            self._portal_stage = 2
+            self._portal_at = now + self.PORTAL_UP_HOLD
+            self.log(f"[pathfsm] 传送门按 up {self.PORTAL_UP_HOLD*1000:.0f}ms → VERIFY 核对")
+            return
+        if stage == 2 and now >= float(self._portal_at):
+            drv.key_up("up")
+            self._goto("VERIFY", now)
 
     def _walk_deadlock_guard(self, now: float, wp, d: float) -> bool:
         """C-233：走位"卡死守卫"。脉冲分支里也必须能推进停滞/超时。

@@ -544,6 +544,14 @@ def main():
         log("[失败] 无法识别地图，请用 --map 指定")
         return 2
     log(f"[地图] {map_id}")
+    # C-287：统一 feet_offset 口径——locator 的 FOOT_OFFSET_PX 改由 config
+    # （minimap_feet_offset_world / player_hat_to_feet，实配 38）注入，
+    # 与 climber / platform_resolve / PathFSM 同源。
+    try:
+        from src.vision.minimap_locator import configure_foot_offset
+        log(f"[定位] feet_offset（黄点→脚底）= {configure_foot_offset(cfg):.1f}px（config 口径）")
+    except Exception as _exc:
+        log(f"[定位] feet_offset 配置注入失败（忽略，用默认 45）：{_exc}")
     try:
         cfg["map_id"] = int(map_id)          # C-246：供 custom_fence_bounds 查表
     except Exception:
@@ -572,7 +580,8 @@ def main():
         return 2
     graph = PlatformGraphBuilder.build_from_map_dict(
         map_dict, merge_short_platforms=True,
-        enable_teleport=False, teleport_distance_px=150)
+        enable_teleport=False, teleport_distance_px=150,
+        movement_speed_percent=float(cfg.get("movement_speed_percent", 100) or 100))
     _kind = ("分图JSON" if map_source.startswith("single:")
              else "离线JSON" if map_source.startswith("offline:")
              else "怀旧服WZJS" if map_source.startswith("unity:") else "WZ img")
