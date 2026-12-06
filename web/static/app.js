@@ -461,15 +461,25 @@ function drawLive() {
   const x = px(lv.world_x);
   const y = py(lv.world_y) + feet * (fitBox().s * TOPOVIEW.scale);   // 应用 feet_offset
   let out = '';
-  // C-285：当前平台的有效围栏 [fence_lo, fence_hi] —— 橙色虚线 + 半透明高亮带。
-  // 数据来自主程序遥测（_resolve_world_fence_bounds 已做安全钳位），只做可视化核对。
-  if (lv.fence_lo != null && lv.fence_hi != null && lv.platform_id != null && APP.topo) {
-    const plat = (APP.topo.platforms || []).find((p) => String(p.id) === String(lv.platform_id));
+  // C-286：拓扑图**只画世界坐标围栏**（fence_world_lo/hi，地图坐标口径）。
+  // 旧实现拿 fence_lo/hi（屏幕 band，如 77~1289 的画面像素）喂 px()，
+  // 世界≠屏幕导致高亮带画到 #1 偏左、和角色世界位置对不上（实机截图教训）。
+  // 屏幕 band 只由主程序画进视频叠加层，永不到拓扑投影里来。
+  // 数据链：_world_fence → dbg.fence_world_* → run_grind 遥测 → live()。
+  // 防陈旧：fence_world_age > 2s（围栏解析停更，如黄点丢失期）不画；
+  // fence_src 标注来源（custom/asym/default），屏幕兜底期 world 字段为空自然不画。
+  const fwLo = lv.fence_world_lo, fwHi = lv.fence_world_hi;
+  const fwAge = lv.fence_world_age;
+  if (fwLo != null && fwHi != null && APP.topo
+      && (fwAge == null || Number(fwAge) <= 2.0)) {
+    const fpid = lv.fence_pid != null ? lv.fence_pid : lv.platform_id;
+    const plat = (APP.topo.platforms || []).find((p) => String(p.id) === String(fpid));
     if (plat) {
       const fy = py(plat.center_y != null ? plat.center_y
                   : (Array.isArray(plat.lines) && plat.lines.length
                      ? plat.lines[0].y1 : plat.y));
-      const lo = px(Number(lv.fence_lo)), hi = px(Number(lv.fence_hi));
+      const lo = px(Number(fwLo)), hi = px(Number(fwHi));
+      const src = String(lv.fence_src || '');
       out += '<rect x="' + Math.min(lo, hi) + '" y="' + (fy - 14) + '"'
           + ' width="' + Math.max(4, Math.abs(hi - lo)) + '" height="20" rx="6"'
           + ' fill="rgba(255,159,10,.14)" stroke="none"/>';
@@ -478,8 +488,8 @@ function drawLive() {
             + '" stroke="rgba(255,159,10,.9)" stroke-width="2" stroke-dasharray="5 4"/>';
       }
       out += '<text x="' + (Math.min(lo, hi) + 3) + '" y="' + (fy - 19)
-          + '" font-size="10" fill="#FF9F0A">围栏 ' + Math.round(Number(lv.fence_lo))
-          + '~' + Math.round(Number(lv.fence_hi)) + '</text>';
+          + '" font-size="10" fill="#FF9F0A">围栏 ' + Math.round(Number(fwLo))
+          + '~' + Math.round(Number(fwHi)) + (src ? '·' + src : '') + '</text>';
     }
   }
   const path = lv.path || [];

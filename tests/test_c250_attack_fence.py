@@ -428,8 +428,9 @@ def group_g():
     print("\n--- G. 配置默认值 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     g = cfg.get("grind") or {}
+    # C-286：margin 由操作员在网页「虚拟围栏」卡片调整（钳位下限 20），不锁死数值
     _m = int(g.get("fence_margin_px", 0))
-    check("G1 fence_margin_px ∈ [75,85]", 75 <= _m <= 85, f"={_m}")
+    check("G1 fence_margin_px ≥ 20（网页可调，钳位下限 20）", _m >= 20, f"={_m}")
     check("G2 fence_lag_lead_px = 20", float(g.get("fence_lag_lead_px", -1)) == 20.0,
           f"={g.get('fence_lag_lead_px')}")
     check("G3 recover_clear_mode 合法（C-252 默认 off）",

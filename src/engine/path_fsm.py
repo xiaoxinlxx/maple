@@ -793,6 +793,12 @@ class PathFSM:
         if cur is None:
             if now - self.t_state > 6.0:
                 self.abort("规划阶段拿不到世界坐标")
+            elif now - self.t_state > 1.0 \
+                    and now >= getattr(self, "_plan_wait_log_at", 0.0):
+                # C-286：PLAN 等待期节流播报（2s 一次），操作员能看到"在等定位"，
+                # 不再是静默 6s 后一条中止——配合 _snapshot_world 的 PLAN 宽限。
+                self._plan_wait_log_at = now + 2.0
+                self.log(f"[pathfsm] PLAN 等待世界坐标…（已等 {now - self.t_state:.1f}s）")
             return
         if cur == self.target_pid:
             self.log(f"[pathfsm] 已在目标平台 #{self.target_pid}")

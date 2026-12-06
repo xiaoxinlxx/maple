@@ -1475,10 +1475,10 @@ class ControlWorker(threading.Thread):
         self._pause_hotkey_vk = int(cfg.get("pause_hotkey_vk", 0x79) or 0x79)
         self._pause_key_prev: bool = False
         self._pause_log_at: float = 0.0
-        self.fence_left_margin = 0               # C-246：左右不对称内缩（0=回退 fence_margin）
-        self.fence_right_margin = 0
-        self._fence_override = None              # C-246：CLI --fence-bounds 覆盖
-        self._fence_override_pid = None
+        # C-286 修复：这里原来有一段"重复初始化"把上面 1459-1469 行刚从 cfg 读出的
+        # fence_left_margin / fence_right_margin / _fence_override 全部清回 0/None，
+        # 导致 config.json 的左右独立边距与 CLI --fence-bounds **永远不生效**。
+        # 已删除——保留下面这些真正需要初始化的字段。
         self._fence_released_at = 0.0
         self._recover_clear_last_at = 0.0
         self._recover_clearing: bool = False      # C-249：正在绳旁清场
@@ -2811,7 +2811,20 @@ class ControlWorker(threading.Thread):
             hit = resolve_platform(self.graph, float(wx), float(wy), foot_offset=foot,
                                    prefer_pid=self._pid_prev)
             if hit is None:
-                return "无候选（x 超出所有平台或残差全部超限）"
+                # C-286：把"判不出"拆成两种根因，日志一眼可复盘——
+                # ① x 不在任何平台范围内；② 有平台覆盖但残差全部超限（accept 60 / hold 110）。
+                _cov = []
+                for _node in (getattr(self.graph, "nodes", None) or {}).values():
+                    try:
+                        if not (_node.x_min - 5.0 <= wx <= _node.x_max + 5.0):
+                            continue
+                        _sy = float(_node.surface_y_at(wx))
+                        _cov.append(f"#{int(_node.id)}(y={_sy:.0f},"
+                                    f"r={abs(_sy - (wy + foot)):.0f})")
+                    except Exception:
+                        continue
+                return ("无候选（x 超出所有平台）" if not _cov
+                        else f"残差全部超限（accept=60/hold=110）：{' '.join(_cov[:limit])}")
             return hit.cand_text(limit)
         except Exception as exc:
             return f"候选计算异常:{exc}"
@@ -3331,6 +3344,10 @@ class ControlWorker(threading.Thread):
             self.dbg["fence_world_lo"] = round(lo, 1)
             self.dbg["fence_world_hi"] = round(hi, 1)
             self.dbg["fence_src"] = _fsrc
+            # C-286：拓扑图可视化需要"围栏属于哪个平台 + 多新鲜"——
+            # 世界围栏与屏幕 band（dbg["band"]，画面像素）严格解耦。
+            self.dbg["fence_pid"] = int(pid)
+            self.dbg["fence_world_at"] = time.perf_counter()
         except Exception:
             pass
         wx = float(snap.world_x)
@@ -3650,14 +3667,51 @@ class ControlWorker(threading.Thread):
             pass
 
     def _snapshot_world(self):
-        """从最新视觉快照取世界坐标（不额外截图）。"""
+        """从最新视觉快照取世界坐标（不额外截图）。
+
+        C-286：**PLAN 阶段瞬时定位丢失宽限**。实机 `grind_20261206_194205.log`
+        92~122 行：角色掉到 #1 底部后黄点持续 matched=False，PathFSM PLAN 连续
+        6s 拿不到世界坐标 → 中止 → 2s 冷却 → 无限循环回不了 #14。这里在
+        **仅 PathFSM 处于 PLAN**（还没开始走，不会拿旧坐标去转向）时，沿用
+        最近一次 matched 世界坐标（≤ `world_stale_grace_sec`，默认 2.0s），
+        让 `platform_of` 的宽松口径先解析出平台身份把路线规划出来；
+        WALK/VERIFY/围栏不受影响（仍旧口径，杜绝旧坐标误导转向）。
+        """
         try:
             snap = self.vision.snapshot()
         except Exception:
+            snap = None
+        now = time.perf_counter()
+        if snap is not None and getattr(snap, "locate_ok", False):
+            try:
+                w = (float(snap.world_x), float(snap.world_y))
+            except (TypeError, ValueError):
+                w = None
+            if w is not None:
+                self._last_matched_world = (w, now)
+                self._world_stale_logged = False
+                return w
+        if snap is None:
             return None
-        if snap is None or not getattr(snap, "locate_ok", False):
+        _pf = getattr(self, "path_fsm", None)
+        _in_plan = (_pf is not None and not getattr(_pf, "done", True)
+                    and str(getattr(_pf, "state", "")) == "PLAN")
+        if not _in_plan:
             return None
-        return (float(snap.world_x), float(snap.world_y))
+        _g = getattr(self, "_last_matched_world", None)
+        if _g is None:
+            return None
+        try:
+            _grace = float(self.cfg.get("world_stale_grace_sec", 2.0) or 0.0)
+        except Exception:
+            _grace = 2.0
+        if _grace <= 0.0 or now - _g[1] > _grace:
+            return None
+        if not getattr(self, "_world_stale_logged", False):
+            self._world_stale_logged = True
+            self.log(f"[locate] PLAN 宽限：黄点丢失 {now - _g[1]:.1f}s，沿用最近 "
+                     f"matched 坐标 ({_g[0][0]:.0f},{_g[0][1]:.0f})（宽限 ≤{_grace:.1f}s）")
+        return _g[0]
 
 
     def _on_path_loc_freeze(self, reason: str = "") -> None:

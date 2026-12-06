@@ -306,9 +306,10 @@ def group_d():
     print("\n--- D. 配置默认值 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     g = cfg.get("grind") or {}
-    # C-250：margin 从 65 提到 80（规范 75~85，越界前多留 15px 缓冲）
+    # C-250：margin 从 65 提到 80；C-286 起该值由操作员在网页「虚拟围栏」卡片
+    # 自行调整（后端钳位下限 20），这里只做 sanity 检查不再锁死 75~85。
     _m = int(g.get("fence_margin_px", 0))
-    check("D1 fence_margin_px ∈ [75,85]（C-250 提到 80）", 75 <= _m <= 85, f"={_m}")
+    check("D1 fence_margin_px ≥ 20（网页可调，钳位下限 20）", _m >= 20, f"={_m}")
     check("D2 fence_release_extra_px = 70", float(g.get("fence_release_extra_px", 0)) == 70.0,
           f"={g.get('fence_release_extra_px')}")
     # C-246 把默认半径从 180 收到 110（只在紧邻目标绳时清路）

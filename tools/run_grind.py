@@ -166,6 +166,12 @@ def _telemetry_payload(*, snap, control, fps, elapsed, map_id, lease_state,
         "rear_box": extra.get("rear_box") if isinstance(extra.get("rear_box"), (list, tuple)) else None,
         "fence_lo": extra.get("fence_lo"),
         "fence_hi": extra.get("fence_hi"),
+        # C-286：世界坐标围栏（拓扑图专用）+ 归属平台 + 新鲜度（秒）。
+        # fence_lo/hi 保持屏幕 band 口径（视频叠加层/兼容旧字段）。
+        "fence_world_lo": extra.get("fence_world_lo"),
+        "fence_world_hi": extra.get("fence_world_hi"),
+        "fence_pid": extra.get("fence_pid"),
+        "fence_world_age": extra.get("fence_world_age"),
         "fence_src": extra.get("fence_src"),
         "target_pid": extra.get("target_pid"),
         "targets": int(len(getattr(snap, "monsters", []) or [])),
@@ -895,6 +901,7 @@ def main():
                 _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
                 _dbg = getattr(control, "dbg", None) or {}
                 _band = _dbg.get("band")
+                _fw_at = _dbg.get("fence_world_at")
                 _extra = {
                     "attack_box": getattr(control, "last_box", None),
                     "target_pid": getattr(control, "home_pid", None),
@@ -906,6 +913,14 @@ def main():
                     "attack_targets": _dbg.get("attack_targets"),
                     "filter_classes": _dbg.get("filter_classes"),
                     "fence_src": _dbg.get("fence_src"),
+                    # C-286：**世界坐标围栏**（拓扑图专用，世界口径）——与下面的
+                    # fence_lo/hi（屏幕 band，画面像素，视频叠加层用）严格解耦，
+                    # 网页拓扑 px() 投影只许吃世界坐标，杜绝 77~1289 画到 #1 偏左。
+                    "fence_world_lo": _dbg.get("fence_world_lo"),
+                    "fence_world_hi": _dbg.get("fence_world_hi"),
+                    "fence_pid": _dbg.get("fence_pid"),
+                    "fence_world_age": (round(time.perf_counter() - float(_fw_at), 2)
+                                        if _fw_at else None),
                     # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
                     # 否则全血时预览上写着 hp 16%，看的人会被带偏。
                     "bars_trusted": bool(

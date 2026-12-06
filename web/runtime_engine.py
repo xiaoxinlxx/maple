@@ -567,8 +567,15 @@ class RuntimeEngine:
         tm = self.telemetry()
         with self._lock:
             st = self.state
-            feet = float(self.cfg.get("physics", {}).get("feet_offset", 45.0)
-                         if isinstance(self.cfg.get("physics"), dict) else 45.0)
+            # C-286：拓扑红点对齐脚底的位移量改用**定位同源口径**——黄点世界 y 是
+            # "帽顶/黄点中心"，往下平移 player_hat_to_feet（=minimap_feet_offset_world，
+            # 实配 38）才是脚。旧代码用 physics.feet_offset（缺省 45），与定位差 7px，
+            # 是"红点相对平台偏高"的现象之一。
+            _c = self.cfg if isinstance(self.cfg, dict) else {}
+            feet = float(_c.get("player_hat_to_feet")
+                         or _c.get("minimap_feet_offset_world")
+                         or (_c.get("physics") or {}).get("feet_offset")
+                         or 45.0)
             body = {
                 "ok": True, "ts": round(time.time(), 3),
                 "map_id": st["map_id"], "platform_id": st["platform_id"],
@@ -586,6 +593,13 @@ class RuntimeEngine:
                 body["telemetry_age"] = None
                 body["attack_box"] = tm.get("attack_box")
                 body["fence_lo"], body["fence_hi"] = tm.get("fence_lo"), tm.get("fence_hi")
+                # C-286：世界坐标围栏单独透传（拓扑图专用口径）；fence_lo/hi 保留
+                # 屏幕 band（视频叠加层兼容）。拓扑前端只许用 fence_world_*。
+                body["fence_world_lo"] = tm.get("fence_world_lo")
+                body["fence_world_hi"] = tm.get("fence_world_hi")
+                body["fence_pid"] = tm.get("fence_pid")
+                body["fence_world_age"] = tm.get("fence_world_age")
+                body["fence_src"] = tm.get("fence_src")
                 body["fps"] = tm.get("fps")
                 body["hp"], body["mp"] = tm.get("hp"), tm.get("mp")
                 body["exp_percent"] = tm.get("exp_percent")

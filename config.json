@@ -128,7 +128,7 @@
       "max_drop": 0.75
     },
     "patrol_edge_margin": 70,
-    "fence_margin_px": 80,
+    "fence_margin_px": 200,
     "patrol_positions": [
       0.5
     ],
@@ -193,8 +193,8 @@
     "attack_empty_grace_ms": 100,
     "fence_release_extra_px": 70,
     "recover_clear_rope_radius_px": 110,
-    "fence_left_margin_px": 200,
-    "fence_right_margin_px": 200,
+    "fence_left_margin_px": null,
+    "fence_right_margin_px": null,
     "custom_fence_bounds": {},
     "recover_clear_mode": "off",
     "recover_clear_max_sec": 4.5,
