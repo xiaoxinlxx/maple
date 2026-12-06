@@ -756,7 +756,9 @@ def main():
                           regions_base_size=cfg.get("recognition_exclusion_base_size"),
                           nametag_masked=bool(cfg.get("player_nametag_masked", True)),
                           nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)),
-                          status_bars=cfg.get("status_bars"))
+                          status_bars=cfg.get("status_bars"),
+                          fill_cfg=cfg.get("frame_fill"),
+                          facing_cfg=cfg.get("visual_facing"))
     if remote_src is not None:
         # 双机：把远程采集器挂到视觉线程上，RopeClimber / RopeSensor 也复用它
         vision.cap = cap

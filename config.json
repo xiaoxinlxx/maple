@@ -405,5 +405,19 @@
     "note": "C-280：独立 1Hz 线程跑 EXP OCR，绝不进 40Hz 主循环。roi=null 时由 status_bars 的 hp/mp 矩形并集外扩推导；读不到就报 ok=false，不编造 0。",
     "calibrated_from": "logs/_probe/shot.png（1366x768）",
     "full_ocr_fallback_sec": 30
+  },
+  "frame_fill": {
+    "enabled": true,
+    "pad": 14,
+    "accept": 0.55,
+    "max_dets": 12,
+    "note": "C-282（SKILL Phase 4）：YOLO 关键帧间隔帧用小 ROI 模板匹配补怪物框（相机位移=命中框位移中位数）。失败退回旧框，宁旧勿错。"
+  },
+  "visual_facing": {
+    "enabled": true,
+    "period_sec": 1.0,
+    "min_conf": 0.08,
+    "confirm": 3,
+    "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   }
 }

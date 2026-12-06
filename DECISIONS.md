@@ -6190,3 +6190,43 @@
 
 - **待确认**：实机验收未做（与前几轮一致）；`two_way` 群攻的 back 侧计数依赖 YOLO 对身后怪的检出质量，
   若铭牌漏检身后怪，群攻触发会退化为"转身前可见数"。
+
+---
+
+## D-231　性能与稳定性自检：补齐四个规范缺口（C-282）
+
+- **日期**：2026-12-06
+- **背景**：对照 `SKILL.md` 五块做全面自检。小地图（floor/Kalman/rope.x/NPC 排斥）、
+  寻路（obs_lag/150ms 锁/瞬移 settle）、双机边界（scan 8/8）都达标；发现四个缺口。
+
+- **G1：怪物帧间补帧（`src/vision/motion_fill.py`，纯函数）**
+  - YOLO 每 3 帧一次（C-186），间隔帧 `monsters` 只是沿用旧 bbox —— 怪物走动/相机滚动时
+    控制层的目标滞后 ~33ms，群攻计数、追怪 dx、朝向纠偏全吃这个滞后。
+  - 做法：间隔帧对每个 bbox 取小 ROI 模板，在当前帧 ±14px 邻域 `TM_CCOEFF_NORMED`；
+    命中分 ≥0.55 才更新（**宁旧勿错**）；命中框位移 X 中位数 = 相机位移。
+  - 实测 12 框 @1366×768 **0.73ms/帧**（p95 0.97ms）；异常退回旧框；只在 YOLO 间隔帧执行。
+
+- **G2：独立视觉朝向估计**
+  - `control.facing` 一直纯靠移动指令记忆，击退/被撞背身后空打。
+  - VisionWorker 用 `HeroLocator` 帽子左右分数判向（~1s 节流）→ `Snapshot.visual_facing/_conf`；
+  - 控制层 `_adopt_visual_facing`：连续 3 个采样周期与记忆不符才翻转 —— **挥刀帧帽子会被武器
+    遮挡（main_view_detector 的教训），绝不单帧采信**；CAST_LOCK 内不翻转（与 skill_select 同口径）。
+
+- **G3：override_active 冻结控制循环（本轮最严重）**
+  - 旧实现小游戏接管只停预览编码与喝药，**控制循环照常走位/攻击** —— 和网页小游戏共用同一套
+    KVM 注入，两路指令打架。
+  - `_poll_override()`：接管沿松键 + 置 `OVERRIDE` 冻结；恢复沿 `_reset_transient()` 全量清残留
+    （hold-attack 待释放队列、`_active_skill_kind`、施法锁、瞬移 settle）。
+  - 暂停/接管**恢复沿不清理**是共性盲区：旧世界的信息（旧目标锁、旧瞬移 settle）会带进新决策。
+
+- **G4：pause/resume 重置对称化**
+  - 控制台 `pause_request.txt` 路径旧实现暂停沿只松键（不清施法锁/瞬移），F10 路径暂停沿清但
+    **两条路径的恢复沿都不清**。统一抽成 `_reset_transient()`：暂停沿 + 恢复沿都调用。
+
+- **排查确认无需改动**：小地图 `int(math.floor(v+0.5))`、XKalman、rope.x 锚定、NPC 黄点排斥；
+  窄台 30% 占空比微调、`obs_lag_sec=0.115`、起跳 150ms 锁、瞬移 `_tp_settle_until`；
+  `cv2.setNumThreads(1)` 全入口、零 SHM create/unlink、预览租约门控、`try/finally release_all_keys`。
+
+- **门禁**：新增 25 项 → **Ran 246 / OK（51.0s，skip 7）**、`node --check` exit 0、`scan_boundaries` 8/8。
+- **待确认**：实机验收未做 —— 补帧的"相机位移"在真相机滚动场景（小地图 canvas 匹配期间）与
+  朝向估计的帽子分数在真实角色（自定义模板目录）下的表现，需真窗口验证。

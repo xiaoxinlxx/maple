@@ -36,6 +36,7 @@ from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.engine.skill_select import (choose_skill, collect as collect_hits,
                                      pool_min_targets, SkillChoice)
 from src.vision.status_bars import read_bars, BarsConfig
+from src.vision.motion_fill import fill_detections, DEFAULTS as _FILL_DEFAULTS
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
 from src.engine.path_fsm import PathFSM
@@ -67,6 +68,10 @@ class Snapshot:
     map_platform_id: Optional[int] = None   # 地图文件认定的平台 id
     platform_bounds: Optional[tuple] = None # (left_screen, right_screen, source)
     minimap: Optional[dict] = None          # C-193：调试预览用的小地图快照（见 _mini_dbg）
+    fill_dx: Optional[int] = None           # C-282：帧间补帧的相机位移（px，None=无）
+    filled_count: int = 0                   # C-282：本帧被补帧更新的怪物框数
+    visual_facing: Optional[str] = None     # C-282：视觉朝向（帽子判向，None=不确定）
+    visual_facing_conf: float = 0.0         # C-282：朝向置信度（帽子分差）
 
 
 # ---------------- 视觉线程 ----------------
@@ -83,7 +88,9 @@ class VisionWorker(threading.Thread):
                  nametag_masked: bool = True,
                  nametag_masked_thr: float = 0.60,
                  template_dir: str = "",
-                 status_bars=None):
+                 status_bars=None,
+                 fill_cfg: Optional[dict] = None,
+                 facing_cfg: Optional[dict] = None):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -123,6 +130,29 @@ class VisionWorker(threading.Thread):
                           nametag_masked_thr=float(nametag_masked_thr))
             if os.path.isfile(os.path.join(_tpl_dir, "player_nametag.png"))
             else None)
+        # C-282：帧间补帧（YOLO 间隔帧的小 ROI 模板匹配）+ 独立视觉朝向估计（~1s 节流）
+        _fc = dict(fill_cfg or {})
+        self._fill_pad = int(_fc.get("pad", _FILL_DEFAULTS["pad"]))
+        self._fill_accept = float(_fc.get("accept", _FILL_DEFAULTS["accept"]))
+        self._fill_max = int(_fc.get("max_dets", _FILL_DEFAULTS["max_dets"]))
+        self._fill_enabled = bool(_fc.get("enabled", True))
+        self._prev_gray = None
+        self._fill_cam_dx: Optional[int] = None
+        self._fill_count = 0
+        _fcc = dict(facing_cfg or {})
+        self._facing_enabled = bool(_fcc.get("enabled", True))
+        self._facing_period = max(0.4, float(_fcc.get("period_sec", 1.0) or 1.0))
+        self._facing_min_conf = float(_fcc.get("min_conf", 0.08) or 0.08)
+        self._visual_facing: Optional[str] = None
+        self._visual_facing_conf = 0.0
+        self._facing_next_at = 0.0
+        self._hero_locator = None
+        if self._facing_enabled:
+            try:
+                from src.vision.hero_locator import HeroLocator
+                self._hero_locator = HeroLocator(_tpl_dir, hat_to_feet=int(float(hat_to_feet)))
+            except Exception:
+                self._hero_locator = None
         # C-186：人物识别三模式调度（opencv / yolo / fusion）
         #   "fusion" 在模型不含 player 类别时自动退化到 "opencv"，不报错。
         _m = str(player_mode or "fusion").strip().lower()
@@ -1170,6 +1200,27 @@ class VisionWorker(threading.Thread):
                     if _pls:
                         self._players_seen = getattr(self, "_players_seen", 0) + len(_pls)
                 self._vision_stage("yolo", (time.perf_counter() - _t2) * 1000)
+            # C-282：YOLO 间隔帧的小 ROI 模板补帧 —— 怪物走动/相机滚动时控制层
+            # 拿到的 bbox 滞后 2 帧（~33ms）；模板匹配逐框求位移 + 位移中位数当
+            # 相机位移。任何异常退回旧框（宁旧勿错）。YOLO 帧自带新框，跳过。
+            self._fill_count = 0
+            self._fill_cam_dx = None
+            if (self._fill_enabled and self.detector is not None and last_dets
+                    and n % self.yolo_every_n != 0):
+                try:
+                    _tf = time.perf_counter()
+                    cur_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    if self._prev_gray is not None:
+                        last_dets, cam_dx = fill_detections(
+                            cur_gray, self._prev_gray, last_dets,
+                            pad=self._fill_pad, accept=self._fill_accept,
+                            max_dets=self._fill_max)
+                        self._fill_cam_dx = cam_dx
+                        self._fill_count = len(last_dets)
+                    self._prev_gray = cur_gray
+                    self._vision_stage("fill", (time.perf_counter() - _tf) * 1000)
+                except Exception:
+                    self._prev_gray = None
             if n % 10 == 0:
                 self._dialog_guard_once(frame, time.perf_counter())
             _tb = time.perf_counter()
@@ -1287,6 +1338,25 @@ class VisionWorker(threading.Thread):
                 if info is not None:
                     cur_pid = info.platform_id
                     bounds = (info.left_screen, info.right_screen, info.source)
+            # C-282：独立视觉朝向估计（~1s 节流）。击退/被撞/转身被外力改变时，
+            # 指令记忆的 facing 会背身空打 —— 帽子左右模板分数是独立于移动指令
+            # 的第二信源。挥刀帧可能遮挡帽子（main_view_detector 教训），所以
+            # 只在分数足够且控制层连续确认后才翻转，不单帧采信。
+            if (self._facing_enabled and self._hero_locator is not None
+                    and self._hero_locator.available and _now >= self._facing_next_at):
+                self._facing_next_at = _now + self._facing_period
+                try:
+                    _pose = self._hero_locator.find(frame, prev=anchor)
+                    _hat_max = max(float(getattr(_pose, "hl_s", 0.0) or 0.0),
+                                   float(getattr(_pose, "hr_s", 0.0) or 0.0))
+                    if getattr(_pose, "facing", None) and _hat_max >= 0.55:
+                        self._visual_facing = str(_pose.facing)
+                        self._visual_facing_conf = _hat_max
+                    else:
+                        self._visual_facing = None
+                        self._visual_facing_conf = 0.0
+                except Exception:
+                    self._visual_facing = None
             dead = self._snapshot.dead
             self._vision_stage("loop", (time.perf_counter() - _loop_t0) * 1000)
             with self._lock:
@@ -1310,6 +1380,10 @@ class VisionWorker(threading.Thread):
                     map_platform_id=cur_pid,
                     platform_bounds=bounds,
                     minimap=self._mini_dbg,
+                    fill_dx=self._fill_cam_dx,
+                    filled_count=int(self._fill_count),
+                    visual_facing=self._visual_facing,
+                    visual_facing_conf=float(self._visual_facing_conf),
                 )
                 if loc is None:
                     self.locate_fail += 1
@@ -1443,6 +1517,9 @@ class ControlWorker(threading.Thread):
         # C-281：技能选择结果缓存 + "等待施法锁后切群攻"日志节流
         self._last_choice: Optional[SkillChoice] = None
         self._defer_log_at: float = 0.0
+        # C-282：视觉朝向纠偏 + 接管冻结状态
+        self._vf_streak: int = 0
+        self._override_active: bool = False
         # C-193：--preview 用的控制快照。只放标量/小元组，控制线程每 tick 直接赋值，
         # 读侧（DebugViewer 线程）只读不写 —— GIL 下 dict 赋值是原子的，不需要锁。
         self.dbg: Dict[str, Any] = {}
@@ -2198,11 +2275,11 @@ class ControlWorker(threading.Thread):
                 return
             self.paused = want
             if want:
-                try:
-                    self._release_moves()
-                    self._release_attack()
-                except Exception:
-                    pass
+                # C-282：暂停沿 → 松键 + 清施法锁/瞬移 settle（与 F10 路径同口径）
+                self._reset_transient("控制台暂停")
+            else:
+                # C-282：恢复沿 → 全量清残留（hold-attack/技能种类/队列）
+                self._reset_transient("控制台恢复")
             if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
                 self._pause_log_at = now
                 self.log(f"[pause] 控制台请求：{'已暂停' if want else '已恢复'}")
@@ -2235,6 +2312,9 @@ class ControlWorker(threading.Thread):
                     self._tp_reset("暂停")     # C-265
                 except Exception:
                     pass
+            else:
+                # C-282：F10 恢复沿 → 全量清残留（与控制台路径同口径）
+                self._reset_transient("F10 恢复")
             if now - float(getattr(self, "_pause_log_at", 0.0)) > 0.3:
                 self._pause_log_at = now
                 self.log(f"[pause] 检测到 F10：{'已暂停' if self.paused else '已恢复'}")
@@ -2300,6 +2380,12 @@ class ControlWorker(threading.Thread):
                     pass
                 time.sleep(0.02)          # 暂停态不占 CPU；这是唯一允许的睡眠点
                 continue
+            # C-282：小游戏接管 → 冻结控制循环（恢复沿做全量残留清理）
+            try:
+                if self._poll_override(time.perf_counter()):
+                    continue
+            except Exception:
+                pass
             snap = self.vision.snapshot()
             self._prof = {}
             self._tick(snap)
@@ -3628,6 +3714,11 @@ class ControlWorker(threading.Thread):
         self._flush_pending_release(now)
         self._flush_pending_actions(now)
         self._flush_pending_dir(now)
+        # C-282：视觉朝向纠偏（独立信源，连续确认后才翻转）
+        try:
+            self._adopt_visual_facing(snap, now)
+        except Exception:
+            pass
         # C-218：NPC 弹窗会吃掉所有按键（真机实测整局卡死：世界坐标纹丝不动、
         # 跳键按 3 次 Y 起伏 0px）→ 视觉线程置标记，这里立刻发 ESC 并让出本 tick。
         if getattr(self.vision, "_dialog_need_esc", False):
@@ -4333,6 +4424,91 @@ class ControlWorker(threading.Thread):
         self._tp_settle_until = 0.0
         if why:
             self.log(f"[teleport] {why} → 已清零瞬移冷却/settle")
+
+    def _adopt_visual_facing(self, snap: Snapshot, now: float) -> None:
+        """C-282：视觉朝向连续 N 次与指令记忆不符 → 采纳视觉（防击退背身空打）。
+
+        视觉是独立信源（帽子左右模板分数），但挥刀/受击帧可能遮挡 —— 所以要求
+        `visual_facing_confirm`（默认 3）个**采样周期**一致且置信分 > 0 才翻转，
+        且 CAST_LOCK 内不翻转（不改向会掐掉前摇的判定口径与 skill_select 一致）。
+        """
+        vf = getattr(snap, "visual_facing", None)
+        conf = float(getattr(snap, "visual_facing_conf", 0.0) or 0.0)
+        need = max(2, int(self.cfg.get("visual_facing_confirm", 3) or 3))
+        if vf and vf != getattr(self, "facing", None):
+            self._vf_streak = int(getattr(self, "_vf_streak", 0)) + 1
+            if self._vf_streak >= need and conf > 0.0 and not self._cast_locked(now):
+                try:
+                    self.log(f"[facing] 视觉朝向连续 {self._vf_streak} 次与记忆不符"
+                             f"（{self.facing}→{vf}，conf={conf:.2f}）→ 采纳视觉")
+                    self.facing = str(vf)
+                    try:
+                        self.dbg["visual_facing"] = str(vf)
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+                self._vf_streak = 0
+        else:
+            self._vf_streak = 0
+
+    def _reset_transient(self, why: str) -> None:
+        """C-282：暂停/接管**恢复**时清掉全部残留瞬态。
+
+        旧实现只在做暂停边沿时重置（且两条暂停路径不对称），恢复时什么都不清 ——
+        hold-attack 的待释放队列、`_active_skill_kind`、施法锁、瞬移 settle 都带着
+        旧世界的信息进入新决策。这里统一清（facing 不清：视觉朝向会自己纠偏）。
+        """
+        try:
+            self._release_attack()
+            self._release_moves()
+        except Exception:
+            pass
+        _ck = getattr(self, "_chase", None)
+        if _ck is not None:
+            try:
+                _ck.cast_until = 0.0
+            except Exception:
+                pass
+        self._holding_attack = False
+        self._held_attack_key = None
+        self._active_skill_kind = ""
+        self._attack_resume_at = 0.0
+        self._vf_streak = 0
+        self._tp_reset(why)
+
+    def _poll_override(self, now: float) -> bool:
+        """C-282：小游戏接管（web 租约 override=true）期间**冻结控制循环**。
+
+        旧实现 override 只停预览编码与喝药 —— 控制层照常走位/攻击，
+        和网页小游戏抢键盘（同一套 KVM 注入，两路指令打架）。
+        现在接管沿：松键 + 冻结；恢复沿：`_reset_transient` 全量清残留。
+        返回 True 表示本 tick 应跳过决策。
+        """
+        _chk = getattr(self, "override_check", None)
+        ov = False
+        if callable(_chk):
+            try:
+                ov = bool(_chk())
+            except Exception:
+                ov = False
+        was = bool(getattr(self, "_override_active", False))
+        if ov and not was:
+            self._override_active = True
+            try:
+                self._release_moves()
+                self._release_attack()
+            except Exception:
+                pass
+            self._set_state("OVERRIDE", "小游戏接管中：控制循环已冻结")
+            self.log("[override] 小游戏接管 → 已松键并冻结控制循环")
+        elif not ov and was:
+            self._override_active = False
+            self._reset_transient("接管恢复")
+            self.log("[override] 接管结束 → 残留按键/施法锁/瞬移 settle 已清零")
+        if ov:
+            time.sleep(0.02)      # 冻结态不占 CPU（与暂停态同一睡眠点约定）
+        return ov
 
     def _approach(self, dx: float, snap: Snapshot, target: Optional[Detection] = None):
         """追击（APPROACH）——带时间锁、预算与放弃冷却（C-178）。
