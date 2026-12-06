@@ -291,7 +291,7 @@
       "height": 100.0,
       "aoe": true,
       "cooldown": 0.65,
-      "min_targets": 2
+      "min_targets": 1
     },
     "melee_push": {
       "key": "e",
@@ -301,7 +301,9 @@
       "cooldown": 0.6,
       "min_targets": 2
     },
-    "mode": "coexist"
+    "mode": "coexist",
+    "aoe_min_targets": 2,
+    "note": "C-281（D-230）：coexist 下群攻范围内活怪 ≥ aoe_min_targets（默认 2，只能调高）即强制群攻；单体只在群攻冷却/不足时使用。single.min_targets 由 2 改为 1：否则'只有 1 只怪'时两边都不出手，只会在原地追怪。"
   },
   "window_title": "冒险岛怀旧服",
   "window_process": "Maplestory.exe",

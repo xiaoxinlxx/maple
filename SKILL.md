@@ -251,6 +251,27 @@ Implement and unit-test phase by phase:
 1. **Skill Model & Clustering (`attack_skills.py`)**:
    - Support single-target & AoE skills with independent reach (`reach_x`, `behind_x`, `reach_y_up`, `reach_y_down`, `cast_lock_ms`), mode selector (`coexist` / `single_only` / `aoe_only`), and 1D sweep-line `find_best_aoe_stand_x(...)`.
 2. **Anti-Oscillation Combat FSM (`combat_engine.py`)**:
+   - **`coexist` skill priority is a hard rule, not an if-order**: with single-target and AoE
+     skills both configured, count **alive** monsters (exclude dying/drop classes and monster-side
+     exclusion regions) inside each skill's own box — its own `reach_x`/`behind_x`/`reach_y_up`/
+     `reach_y_down`, scaled to the frame — and **AoE wins whenever `aoe_hits >= aoe_min_targets`**
+     (default 2, may only be raised, never lowered to 1) and the AoE is off cooldown. Single-target
+     is the fallback for `< threshold` or AoE-in-cooldown, and the fallback must actually fire at 1
+     monster (`single.min_targets = 1`), otherwise "one mob" ends up as neither skill.
+   - **Turning counts as coverage**: for a non-`two_way` AoE, count the *rear* box too — reaching
+     the threshold there means "turn first, then cast", not "cast single at a rear target".
+   - **Respect `CAST_LOCK` when switching tracks**: if a single-target cast is in flight
+     (`now < cast_until`), a newly-met AoE condition must **defer** (return a `defer` decision, emit
+     no key) and switch on the first tick after the lock — never release-and-repress mid-cast.
+   - **One counting function only**: the same `collect(...)` helper (box test by `params.mode`,
+     ±`level_band_px`, dead/masked filters) feeds the main decision, the `hold` empty-grace branch
+     and the legacy AoE entry. Duplicating "box + band + filter" in three places is how the
+     turn-coverage and hold-grace bugs survived a green test suite.
+   - **Gap-grace must yield to a live target**: the `attack_empty_grace_ms` hold-over may only keep
+     pressing when *no* decision exists this tick (`kind == "none"`/`defer`); if the selector
+     returns an attack (including an AoE that just became valid), fall through to it immediately.
+   - Expose `aoe_hits` / `rear_aoe_hits` / `single_hits` / `aoe_threshold` / `skill_kind` in the
+     debug/state snapshot so operators can reconcile "why did it cast that" without the source.
    - Support unified patrol + combat: empty custom platform list defaults cleanly to all monster-spawning platforms; `sweeps=0` means infinite cycles; toggling auto-combat off runs pure platform patrol on the same schedule.
    - Support `hold-attack-while-valid` (`~100 ms` empty grace) while gating movement keys inside `CAST_LOCK` and enforcing post-teleport settle barriers (`~0.39s`) so stale pre-TP frames never pull the character backward.
    - Commit directional chase targets with a bounded chase budget & cooldown (`chase_lock_ttl_sec`, `chase_budget_sec`, `chase_abort_cooldown_sec`) and advance sweep waypoints monotonically.

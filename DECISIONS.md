@@ -6143,3 +6143,50 @@
   2. **HP 色条读数系统性偏低约 0.08**（读 0.52 时文本 0.60，C-277 已记录）。`hp_threshold=0.6` 实际约等于真值 0.68 触发，
      宁可早喝；但阈值语义必须在页面写明"按色条读数"，否则运维会以为设 0.6 是 60%。
   3. `status_bar_ocr.roi=(460,726,520,42)` 是 **1366×768** 标定值，其它分辨率靠 `frame_w/frame_h` 等比缩放，**未实测**。
+
+---
+
+## D-230　coexist 单群共存：一条纯逻辑选择器 + 三个真缺陷（C-281）
+
+- **日期**：2026-12-06
+- **背景**：用户实测发现 coexist 模式下"两站一近"时单体锁死不出群攻。排查发现不是参数问题，
+  而是决策逻辑散在三处、每处口径不一，**且测试全绿**（C-262 的测试复制的不是主线的判定逻辑）。
+
+- **决定 1：决策收拢到 `src/engine/skill_select.py` 纯逻辑选择器**
+  - 输入：怪列表 / 锚点 / 朝向 / 两套 `AttackParams` / 模式 / 冷却 / `aoe_min_targets` / `can_turn` / `current_kind`；
+    输出：`SkillChoice(kind, key, params, box, hits, target, reason, aoe_hits, single_hits, threshold)`。
+  - **无 I/O、无 time、无 cv2、无 sleep**（源码断言逐个封禁），零副作用 —— `ControlWorker` 只做"喂上下文 + 执行动作"。
+  - 优先级写死：群攻可用且活怪 >= `max(2, aoe_min_targets)` → **必放群攻**（单体有目标也不让）；
+    非 two_way 时"转身即可覆盖"也算数；CAST_LOCK 内不改向 → `defer`，锁结束立刻切，defer 期间 hold 继续长按
+    （不换键、不掉键，避免掐掉前摇）；群攻冷却/不足 → 单体（当前朝向 → 回身盒）。
+  - `aoe_min_targets` 只能调高：config/技能里配成 1 也抬到 2，防止误配出"1 只怪就烧群攻冷却"。
+
+- **决定 2：三个真缺陷各修一处、各锁一条源码断言**
+  - **① 主决策自写一套**：`_tick` 里 if/else 只看"当前生效盒"，转身侧的怪永远不进视野 → 群攻不触发。
+    修法：决策块改为调用选择器；转身触发的群攻由选择器给出 `turn` 方向。
+  - **② 空窗宽限抢占群攻**：C-244 的宽限在 hold 连击期间**直接 return**，群攻条件根本没被评估 ——
+    两只怪走进范围也只会继续按单体。修法：宽限分支**内部先跑一次选择器**，只有"真空窗（none/defer）"才接管长按；
+    `test_grace_returns_only_when_no_target` 断言 return 落在 `_can_act` 为假的 else 分支里。
+  - **③ 老入口口径不一**：`_maybe_aoe_attack` 自算命中，不滤死怪、不看 monster 屏蔽区 → 可能对 2 只死怪放群攻。
+    修法：改用与主线同一 `collect_hits(..., is_dead=self._is_dead_mob, in_region=self._monster_in_ui)`。
+
+- **决定 3：命中口径与可观测性**
+  - 统一：**脚底 y 带**（`level_band_px=70`）+ **包围盒相交**；死亡动画三类来源都挡
+    （class 名 `dying` 后缀 / `death_class_ids` 黑名单 / 检测对象 `dying` 标记）；
+    `monster=True` 的 UI 屏蔽区（小地图面板等）整框剔除。
+  - `dbg` 暴露 `skill_kind / aoe_hits / single_hits / aoe_threshold`，网页与日志可直接核对"为什么这次不出群攻"。
+
+- **决定 4：`single.min_targets` 2→1（config 明改 + note 说明）**
+  - 旧值 2 意味着"只剩 1 只怪"时单体也不出手（`min_targets` 是"放行下限"不是"上限"），
+    机器人原地追怪追到天荒地老。单体 `min_targets` 语义应为 1；群攻下限由 `aoe_min_targets` 兜底。
+
+- **测试改造**：`test_c262_skill_boxes.py` 的 `decide()` 原本手抄了一遍判定 if/else —— 抄件与主线各走各的，
+  正是缺陷①②能存活到今天的原因。现改为调用 `ControlWorker._choose_skill` 真实选择器，只保留"执行动作"层。
+  新增 `tests/test_c281_coexist_priority.py` 37 项（选择器 4 类决策 + defer + 死怪/屏蔽区/阈值 + 机器人接线 +
+  源码防回退）。40Hz 仿真：单体施法中 t=0.075s 第 2 只怪进入群攻范围 → t=0.300s（CAST_LOCK 220ms 结束）即切群攻，
+  defer 拍数符合预期、无单体粘连。
+
+- **门禁**：`unittest discover` → **Ran 221 / OK（49.8s，skip 7）**、`node --check` exit 0、`scan_boundaries` 8/8。
+
+- **待确认**：实机验收未做（与前几轮一致）；`two_way` 群攻的 back 侧计数依赖 YOLO 对身后怪的检出质量，
+  若铭牌漏检身后怪，群攻触发会退化为"转身前可见数"。

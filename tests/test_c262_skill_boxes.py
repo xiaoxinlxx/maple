@@ -89,6 +89,12 @@ def make_bot(skills=None, cfg_extra=None):
     w._tap_nb = lambda k, ms=None: None
     w._set_state = lambda st, why="": setattr(w, "state", st)
     w._is_filtered_mob = lambda m: False
+    w._filter_class_names = []
+    w._filter_class_ids = ()
+    w._monster_regions = ()
+    w._active_skill_kind = ""
+    w._last_choice = None
+    w._chase = None
     w._skills_cfg = lambda: w.cfg.get("skills")
     w._prefer_locked_side = lambda hits, ax: hits
     w._pick_target = lambda hits, ax: hits[0]
@@ -103,53 +109,43 @@ def make_bot(skills=None, cfg_extra=None):
 
 
 def decide(w, mobs, now=None):
-    """跑一次主攻击判定（只到"攻击/追击/巡逻"决策，不进入后续 tick）。"""
+    """跑一次技能选择 + 动作派发（C-281 起**调用真实选择器**，不再复制一段判定逻辑）。
+
+    旧版本在这个函数里手抄了一遍 `aoe 优先 / 数量阈值 / 回身盒` 的 if-else ——
+    抄件和主线各走各的，D-230 的三个缺陷（转身不覆盖、hold 宽限抢占、口径分散）
+    正是这样在测试全绿的情况下活下来的。现在只保留"执行动作"这一层：
+    选择由 `ControlWorker._choose_skill` → `skill_select.choose_skill` 给出。
+    """
     now = time.perf_counter() if now is None else now
     snap = Snap(mobs)
-    # 复刻 _tick 里该分支的最小上下文：直接调用 _tick 太重，这里用内部的判定函数路径
-    from src.engine.attack_range import build_box, targets_in_box
-    band = int(w.cfg.get("level_band_px", 70))
-    feet_y = float(snap.player_anchor[1])
-    anchor_x = float(snap.player_anchor[0])
-    fw = snap.frame_hw[1]
-    mode = w._skills_mode()
+    ax = float(snap.player_anchor[0])
 
-    def _hits_of(params):
-        b = build_box(snap.player_anchor, w.facing, params, fw)
-        h = targets_in_box(snap.monsters, b, params)
-        h = [m for m in h if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
-             and not w._is_filtered_mob(m)]
-        return b, h
-
-    aoe_params, aoe_cfg = w._aoe_params()
-    single_params, single_cfg, single_key = w._single_params()
-    aoe_box, aoe_hits = _hits_of(aoe_params) if aoe_params is not None else (None, [])
-    single_box, single_hits = _hits_of(single_params)
-    w.last_box = single_box
-    if (aoe_params is not None and mode in ("coexist", "aoe_only")
-            and now >= float(w._aoe_cd_until)
-            and len(aoe_hits) >= int(aoe_params.min_targets)):
-        aoe_key = str((aoe_cfg or {}).get("key", "") or "").strip()
-        if aoe_key:
-            w._apply_skill(aoe_key, aoe_params)
-            w.last_box = aoe_box
-            w._aoe_cd_until = now + 0.6
-            w._attack(aoe_hits[0], aoe_hits[0].center[0] - anchor_x)
-            return "aoe"
-    if len(single_hits) >= int(getattr(single_params, "min_targets", 1) or 1):
-        w._apply_skill(single_key, single_params)
-        w.last_box = single_box
+    ch = w._choose_skill(snap, now)
+    if ch.kind == "defer":
+        return "defer"
+    if ch.kind == "aoe" and ch.target is not None and ch.key:
+        w._apply_skill(ch.key, ch.params, "aoe")
+        w.last_box = ch.box
+        w._aoe_cd_until = now + 0.6
+        w._attack(ch.target, ch.target.center[0] - ax)
+        return "aoe"
+    if ch.kind in ("single", "rear_single") and ch.target is not None and ch.key:
+        w._apply_skill(ch.key, ch.params, ch.kind)
+        w.last_box = ch.box
         w._attack_last_hit_at = now
-        w._attack(single_hits[0], single_hits[0].center[0] - anchor_x)
+        w._attack(ch.target, ch.target.center[0] - ax)
         return "single"
+    # 没得打 → 追怪/巡逻（与 _tick 的 c) 段同构，但只用到 w 的桩件）
+    aoe_params, _ac = w._aoe_params()
+    single_params, _sc, _sk = w._single_params()
     _reach_max = float(getattr(single_params, "front", 150) or 150)
     if aoe_params is not None:
         _reach_max = max(_reach_max, float(getattr(aoe_params, "front", 0) or 0))
     level = [m for m in (snap.monsters or [])]
     if level:
-        level.sort(key=lambda m: abs(m.center[0] - anchor_x))
+        level.sort(key=lambda m: abs(m.center[0] - ax))
         t = level[0]
-        dx = t.center[0] - anchor_x
+        dx = t.center[0] - ax
         if abs(dx) <= _reach_max * float(w.cfg.get("approach_ratio", 3.2)):
             w._approach(dx, snap, t)
             return "approach"

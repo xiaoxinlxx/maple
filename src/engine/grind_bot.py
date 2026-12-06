@@ -33,6 +33,8 @@ from src.vision.player_locator import (PlayerLocator, AnchorTracker, AnchorResul
                                        regions_as_rects)
 from src.vision.exclusion import needs_rescale, scale_regions
 from src.engine.attack_range import AttackParams, build_box, targets_in_box
+from src.engine.skill_select import (choose_skill, collect as collect_hits,
+                                     pool_min_targets, SkillChoice)
 from src.vision.status_bars import read_bars, BarsConfig
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
@@ -128,6 +130,9 @@ class VisionWorker(threading.Thread):
         self.player_class_names = [str(n) for n in (player_class_names or ["player", "hero"])]
         self.player_conf = float(player_conf if player_conf is not None else 0.50)
         self._player_regions = tuple(regions_as_rects(exclusion_regions, "player"))
+        # C-281：怪物侧屏蔽区（`monster=True`）。视觉侧推理前已裁过一遍，这里再兜一次：
+        # 模型偶尔会把底栏/小地图里的贴图当怪吐出来，计进 `aoe_hits` 会凭空凑出"2 只"。
+        self._monster_regions = tuple(regions_as_rects(exclusion_regions, "monster"))
         # C-187：屏蔽区按帧尺寸自适应（配置按 1366×768 标的，客户端常是 1280×720）
         self.regions_base_size = (tuple(int(v) for v in regions_base_size[:2])
                                   if isinstance(regions_base_size, (list, tuple))
@@ -393,7 +398,7 @@ class VisionWorker(threading.Thread):
         return info
 
     def _sync_regions(self, shape) -> None:
-        """按帧尺寸重算 `player=True` 屏蔽区（C-187）：只在首帧/换分辨率时算一次。"""
+        """按帧尺寸重算屏蔽区（C-187 player 侧 / C-281 monster 侧）：只在首帧/换分辨率时算一次。"""
         raw = getattr(self, "_player_regions_raw", ())
         if not raw:
             return
@@ -407,9 +412,11 @@ class VisionWorker(threading.Thread):
         base = getattr(self, "regions_base_size", None)
         if not needs_rescale(key[0], key[1], base):
             self._player_regions = tuple(regions_as_rects(raw, "player"))
+            self._monster_regions = tuple(regions_as_rects(raw, "monster"))
             return
-        self._player_regions = tuple(regions_as_rects(
-            scale_regions(raw, key[0], key[1], base), "player"))
+        _scaled = scale_regions(raw, key[0], key[1], base)
+        self._player_regions = tuple(regions_as_rects(_scaled, "player"))
+        self._monster_regions = tuple(regions_as_rects(_scaled, "monster"))
         if key != getattr(self, "_regions_logged", None):
             self._regions_logged = key
             _log = getattr(self, "log", None)
@@ -417,14 +424,18 @@ class VisionWorker(threading.Thread):
                 _log(f"[vision] 屏蔽区按 {key[0]}x{key[1]} 重算"
                      f"（基准 {base[0]}x{base[1]}，防止底栏只盖住最底下一条）")
 
-    def _bbox_in_region(self, bbox) -> bool:
-        """人物框是否落在 `player=True` 的 UI 屏蔽区（框中心或 ≥50% 面积）。"""
-        if not self._player_regions:
+    @staticmethod
+    def _bbox_in_regions(bbox, regions) -> bool:
+        """框是否落在给定屏蔽区（框中心命中或交集面积 ≥50%）。"""
+        if not regions:
             return False
-        x, y, w, h = bbox
+        try:
+            x, y, w, h = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+        except (TypeError, ValueError, IndexError):
+            return False
         cx, cy = x + w / 2.0, y + h / 2.0
-        area = max(1, w * h)
-        for rx, ry, rw, rh in self._player_regions:
+        area = max(1.0, w * h)
+        for rx, ry, rw, rh in regions:
             if rx <= cx <= rx + rw and ry <= cy <= ry + rh:
                 return True
             ix1, iy1 = max(x, rx), max(y, ry)
@@ -432,6 +443,14 @@ class VisionWorker(threading.Thread):
             if ix2 > ix1 and iy2 > iy1 and (ix2 - ix1) * (iy2 - iy1) / area >= 0.5:
                 return True
         return False
+
+    def _bbox_in_region(self, bbox) -> bool:
+        """人物框是否落在 `player=True` 的 UI 屏蔽区（框中心或 ≥50% 面积）。"""
+        return self._bbox_in_regions(bbox, getattr(self, "_player_regions", ()))
+
+    def _bbox_in_monster_region(self, bbox) -> bool:
+        """怪物框是否落在 `monster=True` 的 UI 屏蔽区（C-281 计数兜底）。"""
+        return self._bbox_in_regions(bbox, getattr(self, "_monster_regions", ()))
 
     @staticmethod
     def _expand_bbox(bbox, shape, pad_x: float = 0.45,
@@ -1351,6 +1370,9 @@ class ControlWorker(threading.Thread):
         self._active_skill_params = None
         # C-260：单攻/群攻技能槽（缺省完全退回 attack_key + attack 老逻辑）
         self._active_attack_key: str = ""      # 当前生效的技能键（空=用 attack_key）
+        # C-281：当前生效技能的种类（aoe / single / rear_single / push / ""），
+        # 用于"单体打到一半，群攻条件达成 → 等 CAST_LOCK 结束再切"。
+        self._active_skill_kind: str = ""
         self._aoe_cd_until: float = 0.0        # 群攻冷却到期时刻
         self._attack_repress_at: float = 0.0     # 下一次拟人松手时刻
         self._attack_resume_at: float = 0.0      # 松手后等待重新按下的时刻
@@ -1413,6 +1435,14 @@ class ControlWorker(threading.Thread):
                 self.dbg["filter_classes"] = []
             except Exception:
                 pass
+        # C-281：可选——死怪/掉落类的 **class_id** 黑名单（类别名不带 dying 关键词时兜底）。
+        try:
+            self._filter_class_ids = tuple(int(x) for x in (cfg.get("death_class_ids") or []))
+        except (TypeError, ValueError):
+            self._filter_class_ids = ()
+        # C-281：技能选择结果缓存 + "等待施法锁后切群攻"日志节流
+        self._last_choice: Optional[SkillChoice] = None
+        self._defer_log_at: float = 0.0
         # C-193：--preview 用的控制快照。只放标量/小元组，控制线程每 tick 直接赋值，
         # 读侧（DebugViewer 线程）只读不写 —— GIL 下 dict 赋值是原子的，不需要锁。
         self.dbg: Dict[str, Any] = {}
@@ -1781,10 +1811,12 @@ class ControlWorker(threading.Thread):
                 pass
         return self.attack_params, {}, str(self.cfg.get("attack_key", "ctrl"))
 
-    def _apply_skill(self, key: str, params) -> None:
-        """C-262：切技能键 + 记录当前生效参数（供空窗宽限/预览使用）。"""
+    def _apply_skill(self, key: str, params, kind: str = "") -> None:
+        """C-262/C-281：切技能键 + 记录当前生效参数与种类（供空窗宽限/预览/切轨判定用）。"""
         self._switch_attack_key(key)
         self._active_skill_params = params
+        if kind:
+            self._active_skill_kind = str(kind)
 
     def _aoe_params(self):
         """群攻攻击盒参数（未配置 aoe 返回 None）。"""
@@ -1846,6 +1878,7 @@ class ControlWorker(threading.Thread):
         dx = float(t.center[0]) - anchor_x
         # 切到推怪键（换键前先松远程键，防粘键）
         self._switch_attack_key(key)
+        self._active_skill_kind = "push"
         self._release_moves()
         self._set_state("ATTACK", f"推怪 {getattr(t, 'name', '?')} dx={dx:.0f}")
         # 需要转身就转（复用非阻塞保护窗）
@@ -1884,21 +1917,23 @@ class ControlWorker(threading.Thread):
         key = str(aoe.get("key", "") or "").strip()
         if not key:
             return False
+        # C-281：与主判定共用同一套命中口径（`skill_select.collect`），
+        # 别再让这条老入口自成一套（死怪/屏蔽区漏算会让它多放群攻）。
         try:
-            box = build_box(snap.player_anchor, self.facing, params,
-                            snap.frame_hw[1] if snap.frame_hw else 1366)
-            cand = [m for m in targets_in_box(snap.monsters, box, params)
-                    if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
-                    and not self._is_filtered_mob(m)]
+            box, cand = collect_hits(snap.monsters, snap.player_anchor, self.facing,
+                                     params, snap.frame_hw[1] if snap.frame_hw else 1366,
+                                     band, feet_y, is_dead=self._is_dead_mob,
+                                     in_region=self._monster_in_ui)
         except Exception:
             return False
-        if len(cand) < int(params.min_targets):
+        _thr = max(int(params.min_targets), int(self._aoe_min_targets()))
+        if len(cand) < _thr:
             return False
         anchor_x = float(snap.player_anchor[0])
         cand.sort(key=lambda m: abs(m.center[0] - anchor_x))
         t = cand[0]
         # 切技能键：换键前先松旧的，防长按卡键
-        self._apply_skill(key, params)
+        self._apply_skill(key, params, "aoe")
         _saved = self.attack_params
         self.attack_params = params
         try:
@@ -1911,7 +1946,7 @@ class ControlWorker(threading.Thread):
             cd = 0.6
         self._aoe_cd_until = now + max(0.15, cd)
         self.dbg["skill_used"] = f"aoe({len(cand)}只, {key})"
-        self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{params.min_targets}）"
+        self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{_thr}）"
                  f"→ 冷却 {max(0.15, cd):.2f}s")
         return True
 
@@ -3742,6 +3777,12 @@ class ControlWorker(threading.Thread):
         # C-244：**空窗宽限**。YOLO 偶发漏检 / 怪擦边 1~2 帧就切走，会让
         # ATTACK↔APPROACH 高频闪切（真机 33 次切换里一大半是这个）+ 反复 key_up/key_down。
         # 在 `attack_empty_grace_ms` 内维持 ATTACK 并继续长按。
+        #
+        # C-281 修正：宽限**只允许在"这一 tick 确实没有任何可打目标"时接管**。
+        # 旧实现在这里只看"当前生效盒"且直接 return，于是连击保持期间新走进第 2 只怪、
+        # 或身后出现目标都看不见 —— 群攻条件根本没被评估（D-230 缺陷 ②）。
+        # 现在先跑一次技能选择：只要它给出"要打（aoe/single/rear_single）"，就不进宽限，
+        # 直接落到下面的决策块；只有 defer（等施法锁）和 none（真空窗）才继续长按。
         _grace_ms = float(self.cfg.get("attack_empty_grace_ms", 100) or 0.0)
         if (str(getattr(self, "state", "")) == "ATTACK"
                 and str(self.cfg.get("attack_mode", "tap")).lower() == "hold"
@@ -3749,30 +3790,30 @@ class ControlWorker(threading.Thread):
                 and snap.player_anchor is not None):
             _last_hit = float(getattr(self, "_attack_last_hit_at", 0.0) or 0.0)
             if _last_hit > 0.0 and (now - _last_hit) * 1000.0 <= _grace_ms:
+                _ch_g = None
                 try:
-                    _ap = getattr(self, "_active_skill_params", None) or self.attack_params
-                    _ab = build_box(snap.player_anchor, self.facing, _ap,
-                                    snap.frame_hw[1] if snap.frame_hw else 1366)
-                    self.last_box = _ab
-                    _band = int(self.cfg.get("level_band_px", 70))
-                    _fy = float(snap.player_anchor[1])
-                    _hit = [m for m in targets_in_box(snap.monsters, _ab, self.attack_params)
-                            if abs((m.bbox[1] + m.bbox[3]) - _fy) <= _band
-                            and not self._is_filtered_mob(m)]
+                    _ch_g = self._choose_skill(snap, now)
                 except Exception:
-                    _hit = []
-                if not _hit:
-                    # 宽限期内：保持 ATTACK、继续长按，不做状态切换
+                    _ch_g = None
+                _can_act = bool(_ch_g is not None and _ch_g.is_attack)
+                if _can_act:
+                    # 有目标可打（含群攻条件刚刚达成）→ 不吃宽限，交给决策块立即执行
                     try:
+                        self.dbg["attack_grace"] = 0.0
+                        self.dbg["attack_grace_skip"] = "有目标可打"
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        self.last_box = _ch_g.box if _ch_g is not None else None
                         self.dbg["attack_targets"] = []
                         self.dbg["attack_grace"] = round(_grace_ms - (now - _last_hit) * 1000.0, 1)
                     except Exception:
                         pass
-                    if str(self.cfg.get("attack_mode", "tap")).lower() == "hold":
-                        acted = self._attack_hold_tick(now)
-                        _ck0 = getattr(self, "_chase", None)
-                        if acted and _ck0 is not None:
-                            _ck0.note_attack(now)
+                    acted = self._attack_hold_tick(now)
+                    _ck0 = getattr(self, "_chase", None)
+                    if acted and _ck0 is not None:
+                        _ck0.note_attack(now)
                     return
 
         # C-245：**贴崖保护** —— 若已在地图边界 margin 内且朝向崖外，本 tick 不追击，
@@ -3800,49 +3841,36 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
 
-        # —— 攻击范围判定：单攻盒 / 群攻盒**各自独立**（C-262）——
+        # —— 攻击范围判定：coexist 单群共存（C-281 / D-230）——
+        # 规则全部在 `src/engine/skill_select.py`（纯逻辑、可单测）：
+        #   ① 群攻可用且当前朝向活怪 >= max(2, aoe_min_targets) → 必放群攻；
+        #   ② 非 two_way 群攻时，"转身即可覆盖"也算数（CAST_LOCK 内先 defer，锁结束立刻切）；
+        #   ③ 群攻不可用/不足 → 单体（先当前朝向，再回身单攻盒）；
+        #   ④ 死亡动画与 monster=True 屏蔽区不计入任何计数。
+        _ch0 = None
+        if snap.player_anchor is not None:
+            try:
+                _ch0 = self._choose_skill(snap, now)
+            except Exception as _exc:
+                # 选择器异常不能吃掉整个攻击/追怪分支：退化成"空选择"，照常追怪/巡逻
+                _ch0 = SkillChoice(reason=f"选择器异常：{_exc}")
         if snap.player_anchor is not None:
             band = int(self.cfg.get("level_band_px", 70))
             feet_y = float(snap.player_anchor[1])
             anchor_x = float(snap.player_anchor[0])
             fw = snap.frame_hw[1] if snap.frame_hw else 1366
-            mode = self._skills_mode()
-
-            def _hits_of(params):
-                try:
-                    _b = build_box(snap.player_anchor, self.facing, params, fw)
-                    _h = targets_in_box(snap.monsters, _b, params)
-                    _h = [m for m in _h
-                          if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
-                          and not self._is_filtered_mob(m)]
-                    return _b, _h
-                except Exception:
-                    return None, []
-
             aoe_params, aoe_cfg = self._aoe_params()
             single_params, single_cfg, single_key = self._single_params()
-            aoe_box, aoe_hits = _hits_of(aoe_params) if aoe_params is not None else (None, [])
-            single_box, single_hits = _hits_of(single_params)
-
-            # 回身单攻盒（单攻非 two_way 时才有意义）
-            rear_single_hits = []
-            rear_single_box = None
-            if not bool(getattr(single_params, "two_way", False)):
-                opp = "left" if self.facing == "right" else "right"
-                try:
-                    rear_single_box = build_box(snap.player_anchor, opp, single_params, fw)
-                    _rh = targets_in_box(snap.monsters, rear_single_box, single_params)
-                    rear_single_hits = [m for m in _rh
-                                        if abs((m.bbox[1] + m.bbox[3]) - feet_y) <= band
-                                        and not self._is_filtered_mob(m)]
-                    self.dbg["rear_box"] = tuple(rear_single_box)
-                except Exception:
-                    rear_single_hits = []
 
             # 预览：以当前生效盒为准（先给单攻，命中群攻时再覆盖）
             try:
-                self.last_box = single_box
-                self.dbg["attack_targets"] = list(single_hits)
+                if not bool(getattr(single_params, "two_way", False)):
+                    self.dbg["rear_box"] = tuple(build_box(
+                        snap.player_anchor,
+                        "left" if self.facing == "right" else "right",
+                        single_params, fw))
+                self.last_box = _ch0.box
+                self.dbg["attack_targets"] = list(_ch0.hits)
             except Exception:
                 pass
 
@@ -3851,56 +3879,67 @@ class ControlWorker(threading.Thread):
             if _job == "archer" and self._maybe_archer_push(snap, now, feet_y, band):
                 return
 
-            # a) 群攻：已配置 + 不在冷却 + 命中数达 min_targets
-            if (aoe_params is not None and mode in ("coexist", "aoe_only")
-                    and now >= float(getattr(self, "_aoe_cd_until", 0.0))
-                    and len(aoe_hits) >= int(aoe_params.min_targets)):
-                aoe_key = str((aoe_cfg or {}).get("key", "") or "").strip()
-                if aoe_key:
-                    aoe_hits = self._prefer_locked_side(aoe_hits, anchor_x)
-                    t = self._pick_target(aoe_hits, anchor_x)
-                    self._apply_skill(aoe_key, aoe_params)
-                    self.last_box = aoe_box
-                    try:
-                        self.dbg["attack_targets"] = list(aoe_hits)
-                        self.dbg["skill_used"] = f"aoe({len(aoe_hits)}只, {aoe_key})"
-                    except Exception:
-                        pass
-                    try:
-                        cd = float((aoe_cfg or {}).get("cooldown", 0.6) or 0.6)
-                    except (TypeError, ValueError):
-                        cd = 0.6
-                    self._aoe_cd_until = now + max(0.15, cd)
-                    self._attack_last_hit_at = now
-                    self.log(f"[skill] 群攻 {aoe_key}：盒内 {len(aoe_hits)} 只"
-                             f"（≥{aoe_params.min_targets}）→ 冷却 {max(0.15, cd):.2f}s")
-                    self._attack(t, t.center[0] - anchor_x)
-                    return
+            ch = _ch0
+            # —— defer：CAST_LOCK 内不改轨/不改向（锁一结束，下一 tick 立刻执行新选择）——
+            # 这里**不发任何键**：正在放的那一发已经按出去了，再按一次只会把锁续期、
+            # 让 defer 变成"永远等下一刻"。最多等 `cast_lock_ms`（默认 220ms）。
+            if ch.kind == "defer":
+                try:
+                    self.dbg["skill_used"] = "defer(cast_lock)"
+                    self.dbg["attack_targets"] = list(ch.hits)
+                    _ck_d = getattr(self, "_chase", None)
+                    self.dbg["cast_lock_left"] = max(
+                        0.0, round(float(getattr(_ck_d, "cast_until", 0.0)) - now, 3))
+                except Exception:
+                    pass
+                if now >= float(getattr(self, "_defer_log_at", 0.0) or 0.0):
+                    self._defer_log_at = now + 0.5
+                    self.log(f"[skill] 等施法锁后再切：{ch.reason}")
+                return
 
-            # b) 单攻：群攻外的怪也算（含身后回身盒）
-            if mode in ("coexist", "single_only", "aoe_only"):
-                _hit_list = single_hits if single_hits else []
-                _use_rear = False
-                if not _hit_list and rear_single_hits:
-                    _hit_list = rear_single_hits
-                    _use_rear = True
-                if len(_hit_list) >= int(getattr(single_params, "min_targets", 1) or 1):
-                    _hit_list = self._prefer_locked_side(list(_hit_list), anchor_x)
-                    t = self._pick_target(_hit_list, anchor_x)
-                    self._apply_skill(single_key, single_params)
-                    self.last_box = single_box if not _use_rear else rear_single_box
-                    self._attack_last_hit_at = now    # C-244：空窗宽限计时起点
-                    try:
-                        self.dbg["attack_targets"] = list(_hit_list)
-                        self.dbg["skill_used"] = ("rear_single" if _use_rear else "single") \
-                            + f"({len(_hit_list)}只, {single_key})"
-                    except Exception:
-                        pass
-                    if _use_rear:
-                        self.log(f"[rear] 身后有 {len(_hit_list)} 只 → 转身攻击 "
-                                 f"{getattr(t, 'name', '?')}")
-                    self._attack(t, t.center[0] - anchor_x)
-                    return
+            # —— a) 群攻（含"转身群攻"：turn 指出需要先转的方向）——
+            if ch.kind == "aoe" and ch.target is not None and ch.key:
+                _hits_a = self._prefer_locked_side(list(ch.hits), anchor_x)
+                t = self._pick_target(_hits_a, anchor_x)
+                self._apply_skill(ch.key, ch.params, "aoe")
+                self.last_box = ch.box
+                try:
+                    self.dbg["attack_targets"] = list(_hits_a)
+                    self.dbg["skill_used"] = f"aoe({len(_hits_a)}只, {ch.key})"
+                except Exception:
+                    pass
+                try:
+                    cd = float((aoe_cfg or {}).get("cooldown", 0.6) or 0.6)
+                except (TypeError, ValueError):
+                    cd = 0.6
+                self._aoe_cd_until = now + max(0.15, cd)
+                self._attack_last_hit_at = now
+                if ch.turn:
+                    self.log(f"[skill] 转身群攻 {ch.key}：转身侧 {ch.aoe_count} 只"
+                             f"（≥{ch.threshold}）→ 先转 {ch.turn}")
+                else:
+                    self.log(f"[skill] 群攻 {ch.key}：盒内 {ch.aoe_count} 只"
+                             f"（≥{ch.threshold}）→ 冷却 {max(0.15, cd):.2f}s")
+                self._attack(t, t.center[0] - anchor_x)
+                return
+
+            # —— b) 单体（当前朝向优先，其次回身盒）——
+            if ch.kind in ("single", "rear_single") and ch.target is not None and ch.key:
+                _hits_s = self._prefer_locked_side(list(ch.hits), anchor_x)
+                t = self._pick_target(_hits_s, anchor_x)
+                self._apply_skill(ch.key, ch.params, ch.kind)
+                self.last_box = ch.box
+                self._attack_last_hit_at = now    # C-244：空窗宽限计时起点
+                try:
+                    self.dbg["attack_targets"] = list(_hits_s)
+                    self.dbg["skill_used"] = f"{ch.kind}({len(_hits_s)}只, {ch.key})"
+                except Exception:
+                    pass
+                if ch.kind == "rear_single":
+                    self.log(f"[rear] 身后有 {len(_hits_s)} 只 → 转身攻击 "
+                             f"{getattr(t, 'name', '?')}")
+                self._attack(t, t.center[0] - anchor_x)
+                return
 
             # c) 两个盒子都没命中：按最大射程追怪，追不到再巡逻
             _reach_max = float(getattr(single_params, "front", 150) or 150)
@@ -4038,9 +4077,99 @@ class ControlWorker(threading.Thread):
         """C-238：dying/drop/尸体 等类别不作为攻击目标。"""
         try:
             _f = getattr(self, "_filter_class_names", None) or ()
-            return str(getattr(m, "name", "")) in set(_f)
+            if not _f:
+                return False
+            name = str(getattr(m, "name", ""))
+            if name in set(_f):
+                return True
+            # C-281：模型类别名可能带后缀（`mob_wolf_dying`），前缀命中同样算死怪。
+            return any(name.startswith(str(f)) for f in _f)
         except Exception:
             return False
+
+    def _is_dead_mob(self, m) -> bool:
+        """C-281：**计数口径**用的"死怪"判定（群攻阈值绝不能把死亡动画算成 2 只）。
+
+        三条任一成立即视为死怪：
+          1. 类别名命中 `dead/dying/die/drop/corpse/...`（`_is_filtered_mob`，C-238）；
+          2. 检测结果自带 `dying=True`（未来视觉侧若提供生命状态，无需改这里）；
+          3. `class_id` 落在死怪类 id 集合里（`_filter_class_ids`，可选配置）。
+        """
+        if self._is_filtered_mob(m):
+            return True
+        if bool(getattr(m, "dying", False)):
+            return True
+        _ids = getattr(self, "_filter_class_ids", None) or ()
+        if _ids:
+            try:
+                return int(getattr(m, "class_id", -1)) in set(_ids)
+            except (TypeError, ValueError):
+                return False
+        return False
+
+    def _monster_in_ui(self, bbox) -> bool:
+        """怪物框是否落在 `monster=True` 屏蔽区（计数口径的"屏蔽区排除"）。"""
+        try:
+            return self._bbox_in_monster_region(bbox)
+        except Exception:
+            return False
+
+    def _aoe_min_targets(self) -> int:
+        """群攻阈值：`skills.aoe_min_targets` → `combat.aoe_min_targets` →
+        `skills.aoe.min_targets` → 默认 2。**只能往上调，低于 2 一律抬到 2**（D-230）。"""
+        sk = self._skills_cfg() or {}
+        raw = sk.get("aoe_min_targets")
+        if raw is None:
+            raw = (self.cfg.get("combat") or {}).get("aoe_min_targets")
+        if raw is None:
+            raw = (sk.get("aoe") or {}).get("min_targets")
+        return pool_min_targets(raw)
+
+    def _cast_locked(self, now: float) -> bool:
+        """是否处于施法锁定窗（刚出招，`cast_lock_ms` 内不许改向/换轨）。"""
+        _ck = getattr(self, "_chase", None)
+        until = float(getattr(_ck, "cast_until", 0.0) or 0.0)
+        return float(now) < until
+
+    def _choose_skill(self, snap: Snapshot, now: float) -> SkillChoice:
+        """C-281：本 tick 的技能选择（唯一入口，纯计算 + 写 dbg，不按键）。
+
+        `coexist` 的规则全部在 `src/engine/skill_select.py` 里（可单测），这里只负责
+        把机器人上下文（参数/朝向/冷却/施法锁/死怪与屏蔽区判定）喂进去。
+        """
+        aoe_params, aoe_cfg = self._aoe_params()
+        single_params, _single_cfg, single_key = self._single_params()
+        fw = snap.frame_hw[1] if snap.frame_hw else 1366
+        try:
+            band = float(self.cfg.get("level_band_px", 70))
+        except (TypeError, ValueError):
+            band = 70.0
+        ch = choose_skill(
+            monsters=snap.monsters,
+            anchor=snap.player_anchor,
+            facing=str(self.facing or "right"),
+            frame_w=fw,
+            band=band,
+            aoe_params=aoe_params,
+            aoe_cfg=aoe_cfg,
+            single_params=single_params,
+            single_key=single_key,
+            mode=self._skills_mode(),
+            now=float(now),
+            aoe_cd_until=float(getattr(self, "_aoe_cd_until", 0.0) or 0.0),
+            aoe_min_targets=self._aoe_min_targets(),
+            can_turn=not self._cast_locked(now),
+            current_kind=str(getattr(self, "_active_skill_kind", "") or ""),
+            is_dead=self._is_dead_mob,
+            in_region=self._monster_in_ui,
+        )
+        # 可观测：网页/预览/日志能直接看到"当前统计到几只"
+        try:
+            self.dbg.update(ch.counts())
+        except Exception:
+            pass
+        self._last_choice = ch
+        return ch
 
     def _same_level_targets(self, snap: Snapshot) -> List[Detection]:
         if not snap.monsters:
