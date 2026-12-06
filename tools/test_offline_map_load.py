@@ -179,7 +179,7 @@ def group_b(tmpdir: str):
         check("两边都没有 → MapSourceError", True)
         check("错误消息点名缺的 .img",
               "104040000.img" in text and os.path.basename(no_img) in text, text.splitlines()[2].strip()[:70])
-        check("错误消息给出修复命令", "extract_retro_maps.py --map 104040000" in text)
+        check("错误消息给出修复命令", "extract_retro_maps.py --source unity --map-id 104040000" in text)
 
     data, src = load_map_dict(104040000, [empty_client], offline_path=offline, allow_wz=False,
                   single_dir=None)
@@ -222,9 +222,11 @@ def group_d():
     if not os.path.isfile(DEFAULT_OFFLINE_PATH):
         check("assets/maps_offline.json 存在", False, "先跑 map_pipeline --map 导出")
         return
-    ids = offline_map_ids(DEFAULT_OFFLINE_PATH)
+    # C-278：真机 assets/maps/<id>.json 会抢在聚合 JSON 前面，这里隔离它，
+    # 目的就是验证「聚合 JSON 单独也能建图」；分图优先/回退由 tests/test_c278_map_split.py 覆盖。
+    ids = offline_map_ids(DEFAULT_OFFLINE_PATH, single_dir=None)
     check("离线缓存至少含 104040000", 104040000 in ids, str(ids[:6]))
-    data, src = load_map_dict(104040000, [], offline_path=DEFAULT_OFFLINE_PATH)
+    data, src = load_map_dict(104040000, [], offline_path=DEFAULT_OFFLINE_PATH, single_dir=None)
     check("无客户端也能取到 104040000", data.get("id") == 104040000 and src.startswith("offline:"), src)
     graph = PlatformGraphBuilder.build_from_map_dict(data)
     check("离线建图平台数合理", len(graph.nodes) > 10, f"nodes={len(graph.nodes)}")

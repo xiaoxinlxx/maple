@@ -522,5 +522,5 @@ def load_map_dict(
         f"{'（文件不存在）' if not os.path.isfile(offline_path) else '（无该地图）'}\n"
         f"  修复：用 --unity-root 指向怀旧服（含 mxdclassic/…/StreamingAssets/aa/w，"
         f"推荐，新地图一律从这里出数据），或 --client-root 指向已解包的客户端（含 Data/Map），"
-        f"或先跑 `python tools/extract_retro_maps.py --map {map_id}` 导出离线地图。"
+        f"或先跑 `python tools/extract_retro_maps.py --source unity --map-id {map_id} --split` 导出离线地图。"
     )
