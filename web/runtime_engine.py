@@ -332,6 +332,16 @@ class RuntimeEngine:
                             "stride": _vi.get("stride", 1),
                             "facing_detect": bool(_vi.get("facing_detect", True))}
             st["patrol_platforms"] = list(_g.get("patrol_platforms") or [])
+            # C-285：虚拟围栏设置回显（通用/左右独立边距、滞回释放余量、
+            # 按图按平台的自定义区间；左右为 null = 跟随通用边距）
+            st["fence_cfg"] = {
+                "fence_margin_px": int(_g.get("fence_margin_px", 80) or 80),
+                "fence_left_margin_px": _g.get("fence_left_margin_px"),
+                "fence_right_margin_px": _g.get("fence_right_margin_px"),
+                "fence_release_extra_px": int(_g.get("fence_release_extra_px", 70) or 70),
+                "custom_fence_bounds": dict(_g.get("custom_fence_bounds") or {}),
+                "map_id": str(self.cfg.get("last_map_id") or ""),
+            }
             # C-265：统一键位 + 瞬移参数
             st["jump_key"] = str(_g.get("jump_key") or "alt")
             st["teleport_key"] = str(_g.get("teleport_key") or "")
@@ -1126,6 +1136,67 @@ class RuntimeEngine:
             elif k == "auto_switch":      # C-264：自动切层开关
                 grind.setdefault("auto_switch", {})["enabled"] = bool(v)
                 changed.append("auto_switch")
+            elif k == "fence":            # C-285：围栏边距/滞回释放余量
+                if isinstance(v, dict):
+                    for fk, fv in v.items():
+                        if fk == "custom_fence_bounds":
+                            continue      # 走下面的专用分支
+                        if fk in ("fence_left_margin_px", "fence_right_margin_px"):
+                            if fv is None or str(fv).strip() == "":
+                                grind[fk] = None       # 留空 = 跟随通用边距
+                                changed.append(fk)
+                                continue
+                        try:
+                            fn = int(float(fv))
+                        except (TypeError, ValueError):
+                            continue
+                        if not math.isfinite(float(fv)):
+                            continue
+                        if fk in ("fence_margin_px", "fence_left_margin_px",
+                                  "fence_right_margin_px"):
+                            grind[fk] = max(20, fn)    # 与 _resolve_world_fence_bounds 同下限
+                        elif fk == "fence_release_extra_px":
+                            grind[fk] = max(0, min(300, fn))
+                        else:
+                            continue
+                        changed.append(fk)
+            elif k == "custom_fence_bounds":   # C-285：按图按平台自定义区间
+                if isinstance(v, dict):
+                    cb = dict(grind.get("custom_fence_bounds") or {})
+                    for mid, per in v.items():
+                        _mkey = str(mid)
+                        if per is None:
+                            cb.pop(_mkey, None)          # 整图恢复默认
+                            changed.append(f"fence:{_mkey}")
+                            continue
+                        if not isinstance(per, dict):
+                            continue
+                        slot = dict(cb.get(_mkey) or {})
+                        for pid, bounds in per.items():
+                            _pkey = str(int(pid))
+                            if bounds is None:
+                                slot.pop(_pkey, None)    # 单平台恢复默认
+                                changed.append(f"fence:{_mkey}#{_pkey}")
+                                continue
+                            try:
+                                lo, hi = float(bounds[0]), float(bounds[1])
+                            except (TypeError, ValueError, IndexError):
+                                self.push_log(f"[围栏] 平台#{_pkey} 区间非法"
+                                              f"（应为 [lo, hi]）", "warn")
+                                continue
+                            if not (math.isfinite(lo) and math.isfinite(hi)):
+                                continue
+                            if not lo < hi:
+                                self.push_log(f"[围栏] 平台#{_pkey} 区间需 lo < hi"
+                                              f"（收到 {lo:g}, {hi:g}）→ 拒绝", "warn")
+                                continue
+                            slot[_pkey] = [int(lo), int(hi)]
+                            changed.append(f"fence:{_mkey}#{_pkey}")
+                        if slot:
+                            cb[_mkey] = slot
+                        else:
+                            cb.pop(_mkey, None)
+                    grind["custom_fence_bounds"] = cb
             elif k == "potions":          # C-264：自动喝药开关
                 grind.setdefault("potions", {})["enabled"] = bool(v)
                 changed.append("potions")

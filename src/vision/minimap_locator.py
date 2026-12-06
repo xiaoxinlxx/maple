@@ -1105,6 +1105,18 @@ class MinimapLocator:
             return None
         return self._kf.extrapolate(float(now), int(dir_cmd or 0))
 
+    def apply_tap_impulse(self, dx_px: float) -> Optional[float]:
+        """C-285：KVM 横向点按的子帧位移**原子**并入 Kalman 状态。
+
+        对接 `SKILL.md` Phase 1 的 `consume_tap_impulse` → Phase 2 的
+        `apply_tap_impulse`：点按位移（几十 ms 方向点按 ≈ 几 px）不当测量
+        （会污染速度估计），直接平移 `x`；速度/协方差/t 全不动。
+        未启用 Kalman（`kf_enabled=False`）时为无操作。
+        """
+        if self._kf is None:
+            return None
+        return self._kf.apply_tap_impulse(dx_px)
+
     def kf_reset(self) -> None:
         """切图/回城/世界坐标重置时清滤波状态（避免用旧速度外推）。"""
         if self._kf is not None:
@@ -1133,6 +1145,7 @@ class MinimapLocator:
     MATCH_WINDOW = 20          # 快路径搜索半径（px，画布尺度）
     VY_JUMP_MAX = 3.0          # C-228：单帧纵向 offset 跳变上限（≈48 世界像素）
     VY_JUMP_TOL = 2.0          # C-228：连续帧一致容差
+    VY_JUMP_CONFIRM = 3        # C-285：跳变采纳的连续共识帧数（SKILL Phase 2）
     fast_min_score = 0.62      # 快路径命中阈值，低于它就退回全局搜索
 
     def _match_offset(self, frame, bx, by, bw, bh) -> Tuple[Optional[Tuple[float, float]], float, str]:
@@ -1159,24 +1172,31 @@ class MinimapLocator:
                     _, score, _, loc = cv2.minMaxLoc(res)
                     if score >= self.fast_min_score:
                         off = (float(loc[0] + x1 - self.pad_px), float(loc[1] + y1 - self.pad_px))
-                        # C-228：**纵向跳变抑制**。scrolled 地图的周期纹理会让人在平走时
-                        # offset_y 单帧跳几百世界像素（16px/格 → 上下层乱跳）。
-                        # 这里要求：单帧纵向跳变超过 VY_JUMP_MAX 时，必须连续 2 帧一致才采纳，
-                        # 否则沿用上一帧 offset（只更新横向）。
+                        # C-228/C-285：**纵向跳变抑制（3 帧连续共识）**。scrolled
+                        # 地图的周期纹理会让人在平走时 offset_y 单帧跳几百世界像素
+                        # （16px/格 → 上下层乱跳）。要求：单帧纵向跳变超过
+                        # VY_JUMP_MAX 时，必须**连续 3 帧**候选一致（相邻差 ≤
+                        # VY_JUMP_TOL）才采纳新 offset；不足 3 帧沿用上一帧
+                        # offset（只更新横向）。
                         _prev_oy = float(prev_off[1])
                         _dy = abs(float(off[1]) - _prev_oy)
                         if _dy > self.VY_JUMP_MAX:
-                            _pend = getattr(self, "_vy_pending", None)
-                            if (_pend is not None
-                                    and abs(float(off[1]) - float(_pend)) <= self.VY_JUMP_TOL):
-                                self._vy_pending = None          # 连续一致 → 认可
+                            _seq = getattr(self, "_vy_pending_seq", None) or []
+                            if (_seq
+                                    and abs(float(off[1]) - float(_seq[-1]))
+                                    <= self.VY_JUMP_TOL):
+                                _seq = _seq + [float(off[1])]     # 连续一致 +1
                             else:
-                                self._vy_pending = float(off[1])
-                                off = (float(off[0]), _prev_oy)  # 只采纳横向
+                                _seq = [float(off[1])]            # 断链 → 重新计数
+                            if len(_seq) >= self.VY_JUMP_CONFIRM:
+                                self._vy_pending_seq = None       # 3 帧共识 → 认可
+                            else:
+                                self._vy_pending_seq = _seq
+                                off = (float(off[0]), _prev_oy)   # 只采纳横向
                                 self.vy_jump_suppressed = getattr(
                                     self, "vy_jump_suppressed", 0) + 1
                         else:
-                            self._vy_pending = None
+                            self._vy_pending_seq = None
                         self._last_offset = off
                         self._last_scale_used = scale_guess
                         self.fast_hits = getattr(self, "fast_hits", 0) + 1

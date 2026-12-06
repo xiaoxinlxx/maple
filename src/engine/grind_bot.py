@@ -4014,6 +4014,31 @@ class ControlWorker(threading.Thread):
                 self._attack(t, t.center[0] - anchor_x)
                 return
 
+            # —— a2) C-284：coexist 死区贴进 —— 同层怪够群攻阈值、但群攻盒内 0 只
+            #（怪全在单体盒里、群攻盒外，典型：single.reach=320 > aoe.reach=150）
+            # → 先**走向最近的怪**把它带进群攻盒，不在 320px 处站桩单攻。
+            # 群攻冷却期（aoe_ready=False）不受影响：照常单体长按输出。
+            if (ch.kind in ("single", "rear_single") and ch.aoe_ready
+                    and self._skills_mode() == "coexist"
+                    and (ch.aoe_count + ch.rear_aoe_count) <= 0):
+                _lv = self._same_level_targets(snap)
+                if len(_lv) >= max(2, int(ch.threshold)):
+                    _lv = self._prefer_locked_side(_lv, anchor_x)
+                    _lv.sort(key=lambda m: abs(m.center[0] - anchor_x))
+                    _t2 = _lv[0]
+                    _dx2 = float(_t2.center[0]) - anchor_x
+                    _bud = (float(getattr(single_params, "front", 150) or 150)
+                            * float(self.cfg.get("approach_ratio", 3.2)))
+                    if (abs(_dx2) <= _bud
+                            and not self._approach_blocked_by_fence(_t2, snap)):
+                        try:
+                            self.dbg["skill_used"] = "approach_for_aoe"
+                            self.dbg["attack_targets"] = list(_lv)
+                        except Exception:
+                            pass
+                        self._approach(_dx2, snap, _t2)
+                        return
+
             # —— b) 单体（当前朝向优先，其次回身盒）——
             if ch.kind in ("single", "rear_single") and ch.target is not None and ch.key:
                 _hits_s = self._prefer_locked_side(list(ch.hits), anchor_x)
@@ -4259,6 +4284,19 @@ class ControlWorker(threading.Thread):
             self.dbg.update(ch.counts())
         except Exception:
             pass
+        # C-284：节流（2s 一次）输出选择统计与选用原因，实机核对
+        # "为什么没放群攻"不用翻源码——aoe/rear_aoe/single 计数 + 阈值 + kind + reason。
+        # 纯观测：任何异常（含测试桩缺 log）都不能影响选择本身。
+        if (ch.aoe_count or ch.rear_aoe_count or ch.single_count
+                or ch.rear_single_count or ch.kind != "none"):
+            try:
+                if float(now) >= float(getattr(self, "_skill_stats_log_at", 0.0) or 0.0):
+                    self._skill_stats_log_at = float(now) + 2.0
+                    self.log(f"[skill] 统计 aoe={ch.aoe_count} rear_aoe={ch.rear_aoe_count}"
+                             f" single={ch.single_count} rear_single={ch.rear_single_count}"
+                             f"（阈值 {ch.threshold}）→ {ch.kind}：{ch.reason}")
+            except Exception:
+                pass
         self._last_choice = ch
         return ch
 

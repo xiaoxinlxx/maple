@@ -169,6 +169,11 @@
         <label class="f">冷却（秒）<input id="inCooldown" value="0.65" size="5"/></label>
         <button class="act ghost" id="btnSkill">保存技能</button>
       </div>
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
+        「射程」为<b>单侧半径</b>：勾选群体判定 = 左右各该距离（总宽 2×射程）；
+        未勾选 = 仅面朝前方。「最少目标数」仅在单群共存（coexist）时生效——
+        仅群攻（aoe_only）模式 1 只即打，不受此值限制。
+      </p>
       <div class="frame" style="margin-top:12px;min-height:190px">
         <svg id="reachSvg" viewBox="0 0 420 200" style="width:100%;height:200px"></svg>
       </div>
@@ -295,6 +300,26 @@
         <label class="f">连点间隔（秒）<input id="inTapIv" placeholder="0.45, 0.85" size="10"/></label>
         <button class="act" id="btnCombat">保存战斗配置</button>
       </div>
+      <h3>虚拟围栏（C-285）</h3>
+      <div class="row">
+        <label class="f">通用边距(px)<input id="inFenceMargin" placeholder="80" size="6"/></label>
+        <label class="f">左边距(px)<input id="inFenceLeft" placeholder="留空=通用" size="8"/></label>
+        <label class="f">右边距(px)<input id="inFenceRight" placeholder="留空=通用" size="8"/></label>
+        <label class="f">滞回释放余量(px)<input id="inFenceRelease" placeholder="70" size="6"/></label>
+      </div>
+      <div class="row">
+        <label class="f">平台#<input id="inFencePid" placeholder="如 1" size="4"/></label>
+        <label class="f">自定义区间 lo,hi<input id="inFenceBounds"
+            placeholder="例：-300, 1200（留空=恢复默认）" size="24"/></label>
+        <button class="act ghost" id="btnFenceSave">保存围栏</button>
+        <button class="act ghost" id="btnFenceClear">清除当前图自定义</button>
+      </div>
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
+        边距 = 平台两端各向内收缩的世界像素（左右留空时跟随通用边距）；滞回释放余量 =
+        越界后往外走这么多 px 才放行回中。自定义区间按「当前地图 + 平台」生效，
+        会先与真实平台安全边界钳位（越界值不会把角色放出去）；拓扑视图会用
+        <b>橙色虚线</b>画出当前平台的有效围栏。
+      </p>
     </div>
 
     <div class="card">

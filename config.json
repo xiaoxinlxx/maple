@@ -115,13 +115,13 @@
     "stuck_min_norm": 0.004,
     "potions": {
       "enabled": true,
-      "note": "C-280 启用（C-277 已按实际端标定 status_bars hp=(465,747,167,16)/mp=(633,747,167,16)）。读数为 None/低于 2%/单次下跌>0.75/快照过期/死亡/接管 → 一律不按键；连续 5 次异常悬挂该通道，连续 3 次正常恢复。HP 读数偏低约 0.08（读 0.52 时真实 0.60），阈值 0.60 约等于真值 0.68 触发——宁早不晚。",
+      "note": "C-280 启用（C-277 已按实际端标定 status_bars hp=(465,747,167,16)/mp=(633,747,167,16)）。读数为 None/低于 2%/单次下跌>0.75/快照过期/死亡/接管 → 一律不按键；连续 5 次异常悬挂该通道，连续 3 次正常恢复。C-284：血条白色数字遮挡列已按前沿口径计入（旧口径系统性偏低 ~0.08 的根因），纯黑/无效切图帧返回 None 不再冒充 0%。",
       "hp_key": "1",
       "mp_key": "2",
-      "hp_threshold": 0.6,
-      "mp_threshold": 0.35,
+      "hp_threshold": 0.35,
+      "mp_threshold": 0.15,
       "cooldown_sec": 0.6,
-      "eval_hz": 10,
+      "eval_hz": 10.0,
       "min_valid": 0.02,
       "anomaly_frames": 5,
       "recover_frames": 3,
@@ -303,12 +303,12 @@
     },
     "mode": "coexist",
     "aoe_min_targets": 2,
-    "note": "C-281（D-230）：coexist 下群攻范围内活怪 ≥ aoe_min_targets（默认 2，只能调高）即强制群攻；单体只在群攻冷却/不足时使用。single.min_targets 由 2 改为 1：否则'只有 1 只怪'时两边都不出手，只会在原地追怪。"
+    "note": "C-284：aoe_only 模式阈值固定 1（1 只也放群攻、绝不回落单体）；coexist 下群攻范围内活怪 ≥ aoe_min_targets（默认 2，只能调高）即强制群攻，群攻盒外/单攻盒内的死区会先贴进群攻射程再打。single.aoe 字段在 single 槽的语义是「双向判定（back=reach）」而非群攻——single.reach=320 远大于 aoe.reach=150 时，机器人会先贴进 150 再出群攻，320 只作为单体/追击的兜底射程。"
   },
   "window_title": "冒险岛怀旧服",
   "window_process": "Maplestory.exe",
   "window_hwnd": 131460,
-  "input_driver": "auto",
+  "input_driver": "interception",
   "player_profiles": {
     "default": {
       "template_dir": "assets/templates",

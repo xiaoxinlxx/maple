@@ -3,7 +3,15 @@
 实测几何（1366x768 客户区）：
     HP 条   x 466..644, y 747..763
     MP 条   x 656..834, y 747..763
-判据：逐列统计彩色像素占比，>=40% 视为"已填充"列；比例 = 填充列数 / 条宽。
+判据（C-284 重写）：
+  1. 逐列统计彩色像素占比，>=40% 视为"已填充"列；
+  2. 血条上的**白色数字/特效**会把已填充列拦腰截断 → 旧口径系统性偏低
+     （实机 HP 读数偏低 ~0.08）。白色低饱和像素记为"遮挡列"，凡位于
+     **最后一个有效彩色列（前沿）**之前的遮挡列按已填充计——数字永远画在
+     条身内部，不会整体越过填充前沿；
+  3. 前沿取"最后一列彩色"；若其前一列连填充都不算（孤立特效/噪点列）→
+     退一格再试，防止特效把比例顶到虚高；
+  4. 全条彩色+文字证据 < 2% → **None**（纯黑/无效切图帧），绝不返回 0.0 冒充。
 """
 from __future__ import annotations
 
@@ -56,24 +64,49 @@ class BarsConfig:
 def _fill_ratio(frame: np.ndarray, rect: Tuple[int, int, int, int],
                 lower1, upper1, lower2=None, upper2=None,
                 fill_threshold: float = 0.40) -> Optional[float]:
+    """单条填充比例。**返回 None = 无效帧**（纯黑/切图失效），不伪造 0（C-284）。
+
+    口径见模块 docstring：彩色列 + 前沿内白色文字遮挡列，前沿 = 最后一列彩色。
+    """
     x, y, w, h = rect
+    if frame is None or w <= 0 or h <= 0:
+        return None
     if frame.shape[0] < y + h or frame.shape[1] < x + w:
         return None
     roi = frame[y:y + h, x:x + w]
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array(lower1, np.uint8), np.array(upper1, np.uint8))
+    color = cv2.inRange(hsv, np.array(lower1, np.uint8), np.array(upper1, np.uint8))
     if lower2 is not None:
-        mask = cv2.bitwise_or(mask, cv2.inRange(hsv, np.array(lower2, np.uint8),
-                                               np.array(upper2, np.uint8)))
-    if h <= 0 or w <= 0:
+        color = cv2.bitwise_or(color, cv2.inRange(hsv, np.array(lower2, np.uint8),
+                                                  np.array(upper2, np.uint8)))
+    # 白色数字/特效（低饱和高亮度）：条底色是暗色，亮白像素只能是文字/特效遮挡
+    text = cv2.inRange(hsv, np.array((0, 0, 170), np.uint8),
+                       np.array((180, 60, 255), np.uint8))
+    # 纯黑/无效切图帧：彩色 + 文字证据都几乎没有 → None（读不到就说读不到）
+    if ((color > 0).sum() + (text > 0).sum()) < 0.02 * w * h:
         return None
-    col_hits = (mask > 0).sum(axis=0) / float(h)
-    filled = int((col_hits >= fill_threshold).sum())
-    return filled / float(w)
+    col_color = (color > 0).sum(axis=0) / float(h)
+    col_text = (text > 0).sum(axis=0) / float(h)
+    colored = col_color >= fill_threshold
+    occluded = (~colored) & (col_text >= fill_threshold)
+    cidx = np.where(colored)[0]
+    if cidx.size == 0:
+        # 没有任何有效彩色列：条在（有文字证据）但填充低于文字宽度 → 空条 0.0
+        # （血条真排空时按 0 处理，PotionGuard 的 min_valid 会兜住误触发）
+        return 0.0
+    filled = colored | occluded
+    # 前沿 = 最后一列彩色；若其前一列连填充都不算（孤立特效列）→ 退一格再试
+    last = int(cidx[-1])
+    if last > 0 and not bool(filled[last - 1]):
+        cidx = cidx[:-1]
+        if cidx.size == 0:
+            return 0.0
+        last = int(cidx[-1])
+    return float(filled[:last + 1].sum()) / float(w)
 
 
 def read_bars(frame: np.ndarray, cfg: Optional[BarsConfig] = None) -> Tuple[Optional[float], Optional[float]]:
-    """返回 (hp_ratio, mp_ratio)，各自 0.0~1.0；读不到返回 None。"""
+    """返回 (hp_ratio, mp_ratio)，各自 0.0~1.0；读不到/无效帧返回 None（C-284）。"""
     if frame is None or frame.ndim != 3:
         return None, None
     cfg = cfg or BarsConfig()

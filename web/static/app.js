@@ -260,9 +260,18 @@ function renderExpHint(st) {
 }
 
 function setBar(id, ratio) {
-  const v = Math.max(0, Math.min(1, Number(ratio) || 0));
-  $('#bar' + cap(id)).style.width = (v * 100).toFixed(1) + '%';
-  $('#txt' + cap(id)).textContent = (v * 100).toFixed(0) + '%';
+  // C-284：null / 非数值 → 文本显示 '-' 且**保留上一次条宽**。
+  // 旧写法会把"读不到(None)"渲染成 0%，误导操作员以为血空了。
+  const bar = $('#bar' + cap(id));
+  const txt = $('#txt' + cap(id));
+  const num = (ratio == null || ratio === '') ? NaN : Number(ratio);
+  if (!isFinite(num)) {
+    txt.textContent = '-';
+    return;                      // 条宽不动：等下一个有效读数再刷新
+  }
+  const v = Math.max(0, Math.min(1, num));
+  bar.style.width = (v * 100).toFixed(1) + '%';
+  txt.textContent = (v * 100).toFixed(0) + '%';
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -452,6 +461,27 @@ function drawLive() {
   const x = px(lv.world_x);
   const y = py(lv.world_y) + feet * (fitBox().s * TOPOVIEW.scale);   // 应用 feet_offset
   let out = '';
+  // C-285：当前平台的有效围栏 [fence_lo, fence_hi] —— 橙色虚线 + 半透明高亮带。
+  // 数据来自主程序遥测（_resolve_world_fence_bounds 已做安全钳位），只做可视化核对。
+  if (lv.fence_lo != null && lv.fence_hi != null && lv.platform_id != null && APP.topo) {
+    const plat = (APP.topo.platforms || []).find((p) => String(p.id) === String(lv.platform_id));
+    if (plat) {
+      const fy = py(plat.center_y != null ? plat.center_y
+                  : (Array.isArray(plat.lines) && plat.lines.length
+                     ? plat.lines[0].y1 : plat.y));
+      const lo = px(Number(lv.fence_lo)), hi = px(Number(lv.fence_hi));
+      out += '<rect x="' + Math.min(lo, hi) + '" y="' + (fy - 14) + '"'
+          + ' width="' + Math.max(4, Math.abs(hi - lo)) + '" height="20" rx="6"'
+          + ' fill="rgba(255,159,10,.14)" stroke="none"/>';
+      for (const fx of [lo, hi]) {
+        out += '<line x1="' + fx + '" y1="' + (fy - 16) + '" x2="' + fx + '" y2="' + (fy + 8)
+            + '" stroke="rgba(255,159,10,.9)" stroke-width="2" stroke-dasharray="5 4"/>';
+      }
+      out += '<text x="' + (Math.min(lo, hi) + 3) + '" y="' + (fy - 19)
+          + '" font-size="10" fill="#FF9F0A">围栏 ' + Math.round(Number(lv.fence_lo))
+          + '~' + Math.round(Number(lv.fence_hi)) + '</text>';
+    }
+  }
   const path = lv.path || [];
   if (path.length > 1) {
     const pts = path.map((n) => px(n.world_x) + ',' + py(n.world_y)).join(' ');
@@ -565,6 +595,14 @@ function fillCombat(st) {
     set('#inPotCd', pc.cooldown_sec != null ? pc.cooldown_sec : 0.6);
     set('#inPotHz', pc.eval_hz != null ? pc.eval_hz : 10);
   }
+  // C-285：虚拟围栏设置回显
+  if (!APP.fenceTouched) {
+    const fc = st.fence_cfg || {};
+    set('#inFenceMargin', fc.fence_margin_px != null ? fc.fence_margin_px : 80);
+    set('#inFenceLeft', fc.fence_left_margin_px != null ? fc.fence_left_margin_px : '');
+    set('#inFenceRight', fc.fence_right_margin_px != null ? fc.fence_right_margin_px : '');
+    set('#inFenceRelease', fc.fence_release_extra_px != null ? fc.fence_release_extra_px : 70);
+  }
   APP.combatInit = true;
 }
 
@@ -595,6 +633,67 @@ if ($('#btnCombat')) {
       tap_interval_range: parseRange($('#inTapIv').value, [0.45, 0.85]),
     }});
     APP.combatTouched = false;     // 已保存 → 允许回显
+    await pullState();
+  });
+}
+
+/* ---------------- 虚拟围栏（C-285） ---------------- */
+[['#inFenceMargin', 'fenceTouched'], ['#inFenceLeft', 'fenceTouched'],
+ ['#inFenceRight', 'fenceTouched'], ['#inFenceRelease', 'fenceTouched'],
+ ['#inFencePid', 'fenceTouched'], ['#inFenceBounds', 'fenceTouched']].forEach(
+  (p) => markTouched(p[0], p[1]));
+
+function fenceNum(sel, fallback) {
+  const raw = String($(sel).value || '').trim();
+  if (raw === '') return null;                 // 留空 = 跟随默认/通用
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+if ($('#btnFenceSave')) {
+  $('#btnFenceSave').addEventListener('click', async () => {
+    // ① 通用边距 / 左右独立边距 / 滞回释放余量
+    const margin = fenceNum('#inFenceMargin', 80);
+    if (margin != null && margin < 20) { alert('通用边距最小 20px'); return; }
+    const left = fenceNum('#inFenceLeft', null);
+    const right = fenceNum('#inFenceRight', null);
+    if (left != null && left < 20) { alert('左边距最小 20px'); return; }
+    if (right != null && right < 20) { alert('右边距最小 20px'); return; }
+    const release = fenceNum('#inFenceRelease', 70);
+    await cmd('update_params', {fence: {
+      fence_margin_px: margin,
+      fence_left_margin_px: left,
+      fence_right_margin_px: right,
+      fence_release_extra_px: release,
+    }});
+    // ② 当前图 + 平台 的自定义区间（留空 = 恢复默认）
+    const pid = ($('#inFencePid').value || '').trim();
+    const mapId = ($('#inMap').value || (APP.lastState && APP.lastState.map_id) || '').trim();
+    if (pid !== '') {
+      if (!mapId) { alert('请先填地图 ID（或等主程序回显）'); return; }
+      const raw = ($('#inFenceBounds').value || '').trim();
+      let bounds = null;
+      if (raw !== '') {
+        bounds = parseRange(raw, null);
+        if (!bounds) { alert('区间格式应为 lo, hi'); return; }
+        if (!(bounds[0] < bounds[1])) { alert('区间需 lo < hi'); return; }
+      }
+      await cmd('update_params', {custom_fence_bounds:
+        {[mapId]: {[pid]: bounds}}});          // null = 恢复该平台默认
+    }
+    APP.fenceTouched = false;
+    await pullState();
+  });
+}
+
+if ($('#btnFenceClear')) {
+  $('#btnFenceClear').addEventListener('click', async () => {
+    const mapId = ($('#inMap').value || (APP.lastState && APP.lastState.map_id) || '').trim();
+    if (!mapId) { alert('请先填地图 ID（或等主程序回显）'); return; }
+    await cmd('update_params', {custom_fence_bounds: {[mapId]: null}});  // 整图恢复默认
+    APP.fenceTouched = false;
+    $('#inFencePid').value = '';
+    $('#inFenceBounds').value = '';
     await pullState();
   });
 }
@@ -781,7 +880,11 @@ if ($('#inSkillId')) {
   const aoeBox = $('#inAoe');
   if (aoeBox) aoeBox.addEventListener('change', () => {
     APP.skillTouched = true;
-    if (aoeBox.checked && Number($('#inMinTargets').value) < 2) $('#inMinTargets').value = 2;
+    // C-284：aoe_only 模式下 1 只即打，别强制抬到 2；coexist 才维持 ≥2 下限
+    const modeAoeOnly = APP.skills && APP.skills.mode === 'aoe_only';
+    if (aoeBox.checked && !modeAoeOnly && Number($('#inMinTargets').value) < 2) {
+      $('#inMinTargets').value = 2;
+    }
     drawReach();
   });
 }
@@ -806,8 +909,10 @@ function drawReach() {
   out += '<circle cx="' + cx + '" cy="' + cy + '" r="7" fill="rgba(255,59,48,.9)"'
       + ' stroke="#fff" stroke-width="2"/>';
   out += '<text x="' + (cx + 12) + '" y="' + (cy + 4) + '" font-size="11" fill="#FF3B30">角色</text>';
+  // C-284：明确"射程 = 单侧半径"的方向语义，别再让人以为是总宽
   out += '<text x="14" y="20" font-size="11" fill="#6E6E73">射程 ' + reach
-      + ' px · 高度 ' + height + ' px' + (aoe ? ' · 群体' : ' · 单体') + '</text>';
+      + ' px（单侧半径' + (aoe ? ' · 左右各 ' + reach + '，总宽 ' + (2 * reach) : ' · 仅面朝前方')
+      + '）· 高度 ' + height + ' px' + (aoe ? ' · 群体' : ' · 单体') + '</text>';
   svg.innerHTML = out;
 }
 

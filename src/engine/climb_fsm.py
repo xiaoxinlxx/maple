@@ -279,6 +279,10 @@ class ClimbSession:
     VIS_REANCHOR_MAX = 1400.0     # C-208：近场重锚的偏差上限（再大说明认错绳/视野脏）
     WORLD_STALE_SEC = 1.2         # 世界 x 这么久没动过 → 怀疑冻结
     HOLD_FALL_PX = 130.0          # C-208：HOLD 里世界 y 掉这么多且头顶无绳 → 判掉落
+    # C-285：起跳后抓绳锁定（SKILL Phase 3 post-jump lockout guard）。
+    # 起跳瞬间人还在原地，低矮绳索的判定框就能"碰到" → HOLD 首帧会提前判
+    # 抓住/抓空。所有 JUMP→HOLD 路径都必须设 `_grab_lock_until`。
+    POST_JUMP_LOCK_SEC = 0.15
 
     def _world_x_stale(self, window: Optional[float] = None) -> bool:
         """世界 x 最近 `WORLD_STALE_SEC` 是否几乎没变（冻结判定）。"""
@@ -1427,7 +1431,11 @@ class ClimbSession:
                 self.st.y0_world = None if wp is None else wp[1]
                 self.st.best_y_world = self.st.y0_world
                 self.st.last_progress = now
-                self.log(f"[climb] 梯子起跳完成（y0_world={self.st.y0_world}）→ HOLD")
+                # C-285：梯子路径同样要设起跳锁定（旧实现漏了这条 JUMP→HOLD 边，
+                # 低矮梯子会在刚起跳瞬间提前触发抓绳/判空判定）。
+                self._grab_lock_until = now + self.POST_JUMP_LOCK_SEC
+                self.log(f"[climb] 梯子起跳完成（y0_world={self.st.y0_world}）→ HOLD"
+                         f"（抓绳锁定 {self.POST_JUMP_LOCK_SEC*1000:.0f}ms）")
                 self._goto("HOLD", now)
             return
 
@@ -1445,8 +1453,9 @@ class ClimbSession:
                     self.st.y0_world = float(wp0[1])
                     self.st.best_y_world = self.st.y0_world
                     self.st.last_progress = now
-                # 起跳后 150ms 防误判锁定（HOLD 初期不判抓空）
-                self._grab_lock_until = now + 0.15
+                # C-216/C-285：起跳后 150ms 防误判锁定（HOLD 初期不判抓空）。
+                # 统一用 POST_JUMP_LOCK_SEC，两条 JUMP→HOLD 边共用同一常量。
+                self._grab_lock_until = now + self.POST_JUMP_LOCK_SEC
                 _pk = getattr(self, "_pending_air_key", None)
                 if _pk:
                     self._hold(_pk)

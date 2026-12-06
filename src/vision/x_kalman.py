@@ -44,6 +44,7 @@ class XKalman:
         self.updates: int = 0
         self.extrapolations: int = 0
         self.snaps: int = 0
+        self.impulses: int = 0             # C-285：apply_tap_impulse 次数
 
     # ---------------- 内部 ----------------
     def reset(self) -> None:
@@ -169,6 +170,26 @@ class XKalman:
             self.p11 = (self.speed * 0.3) ** 2
         self.last_state = "snap"
         self.snaps += 1
+        return self.x
+
+    def apply_tap_impulse(self, dx_px: float) -> Optional[float]:
+        """C-285：把一次"点按位移"**原子**并入状态（子帧微调脉冲补偿）。
+
+        对接 `SKILL.md` Phase 2 的 `apply_tap_impulse`：KVM 侧的横向点按
+        （`consume_tap_impulse` 记下的子帧位移）太小、太短，不值得当一次
+        测量（会污染速度估计）；直接平移 `x`——速度与协方差**都不动**，
+        也**不更新 `t`**（它不是观测）。下一帧测量照常融合。
+        """
+        if self.x is None:
+            return None
+        try:
+            dx = float(dx_px)
+        except (TypeError, ValueError):
+            return self.x
+        if dx != dx or dx in (float("inf"), float("-inf")):   # NaN / Inf 防御
+            return self.x
+        self.x = float(self.x) + dx
+        self.impulses += 1
         return self.x
 
     def stats_text(self) -> str:

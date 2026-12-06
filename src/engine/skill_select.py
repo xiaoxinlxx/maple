@@ -16,11 +16,16 @@ D-230 背景（C-262 留下的三个真实缺陷）：
 规则（SKILL Phase 5 + 用户要求）：
 
   R1. 群攻优先：群攻可用（已配置 + 未冷却 + 有 key）且**当前朝向**盒内活怪数
-      >= `max(2, aoe_min_targets)` → 必放群攻，不允许被单体/单体追击抢占。
+      >= 阈值 → 必放群攻，不允许被单体/单体追击抢占。
+      阈值：`coexist`/`single_only` 下为 `max(2, aoe_min_targets)`；
+      **`aoe_only` 下固定为 1**（1 只也放群攻，这是该模式的定义，不受
+      `aoe_min_targets >= 2` 的 D-230 约束——那条规则只防 coexist 钻空子）。
   R2. 转身即可覆盖：非 `two_way` 群攻时，**转身侧**达到阈值也算"在群攻范围内"。
       但受 `CAST_LOCK` 约束：锁内不得改向（`can_turn=False`）→ 返回
       `kind="defer"`，锁一结束的下一 tick 立刻切群攻（不半途掐掉前摇）。
   R3. 群攻不可用（冷却中 / 未配置 / 数量不足）→ 单体：先当前朝向，再回身单攻盒。
+      **仅 `coexist` / `single_only` 生效；`aoe_only` 绝不回落单体**——宁可空转等
+      群攻冷却，也不站桩单攻（C-284 实机教训：aoe_only 下回落单体=模式白设）。
   R4. 死亡动画 / 掉落 / 屏蔽区内的框**不计入任何计数**；`is_dead` / `in_region`
       由调用方注入（视觉侧的类别关键词与 `monster=True` 屏蔽区）。
 
@@ -185,7 +190,12 @@ def choose_skill(*,
     md = str(mode or "coexist").strip().lower()
     if md not in ("coexist", "single_only", "aoe_only"):
         md = "coexist"
-    thr = pool_min_targets(aoe_min_targets)
+    # C-284：aoe_only 的定义就是"1 只也放群攻"——阈值固定 1，
+    # 不吃 `aoe_min_targets >= 2`（那是 coexist 防钻空子的下限，见 D-230）。
+    if md == "aoe_only":
+        thr = 1
+    else:
+        thr = pool_min_targets(aoe_min_targets)
     ax = float(anchor[0]) if anchor is not None and len(anchor) >= 2 else 0.0
     fy = float(anchor[1]) if anchor is not None and len(anchor) >= 2 else 0.0
     back = opposite(facing)
@@ -241,29 +251,34 @@ def choose_skill(*,
         ch.reason = f"转身群攻 {ch.rear_aoe_count} 只 ≥ {thr}"
         return _finish(ch, ax)
 
-    # R3：单体（当前朝向优先，其次回身盒）
-    _single_min = max(1, int(getattr(single_params, "min_targets", 1) or 1))
-    _skey = str(single_key or "").strip()
-    if single_params is not None and _skey and ch.single_count >= _single_min:
-        ch.kind = "single"
-        ch.key = _skey
-        ch.params = single_params
-        ch.box = _sb
-        ch.hits = list(ch.single_hits)
-        ch.reason = f"单体 {ch.single_count} 只"
-        return _finish(ch, ax)
-    if single_params is not None and _skey and ch.rear_single_count >= _single_min:
-        ch.kind = "rear_single"
-        ch.key = _skey
-        ch.params = single_params
-        ch.box = _rbs
-        ch.hits = list(ch.rear_single_hits)
-        ch.turn = back
-        ch.reason = f"回身单体 {ch.rear_single_count} 只"
-        return _finish(ch, ax)
+    # R3：单体（当前朝向优先，其次回身盒）——仅 coexist / single_only；
+    #     **aoe_only 绝不回落单体**（C-284）：宁可空转等群攻冷却，1 只也要等群攻。
+    if md != "aoe_only":
+        _single_min = max(1, int(getattr(single_params, "min_targets", 1) or 1))
+        _skey = str(single_key or "").strip()
+        if single_params is not None and _skey and ch.single_count >= _single_min:
+            ch.kind = "single"
+            ch.key = _skey
+            ch.params = single_params
+            ch.box = _sb
+            ch.hits = list(ch.single_hits)
+            ch.reason = f"单体 {ch.single_count} 只"
+            return _finish(ch, ax)
+        if single_params is not None and _skey and ch.rear_single_count >= _single_min:
+            ch.kind = "rear_single"
+            ch.key = _skey
+            ch.params = single_params
+            ch.box = _rbs
+            ch.hits = list(ch.rear_single_hits)
+            ch.turn = back
+            ch.reason = f"回身单体 {ch.rear_single_count} 只"
+            return _finish(ch, ax)
 
     ch.kind = "none"
-    if aoe_params is not None and not ch.aoe_ready:
+    if md == "aoe_only":
+        ch.reason = ("群攻冷却中（aoe_only 不回落单体）" if not ch.aoe_ready
+                     else f"活怪不足阈值（群攻 {ch.aoe_count}/{thr}）")
+    elif aoe_params is not None and not ch.aoe_ready:
         ch.reason = "群攻冷却中且单体不可用"
     elif ch.aoe_count or ch.rear_aoe_count:
         ch.reason = f"活怪不足阈值（群攻 {ch.aoe_count}/{thr}）"
