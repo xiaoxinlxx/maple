@@ -279,8 +279,11 @@
 | N-23 | **补 v1 缺口**：玩家屏幕坐标（主视角识别）✅、目标锁粘滞 ✅；**MP/回蓝、掉落拾取仍缺**，且血蓝/经验读数随 **D-140 挂起**（端 UI 未定版） | 实际端 UI 定版后重标矩形再开 |
 | N-24 | **主角色模型接入**：把 `runs/player_8maps_v1/weights/{best.onnx,model_meta.json}` 复制到 `models/player/`，`yolo_detector` 增 player 分支（onnxruntime，conf 阈值对齐 `player_yolo_confidence=0.5`），与铭牌/小地图链路做 fusion 对比 | `models/player/` 有模型；与 opencv 链路各自给出耗时与互补性结论 |
 | N-07 | 确认等级上限与四转是否开放（截图已见 Lv.56，四转未开 → 先用 2211002 冰咆哮） | 角色面板 cap |
-| N-25 | **缓存里的旧图用怀旧服重导**（D-225 口径落地）：`python tools/extract_retro_maps.py --source unity --map-id <id> --overwrite`，先做 104040000（已证实与测试客户端 portal 不同），再做 105040304 / 101000000 | `maps_offline.json` 四张图的 `_source` 都是 `retro_unity`，且 `run_grind` 日志出现「来源=怀旧服WZJS」 |
+| N-25 | ~~**缓存里的旧图用怀旧服重导**~~ **已完成（C-277）**：5 张图全部 `retro_unity` 口径，`tools/diff_map_sources.py --all-cached` → 5/5 一致 | — |
 | N-26 | **新地图一键提取**（替代旧 `map_pipeline --stage generate` 的取图段）：确认 `--source unity --all --limit N` 在 1750 张上不 OOM、单图 ≤ 15s | 连续导 20 张无异常，canvas 均有 base64 |
+| N-27 | **人物 YOLO 模型重采重训**（C-277 实测本端零检出）：用 `tools/record_frames.py` 在 5 张图各采 ≥200 帧含移动/转身/遮挡，按 `models/player/model_meta.json` 的类口径重训，产物替换 `models/player/best.onnx` | 实机帧 `detect_split()` 对人物 conf ≥ 0.5，锚点与铭牌结果偏差 ≤ 15px |
+| N-28 | **HP 读数第二点标定**（残差 -0.079 未收敛）：采「满血 / 中血 / 空血」至少 3 个已知百分比点，拟合「像素长度 → 百分比」非线性（当前 87/167=0.52 对文本 0.60） | 3 点误差均 ≤ 0.03，才允许 `grind.potions.enabled=true` |
+| N-29 | **补 5 张图的 `minimap_calibration`**：`python tools/calibrate_minimap.py --write` 逐图跑（C-191 的 104040000 标定是本端重导前的旧数据，需复核） | 5 图各有点位标定，`run_grind` 不再打「未标定」告警 |
 
 ---
 
@@ -361,6 +364,7 @@
 | C-274 | **补齐 211040000 / 101000000 → 回归 58/58 全绿**：从测试客户端提取并 merge 进 `assets/maps_offline.json`（写前 `.bak` 备份）：`211040000` 170 foothold / 11 ropes / 7 portals / canvas 203×95；`101000000` 1203 foothold / 37 ropes / 55 portals / canvas 179×322。`build_topology()` 复核：211040000 → **14 平台 / 11 绳索**，101000000 → **87 平台 / 37 绳索**，104040000（旧数据）→ 23 / 8 未受影响。`python -m unittest discover -s tests` → **Ran 58 / OK（34.9s）**，此前 3 个缺图红全部转绿（`test_c253_apple_web` / `test_c255_web_control_plane` / `test_c258_topo_pause`） | D-222 | 2026-12-06 |
 | C-275 | **同步脚本自适配新机 + 首次真同步**：`tools/sync_github.py` 原写死 `C://Program Files\Git\cmd\git.exe`，新机没有该路径（git 来自 IDE 自带 PortableGit）→ `WinError 2`；迁移包也不带 `.git`。改为 `_find_git()`（env `GIT_EXE` → PATH → 官方路径 → WorkBuddy PortableGit 各版本目录）＋ `ensure_repo()`（无 `.git` 时 `git init` + `core.fileMode=false`，**不 commit 不 push**，历史仍由 REST Git Data API 生成）。实跑同步成功：`xiaoxinlxx/maple` main → **60d806c（4 批）**，本地 396 文件与远端 396 一一对应（`参考/` 10 篇文档、STATUS/DECISIONS/HANDOFF/PROJECT/AGENTS 齐全）。**副作用（须知）**：脚本按「本地为准」摘除了 **618 个远端文件**——主要是 `参考/` 在旧机被存成 GBK 乱码名的重名副本（现按正确 UTF-8 名重传）、旧 `config.json.bak_c23x` 备份、以及迁移包未带过来的旧 `logs/*.log`；这些仍可从 git 历史提交里找回（AGENTS §4.3 未被破坏，HEAD 与本地一致） | D-224 | 2026-12-06 |
 | C-276 | **WZJS 解码完成 → 怀旧服成为新地图元数据唯一来源**：新增 `src/vision/unity_map_reader.py`（纯字节解析 v5：`0xBC` 魔数 + `0xC0` 起 32B 节点表 + 值区 + 短名池/偏移表；foothold 24B / ladderRope 24B / portal 16B / miniMap 取 portal 区前 24B）。`list_map_ids()`=**1750 张**、`load_map(with_canvas=True)` 首载 10.8s 且贴图按 alpha 裁边。**验证**：`211040000` 的 170 foothold / 11 rope / 7 portal 与测试客户端 img **逐条一致**；小地图尺寸 209×91、`101000000` 174×310 与 D-222 表吻合；产物可直接建拓扑（14 平台 / 11 梯绳）。接入：`offline_maps.load_map_dict()` 增 `unity_roots/allow_unity/prefer_unity`（缺图时怀旧服优先，`source=unity:{id}`）、`extract_retro_maps.py --source unity`、`run_grind --unity` 自动带参、`config.unity_client_root=D:/MXD/冒险岛online`。新增 `tests/test_unity_map_reader.py` **16 项**（含逐条一致硬证据），全量 `unittest discover` → **Ran 81 / OK（42.3s，skip 7）** | D-225 | 2026-12-06 |
+| C-277 | **资源接入与双机边界对齐（三块）**。① **地图统一怀旧服口径**：`assets/maps_offline.json` 5 张图（101000000 / 101040001 / 104040000 / 105040304 / 211040000）全部 `--overwrite` 重导，`_source=retro_unity`、`_source_path=unity:<id>`、文件内零绝对路径；`tools/diff_map_sources.py --all-cached` → **5/5 一致**（改动前基线留 `logs/_probe/maps_offline.before_unity_refresh.json`）。差异定性三类：仅 miniMap 不同（211040000 203×95→**209×91**，直接影响 `scale=width/canvasWidth`）、地面切更细（101000000 拓扑 87→**92** 平台）、真实几何/portal 增删（105040304、104040000）。`map_prefer_unity` 保持 **false**（缓存已同口径，置 true 每进程多付 ~11s 读 640MB bundle），一致性改由 `diff_map_sources` + `run_grind` 非 retro 来源告警守。② **铭牌模板重裁**：旧模板（69×16，「斩CB8888」白字+暗绿底）对本端全帧最佳 NCC 仅 **0.346**（阈值 0.55）→ 永久零命中；实机帧裁 70×16（「龙港守法市民」白底圆角框）后 3 帧 `score=1.000 / anchor=(810,449)`、4.8~7.6ms；旧档留 `.bak.20261206_cb8888`。连带修 `_build_nametag_mask()`：亮像素 >50% 时改取暗像素（≤30 分位），否则掩码等于整块（占比 69.6%）；`tools/test_player_detector.py` 111/113→**113/113**。`player_profiles.default.player_hat_to_feet` 62→**38**（原被 profile 覆盖顶层，实际一直跑 62）。③ **血蓝条 ROI 进配置**：此前 `VisionWorker` 用 `BarsConfig()` 硬编码、`config.json` 根本没 `status_bars` 键（配了也不生效）；新增 `BarsConfig.from_dict()` + 配置读取，实机标定 `hp_rect=(465,747,167,16)`、`mp_rect=(633,747,167,16)`，`read_bars` HP/MP 0.489/0.567→**0.521/0.737**（对照 UI 文本 0.600/0.755：MP 误差 -0.19→**-0.018**，HP 仍 **-0.079**，故 `grind.potions.enabled` 保持 false）。④ **双机边界做成可执行门禁**：新增 `tools/scan_boundaries.py`（8 条检查 A~H，tokenizer 精确抹注释保行号）→ **8/8 通过**，`tests/test_boundary_scan.py` 防回退；补上 `src/vision/capture.py` 缺失的 `cv2.setNumThreads(1)`（E 条唯一失败项）。全量 `unittest discover` → **Ran 82 / OK（49.7s，skip 7）**、`node --check web/static/app.js` **exit 0** | D-226 | 2026-12-06 |
 
 ---
 
@@ -373,7 +377,7 @@
 - 推理设备：`config.compute_device = directml` → provider 实测 `DmlExecutionProvider`；**无 CUDA toolkit / cuDNN**，`CUDAExecutionProvider` 不可用（若被改成 `cuda`，代码会静默回退 CPU，detect 从 11ms 掉到 36ms，属性能退化，D-218）。
 - 性能（i5-12600KF + RTX 2060 6GB，1366×768 空帧，imgsz 640，模型 211040000，10 次采样）：
   `YoloDetector.detect()` 端到端 **11.2ms 均值 / 13.6ms P95**（CPU 35.6 / 37.0）；纯 `session.run` 7.9ms（CPU 22.6ms）。
-- 单测：`python -m unittest discover -s tests` → **Ran 81 / OK（42.3s，skip 7）**（C-274 补图后 58 全绿；C-273 加 7 项打包读取器；C-276 加 13 项 WZJS 解析 + 3 项怀旧服取源）；`node --check web/static/app.js` → **exit 0**。
+- 单测：`python -m unittest discover -s tests` → **Ran 82 / OK（49.7s，skip 7）**（C-274 补图后 58 全绿；C-273 加 7 项打包读取器；C-276 加 13 项 WZJS 解析 + 3 项怀旧服取源；C-277 加 1 项双机边界门禁）；`node --check web/static/app.js` → **exit 0**；`tools/scan_boundaries.py` → **8/8 通过**（C-277，作为 Step 1 的可执行门禁，改动后必须重跑）。
 - 客户端（三份，用途不同，**别混**，详见 D-222）：
   1. **测试客户端** `C:\Users\admin\Desktop\TLZ\BeiDou_Shapes_v4_Release\BeiDou-Client`
      —— `BeiDou.exe` 1.0.0.1，`Data/Map` 是**散装 `.img`**（5363 张），`config.ini` 已锁 1366×768 + 本地服 `127.0.0.1:8484`。
@@ -392,13 +396,17 @@
   | 101000000 | 174×310 | 179×322 | **100×150** |
   | 211040000 | 209×91 | 203×95 | 202×87 |
   → 怀旧服与测试客户端同族（v83 系），**V229 完全不同**，不能拿 V229 的地图数据做本项目建图。
-- 离线缓存现状：`assets/maps_offline.json` 有 **104040000 / 105040304 / 211040000 / 101000000**（后两张 C-274 用**测试客户端**补；按 D-225 口径，`104040000` 需用怀旧服重导一次才能与实机一致）。
+- 离线缓存现状：`assets/maps_offline.json` 有 **101000000 / 101040001 / 104040000 / 105040304 / 211040000 共 5 张**，C-277 起**全部是怀旧服口径**（`_source=retro_unity`、`_source_path=unity:<id>`、文件内零绝对路径），`tools/diff_map_sources.py --all-cached` 复核 5/5 一致。手改缓存前先跑一次该工具。
+- 角色识别资产（C-277）：`assets/templates/player_nametag.png` = 本端实机裁图 70×16（「龙港守法市民」白底深字），旧模板留 `player_nametag.png.bak.20261206_cb8888`；`player_nametag_masked=true`（文字掩码 NCC）。`player_hat_to_feet=38`（顶层与 profile 一致，profile 曾写 62 覆盖顶层）。`status_bars` 实机标定 `hp_rect=(465,747,167,16)` / `mp_rect=(633,747,167,16)`，校准时间 `2026-12-06 12:12:48`。
+- 人物 YOLO 模型 **`models/player/best.onnx` 在本端实机帧零检出**：conf 0.50→0.05 全档 0 个，imgsz 640/416、裁剪放大 3x 均 0；直喂 ONNX（BGR 最大 0.0014 / RGB 0.0392）同样 0 → 不是预处理问题，是模型没见过这个角色外观。当前**只靠铭牌锚点**，不影响行走与打怪。
 - 双机回环已验证：`tools/host_agent.py --source pattern --inject log` + `run_grind --capture-source tcp --input-sink tcp --dry-run --seconds 8` → 视觉帧 471、退出码 0（详见 C-271 / D-219）。
 
 **待确认**：
 1. 挂机时实际开的是哪一个客户端：`D:\MXD\冒险岛online\mxdclassic\Maplestory_Classic.exe`（怀旧服，Unity）还是 `BeiDou.exe`（测试客户端）？
    —— 地图数据这一层**已不再是障碍**（`WZJS` 已解码，D-225）；但"实际跑哪一个端"仍待所有者确认。
-2. 缓存里 4 张旧图是否要用怀旧服重导一次（`--source unity --overwrite`）——`104040000` 已证实两端 portal 不同（D-225）。
+2. ~~缓存里 4 张旧图是否要用怀旧服重导~~ **已做（C-277）**：5 张图全部 `retro_unity` 口径，`diff_map_sources --all-cached` 5/5 一致。
+   —— 新的待确认：**人物 YOLO 模型是否重采样本重训**（本端零检出）、**HP 读数残差 -0.079 是否补第二点标定**、**`minimap_calibration` 是否要补这 5 张图的 `x_offset`**（目前 5 张都无标定，`minimap_x_offset` 未标定）。
 3. 双机最终走"网线 + host_agent"还是"采集卡 + 硬件 HID"——后者才是游戏机真正零软件。
 4. 游戏机是否仍装着 Interception 驱动（决定 agent 用 `--inject interception` 还是 `sendinput`）。
-4. 怀旧服窗口的 `window_title` / `window_process`（`Maplestory_Classic.exe` 只是文件名，标题待实测）。
+5. 怀旧服窗口的 `window_title` / `window_process`（`Maplestory_Classic.exe` 只是文件名，标题待实测）。
+6. 铭牌模板只在 3 帧**静止**画面验证过（`score=1.000`）；移动中 / 多人同屏的粘性与误锁需首次实跑观察（模板与角色名强相关，改名/换号必须重裁）。

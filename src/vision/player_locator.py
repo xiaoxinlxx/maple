@@ -227,6 +227,12 @@ class PlayerLocator:
         _n, tpl, dx, dy = full
         t = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY) if tpl.ndim == 3 else tpl
         core = t >= NT_TEXT_THR
+        if float(core.mean()) > 0.5:
+            # C-276：模板是**亮底暗字**（怀旧服 1366×768 实测：白色名字框 + 深色字）。
+            # 原逻辑「取亮像素=文字」在这类模板上圈到的是背景（占比 69.6%），
+            # 掩码等于整块、背景一换分数就崩。这里改成取**暗**的那一极，
+            # 语义仍是「只比笔画，不比背景」。
+            core = t <= float(np.percentile(t, 30))
         if int(core.sum()) < 20:            # 偏暗模板兜底：取最亮的 30%
             core = t >= float(np.percentile(t, 70))
         if int(core.sum()) < 12:

@@ -5894,3 +5894,69 @@
   - 怀旧服 bundle 首载 ~11s、常驻内存约 1GB 量级（UnityPy 载入 640MB json bundle + 260MB 贴图 bundle）。
     进程内复用生效，但**每个新进程都要重付一次**；若嫌慢，可后续做「wzjson 原始字节落地缓存」。
   - 怀旧服窗口标题 / 进程名、游戏机是否装 Interception、双机走网线还是采集卡+HID —— 仍**待确认**（同 D-222）。
+
+## D-226　资源接入：地图口径统一到怀旧服 / 铭牌模板重裁 / 血蓝条 ROI 进配置 / 双机边界门禁（C-277）
+
+- **背景**：迁移到新机（控制运行机）后按 `SKILL.md` 复核三件事：地图元数据口径、角色识别链路、双机边界。
+  所有实测证据在 `logs/player_and_ui_calibration_20261206.md`。
+
+- **决定 1：5 张常用图全部改成怀旧服口径，`map_prefer_unity` 保持 `false`**
+  - 缓存里 4 张图的 `miniMap` 全是**测试端**几何（`211040000` 203×95 vs 怀旧服 209×91），
+    而 `scale = width / canvasWidth` 直接决定世界坐标换算 → 必须换。
+  - 缓存里**没有任何** `x_offset` 等手工标定键（已核对），所以 `--overwrite` 无损失。
+  - 不把 `map_prefer_unity` 设 `true` 的理由：缓存已是同一口径，`true` 会让**每个进程**首载多付 ~11s
+    读 640MB bundle。一致性改由两道保险守：`tools/diff_map_sources.py`（随时核对）+ `run_grind` 对
+    「来源不是 `retro_unity`」打警告并给出重导命令。
+  - 差异分三类，别一律当 bug：① 仅 miniMap 不同（211040000，必须换）；② 地面被切得更细
+    （101000000，几何一致、拓扑 87→92 平台，属预期）；③ 真实几何位移与 portal 增删（105040304、104040000）。
+
+- **决定 2：铭牌模板重裁（旧模板对本端零命中）**
+  - 旧 `player_nametag.png`（69×16）是「`斩CB8888` 白字 + 暗绿底」，全帧最佳 NCC **0.346**（阈值 0.55）→ 永不命中；
+    实机是「`龙港守法市民` 白底圆角框 + 深色字」。
+  - 从实机帧裁 70×16 作为新模板（旧档留 `player_nametag.png.bak.20261206_cb8888`），3 帧验证
+    `score=1.000 / anchor=(810,449)`，4.8~7.6ms。
+  - **模板与角色名强相关**：改名/换号必须重裁，否则又回到 0 分。
+  - 连带修 `_build_nametag_mask()`：原逻辑「亮像素=文字」只适应暗底白字，白底模板上圈到的是背景
+    （占比 69.6%），掩码等于整块。改为「亮像素 >50% 时改取暗像素（<=30 分位）」。
+
+- **决定 3：`player_hat_to_feet` 内部矛盾的修正方向**
+  - 顶层 `38`（新号实测）被 `player_profiles.default` 的 `62.0`（代码默认值）覆盖，实际一直跑 62。
+    profile 改为 `38.0`。
+  - **仍待真机精标**：该参数语义是「帽子模板底边 → 铭牌顶边」，现有帽子模板同样是旧端资产，
+    无法从当前画面反推。它只影响帽子联合验证的加权，不影响铭牌锁定，故不阻塞。
+
+- **决定 4：`status_bars` ROI 首次进配置（此前配了也不生效）**
+  - 事实：`VisionWorker` 里是 `BarsConfig()` 硬编码默认值，`config.json` 根本没有 `status_bars` 键。
+    新增 `BarsConfig.from_dict()` + `VisionWorker(status_bars=)` + `run_grind` 读配置。
+  - 实机标定（1366×768）：`hp_rect=(465,747,167,16)`、`mp_rect=(633,747,167,16)`（旧默认 466/656 各 178 宽）。
+    `read_bars` 由 hp 0.489/mp 0.567 → **0.521/0.737**，对照 UI 文本 0.600/0.755：MP 误差 -0.19→**-0.018**，
+    HP 仍 **-0.079**。
+  - **HP 残差待确认**：放大看血条是「亮红填充 + 亮灰空槽（有刻度）」，没有伤害延迟变色段；
+    红段 87px / 轨道 167px = 0.52 而文本 0.60，说明像素长度与百分比**不严格线性**（或 2620 含临时加成），
+    单点反推不了，需第二个血量点再拟合。故 `grind.potions.enabled` **保持 false**，不擅自开自动喝药。
+  - 工具：`tools/calibrate_status_bars.py --frame <png> [--write]`，`--selftest` 用合成条验证算法。
+
+- **决定 5：人物 YOLO 模型保留 fusion，但实际只靠铭牌**
+  - `models/player/best.onnx` 加载正常（DML、imgsz 416、`has_player_class=True`），但实机帧
+    `detect_split()` 在 conf 0.50→0.05 全档、imgsz 640/416、裁剪放大 3x 下**均 0 检出**；
+    直接喂 ONNX（BGR/RGB）最大类别分仅 **0.0014 / 0.0392** → 不是预处理问题，是模型没见过这个角色外观。
+  - 影响可控：`player_on_demand=true` 时铭牌锁定期间根本不跑人物模型。
+  - **要恢复 YOLO 分支必须用本端画面重采 8 图样本重训**（需要外部训练机，未做，列为待决策）。
+
+- **决定 6：双机边界从「口头约定」变成可执行门禁**
+  - 新增 `tools/scan_boundaries.py`：按 tokenizer 的精确位置抹掉注释/字符串后再扫，避免报错文案误报；
+    8 条检查（生产包零内存读取 / 本地合成输入白名单 / 本地抓屏白名单 / 零 SHM 创建与 unlink /
+    `cv2.setNumThreads(1)` / `finally` 内 `release_all_keys` / 双机分支短路本地驱动 / 内存工具未被生产包 import）。
+  - 接进 `tests/test_boundary_scan.py`，`unittest discover` 即守门。
+  - 顺带修一处真缺口：`src/vision/capture.py` 入口补 `cv2.setNumThreads(1)`。
+  - **规则修正留痕**：初版把 `OpenProcess` 当违规，误伤了 `input_driver._process_is_elevated()`
+    （它只用 `PROCESS_QUERY_LIMITED_INFORMATION` 查提权状态，用于判断 UIPI 能否打到客户端，不读内存）。
+    现规则改为只禁 `ReadProcessMemory` / `PROCESS_VM_READ` / Toolhelp 快照。
+  - 本项目**不使用 SHM**（帧走 TCP），D 条为将来接入预留；`tools/host_agent.py` 的 BitBlt/SendInput
+    属游戏机侧代理，不在「控制机零本机抓屏」的约束范围内。
+
+- **代价 / 待确认**
+  1. 新铭牌模板只验证了 3 帧**静止**画面（角色未移动），移动/多人同屏下的粘性与误锁需首次实跑观察。
+  2. HP 读数残差 -0.079 未收敛（需第二点标定）。
+  3. 人物 YOLO 模型在本端零检出（需重采数据重训，或长期接受「只靠铭牌」）。
+  4. `player_class_names=['player','hero']` 里的 `hero` 在模型里不存在（无害，仅冗余）。

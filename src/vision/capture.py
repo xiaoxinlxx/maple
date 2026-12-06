@@ -13,6 +13,14 @@ import cv2
 from typing import Callable, Optional, Tuple, Dict
 from src.core.window import WindowManager
 
+# SKILL.md Step 1：采集/视觉入口必须收敛 OpenCV 线程池。
+# `ScreenCapture` 内部要做 BGR 转换与 resize，默认会让 OpenCV 开满所有核，
+# 与 ONNX Runtime 的推理线程抢核（真机实测视觉线程 P95 从 40ms 掉到 60ms+）。
+try:
+    cv2.setNumThreads(1)
+except Exception:
+    pass
+
 try:
     from windows_capture import WindowsCapture
 except Exception:

@@ -1,6 +1,23 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 81/81 全绿（skip 7）；真机验收要等游戏机接上（最新 C-276 / D-225）
+> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 82/82 全绿（skip 7）+ 双机边界门禁 8/8；真机验收要等游戏机接上（最新 C-277 / D-226）
+>
+> **C-277 / D-226 速览（资源接入对齐：地图口径 / 铭牌模板 / 血蓝条 ROI / 双机边界门禁）**：
+> ① **地图**：`assets/maps_offline.json` 5 张图**全部改怀旧服口径**（`_source=retro_unity`），
+> `python tools/diff_map_sources.py --all-cached` → **5/5 一致**。改缓存后**必须**跑这个工具复核；
+> `map_prefer_unity` 故意保持 `false`（缓存已同口径，`true` 会让每进程多付 ~11s 读 640MB bundle），
+> `run_grind` 对「来源不是 retro_unity」会打警告并给重导命令。
+> ② **铭牌**：旧 `player_nametag.png` 对本端 **永久零命中**（全帧最佳 NCC 0.346 < 阈值 0.55）——
+> 实机是「白底圆角框 + 深色字」，与旧端「白字 + 暗绿底」是两套 UI；已从实机帧重裁 70×16，
+> 3 帧 `score=1.000 / anchor=(810,449)`。**模板与角色名强相关，改名/换号必须重裁。**
+> ③ **血蓝条**：`status_bars` 首次真正生效（此前 `VisionWorker` 用硬编码默认值，config 里那项被忽略）；
+> 新增 `BarsConfig.from_dict()`，实机标定 `hp_rect=(465,747,167,16)` / `mp_rect=(633,747,167,16)`，
+> MP 误差 -0.19→**-0.018**；HP 仍 **-0.079**（像素长度与百分比不严格线性）→ `grind.potions.enabled` 保持 false。
+> ④ **双机边界门禁**：`python tools/scan_boundaries.py` → 8/8（零本地 Win32 合成输入 / 零本地抓屏 /
+> 零 `ReadProcessMemory` / SHM `create=False` / `cv2.setNumThreads(1)` / HID `try-finally release_all`）；
+> `tests/test_boundary_scan.py` 防回退。**任何改动 runtime 代码后都要重跑这条。**
+> ⑤ **未解决**：`models/player/best.onnx` 在本端实机帧**零检出**（conf 0.05 全档、裁剪放大 3x、直喂 ONNX 都是 0）
+> → 不是预处理问题，是模型没见过这个角色外观；当前**只靠铭牌**锚定，行走打怪不受影响（N-27 待决策）。
 >
 > **C-276 / D-225 速览（WZJS 解码 → 怀旧服成为新地图唯一来源）**：
 > `src/vision/unity_map_reader.py` 已能直读 `D:\MXD\冒险岛online` 的 Addressables bundle——
@@ -630,11 +647,28 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 
 > 所有命令用 `.venv\Scripts\python.exe`，工作目录 = 项目根。游戏窗口必须**可见**（WGC 抓屏）。
 
-### 第零步（2026-12-06 迁移到新机后先做）：确认环境没退化（约 2 分钟）
+### 第零步（2026-12-06 迁移到新机后先做）：确认环境没退化（约 3 分钟）
 ```powershell
 .venv\Scripts\python.exe -V                                  # 必须是 3.12.x（不要用系统默认的 3.13）
-.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 81 / OK（skip 7；C-276 起）
+.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 82 / OK（skip 7；C-277 起）
 node --check web\static\app.js                               # 期望 exit 0（旧机没装 Node，这一项一直没验过）
+.venv\Scripts\python.exe tools\scan_boundaries.py            # 期望「结论：全部通过」8/8（C-277 起，Step 1 门禁）
+```
+- 三条门禁的含义：`unittest` 覆盖逻辑回归；`node --check` 管前端语法；`scan_boundaries` 管
+  **双机架构边界**（零本地 Win32 合成输入 / 零本地抓屏 / 零 `ReadProcessMemory` /
+  SHM 只 `create=False` / 采集与视觉入口 `cv2.setNumThreads(1)` / HID `try-finally release_all`）。
+  **动了 runtime 代码就重跑 scan_boundaries**，`tests/test_boundary_scan.py` 也会顺带跑它。
+- **地图口径复核（C-277）**：缓存 5 张图应全是怀旧服口径
+```powershell
+.venv\Scripts\python.exe tools\diff_map_sources.py --all-cached   # 期望 5/5 一致
+```
+- **角色/UI 冒烟（C-277）**：不需要游戏，喂一张实机帧即可
+```powershell
+.venv\Scripts\python.exe tools\grab_frame.py --out logs\_probe\shot.png      # 有游戏时抓一张
+.venv\Scripts\python.exe tools\verify_player_stack.py --frame logs\_probe\shot.png
+# 期望：铭牌 matched=True anchor=(…) score≈1.000；屏蔽区 ad_banner_and_quest→拒绝 / skill_grid→命中
+.venv\Scripts\python.exe tools\calibrate_status_bars.py --frame logs\_probe\shot.png          # 只看
+.venv\Scripts\python.exe tools\calibrate_status_bars.py --frame logs\_probe\shot.png --write  # 写回 config
 ```
 - **三份客户端别混**（`STATUS.md` §6 / D-222）：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 `.img`）；
   `config.retro_client_root` = `D:\MXD`（V229 打包 wz，**已被所有者清理**）；真正挂机的

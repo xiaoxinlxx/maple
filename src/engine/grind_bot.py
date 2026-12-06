@@ -80,7 +80,8 @@ class VisionWorker(threading.Thread):
                  regions_base_size=None,
                  nametag_masked: bool = True,
                  nametag_masked_thr: float = 0.60,
-                 template_dir: str = ""):
+                 template_dir: str = "",
+                 status_bars=None):
         super().__init__(daemon=True, name="vision")
         # C-180：OpenCV 默认会开满所有核（matchTemplate 内部并行），与 ONNX Runtime
         # 的 YOLO CPU 推理抢核，实测视觉线程 P95 从 40ms 掉到 60ms+。
@@ -144,7 +145,9 @@ class VisionWorker(threading.Thread):
                                            jump_min_score=0.78)
         self._anchor_log_n = 0
         self._anchor_hold_n = 0
-        self._bars_cfg = BarsConfig()
+        # D-226：血/蓝条 ROI 走配置（config.status_bars），代码只保留测试端旧几何作默认值。
+        # 换客户端必须重标 —— 旧测试端几何在怀旧服上读出来是恒定伪值（D-140）。
+        self._bars_cfg = BarsConfig.from_dict(status_bars)
         self.graph = graph
         self.map_x_range = None
         # 移动-坐标一致性看门狗（C-163）：锚点在动但 world_x 不动 ≥1.5s → 重置小地图缓存

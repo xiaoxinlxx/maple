@@ -431,8 +431,16 @@ def main():
     log(f"[地图数据] 来源={_kind} {map_source.split(':', 1)[1]}")
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
     if _kind == "离线JSON":
-        log("[地图数据] 当前无客户端/该 .img：用的是离线缓存（canvas 与 foothold 同源，"
-            "定位不受影响）；新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>")
+        log("[地图数据] 用的是离线缓存（canvas 与 foothold 同源，定位不受影响）；"
+            "新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>")
+        # D-225：缓存若是别的客户端导出的（例如测试端 v83 改造版），与实机地形/小地图会悄悄不一致。
+        # 这里只告警不阻断——真正的强制口径是 config.map_prefer_unity=true。
+        src = str(map_dict.get("_source") or "")
+        if src and src != "retro_unity":
+            log(f"[地图数据][警告] 该缓存来源是 `{src}`，不是怀旧服口径（retro_unity）；"
+                f"若地形或小地图与实机不符，跑 "
+                f"`python tools/extract_retro_maps.py --source unity --map-id {map_id} --overwrite`，"
+                f"或把 config.map_prefer_unity 设为 true")
 
     locator = MinimapLocator(graph, pad_px=int(cfg.get("minimap_default_pad_px", 12)),
                              min_score=float(cfg.get("minimap_match_min_score", 0.55)),
@@ -593,7 +601,8 @@ def main():
                           exclusion_regions=cfg.get("recognition_exclusion_regions"),
                           regions_base_size=cfg.get("recognition_exclusion_base_size"),
                           nametag_masked=bool(cfg.get("player_nametag_masked", True)),
-                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)))
+                          nametag_masked_thr=float(cfg.get("player_nametag_masked_thr", 0.60)),
+                          status_bars=cfg.get("status_bars"))
     if remote_src is not None:
         # 双机：把远程采集器挂到视觉线程上，RopeClimber / RopeSensor 也复用它
         vision.cap = cap

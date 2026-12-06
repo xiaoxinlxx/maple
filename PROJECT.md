@@ -70,6 +70,10 @@
   （D-124 起由 `_fail_edge` 统一分流，`edges_done` 只在 `VERIFY` 命中目标平台时 +1）。
 - **定位可信**：世界坐标冻结（角色在动、`world_x` 不变 ≥1.5s）必须被检测并重置小地图缓存；
   低置信的交叉验证结果不得直接写入快照（错坐标比缺失坐标更危险）。
+- **双机边界可执行**（C-277 / `SKILL.md` Step 1）：运行时生产代码必须满足 —— 零本地 Win32 合成输入
+  （`SendInput`/`PostMessage`/`SetCursorPos`/`keybd_event`）、零本地抓屏（`mss`/`BitBlt`）、
+  零 `ReadProcessMemory`、SHM 严格 `create=False`、采集与视觉入口 `cv2.setNumThreads(1)`、
+  HID 输出全部 `try ... finally: release_all()`。门禁 = `python tools/scan_boundaries.py`（8/8）+ `tests/test_boundary_scan.py`。
 - 版本与备份：代码、文档、配置、运行日志同步至 GitHub 仓库 `xiaoxinlxx/maple`（main），
   每次收尾同步；体积大的素材与二进制（原型地图渲染图、驱动 exe、精灵帧 png、录像、模型权重）不入库，本地保留。
 
@@ -130,9 +134,13 @@
 
 ## 地图数据来源（C-248）
 
+- **唯一口径（C-277 / D-225）**：离线缓存必须来自**怀旧服 Unity 客户端**（`StreamingAssets/aa/w` 的 `WZJS`），
+  即 `_source=retro_unity`、`_source_path=unity:<id>`、文件内不写绝对路径。测试客户端散装 `.img` 与
+  正式服 V229 打包 wz **只是备用取证源**，三者的 `miniMap` 口径不同，混用会直接算错世界坐标。
 - 离线资产：`assets/maps_offline.json`（每图一条：footholds/ladderRopes/portals/mobs/npcs/miniMap） + `assets/map_name_index.json`（`{地图名: map_id}` 反查表）。
-- 新图接入：`python tools/extract_retro_maps.py --client-root <怀旧服根目录> --map-id <ID>`（支持 `--map-name 关键字` / `--all`；默认 `--merge` 合并并保留手动标定，`--overwrite` 强制覆盖）。
-- 图形入口：控制台「⑤ 怀旧服地图提取」（`tools/grind_ui.py`），目录记住在 `config.json.retro_client_root`。
+- 新图接入：`python tools/extract_retro_maps.py --source unity --map-id <ID>`（支持 `--map-name 关键字` / `--all --limit N`；默认 `--merge` 合并并保留手动标定，`--overwrite` 强制覆盖）。
+- **口径复核（改缓存后必跑）**：`python tools/diff_map_sources.py --all-cached` → 期望 5/5 一致；`run_grind` 遇到非 `retro_unity` 来源会打警告并给出重导命令。
+- 图形入口：控制台「⑤ 怀旧服地图提取」（`tools/grind_ui.py`），目录记住在 `config.json.unity_client_root`（怀旧服）/ `retro_client_root`（V229 备用）。
 
 ## 6. 运行拓扑（双机，C-271 / D-219）
 

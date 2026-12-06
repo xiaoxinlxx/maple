@@ -20,6 +20,38 @@ class BarsConfig:
     mp_rect: Tuple[int, int, int, int] = (656, 747, 178, 16)
     fill_threshold: float = 0.40
 
+    @classmethod
+    def from_dict(cls, raw: Optional[dict]) -> "BarsConfig":
+        """从 `config.json: status_bars` 构造；缺项回落默认矩形。
+
+        SKILL.md 可移植性：矩形只在配置文件里，代码不写死客户端几何。
+        换客户端（测试端 1366×768 / 怀旧服实际客户区）必须重标并写回 config。
+        """
+        cfg = cls()
+        if not isinstance(raw, dict):
+            return cfg
+
+        def _rect(key: str, fallback: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+            v = raw.get(key)
+            if isinstance(v, (list, tuple)) and len(v) == 4:
+                try:
+                    vals = tuple(int(round(float(x))) for x in v)
+                except (TypeError, ValueError):
+                    return fallback
+                if vals[2] > 0 and vals[3] > 0:
+                    return vals  # type: ignore[return-value]
+            return fallback
+
+        cfg.hp_rect = _rect("hp_rect", cfg.hp_rect)
+        cfg.mp_rect = _rect("mp_rect", cfg.mp_rect)
+        try:
+            thr = float(raw.get("fill_threshold", cfg.fill_threshold))
+            if 0.05 <= thr <= 0.95:
+                cfg.fill_threshold = thr
+        except (TypeError, ValueError):
+            pass
+        return cfg
+
 
 def _fill_ratio(frame: np.ndarray, rect: Tuple[int, int, int, int],
                 lower1, upper1, lower2=None, upper2=None,
