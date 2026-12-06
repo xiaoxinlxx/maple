@@ -1,0 +1,6 @@
+ultralytics>=8.3,<9
+mss>=10,<11
+opencv-python>=4.10,<5
+Pillow>=10,<13
+interception-python
+pywin32>=306; platform_system == "Windows"
