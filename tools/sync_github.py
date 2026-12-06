@@ -107,7 +107,10 @@ KEEP_LOG_EXTS = (".log", ".md", ".json", ".jsonl")
 
 
 def in_keep_set(path: str) -> bool:
-    p = path.replace("\\", "/").lstrip("./")
+    # 注意不要用 lstrip("./")：它会把点文件开头的 "." 一并剥掉（.gitignore→gitignore）
+    p = path.replace("\\", "/")
+    if p.startswith("./"):
+        p = p[2:]
     top = p.split("/", 1)[0] if "/" in p else p
     if top in ("src", "web", "tools", "tests"):
         return True
@@ -440,7 +443,10 @@ def main():
 
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:
-        keep = changed_paths()
+        # C-283：只处理白名单内的改动文件 —— 否则白名单外的本地文件（参考包/原型/…）
+        # 在远端被摘除后会因 sha 不匹配被当成"新增"重新传上去，清理白做。
+        _files_set = set(files)
+        keep = [p for p in changed_paths() if p in _files_set]
         print(f"\n增量模式：本次改动的文件 {len(keep)} 个（其余 {len(files) - len(keep)} 个沿用远端内容）")
         missing = [p for p in keep if p not in index]
         if missing:
