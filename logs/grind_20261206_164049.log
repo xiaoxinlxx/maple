@@ -1,0 +1,225 @@
+[2026-12-06 16:40:49] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --seconds 0 --grind-mode patrol --no-preview --input-driver auto --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 =====
+[16:40:49] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[16:40:49] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[16:40:49] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[16:40:49] [按键] 攻击=q 跳跃=alt
+[16:40:49] [窗口] 按 --hwnd 绑定：131460
+[16:40:49] [窗口] hwnd=131460 客户区=1366x768
+[16:40:49] [地图] 211040000
+[16:40:49] [地图数据] 来源=WZ img 211040000.img
+[16:40:49] [拓扑] 平台=14 梯绳=11
+[16:40:49] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[16:40:49] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[16:40:49] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[16:40:49] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[16:40:50] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[16:40:50] [输入] driver=interception mode=interception dry_run=False
+[16:40:50] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[16:40:50] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[16:40:50] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[16:40:50] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[16:40:50] [药水] 自动加血/加蓝=开（HP<60% → 1，MP<35% → 2）
+[16:40:50] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[16:40:50] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[16:40:50] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[16:40:50] [state] WAIT 快照过期 22113.92s(>0.75)
+[16:40:50] [locate] 小地图形态=full_thumb inner=214x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[16:40:50] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[16:40:50] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[16:40:50] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[16:40:50] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[16:40:50] [state] IDLE 平台边界不可信 → 原地停稳
+[16:40:50] [state] ATTACK 白狼 dx=51
+[16:40:50] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[16:40:50] [potion] HP 47% -> 按 1
+[16:40:51] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=1 world=(1590,-209) locate_ok=True）
+[16:40:51] [potion] HP 47% -> 按 1
+[16:40:51] [state] APPROACH dx=362
+[16:40:52] [potion] HP 47% -> 按 1
+[16:40:52] [state] ATTACK 白狼 dx=45
+[16:40:52] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1689,1450]）
+[16:40:52] [potion] HP 47% -> 按 1
+[16:40:53] [potion] HP 47% -> 按 1
+[16:40:53] [potion] HP 47% -> 按 1
+[16:40:54] [state] APPROACH dx=205
+[16:40:54] [state] ATTACK 野狼 dx=146
+[16:40:54] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1705,1434]）
+[16:40:54] [potion] HP 47% -> 按 1
+[16:40:55] [potion] HP 47% -> 按 1
+[16:40:55] [potion] HP 47% -> 按 1
+[16:40:56] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1702,1437]）
+[16:40:56] [potion] HP 47% -> 按 1
+[16:40:57] [potion] HP 47% -> 按 1
+[16:40:57] [potion] HP 47% -> 按 1
+[16:40:58] [potion] HP 47% -> 按 1
+[16:40:58] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1704,1435]）
+[16:40:58] [control] tick 均值=5.34ms P95=5.53ms 最大=423.80ms >30ms=2/300  sensor=734.5ms/14次  换向被挡=2  lock=0 switch=0 abort=0 cd=0 cast=2 reach=81  最慢tick=300ms[无可分段]
+[16:40:58] [state] APPROACH dx=-270
+[16:40:58] [vision] 均值/P95 capture=5.3/7.4ms  tracker=3.4/5.6ms  bars=0.3/0.9ms  anchor=10.3/60.3ms  loop=23.9/61.4ms  yolo=19.2/25.9ms  fill=3.3/5.7ms  platform=11.0/17.6ms  probe=10.7/14.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:69,nametag:6  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[16:40:58] [state] ATTACK 野狼 dx=-103
+[16:40:58] [potion] HP 47% -> 按 1
+[16:40:59] [potion] HP 47% -> 按 1
+[16:40:59] [state] APPROACH dx=-440
+[16:40:59] [state] ATTACK 野狼 dx=-129
+[16:41:00] [potion] HP 46% -> 按 1
+[16:41:00] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1713,1426]）
+[16:41:00] [potion] HP 46% -> 按 1
+[16:41:01] [potion] HP 46% -> 按 1
+[16:41:02] [potion] HP 46% -> 按 1
+[16:41:02] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1704,1435]）
+[16:41:02] [potion] HP 46% -> 按 1
+[16:41:03] [state] APPROACH dx=-212
+[16:41:03] [potion] HP 46% -> 按 1
+[16:41:03] [state] ATTACK 白狼 dx=-195
+[16:41:04] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1701,1438]）
+[16:41:04] [potion] HP 51% -> 按 1
+[16:41:05] [potion] HP 51% -> 按 1
+[16:41:05] [potion] HP 51% -> 按 1
+[16:41:06] [control] tick 均值=3.34ms P95=5.95ms 最大=20.01ms >30ms=0/300  sensor=614.3ms/28次  换向被挡=10  lock=0 switch=0 abort=0 cd=0 cast=10 reach=351
+[16:41:06] [potion] HP 51% -> 按 1
+[16:41:06] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1703,1436]）
+[16:41:07] [potion] HP 51% -> 按 1
+[16:41:07] [state] APPROACH dx=-275
+[16:41:07] [state] ATTACK 白狼 dx=-69
+[16:41:07] [potion] HP 51% -> 按 1
+[16:41:07] [vision] 均值/P95 tracker=3.3/5.0ms  yolo=20.6/27.1ms  bars=0.3/0.8ms  probe=12.1/18.4ms  platform=12.4/17.4ms  loop=26.4/86.1ms  capture=5.3/8.6ms  fill=4.3/7.0ms  anchor=13.8/73.0ms  death=2.2/2.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:65,nametag:10  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[16:41:08] [potion] HP 51% -> 按 1
+[16:41:08] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1697,1442]）
+[16:41:08] [potion] HP 51% -> 按 1
+[16:41:09] [state] APPROACH dx=-278
+[16:41:09] [potion] HP 51% -> 按 1
+[16:41:09] [state] ATTACK 野狼 dx=41
+[16:41:10] [state] APPROACH dx=-298
+[16:41:10] [potion] HP 50% -> 按 1
+[16:41:10] [state] ATTACK 野狼 dx=102
+[16:41:10] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1700,1439]）
+[16:41:10] [potion] HP 50% -> 按 1
+[16:41:11] [potion] HP 50% -> 按 1
+[16:41:12] [potion] HP 50% -> 按 1
+[16:41:12] [state] APPROACH dx=-395
+[16:41:12] [state] ATTACK 白狼 dx=74
+[16:41:12] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1701,1438]）
+[16:41:12] [potion] HP 50% -> 按 1
+[16:41:12] [state] APPROACH dx=-415
+[16:41:12] [state] ATTACK 白狼 dx=64
+[16:41:13] [state] APPROACH dx=-452
+[16:41:13] [potion] HP 50% -> 按 1
+[16:41:13] [state] POSITION 走向 585（当前 971）
+[16:41:13] [potion] HP 50% -> 按 1
+[16:41:13] [state] IDLE 反应延迟 0.15s
+[16:41:14] [human] 长距离走动中短跳一次
+[16:41:14] [state] POSITION 走向 585（当前 921）
+[16:41:14] [state] ATTACK 白狼 dx=-197
+[16:41:14] [control] tick 均值=3.32ms P95=5.86ms 最大=8.98ms >30ms=0/300  sensor=801.0ms/41次  换向被挡=28  lock=0 switch=0 abort=0 cd=0 cast=28 reach=472
+[16:41:14] [state] APPROACH dx=-392
+[16:41:14] [state] ATTACK 野狼 dx=150
+[16:41:14] [potion] HP 50% -> 按 1
+[16:41:14] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1709,1430]）
+[16:41:14] [state] APPROACH dx=222
+[16:41:15] [potion] HP 50% -> 按 1
+[16:41:15] [potion] HP 50% -> 按 1
+[16:41:15] [human] 换向 left（间隙 40ms）
+[16:41:16] [vision] 均值/P95 yolo=18.6/24.9ms  bars=0.3/0.8ms  probe=11.6/18.4ms  platform=11.7/15.4ms  loop=24.1/75.2ms  capture=5.1/7.8ms  fill=3.5/5.5ms  anchor=13.4/66.6ms  tracker=3.3/5.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:65,nametag:10  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[16:41:16] [potion] HP 50% -> 按 1
+[16:41:16] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1730,1409]）
+[16:41:16] [state] ATTACK 白狼 dx=-177
+[16:41:17] [potion] HP 50% -> 按 1
+[16:41:17] [state] APPROACH dx=-202
+[16:41:17] [state] ATTACK 白狼 dx=-199
+[16:41:17] [state] APPROACH dx=-201
+[16:41:17] [potion] HP 50% -> 按 1
+[16:41:18] [potion] HP 50% -> 按 1
+[16:41:18] [state] ATTACK 白狼 dx=-46
+[16:41:18] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1729,1410]）
+[16:41:18] [potion] HP 50% -> 按 1
+[16:41:19] [state] APPROACH dx=-317
+[16:41:19] [potion] HP 50% -> 按 1
+[16:41:20] [potion] HP 50% -> 按 1
+[16:41:20] [state] ATTACK 野狼 dx=-192
+[16:41:20] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1686,1453]）
+[16:41:20] [potion] HP 50% -> 按 1
+[16:41:21] [potion] HP 50% -> 按 1
+[16:41:21] [control] tick 均值=2.91ms P95=4.67ms 最大=6.81ms >30ms=0/300  sensor=544.6ms/59次  换向被挡=45  lock=4 switch=0 abort=0 cd=0 cast=45 reach=578
+[16:41:21] [potion] HP 50% -> 按 1
+[16:41:22] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1593,1546]）
+[16:41:23] [state] WAIT 快照过期 0.77s(>0.75)
+[16:41:24] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1601,1538]）
+[16:41:24] [state] ATTACK 野狼 dx=60
+[16:41:25] [potion] HP 54% -> 按 1
+[16:41:26] [potion] HP 54% -> 按 1
+[16:41:26] [state] APPROACH dx=263
+[16:41:26] [state] ATTACK 野狼 dx=-28
+[16:41:26] [potion] HP 54% -> 按 1
+[16:41:26] [state] APPROACH dx=220
+[16:41:26] [state] ATTACK 野狼 dx=-61
+[16:41:26] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1522,1617]）
+[16:41:27] [potion] HP 54% -> 按 1
+[16:41:27] [potion] HP 47% -> 按 1
+[16:41:28] [potion] HP 47% -> 按 1
+[16:41:28] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1547,1592]）
+[16:41:29] [potion] HP 47% -> 按 1
+[16:41:29] [potion] HP 51% -> 按 1
+[16:41:30] [control] tick 均值=4.45ms P95=4.56ms 最大=356.23ms >30ms=2/300  sensor=580.7ms/71次  换向被挡=59  lock=4 switch=0 abort=0 cd=0 cast=59 reach=705  最慢tick=356ms[无可分段]
+[16:41:30] [vision] 均值/P95 yolo=21.2/28.5ms  bars=0.3/0.6ms  probe=12.3/16.4ms  platform=12.2/17.9ms  loop=42.0/97.7ms  capture=5.0/7.7ms  tracker=3.0/4.2ms  fill=3.3/5.7ms  anchor=48.3/75.2ms  death=2249.2/2249.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag:45,nametag_fast:29,none:1  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[16:41:30] [potion] HP 50% -> 按 1
+[16:41:31] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1626,1513]）
+[16:41:31] [potion] HP 44% -> 按 1
+[16:41:31] [potion] HP 44% -> 按 1
+[16:41:32] [potion] HP 49% -> 按 1
+[16:41:33] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1530,1609]）
+[16:41:33] [potion] HP 49% -> 按 1
+[16:41:35] [state] WAIT 快照过期 0.77s(>0.75)
+[16:41:36] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1487,1652]）
+[16:41:36] [state] ATTACK 野狼 dx=72
+[16:41:36] [potion] HP 49% -> 按 1
+[16:41:37] [potion] HP 49% -> 按 1
+[16:41:37] [control] tick 均值=2.58ms P95=5.32ms 最大=8.63ms >30ms=0/300  sensor=30.9ms/88次  换向被挡=79  lock=4 switch=0 abort=0 cd=0 cast=79 reach=727
+[16:41:37] [state] APPROACH dx=245
+[16:41:37] [state] ATTACK 白狼 dx=52
+[16:41:38] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1578,1561]）
+[16:41:38] [potion] HP 49% -> 按 1
+[16:41:39] [state] APPROACH dx=-347
+[16:41:39] [potion] HP 49% -> 按 1
+[16:41:39] [state] POSITION 走向 585（当前 731）
+[16:41:39] [state] APPROACH dx=-392
+[16:41:40] [potion] HP 49% -> 按 1
+[16:41:40] [human] 长距离走动中短跳一次
+[16:41:40] [state] POSITION 走向 585（当前 706）
+[16:41:40] [state] APPROACH dx=-354
+[16:41:40] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1711,1428]）
+[16:41:40] [potion] HP 49% -> 按 1
+[16:41:40] [state] ATTACK 野狼 dx=-199
+[16:41:41] [potion] HP 49% -> 按 1
+[16:41:41] [state] APPROACH dx=-311
+[16:41:41] [potion] HP 49% -> 按 1
+[16:41:42] [state] POSITION 走向 585（当前 621）
+[16:41:42] [state] ATTACK 野狼 dx=-157
+[16:41:42] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1627,1512]）
+[16:41:42] [potion] HP 49% -> 按 1
+[16:41:42] [vision] 均值/P95 yolo=21.7/30.1ms  bars=0.4/1.1ms  probe=12.0/19.7ms  platform=12.0/18.5ms  loop=38.2/100.8ms  capture=5.1/8.4ms  fill=4.1/6.5ms  anchor=33.8/75.5ms  tracker=3.2/4.6ms  death=983.1/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:40,nametag:35  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[16:41:43] [potion] HP 49% -> 按 1
+[16:41:44] [state] WAIT 快照过期 0.76s(>0.75)
+[16:41:45] [control] tick 均值=2.44ms P95=4.79ms 最大=9.01ms >30ms=0/300  sensor=581.9ms/107次  换向被挡=87  lock=4 switch=0 abort=0 cd=0 cast=87 reach=809
+[16:41:45] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1530,1609]）
+[16:41:45] [state] ATTACK 野狼 dx=45
+[16:41:45] [state] APPROACH dx=-274
+[16:41:46] [potion] HP 53% -> 按 1
+[16:41:46] [potion] HP 53% -> 按 1
+[16:41:46] [state] POSITION 走向 585（当前 710）
+[16:41:47] [human] 长距离走动中短跳一次
+[16:41:47] [state] APPROACH dx=-400
+[16:41:47] [state] ATTACK 白狼 dx=32
+[16:41:47] [state] APPROACH dx=-360
+[16:41:47] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1666,1473]）
+[16:41:47] [potion] HP 53% -> 按 1
+[16:41:48] [potion] HP 53% -> 按 1
+[16:41:48] [state] ATTACK 野狼 dx=-201
+[16:41:48] [potion] HP 53% -> 按 1
+[16:41:49] [potion] HP 53% -> 按 1
+[16:41:49] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1508,1631]）
+[16:41:50] [potion] HP 53% -> 按 1
+[16:41:50] [potion] HP 52% -> 按 1
+[16:41:51] [potion] HP 52% -> 按 1
+[16:41:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1507,1632]）
+[16:41:51] [potion] HP 52% -> 按 1
+[16:41:52] [potion] HP 51% -> 按 1
