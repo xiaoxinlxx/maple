@@ -1,0 +1,29 @@
+[定位] D:/MXD 无 StreamingAssets/aa/w，改用 D:\MXD\冒险岛online
+[扫描] D:\MXD\冒险岛online → 发现 1750 张地图（source=unity）
+[模式] 分图写入 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\assets\maps（不写 maps_offline.json；--no-split 可改回聚合）
+[筛选] 只保留野外图（footholds + 小地图 + 刷怪；数据源不给 mobs 时用 life_count>=1，D-227）
+[失败] #0: 缺少 map_id
+[提取] #110000000 Map_110000000 footholds=171 ropes=6 portals=12 mobs=0 life=5 canvas=有
+[写入] #110000000 → assets/maps/110000000.json 48KB
+[提取] #110010000 Map_110010000 footholds=228 ropes=14 portals=5 mobs=0 life=63 canvas=有
+[写入] #110010000 → assets/maps/110010000.json 63KB
+[提取] #110020000 Map_110020000 footholds=382 ropes=11 portals=8 mobs=0 life=40 canvas=有
+[写入] #110020000 → assets/maps/110020000.json 91KB
+[提取] #110020001 Map_110020001 footholds=290 ropes=6 portals=4 mobs=0 life=18 canvas=有
+[写入] #110020001 → assets/maps/110020001.json 64KB
+[提取] #110030000 Map_110030000 footholds=152 ropes=10 portals=6 mobs=0 life=47 canvas=有
+[写入] #110030000 → assets/maps/110030000.json 50KB
+[提取] #110040000 Map_110040000 footholds=125 ropes=7 portals=13 mobs=0 life=38 canvas=有
+[写入] #110040000 → assets/maps/110040000.json 41KB
+[提取] #120000000 Map_120000000 footholds=988 ropes=75 portals=10 mobs=0 life=16 canvas=有
+[写入] #120000000 → assets/maps/120000000.json 216KB
+[提取] #120000200 Map_120000200 footholds=153 ropes=4 portals=12 mobs=0 life=10 canvas=有
+[写入] #120000200 → assets/maps/120000200.json 39KB
+[提取] #120000300 Map_120000300 footholds=121 ropes=7 portals=4 mobs=0 life=3 canvas=有
+[写入] #120000300 → assets/maps/120000300.json 30KB
+[提取] #120010000 Map_120010000 footholds=38 ropes=5 portals=3 mobs=0 life=1 canvas=有
+[写入] #120010000 → assets/maps/120010000.json 11KB
+[名表] 本批名称写入 logs/_names_part1.json（0 条，供并行合并）
+
+[完成] 成功 367 / 失败 1 / 非野外跳过 1382 / 已存在保留 357
+[统计] 本次写入 10 个分图文件，共 0.6MB（旧聚合文件未改动）

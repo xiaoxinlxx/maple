@@ -1,6 +1,20 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 82/82 全绿（skip 7）+ 双机边界门禁 8/8；真机验收要等游戏机接上（最新 C-277 / D-226）
+> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 117 全绿（skip 7）+ 双机边界门禁 8/8；真机验收要等游戏机接上（最新 C-278 / D-227）
+>
+> **C-278 / D-227 速览（多角色目录 + 分图地图缓存 + 野外图批量提取）**：
+> ① **角色按目录走**：`assets/players/<角色名>/`（`player_nametag.png` 必需，`hat_*.png` 建议，
+> `best.onnx` / `profile.json` 可选）。网页「玩家角色预设」下拉 = `config.player_profiles` ∪ 目录扫描，
+> **只认带铭牌模板的目录**；切换时把相对路径 `template_dir` / `model` / `job` / `hat_to_feet` 补缺写回 config。
+> ② **修了一个真 bug**：`--player-profile` 原来在 `DualDetector` 之后才解析 → 换角色只换模板、模型永远用
+> `config.player_model_path`。现提前到检测器之前，角色目录的 `best.onnx` 优先（无则回退 config）。
+> 命令：`python tools/run_grind.py --list-profiles`（看有哪些角色、各自模板与模型）。
+> ③ **地图缓存一图一文件**：`assets/maps/<id>.json` 优先、`maps_offline.json` 兜底，分图损坏静默回退。
+> 批量提取默认 `--split`；分图目录 40~60MB **不入库**（`.gitignore` + `sync_github.SKIP_DIRS`）。
+> ④ **野外图过滤**：`--field-only` 要求 footholds + 小地图 + 刷怪。有 mobs 明细的源严格 `mobs>0`；
+> **怀旧服 WZJS 只给 `life` 条目数**（值区未解码，D-227），所以城镇也会命中——这是已知限制，不是 bug。
+> ⑤ 顺带修 `UnityMapReader` 对补零资源名（`001000000`）取不到的问题（`_alias_padded`），
+> 否则首批 40 张里 26 张报「地图不存在」。
 >
 > **C-277 / D-226 速览（资源接入对齐：地图口径 / 铭牌模板 / 血蓝条 ROI / 双机边界门禁）**：
 > ① **地图**：`assets/maps_offline.json` 5 张图**全部改怀旧服口径**（`_source=retro_unity`），
@@ -650,7 +664,7 @@ analyze_minimap_period / audit_down_jump` 过去都写死 `LXX\BeiDou-Client`（
 ### 第零步（2026-12-06 迁移到新机后先做）：确认环境没退化（约 3 分钟）
 ```powershell
 .venv\Scripts\python.exe -V                                  # 必须是 3.12.x（不要用系统默认的 3.13）
-.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 82 / OK（skip 7；C-277 起）
+.venv\Scripts\python.exe -m unittest discover -s tests       # 期望 Ran 117 / OK（skip 7；C-278 起）
 node --check web\static\app.js                               # 期望 exit 0（旧机没装 Node，这一项一直没验过）
 .venv\Scripts\python.exe tools\scan_boundaries.py            # 期望「结论：全部通过」8/8（C-277 起，Step 1 门禁）
 ```
@@ -669,6 +683,20 @@ node --check web\static\app.js                               # 期望 exit 0（�
 # 期望：铭牌 matched=True anchor=(…) score≈1.000；屏蔽区 ad_banner_and_quest→拒绝 / skill_grid→命中
 .venv\Scripts\python.exe tools\calibrate_status_bars.py --frame logs\_probe\shot.png          # 只看
 .venv\Scripts\python.exe tools\calibrate_status_bars.py --frame logs\_probe\shot.png --write  # 写回 config
+```
+- **多角色（C-278）**：
+```powershell
+.venv\Scripts\python.exe tools\run_grind.py --list-profiles          # config ∪ assets/players/
+.venv\Scripts\python.exe tools\run_grind.py --player-profile <角色名> --seconds 30 --dry-run --preview
+```
+  新增角色 = 建目录 `assets/players/<角色名>/`，放 `player_nametag.png`（**必须用本端实机裁图**），
+  可选 `hat_left.png` / `hat_right.png` / `best.onnx` / `profile.json`；网页下拉会自动出现。
+- **地图分图缓存（C-278）**：`assets/maps/<id>.json` 优先、`maps_offline.json` 兜底
+```powershell
+.venv\Scripts\python.exe tools\extract_retro_maps.py --source unity --all --field-only --dry-run --limit 40   # 先核对数量
+.venv\Scripts\python.exe tools\extract_retro_maps.py --source unity --all --field-only --split               # 全量写分图
+.venv\Scripts\python.exe tools\extract_retro_maps.py --source unity --id-min 0 --id-max 199999999 --all `
+    --field-only --split --no-name-index --names-dump logs\_names_part1.json                                 # 并行分片
 ```
 - **三份客户端别混**（`STATUS.md` §6 / D-222）：`config.client_root` = 测试客户端 `…\BeiDou-Client`（散装 `.img`）；
   `config.retro_client_root` = `D:\MXD`（V229 打包 wz，**已被所有者清理**）；真正挂机的

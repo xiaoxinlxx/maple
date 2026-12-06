@@ -73,7 +73,9 @@ GIT = _find_git()
 # 只上传"必要文件"：代码、文档、配置、结构化数据、运行日志。
 # 排除大体积素材/二进制（原型地图渲染图、驱动 exe/dll、精灵帧 png、录像、模型权重）。
 SKIP_DIRS = ("drivers/", "_unpacked/", "datasets/", "models/",
-             "_probe/", ".venv/", ".secrets/")
+             "_probe/", ".venv/", ".secrets/",
+             # C-278：分图地图缓存（一图一个 JSON，全量 40~60MB）属本地素材，不入库
+             "assets/maps/")
 SKIP_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".mp4", ".avi", ".exe",
              ".dll", ".sys", ".onnx", ".pt", ".pth", ".zip", ".rar", ".7z")
 
@@ -88,6 +90,10 @@ def is_skipped(path: str) -> bool:
     except Exception:
         pass
     if any(p.startswith(d) for d in SKIP_DIRS):
+        return True
+    # C-278：`*.bak` / `*.bak.20261206_120331` 这类自动备份不入库（内容可从 git 历史找回）
+    base = os.path.basename(p)
+    if base.endswith(".bak") or ".bak." in base:
         return True
     return os.path.splitext(p)[1].lower() in SKIP_EXTS
 

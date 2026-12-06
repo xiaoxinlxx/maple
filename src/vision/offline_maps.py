@@ -35,6 +35,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_OFFLINE_PATH = os.path.join(PROJECT_ROOT, "assets", "maps_offline.json")
+# C-278：分图缓存目录。全量提取时一张图一个 JSON，避免单文件几十 MB 拖慢启动。
+DEFAULT_SINGLE_DIR = os.path.join(PROJECT_ROOT, "assets", "maps")
 WZ_IV_HEX = "4D23C72B"
 
 META_KEY = "_meta"
@@ -225,23 +227,115 @@ def _read_json(path: str) -> Tuple[Dict[str, Any], Optional[str]]:
 def load_offline_entry(
     map_id: int,
     path: str = DEFAULT_OFFLINE_PATH,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
 ) -> Optional[Dict[str, Any]]:
-    """从离线 JSON 取单个地图；没有/结构不对返回 None（不抛）。"""
-    data, _ = _read_json(path)
-    entry = data.get(str(int(map_id)))
-    return entry if isinstance(entry, dict) and entry else None
+    """从离线缓存取单个地图；没有/结构不对返回 None（不抛）。
+
+    C-278：**分图文件优先**（`assets/maps/<id>.json`），没有再回退聚合 JSON。
+    分图文件支持两种形态：单条地图字典，或 `{"<id>": {...}}`（导出器两种都写过）。
+    分图文件损坏时不阻断启动——静默回退聚合 JSON，由 `load_map_dict` 的 source 体现。
+    """
+    entry, _ = load_offline_entry_ex(map_id, path, single_dir)
+    return entry
 
 
-def offline_map_ids(path: str = DEFAULT_OFFLINE_PATH) -> List[int]:
-    """离线 JSON 里已有的地图 id（升序，跳过 `_meta` 之类的元数据键）。"""
+def load_offline_entry_ex(
+    map_id: int,
+    path: str = DEFAULT_OFFLINE_PATH,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """同 `load_offline_entry`，额外返回来源描述（`single:<相对路径>` / `offline:<…>` / ""）。"""
+    map_id = int(map_id)
+    entry = _read_single_entry(map_id, single_dir)
+    if entry:
+        return entry, f"single:{_display_path(single_map_path(map_id, single_dir))}"
     data, _ = _read_json(path)
-    ids: List[int] = []
+    entry = data.get(str(map_id))
+    if isinstance(entry, dict) and entry:
+        return entry, f"offline:{_display_path(path)}"
+    return None, ""
+
+
+def single_map_path(map_id: int, folder: Optional[str] = DEFAULT_SINGLE_DIR) -> str:
+    """分图缓存文件路径（`<folder>/<map_id>.json`）。"""
+    base = os.path.abspath(folder) if folder else DEFAULT_SINGLE_DIR
+    return os.path.join(base, f"{int(map_id)}.json")
+
+
+def _read_single_entry(map_id: int, folder: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not folder:
+        return None
+    path = single_map_path(map_id, folder)
+    if not os.path.isfile(path):
+        return None
+    data, broken = _read_json(path)
+    if broken or not data:
+        return None
+    # 形态 1：直接是地图字典
+    if data.get("footholds") is not None or data.get("miniMap") is not None:
+        inner = data.get("id")
+        if inner is None:
+            data = dict(data)
+            data["id"] = int(map_id)
+        return data
+    # 形态 2：{ "<map_id>": {...} }
+    inner = data.get(str(int(map_id)))
+    if isinstance(inner, dict) and inner:
+        return inner
+    return None
+
+
+def offline_map_ids(
+    path: str = DEFAULT_OFFLINE_PATH,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
+) -> List[int]:
+    """离线缓存里已有的地图 id（分图目录 ∪ 聚合 JSON，升序去重）。"""
+    ids: set = set()
+    data, _ = _read_json(path)
     for key in data:
         text = str(key)
         if text.startswith("_") or not text.isdigit():
             continue
-        ids.append(int(text))
+        ids.add(int(text))
+    if single_dir and os.path.isdir(single_dir):
+        try:
+            for name in os.listdir(single_dir):
+                stem, ext = os.path.splitext(name)
+                # C-278：怀旧服里存在 `001000000` 这类补零资源名，去零后是 7 位（`1000000`），
+                # 所以这里不能只认 9 位文件名。
+                if ext.lower() == ".json" and stem.isdigit() and int(stem) > 0:
+                    ids.add(int(stem))
+        except OSError:
+            pass
     return sorted(ids)
+
+
+def write_single_entry(
+    map_id: int,
+    map_dict: Dict[str, Any],
+    folder: Optional[str] = DEFAULT_SINGLE_DIR,
+    source: str = "",
+) -> Dict[str, Any]:
+    """把一张地图写成 `assets/maps/<id>.json`（原子写）；返回摘要。
+
+    C-278：全量提取铺 1000+ 张图时用这个，而不是往 `maps_offline.json` 里堆。
+    写前不生成 `.bak`（每图一个备份会淹没 `assets/`），保留手动标定由调用方
+    决定「已存在则跳过」还是 `--overwrite` 覆盖。
+    """
+    map_id = int(map_id)
+    if not isinstance(map_dict, dict) or not map_dict:
+        raise ValueError(f"地图字典为空，拒绝写入：map_id={map_id}")
+    inner = map_dict.get("id")
+    if inner is not None and int(inner) != map_id:
+        raise ValueError(f"地图字典 id={inner} 与 map_id={map_id} 不一致，拒绝写入")
+    target = single_map_path(map_id, folder)
+    payload = dict(map_dict)
+    payload["_offline_exported_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    if source:
+        payload["_offline_source"] = source
+    _atomic_write(target, payload)
+    return {"path": os.path.abspath(target),
+            "bytes": os.path.getsize(target) if os.path.isfile(target) else 0}
 
 
 def _atomic_write(path: str, payload: Any) -> None:
@@ -347,6 +441,7 @@ def load_map_dict(
     unity_roots: Sequence[str] = (),
     allow_unity: bool = True,
     prefer_unity: bool = False,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
 ) -> Tuple[Dict[str, Any], str]:
     """取地图字典，返回 `(map_dict, source)`。
 
@@ -364,7 +459,7 @@ def load_map_dict(
     """
     map_id = int(map_id)
     tried: List[str] = []
-    cached = load_offline_entry(map_id, offline_path)
+    cached, cached_src = load_offline_entry_ex(map_id, offline_path, single_dir)
 
     use_unity = allow_unity and bool(unity_roots) and (prefer_unity or cached is None)
     if use_unity:
@@ -415,7 +510,7 @@ def load_map_dict(
                 return payload, f"wz:{os.path.basename(reader.map_path(map_id))}"
 
     if cached:
-        return cached, f"offline:{_display_path(offline_path)}"
+        return cached, cached_src or f"offline:{_display_path(offline_path)}"
 
     if not allow_wz:
         tried.append("（--offline-only：本次已跳过本地 WZ）")

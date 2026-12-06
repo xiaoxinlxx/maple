@@ -142,6 +142,20 @@
 - **口径复核（改缓存后必跑）**：`python tools/diff_map_sources.py --all-cached` → 期望 5/5 一致；`run_grind` 遇到非 `retro_unity` 来源会打警告并给出重导命令。
 - 图形入口：控制台「⑤ 怀旧服地图提取」（`tools/grind_ui.py`），目录记住在 `config.json.unity_client_root`（怀旧服）/ `retro_client_root`（V229 备用）。
 
+## 资产目录约定（C-278 / D-227）
+
+> 可移植性：所有路径都相对工作区，`config.json` 里只存**相对路径**，不出现盘符或本机绝对路径。
+
+- **多角色**：`assets/players/<角色名>/` —— `player_nametag.png`（必需，本端实机裁图）、
+  `hat_left.png` / `hat_right.png`（建议）、`best.onnx`（可选，优先于 `config.player_model_path`）、
+  `profile.json`（可选：`job` / `player_hat_to_feet` / `note`）。
+  网页「玩家角色预设」下拉 = `config.player_profiles` ∪ 目录扫描；**只认带铭牌模板的目录**。
+  模板与「端 + 角色名」强耦合：改名/换号必须重裁。
+- **地图缓存**：`assets/maps/<mapId>.json`（分图，**本地生成、不入库**）优先，
+  `assets/maps_offline.json`（聚合基线，入库）兜底；分图损坏静默回退聚合。
+- **野外图过滤**：`--field-only` = footholds + 小地图 + 刷怪。怀旧服 WZJS 目前只能给 `life` 条目数
+  （值区未解码），所以城镇也会命中——属已知限制（D-227），不得据此宣称"已识别刷怪点"。
+
 ## 6. 运行拓扑（双机，C-271 / D-219）
 
 > 2026-12-06 起：旧电脑**只作纯游戏主机**（不安装本项目代码、不跑控制台），新电脑作**开发 + 控制运行机**。

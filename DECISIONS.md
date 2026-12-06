@@ -5960,3 +5960,54 @@
   2. HP 读数残差 -0.079 未收敛（需第二点标定）。
   3. 人物 YOLO 模型在本端零检出（需重采数据重训，或长期接受「只靠铭牌」）。
   4. `player_class_names=['player','hero']` 里的 `hero` 在模型里不存在（无害，仅冗余）。
+
+---
+
+## D-227　多角色目录 + 分图地图缓存 + 野外图过滤（C-278）
+
+- **背景**：一台控制机要跑多个角色，且怀旧服有 1750 张地图，全塞进 `maps_offline.json` 会让
+  单文件涨到几十 MB、每次启动都要整份解析。证据与命令输出见 `logs/player_ui_assets_20261206.md`、
+  `logs/extract_field_part*.log`。
+
+- **决定 1：角色资产按目录走，配置只存相对路径**
+  - 约定 `assets/players/<角色名>/{player_nametag.png, hat_left.png, hat_right.png, best.onnx?, profile.json?}`，
+    新增 `src/core/player_profiles.py` 负责扫描 / 合并 / 解析 / 持久化。
+  - 下拉框 = `config.player_profiles` ∪ 目录扫描；**config 手写值优先**，目录只补缺省；
+    切换时 `persist_profile()` 把 `template_dir`（相对路径）、`model`、`job`、`player_hat_to_feet`
+    **补缺**写回 config，用户手写值不动。
+  - **只认带 `player_nametag.png` 的目录**：`assets/templates_candidate/` 这类临时目录不会被列进下拉框
+    （铭牌是主锚点，没有它这套模板就没意义）。
+
+- **决定 2：`--player-profile` 的解析提前到 `DualDetector` 之前（修一个真 bug）**
+  - 旧代码在检测器之后才解析预设，结果「换角色」只换了模板目录，人物模型永远用
+    `config.player_model_path`。现在先解析，并把角色的 `best.onnx` 写进 `cfg["player_model_path"]`，
+    没有才回退 config 值。回归用例用**源码行号断言**（`resolve_profile` 必须在 `DualDetector` 之前）防回退。
+  - 取值链：模板 `profile.template_dir` → `assets/players/<名>` → `assets/templates`；
+    模型 `profile.model` → `assets/players/<名>/best.onnx` → `config.player_model_path`。
+
+- **决定 3：地图缓存改「一图一文件」，聚合 JSON 只留基线**
+  - `assets/maps/<id>.json` 优先、`maps_offline.json` 兜底；分图损坏**静默回退**（不阻断启动）。
+  - 批量提取默认 `--split`（`--all` 时）；单图提取仍走聚合，保持旧行为。
+  - **不入库**：分图目录全量 40~60MB（含 base64 小地图），按 PROJECT §2.2「体积大的素材本地保留」
+    加入 `.gitignore` 与 `sync_github.SKIP_DIRS`；聚合基线仍入库。
+  - 名表同步改成**批量一次**（原来逐图 merge 是 O(n²) 写盘，还会堆一堆 `.bak`）。
+    怀旧服 WZJS 没有本地化地图名（只有 `Map_<id>` 占位），所以名表靠**已有索引反查**刷新，
+    默认不写占位别名（`--index-alias` 才写），避免用 1700 条噪声冲掉 2149 条真名。
+
+- **决定 4：`--field-only` 对怀旧服源用 `life_count` 近似，并如实标注**
+  - 实测：`parse_wzjs` 的节点表能拿到 `life` 节点的**子节点数**（= 刷怪/NPC 条目数），
+    但 **WZJS 值区还没解码**——`type`(m/n)、`id`、`x/y`、`rx0/rx1` 全部读不出。因此：
+    有 mobs 明细的源（wz / wz_pack / xml / json）严格按 `mobs > 0`；
+    怀旧服按 `life_count >= --min-life`，**城镇也会命中**（NPC 也算 life 条目）。
+  - 结论写进 CLI 输出与本文档，不假装"有怪"。
+  - 顺带修一个真 bug：`UnityMapReader` 对**补零到 9 位的资源名**（`001000000`）取不到——
+    `int()` 去零后回查不到，首批 40 张里 26 张报「地图不存在」。已加 `_alias_padded()`。
+
+- **代价 / 待确认**
+  1. **WZJS `life` 值区未解码**：拿不到刷怪点坐标与 `m/n` 类型 → `--field-only` 分不出城镇/野外，
+     `mobs` 明细仍为空（要精确过滤得继续逆 `life` 值表，或改用 v83 散装 img 交叉核对）。
+  2. 全量提取 ~1750 张 × (解析 0.9~2s + 贴图) 单进程约 60~70 分钟，本轮按 id 分 3 片并行跑；
+     分片用 `--id-min/--id-max` + `--no-name-index`/`--names-dump`，最后统一合并名表。
+  3. 角色模板与「端 + 角色名」强耦合：改名/换号必须重裁，否则 NCC 直接掉到 0.3 级别。
+  4. `assets/players/<角色名>/best.onnx` 目前没有真模型（人物 YOLO 在本端零检出，N-27 待决策），
+     回退链已验证但"角色专用模型"这条路要等模型训出来才算实跑过。

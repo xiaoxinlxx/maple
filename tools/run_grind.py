@@ -35,6 +35,7 @@ except Exception:
 
 from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
+from src.core.player_profiles import resolve_profile, profile_names
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector, DualDetector
@@ -217,7 +218,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--hwnd", type=int, default=0,
                     help="直接绑定窗口句柄（仅本次运行有效）")
     ap.add_argument("--player-profile", default="",
-                    help="玩家角色预设名（config.player_profiles 的键）")
+                    help="角色预设名（config.player_profiles 的键，或 assets/players/<名>/ 目录名）")
+    ap.add_argument("--list-profiles", action="store_true",
+                    help="列出可用角色预设（config ∪ assets/players/）后退出")
     ap.add_argument("--player-mode", default="",
                     choices=("", "fusion", "opencv", "yolo"),
                     help="人物识别模式覆盖（不填=读 config.player_detector_mode）；"
@@ -240,6 +243,21 @@ def main():
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
     if args.player_mode:
         cfg["player_detector_mode"] = args.player_mode
+    if getattr(args, "list_profiles", False):
+        # C-278：换角色前先看有哪些（config 手写条目 ∪ assets/players/ 目录）
+        _names = profile_names(cfg.get("player_profiles"))
+        print(f"可用角色预设（共 {len(_names)} 个）：")
+        for _n in _names:
+            _r = resolve_profile(_n, cfg)
+            _mark = "*" if _n == str(cfg.get("player_profile") or "") else " "
+            print(f" {_mark} {_n:<20s} 模板={_r['template_dir_rel'] or '(assets/templates)'}"
+                  f"  模型={_r['model_path_rel'] or '-'}({_r.get('model_from') or '无'})"
+                  f"  职业={_r['job'] or '-'}"
+                  + (f"  hat_to_feet={_r['player_hat_to_feet']}"
+                     if _r.get("player_hat_to_feet") is not None else ""))
+            for _w in (_r.get("warnings") or []):
+                print(f"       ! {_w}")
+        return 0
     # C-206：预览开关 = CLI 三态覆盖 config.json（默认 true）。测试期默认弹双窗，
     # 后续接 UI 只需改配置项；正式挂机一键 `--no-preview` 或把 preview 置 false。
     # 放在最前面打印：窗口/地图之类的初始化失败时，也能一眼看到预览是开还是关。
@@ -426,11 +444,12 @@ def main():
     graph = PlatformGraphBuilder.build_from_map_dict(
         map_dict, merge_short_platforms=True,
         enable_teleport=False, teleport_distance_px=150)
-    _kind = ("离线JSON" if map_source.startswith("offline:")
+    _kind = ("分图JSON" if map_source.startswith("single:")
+             else "离线JSON" if map_source.startswith("offline:")
              else "怀旧服WZJS" if map_source.startswith("unity:") else "WZ img")
     log(f"[地图数据] 来源={_kind} {map_source.split(':', 1)[1]}")
     log(f"[拓扑] 平台={len(graph.nodes)} 梯绳={len(graph.ladder_ropes)}")
-    if _kind == "离线JSON":
+    if _kind in ("离线JSON", "分图JSON"):
         log("[地图数据] 用的是离线缓存（canvas 与 foothold 同源，定位不受影响）；"
             "新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>")
         # D-225：缓存若是别的客户端导出的（例如测试端 v83 改造版），与实机地形/小地图会悄悄不一致。
@@ -461,6 +480,30 @@ def main():
         f"canvas={locator.canvas_size[0]:.0f}x{locator.canvas_size[1]:.0f} "
         f"x_offset={locator.x_offset:.1f}")
     tracker = MinimapTracker()
+
+    # C-278：角色预设**必须**在 DualDetector 初始化之前解析 —— 它决定模板目录和
+    # 「该角色专用 best.onnx」。旧代码把这段放在检测器之后，导致 --player-profile
+    # 只换了模板、模型永远用 config.player_model_path（换角色就得手改配置）。
+    _prof_name = (getattr(args, "player_profile", "") or str(cfg.get("player_profile") or "default")).strip()
+    _prof = resolve_profile(_prof_name, cfg)
+    _tpl_dir = str(_prof.get("template_dir") or "")
+    if not _tpl_dir or not os.path.isdir(_tpl_dir):
+        _tpl_dir = ""
+    if _prof.get("player_hat_to_feet") is not None:
+        cfg["player_hat_to_feet"] = float(_prof["player_hat_to_feet"])
+    if _prof.get("job"):
+        cfg.setdefault("grind", {})["job"] = str(_prof["job"]).strip().lower()
+    if _prof.get("model_path"):
+        # 角色目录里的 best.onnx 优先于 config.player_model_path（下方 _pm 直接读它）
+        cfg["player_model_path"] = _prof["model_path"]
+    log(f"[人物] 预设={_prof['name']}（来源={_prof.get('origin')}）"
+        f" 模板目录={_prof.get('template_dir_rel') or '（默认 assets/templates）'}"
+        f" 模型={_prof.get('model_path_rel') or '无'}"
+        f"({_prof.get('model_from') or '-'})"
+        f" hat_to_feet={cfg.get('player_hat_to_feet')}"
+        f" 职业={cfg['grind'].get('job')}")
+    for _w in (_prof.get("warnings") or []):
+        log(f"[人物][警告] {_w}")
 
     model_path = args.model or (cfg.get("monster_models") or {}).get(str(map_id)) or ""
     if model_path and not os.path.isabs(model_path):
@@ -575,20 +618,7 @@ def main():
                 "或改用管理员运行")
             return 3
 
-    # C-266：玩家角色预设（模板目录 + 参数 + 职业）
-    _prof_name = getattr(args, "player_profile", "") or str(cfg.get("player_profile") or "default")
-    _profiles = cfg.get("player_profiles") or {}
-    _prof = dict(_profiles.get(_prof_name) or {}) if isinstance(_profiles, dict) else {}
-    _tpl_dir = str(_prof.get("template_dir") or "").strip()
-    if _tpl_dir and not os.path.isabs(_tpl_dir):
-        _tpl_dir = os.path.join(ROOT, _tpl_dir)
-    if _prof:
-        cfg["player_hat_to_feet"] = _prof.get("player_hat_to_feet",
-                                              cfg.get("player_hat_to_feet", 62.0))
-        if _prof.get("job"):
-            cfg.setdefault("grind", {})["job"] = str(_prof["job"]).strip().lower()
-        log(f"[人物] 预设={_prof_name} 模板目录={_tpl_dir or '（默认 assets/templates）'}"
-            f" 职业={cfg['grind'].get('job')}")
+    # C-278：角色预设已在检测器之前解析（`_prof` / `_tpl_dir`），这里不再重复读配置。
     vision = VisionWorker(wm, locator, detector, tracker,
                           frame_source=(cap.capture_frame if remote_src is not None else None),
                           template_dir=_tpl_dir,

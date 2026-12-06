@@ -416,9 +416,9 @@ def unity_reader(client_root: str):
     return _make_unity_reader(data_root)
 
 
-def load_unity_map(client_root: str, map_id: int) -> dict:
-    """从怀旧服 bundle 读单张地图（含小地图贴图裁边后的 base64 PNG）。"""
-    return unity_reader(client_root).load_map(int(map_id), with_canvas=True)
+def load_unity_map(client_root: str, map_id: int, with_canvas: bool = True) -> dict:
+    """从怀旧服 bundle 读单张地图（`with_canvas=True` 时含小地图 base64 PNG）。"""
+    return unity_reader(client_root).load_map(int(map_id), with_canvas=with_canvas)
 
 
 # ================================================================
@@ -494,6 +494,8 @@ def normalize_map(raw: dict, map_id=None, name: str = "", street: str = "") -> d
         "streetName": decode_text(street or raw.get("streetName") or ""),
         "footholds": fh, "ladderRopes": lr, "portals": pt,
         "mobs": mobs, "npcs": npcs, "miniMap": mm,
+        # D-227：怀旧服只有 life 条目数（怪 + NPC），没有逐条 spawn 明细
+        "life_count": _int(raw.get("life_count"), 0),
         "vrBounds": raw.get("vrBounds"),
         "backgroundMusic": raw.get("backgroundMusic") or "",
         "isTown": bool(raw.get("isTown", False)),
@@ -692,13 +694,13 @@ def _discover_unity_maps(client_root: str) -> dict:
 
 
 def extract_one(mid: int, info: dict, client_root: str, name: str = "",
-                street: str = "") -> dict:
+                street: str = "", with_canvas: bool = True) -> dict:
     """按发现结果提取单张地图并 normalize。"""
     kind = info.get("kind")
     if kind in ("wz", "wz_pack"):
         raw = load_wz_map(client_root, mid)
     elif kind == "unity":
-        raw = load_unity_map(client_root, mid)
+        raw = load_unity_map(client_root, mid, with_canvas=with_canvas)
     elif kind == "xml":
         raw = parse_harepacker_xml(info["path"], map_id=mid)
     elif kind == "json":
@@ -710,6 +712,75 @@ def extract_one(mid: int, info: dict, client_root: str, name: str = "",
         entry["_source_path"] = str(info["path"])
         entry["_source"] = f"retro_{kind}"
     return entry
+
+
+# ================================================================
+#  野外图判定（C-278）
+# ================================================================
+def entry_life_count(entry: dict) -> int:
+    """地图 `life` 条目数（怪 + NPC）。怀旧服源由 WZJS 记录表直接给出（D-227）。"""
+    try:
+        return max(0, int((entry or {}).get("life_count") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def entry_mobs_known(entry: dict) -> bool:
+    """这张图的数据源到底给不给 mobs 明细（怀旧服 WZJS 目前不给）。"""
+    return bool((entry or {}).get("mobs")) or str((entry or {}).get("_source") or "") not in (
+        "retro_unity", "unity_wzjs")
+
+
+def minimap_ok(entry: dict, need_canvas: bool = True) -> bool:
+    mm = (entry or {}).get("miniMap") or {}
+    if not isinstance(mm, dict) or not mm:
+        return False
+    if need_canvas and not mm.get("canvas"):
+        return False
+    if need_canvas and not (mm.get("canvasWidth") and mm.get("canvasHeight")):
+        return False
+    if not need_canvas and not (mm.get("width") or mm.get("canvasWidth")):
+        return False
+    return True
+
+
+def is_field_entry(entry: dict, min_life: int = 1) -> bool:
+    """「野外有怪图」判定（C-278）。
+
+    硬条件：有 footholds、有小地图（提取完成后要求含 base64 canvas）。
+    刷怪条件：
+      * 数据源给 mobs 明细（wz / wz_pack / xml / json）→ **mobs 必须 > 0**（严格按口径）；
+      * 怀旧服 WZJS 只给 `life_count`（D-227 值区未解码）→ 用 `life_count >= min_life` 近似，
+        代价是**城镇也会命中**（NPC 也算 life 条目），需人工或后续解码 `life.type` 再精筛。
+    """
+    if not isinstance(entry, dict):
+        return False
+    if not entry.get("footholds"):
+        return False
+    if not minimap_ok(entry, need_canvas=True):
+        return False
+    mobs = [m for m in (entry.get("mobs") or []) if isinstance(m, dict) and _int(m.get("id"))]
+    if mobs:
+        return True
+    if entry_mobs_known(entry):
+        return False                     # 能拿到 mobs 却是空的 → 不是刷怪图
+    return entry_life_count(entry) >= max(1, int(min_life))
+
+
+def field_prefilter(raw: dict, min_life: int = 1) -> bool:
+    """不载小地图贴图时的快速预筛（省掉 1000+ 次 PNG 解码）。
+
+    只用来"排除明显不是野外的图"，**不能**代替 `is_field_entry` 的最终判定。
+    """
+    if not isinstance(raw, dict):
+        return False
+    if not (raw.get("footholds") or []):
+        return False
+    if not minimap_ok(raw, need_canvas=False):
+        return False
+    if (raw.get("mobs") or []):
+        return True
+    return int(raw.get("life_count") or 0) >= max(1, int(min_life))
 
 
 # ================================================================
@@ -726,6 +797,26 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--map-name", default="", help="按地图名关键字提取（需名称索引）")
     ap.add_argument("--all", action="store_true", help="全量提取")
     ap.add_argument("--limit", type=int, default=0, help="全量时最多处理多少张（0=不限）")
+    ap.add_argument("--field-only", action="store_true",
+                    help="只提取野外图：有 footholds + 有小地图 + 有刷怪（mobs>0；怀旧服源用 life 条目数近似，D-227）")
+    ap.add_argument("--min-life", type=int, default=1,
+                    help="--field-only 在数据源不给 mobs 明细时，life 条目数阈值（默认 1）")
+    ap.add_argument("--split", dest="split", action="store_true", default=None,
+                    help="每图写一个 assets/maps/<id>.json（默认：--all 时开启，单图提取时关闭）")
+    ap.add_argument("--no-split", dest="split", action="store_false",
+                    help="关闭分图写入，改为合并进 maps_offline.json")
+    ap.add_argument("--map-dir", default="",
+                    help="分图目录（默认 assets/maps；相对路径按项目根解析）")
+    ap.add_argument("--id-min", type=int, default=0, help="只处理 id ≥ 该值（分批/并行时用）")
+    ap.add_argument("--id-max", type=int, default=0, help="只处理 id ≤ 该值（0=不限）")
+    ap.add_argument("--no-name-index", action="store_true",
+                    help="不写 map_name_index.json（并行分批时用，最后统一合并）")
+    ap.add_argument("--names-dump", default="",
+                    help="把本次 {@名称: map_id} 写到该 JSON（并行分批后合并用）")
+    ap.add_argument("--sync-name-index", action="store_true",
+                    help="不提取地图，只按已有 assets/maps/*.json 与现有名表**同步** map_name_index.json")
+    ap.add_argument("--index-alias", action="store_true",
+                    help="名表里给缺名的图补 `Map_<id>` 别名（默认不补，避免污染真实名表）")
     ap.add_argument("--overwrite", action="store_true",
                     help="强制覆盖（连 x_offset 等手动标定参数一起覆盖）")
     ap.add_argument("--no-merge", dest="merge", action="store_false", default=True,
@@ -756,6 +847,38 @@ def _load_name_table(path: str) -> dict:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.sync_name_index:
+        # C-278：名表**全量同步**——把已缓存的分图 id 与现有反查表对齐。
+        # 怀旧服 WZJS 没有本地化地图名，所以真实名只能从**现有名表反查**；
+        # 拿不到真名的图默认不写 `Map_<id>` 占位（--index-alias 才写），避免污染真名表。
+        from src.vision.offline_maps import DEFAULT_SINGLE_DIR, DEFAULT_OFFLINE_PATH, offline_map_ids
+        _md = args.map_dir.strip()
+        if _md and not os.path.isabs(_md):
+            _md = os.path.join(ROOT, _md.replace("/", os.sep))
+        cached = offline_map_ids(DEFAULT_OFFLINE_PATH, _md or DEFAULT_SINGLE_DIR)
+        rev = {}
+        for k, v in _read_json(args.name_index).items():
+            if str(k).startswith("_") or not str(v).isdigit():
+                continue
+            rev.setdefault(int(v), str(k))
+        names_sync, alias = {}, 0
+        for mid in cached:
+            nm = rev.get(int(mid)) or (f"Map_{mid}" if args.index_alias else "")
+            if not nm:
+                continue
+            names_sync[nm] = int(mid)
+            alias += 1 if nm.startswith("Map_") else 0
+        print(f"[名表] 缓存 {len(cached)} 张；能对上真名 {len(names_sync) - alias} 张"
+              f"；占位别名 {alias} 张")
+        if args.dry_run:
+            print("[名表] dry-run：未写盘")
+            return 0
+        res = merge_name_index(args.name_index, names_sync, overwrite=args.overwrite)
+        print(f"[名表] {_short(args.name_index)} 新增 {res['added']} / 更新 {res['updated']}"
+              f" / 共 {res['count']} 条"
+              + (f"（备份 {os.path.basename(res['backup'])}）" if res["backup"] else ""))
+        return 0
+
     client_root = args.client_root.strip()
     if not client_root:
         cfg = _read_json(os.path.join(ROOT, "config.json"))
@@ -810,42 +933,165 @@ def main() -> int:
 
     if args.limit:
         targets = targets[:args.limit]
+    if args.id_min or args.id_max:
+        _lo, _hi = int(args.id_min or 0), int(args.id_max or 0)
+        targets = [m for m in targets if m >= _lo and (not _hi or m <= _hi)]
+        print(f"[分批] id ∈ [{_lo}, {_hi or '∞'}] → {len(targets)} 张")
 
-    ok, fail, merged = 0, 0, []
-    for mid in targets:
+    # C-278：写盘模式。--all 默认分图（避免 maps_offline.json 变大到几十 MB、拖慢主循环启动）；
+    # 单图/按名提取默认仍走聚合 JSON（与旧行为一致）。
+    split = args.split if args.split is not None else bool(args.all)
+    map_dir = args.map_dir.strip()
+    if map_dir and not os.path.isabs(map_dir):
+        map_dir = os.path.join(ROOT, map_dir.replace("/", os.sep))
+    if not map_dir:
+        from src.vision.offline_maps import DEFAULT_SINGLE_DIR
+        map_dir = DEFAULT_SINGLE_DIR
+    if split:
+        print(f"[模式] 分图写入 {os.path.abspath(map_dir)}"
+              f"（不写 maps_offline.json；--no-split 可改回聚合）")
+    if args.field_only:
+        print(f"[筛选] 只保留野外图（footholds + 小地图 + 刷怪；"
+              f"数据源不给 mobs 时用 life_count>={max(1, args.min_life)}，D-227）")
+
+    from src.vision.offline_maps import single_map_path as _smp, write_single_entry as _wse
+    ok, fail, filtered, skipped, merged = 0, 0, 0, 0, []
+    names_out, written = {}, []
+    # C-278：怀旧服 WZJS 里没有本地化地图名（`Map_<id>` 是占位）。名表同步就靠**已有名表反查**：
+    # 老 index 里有 `冰原 → 211040000` 这类真实名，这里把它刷新一遍；没有真实名的图**不补** `Map_<id>`
+    # 占位（除非显式 --index-alias），避免把 1700 条噪声写进 2149 条的真名表。
+    _rev: dict = {}
+    for _k, _v in _read_json(args.name_index).items():
+        if str(_k).startswith("_") or not str(_v).isdigit():
+            continue
+        _rev.setdefault(int(_v), str(_k))
+
+    def _pick_name(mid: int, entry: dict) -> str:
+        real = decode_text(names.get(mid, "")).strip()
+        if real:
+            return real
+        rev = _rev.get(int(mid))
+        if rev:
+            return rev
+        return f"Map_{mid}" if args.index_alias else ""
+
+    total = len(targets)
+    for idx, mid in enumerate(targets, 1):
         info = found.get(mid) or {}
+        # 分图已存在且不覆盖 → 连解析都省掉（重跑/断点续跑用）
+        if split and not args.dry_run and not args.overwrite \
+                and os.path.isfile(_smp(mid, map_dir)):
+            skipped += 1
+            ok += 1
+            continue
         try:
-            entry = extract_one(mid, info, client_root, name=names.get(mid, ""))
+            # 野外图预筛两步走（C-278）：
+            # ① `life_count` 只读节点表（~1ms），没有 life 的图直接判掉；
+            # ② 通过后再整图解析（0.9~2s）核对 footholds / 小地图，且不载贴图省 PNG 解码。
+            if args.field_only and info.get("kind") == "unity":
+                _rd = unity_reader(client_root)
+                if _rd.life_count(mid) < max(1, args.min_life):
+                    filtered += 1
+                    continue
+                raw0 = _rd.load_map(mid, with_canvas=False)
+                if not field_prefilter(raw0, args.min_life):
+                    filtered += 1
+                    continue
+            entry = extract_one(mid, info, client_root, name=names.get(mid, ""),
+                                with_canvas=True)
         except Exception as e:      # noqa: BLE001
             print(f"[失败] #{mid}: {e}")
             fail += 1
+            continue
+        if args.field_only and not is_field_entry(entry, args.min_life):
+            filtered += 1
+            if args.dry_run:
+                print(f"[跳过] #{mid} 不是野外图（life={entry_life_count(entry)} "
+                      f"mobs={len(entry.get('mobs') or [])}）")
             continue
         bad = validate_entry(entry)
         if bad:
             print(f"[警告] #{mid} 校验问题：{bad}")
         print(f"[提取] #{mid} {entry.get('name')} footholds={len(entry['footholds'])} "
               f"ropes={len(entry['ladderRopes'])} portals={len(entry['portals'])} "
-              f"mobs={len(entry['mobs'])} canvas={'有' if (entry.get('miniMap') or {}).get('canvas') else '无'}")
+              f"mobs={len(entry['mobs'])} life={entry_life_count(entry)} "
+              f"canvas={'有' if (entry.get('miniMap') or {}).get('canvas') else '无'}")
+        _nm = _pick_name(mid, entry)
         if args.dry_run:
             ok += 1
+            if _nm:
+                names_out[_nm] = mid
+            if total >= 200 and idx % 100 == 0:
+                print(f"[进度] {idx}/{total}（野外 {ok} / 过滤 {filtered} / 失败 {fail}）")
             continue
         try:
-            res = merge_offline_entry(args.offline, entry,
-                                      overwrite=(args.overwrite or not args.merge))
-            merged.append(res)
-            nm = {str(entry.get("name") or f"Map_{mid}"): mid}
-            merge_name_index(args.name_index, nm, overwrite=args.overwrite)
-            print(f"[写入] #{mid} → {res['path']}"
-                  + (f"（保留手动参数 {res['kept_manual']}）" if res["kept_manual"] else "")
-                  + (f" 备份 {os.path.basename(res['backup'])}" if res["backup"] else ""))
-            ok += 1
+            if split:
+                target = _smp(mid, map_dir)
+                if os.path.isfile(target) and not args.overwrite:
+                    skipped += 1
+                    print(f"[保留] #{mid} 已存在 {os.path.basename(target)}（--overwrite 覆盖）")
+                    ok += 1
+                else:
+                    res = _wse(mid, entry, map_dir,
+                               source=str(entry.get("_source") or ""))
+                    written.append(res)
+                    print(f"[写入] #{mid} → {_short(res['path'])} {res['bytes'] // 1024}KB")
+                    ok += 1
+            else:
+                res = merge_offline_entry(args.offline, entry,
+                                          overwrite=(args.overwrite or not args.merge))
+                merged.append(res)
+                print(f"[写入] #{mid} → {_short(res['path'])}"
+                      + (f"（保留手动参数 {res['kept_manual']}）" if res["kept_manual"] else "")
+                      + (f" 备份 {os.path.basename(res['backup'])}" if res["backup"] else ""))
+                ok += 1
+            if _nm:
+                names_out[_nm] = mid
         except Exception as e:      # noqa: BLE001
             print(f"[失败] 写入 #{mid}: {e}")
             fail += 1
 
+    # C-278：名表**批量**同步一次（逐图 merge 会 O(n²) 写盘 + 堆一堆 .bak）
+    if args.names_dump and not args.dry_run:
+        # 被 `--skip-existing` 跳过的分图也要算进来，否则分批合并时会漏名
+        try:
+            for _n in os.listdir(map_dir):
+                _stem, _ext = os.path.splitext(_n)
+                if _ext.lower() == ".json" and _stem.isdigit():
+                    _nm2 = _rev.get(int(_stem))
+                    if _nm2:
+                        names_out.setdefault(_nm2, int(_stem))
+        except OSError:
+            pass
+        _atomic_write(args.names_dump, names_out)
+        print(f"[名表] 本批名称写入 {_short(args.names_dump)}（{len(names_out)} 条，供并行合并）")
+    if names_out and not args.dry_run and not args.no_name_index and not args.names_dump:
+        res = merge_name_index(args.name_index, names_out, overwrite=args.overwrite)
+        print(f"[名表] {_short(args.name_index)} 新增 {res['added']} / 更新 {res['updated']}"
+              f" / 共 {res['count']} 条"
+              + (f"（备份 {os.path.basename(res['backup'])}）" if res["backup"] else ""))
+    elif args.no_name_index and names_out and not args.dry_run:
+        print(f"[名表] --no-name-index：{len(names_out)} 条名称未写盘（并行分批模式，稍后统一合并）")
+
     print(f"\n[完成] 成功 {ok} / 失败 {fail}"
+          + (f" / 非野外跳过 {filtered}" if args.field_only else "")
+          + (f" / 已存在保留 {skipped}" if skipped else "")
           + ("（dry-run，未写文件）" if args.dry_run else ""))
+    if split and written and not args.dry_run:
+        _total = sum(w["bytes"] for w in written)
+        print(f"[统计] 本次写入 {len(written)} 个分图文件，共 {_total / 1048576:.1f}MB"
+              f"（旧聚合文件未改动）")
     return 0 if fail == 0 else 1
+
+
+def _short(path: str) -> str:
+    """日志用短路径：仓库内用相对路径。"""
+    full = os.path.abspath(path)
+    try:
+        rel = os.path.relpath(full, ROOT)
+    except ValueError:
+        return full
+    return full if rel.startswith("..") else rel.replace("\\", "/")
 
 
 if __name__ == "__main__":

@@ -88,6 +88,48 @@ Scaffold the following clean package layout:
 
 ---
 
+## Step 2b: Asset Conventions (per-character profiles & per-map cache)
+
+Two asset layouts are mandatory in this implementation; **both must stay portable**
+(no drive letters, no absolute machine paths — resolve from the workspace root or from
+`config.json`, which stores *relative* paths only):
+
+```text
+assets/
+├── players/<character>/            # one folder per character (auto-discovered)
+│   ├── player_nametag.png          # REQUIRED — nametag template, crop for THIS client/name
+│   ├── hat_left.png                # recommended (facing auxiliary vote)
+│   ├── hat_right.png
+│   ├── best.onnx                   # optional — character-specific YOLO; beats config.player_model_path
+│   └── profile.json                # optional — {"job": "...", "player_hat_to_feet": 38, "note": "..."}
+├── templates/                      # fallback template set ("default" profile)
+├── maps/<mapId>.json               # per-map cache (lazy loaded, preferred over the aggregate)
+└── maps_offline.json               # committed baseline aggregate (a handful of maps only)
+```
+
+Rules:
+
+1. **Discovery beats configuration**: the profile dropdown = `config.player_profiles` ∪
+   folders under `assets/players/` that contain `player_nametag.png`. Config entries win on
+   conflicting scalars (`job`, `player_hat_to_feet`); the folder only fills gaps. Switching a
+   profile must persist the *relative* `template_dir` back to `config.json` (fill-only, never
+   overwrite user values).
+2. **Profile resolution order** (must happen *before* any detector is constructed):
+   template dir = `profile.template_dir` → `assets/players/<character>` → `assets/templates`;
+   character model = `profile.model` → `assets/players/<character>/best.onnx` →
+   `config.player_model_path`.
+3. **Templates are welded to the client + character name**: a template cropped on another
+   client/name permanently scores ~0 (NCC < threshold). Re-crop on rename/switch.
+4. **Per-map lazy load**: read `assets/maps/<id>.json` first, fall back to
+   `assets/maps_offline.json`. Bulk extraction writes one file per map
+   (`extract_retro_maps.py --all --split`) so the aggregate never grows into tens of MB and
+   start-up stays O(1) reads. Corrupt per-map files must degrade silently to the aggregate.
+5. **Field-map filter** (`--field-only`) requires footholds + minimap (+ mobs). When the data
+   source cannot expose mob ids, use a structural `life_count` threshold and **say so in the
+   output** — never claim "has mobs" from data you do not have.
+
+---
+
 ## Step 3: Build Sequence & Core Algorithms
 
 Implement and unit-test phase by phase:

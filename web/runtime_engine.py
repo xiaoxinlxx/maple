@@ -30,6 +30,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+# C-278：多角色预设（config ∪ assets/players/）——只读扫描，不碰游戏进程
+from src.core.player_profiles import (merge_profiles, persist_profile,  # noqa: E402
+                                     sanitize_name, scan_player_dirs)
+
 OFFLINE_PATH = os.path.join(ROOT, "assets", "maps_offline.json")
 CONFIG_PATH = os.path.join(ROOT, "config.json")
 LOGS_DIR = os.path.join(ROOT, "logs")
@@ -73,13 +77,13 @@ def load_map_entry(map_id: str, cfg: Optional[Dict[str, Any]] = None) -> Optiona
     （避免每次打开页面都读 640MB bundle）。
     """
     cfg = cfg if cfg is not None else load_config()
+    # C-278：分图缓存 `assets/maps/<id>.json` 优先，回退聚合 `maps_offline.json`
     try:
-        with open(OFFLINE_PATH, encoding="utf-8-sig") as f:
-            data = json.load(f)
-        entry = data.get(str(map_id))
-        if isinstance(entry, dict):
+        from src.vision.offline_maps import load_offline_entry  # noqa: PLC0415
+        entry = load_offline_entry(int(map_id), OFFLINE_PATH)
+        if isinstance(entry, dict) and entry:
             return entry
-    except (OSError, ValueError):
+    except Exception:                      # noqa: BLE001 - 缓存损坏不该阻断回退
         pass
     try:
         import extract_retro_maps as X     # noqa: PLC0415
@@ -336,7 +340,24 @@ class RuntimeEngine:
             st["player_yolo_confidence"] = float(self.cfg.get("player_yolo_confidence", 0.5) or 0.5)
             st["player_nametag_masked"] = bool(self.cfg.get("player_nametag_masked", True))
             st["player_profile"] = str(self.cfg.get("player_profile") or "default")
-            st["player_profiles"] = list((self.cfg.get("player_profiles") or {}).keys())
+            # C-278：角色下拉框 = config.player_profiles ∪ assets/players/ 目录扫描结果
+            try:
+                _dirs = scan_player_dirs()
+                _merged = merge_profiles(self.cfg.get("player_profiles") or {}, _dirs)
+            except Exception as _exc:            # noqa: BLE001 - 扫描失败不能拖垮状态接口
+                self.push_log(f"[人物] 角色目录扫描失败：{_exc}", "warn")
+                _dirs, _merged = {}, {n: {} for n in (self.cfg.get("player_profiles") or {})}
+            st["player_profiles"] = list(_merged.keys())
+            st["player_profile_meta"] = {
+                str(n): {"template_dir": str(e.get("template_dir") or ""),
+                         "template_dir_exists": bool(e.get("template_dir_exists", False)),
+                         "model": str(e.get("model") or ""),
+                         "job": str(e.get("job") or ""),
+                         "player_hat_to_feet": e.get("player_hat_to_feet"),
+                         "source": str(e.get("source") or "")}
+                for n, e in _merged.items()}
+            if st["player_profile"] not in _merged and _merged:
+                st["player_profile"] = next(iter(_merged))
             st["input_driver"] = str(self.cfg.get("input_driver") or "auto")
             st["input_mode"] = str(self.cfg.get("input_mode") or "foreground")
             st["potions_cfg"] = {"enabled": bool((_g.get("potions") or {}).get("enabled", False)),
@@ -841,17 +862,32 @@ class RuntimeEngine:
             elif k == "player_nametag_masked":
                 cfg[k] = bool(v)
                 changed.append(k)
-            elif k == "player_profile":                     # C-266：角色预设
-                pv = str(v or "").strip()
-                profs = cfg.get("player_profiles") or {}
-                if pv and isinstance(profs, dict) and pv in profs:
-                    cfg["player_profile"] = pv
-                    _pr = profs.get(pv) or {}
-                    if _pr.get("job"):
-                        cfg.setdefault("grind", {})["job"] = str(_pr["job"]).strip().lower()
-                    if _pr.get("player_hat_to_feet") is not None:
-                        cfg["player_hat_to_feet"] = float(_pr["player_hat_to_feet"])
-                    changed.append("player_profile")
+            elif k == "player_profile":                     # C-266 / C-278：角色预设
+                pv = sanitize_name(str(v or "").strip())
+                if not pv:
+                    continue
+                try:
+                    known = merge_profiles(cfg.get("player_profiles") or {},
+                                           scan_player_dirs())
+                except Exception:                           # noqa: BLE001
+                    known = {n: {} for n in (cfg.get("player_profiles") or {})}
+                if pv not in known:
+                    # 既不在 config 也不在 assets/players/ → 不静默新建，交给前端提示
+                    self.push_log(f"[人物] 未知角色预设「{pv}」（可用：{', '.join(known) or '无'}）",
+                                  "warn")
+                    continue
+                # C-278：把目录发现到的 template_dir / model / job / hat_to_feet **补缺**写进 config，
+                # 这样下次 run_grind 不必依赖扫描也能拿到同一套资产（持久化）。
+                _persist = persist_profile(cfg, pv)
+                _entry = (cfg.get("player_profiles") or {}).get(pv) or {}
+                if _entry.get("job"):
+                    cfg.setdefault("grind", {})["job"] = str(_entry["job"]).strip().lower()
+                if _entry.get("player_hat_to_feet") is not None:
+                    cfg["player_hat_to_feet"] = float(_entry["player_hat_to_feet"])
+                self.push_log(f"[人物] 切换角色预设 → {pv}"
+                              f"（模板={_persist.get('template_dir') or 'assets/templates'}，"
+                              f"目录{'已找到' if _persist.get('found') else '未找到'}）")
+                changed.append("player_profile")
             elif k in ("input_driver", "input_mode"):        # C-266：输入驱动/模式
                 iv = str(v or "").strip().lower()
                 if (k == "input_driver" and iv in ("auto", "interception", "win32")) or \

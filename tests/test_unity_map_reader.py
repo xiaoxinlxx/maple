@@ -189,13 +189,23 @@ class UnitySourceWiringTest(unittest.TestCase):
         self.assertEqual(roots[1], os.path.abspath("X:/unity"))
 
     def test_load_map_dict_falls_back_to_offline(self):
-        """没有怀旧服根目录时不得报错，照旧吃离线缓存，且 source 前缀正确。"""
+        """没有怀旧服根目录时不得报错，照旧吃离线缓存，且 source 前缀正确。
+
+        C-278：离线缓存现在有两条来源——分图 `assets/maps/<id>.json` 优先、
+        聚合 `maps_offline.json` 兜底，所以 `source` 允许是 `single:` 或 `offline:`。
+        """
         from src.vision.offline_maps import load_map_dict
 
         payload, src = load_map_dict(211040000, client_roots=(), unity_roots=(),
                                      offline_path=OFFLINE)
-        self.assertTrue(src.startswith("offline:"))
+        self.assertTrue(src.startswith(("offline:", "single:")), src)
         self.assertEqual(len(payload["footholds"]), 170)
+
+        # 只看聚合文件时（关掉分图目录）必须回到 `offline:`
+        payload2, src2 = load_map_dict(211040000, client_roots=(), unity_roots=(),
+                                       offline_path=OFFLINE, single_dir=None)
+        self.assertTrue(src2.startswith("offline:"), src2)
+        self.assertEqual(len(payload2["footholds"]), 170)
 
 
 if __name__ == "__main__":

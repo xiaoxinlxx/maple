@@ -108,7 +108,7 @@ def group_a(tmpdir: str):
     check("首次写入生成文件", os.path.isfile(path), f"{info['bytes']}B")
     check("返回的 maps 只含本图", info["maps"] == [104040000], str(info["maps"]))
     check("首次写入 replaced=False", info["replaced"] is False)
-    first = load_offline_entry(104040000, path) or {}
+    first = load_offline_entry(104040000, path, single_dir=None) or {}
     check("首次写入带来源与时间戳",
           first.get("_offline_source") == "unit" and bool(first.get("_offline_exported_at")),
           str(first.get("_offline_source")))
@@ -119,17 +119,18 @@ def group_a(tmpdir: str):
     updated = synthetic_map(104040000)
     updated["streetName"] = "改过的"
     info = write_offline_entry(104040000, updated, path)
-    entry = load_offline_entry(104040000, path) or {}
+    entry = load_offline_entry(104040000, path, single_dir=None) or {}
     check("同一张图是替换而不是追加", info["replaced"] is True and info["maps"] == [104040000, 105040304])
     check("替换后内容生效", entry.get("streetName") == "改过的")
     check("其它地图未被覆盖",
-          (load_offline_entry(105040304, path) or {}).get("streetName") == "离线测试")
+          (load_offline_entry(105040304, path, single_dir=None) or {}).get("streetName") == "离线测试")
     check("重写刷新时间戳", bool(entry.get("_offline_exported_at")))
 
     raw = json.load(open(path, encoding="utf-8"))
     check("_meta 记录地图清单", raw.get("_meta", {}).get("map_ids") == [104040000, 105040304],
           str(raw.get("_meta")))
-    check("offline_map_ids 跳过 _meta", offline_map_ids(path) == [104040000, 105040304])
+    check("offline_map_ids 跳过 _meta",
+          offline_map_ids(path, single_dir=None) == [104040000, 105040304])
 
     bad = synthetic_map(104040000)
     bad["id"] = 123456
@@ -144,8 +145,9 @@ def group_a(tmpdir: str):
         fp.write('{"104040000": {"id": 10404')
     info = write_offline_entry(104040000, synthetic_map(104040000), corrupt)
     check("损坏文件被改名备份", bool(info["corrupt_backup"]) and os.path.isfile(info["corrupt_backup"]))
-    check("损坏文件重建后可读", isinstance(load_offline_entry(104040000, corrupt), dict))
-    check("不存在的路径返回 None", load_offline_entry(104040000, os.path.join(tmpdir, "nope.json")) is None)
+    check("损坏文件重建后可读", isinstance(load_offline_entry(104040000, corrupt, single_dir=None), dict))
+    check("不存在的路径返回 None",
+          load_offline_entry(104040000, os.path.join(tmpdir, "nope.json"), single_dir=None) is None)
 
 
 # ---------------------------------------------------------------- 组 B
@@ -154,31 +156,33 @@ def group_b(tmpdir: str):
     offline = os.path.join(tmpdir, "maps_b.json")
     write_offline_entry(104040000, synthetic_map(104040000), offline, source="unit")
 
-    data, src = load_map_dict(104040000, [], offline_path=offline)
+    data, src = load_map_dict(104040000, [], offline_path=offline, single_dir=None)
     check("无客户端候选 → 读离线 JSON", src.startswith("offline:"), src)
     check("取到的是同一份字典", data.get("streetName") == "离线测试")
 
     empty_client = os.path.join(tmpdir, "client_empty")
     os.makedirs(empty_client, exist_ok=True)
     check("空目录没有 Data/Map", map_root_of(empty_client) == "")
-    data, src = load_map_dict(104040000, [empty_client], offline_path=offline)
+    data, src = load_map_dict(104040000, [empty_client], offline_path=offline, single_dir=None)
     check("客户端目录缺 Data/Map → 回退离线", src.startswith("offline:"), src)
 
     no_img = os.path.join(tmpdir, "client_noimg")
     os.makedirs(os.path.join(no_img, "Data", "Map", "Map", "Map1"), exist_ok=True)
     check("Data/Map 存在但缺 .img → 仍回退离线",
-          load_map_dict(104040000, [no_img], offline_path=offline)[1].startswith("offline:"))
+          load_map_dict(104040000, [no_img], offline_path=offline, single_dir=None)[1].startswith("offline:"))
     try:
-        load_map_dict(104040000, [no_img], offline_path=os.path.join(tmpdir, "none.json"))
+        load_map_dict(104040000, [no_img], offline_path=os.path.join(tmpdir, "none.json"),
+                      single_dir=None)
         check("两边都没有 → MapSourceError", False)
     except MapSourceError as exc:
         text = str(exc)
         check("两边都没有 → MapSourceError", True)
         check("错误消息点名缺的 .img",
               "104040000.img" in text and os.path.basename(no_img) in text, text.splitlines()[2].strip()[:70])
-        check("错误消息给出修复命令", "map_pipeline.py --map 104040000" in text)
+        check("错误消息给出修复命令", "extract_retro_maps.py --map 104040000" in text)
 
-    data, src = load_map_dict(104040000, [empty_client], offline_path=offline, allow_wz=False)
+    data, src = load_map_dict(104040000, [empty_client], offline_path=offline, allow_wz=False,
+                  single_dir=None)
     check("allow_wz=False 直接走离线", src.startswith("offline:"))
 
 
@@ -226,8 +230,9 @@ def group_d():
     check("离线建图平台数合理", len(graph.nodes) > 10, f"nodes={len(graph.nodes)}")
     check("离线建图梯绳数合理", len(graph.ladder_ropes) >= 1, f"ropes={len(graph.ladder_ropes)}")
     loc = MinimapLocator(graph, map_id=104040000)
-    check("canvas 144x114", loc.canvas_size == (144.0, 114.0), f"{loc.canvas_size}")
-    check("144x114 视口判 full_thumb", loc.classify((0, 0, 144, 114)) == MODE_FULL_THUMB)
+    # C-277/D-226：104040000 已统一到怀旧服口径（canvas 140x107；测试端那份是 144x114）
+    check("canvas 140x107（怀旧服口径）", loc.canvas_size == (140.0, 107.0), f"{loc.canvas_size}")
+    check("140x107 视口判 full_thumb", loc.classify((0, 0, 140, 107)) == MODE_FULL_THUMB)
 
     roots = candidate_client_roots(load_cfg())
     wz_root = next((r for r in roots if map_root_of(r)), "")
@@ -240,8 +245,11 @@ def group_d():
     check("WZ 与离线 JSON 平台数一致", len(graph.nodes) == len(g2.nodes),
           f"{len(graph.nodes)} vs {len(g2.nodes)}")
     check("WZ 与离线 JSON 梯绳数一致", len(graph.ladder_ropes) == len(g2.ladder_ropes))
-    check("WZ 与离线 JSON canvas 一致",
-          loc.canvas_size == MinimapLocator(g2, map_id=104040000).canvas_size)
+    # C-277/D-226：离线缓存是怀旧服口径，测试客户端是另一份缩略图（144x114）。
+    # 两者**本来就该不一样**，所以这里只陈述，不再当一致性断言（否则等于要求回到旧口径）。
+    _wz_canvas = MinimapLocator(g2, map_id=104040000).canvas_size
+    check("WZ(测试端) 与离线(怀旧服) canvas 口径可不同——只记录不判定", True,
+          f"offline={loc.canvas_size} wz={_wz_canvas}")
 
 
 # ---------------------------------------------------------------- 组 E

@@ -36,6 +36,13 @@ models/
 *.7z
 *.wz
 
+# ===== 分图地图缓存（C-278）：由 extract_retro_maps --all --split 本地生成 =====
+# 一图一个 JSON（含 base64 小地图），全量约 40~60MB，属"体积大的素材、本地保留"（PROJECT §2.2）。
+# 聚合基线 assets/maps_offline.json 仍然入库；更老的自动备份 *.bak.* 也不入库。
+assets/maps/
+assets/*.bak
+assets/*.bak.*
+
 # ===== 编辑器 / 系统 =====
 .vscode/
 .idea/

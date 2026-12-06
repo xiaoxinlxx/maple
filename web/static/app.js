@@ -34,6 +34,7 @@ const APP = {
   jobTouched: false,     // C-261：用户手动改过就不再被轮询覆盖
   skills: null,          // C-260：后端技能槽快照
   skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
+  lastState: null,       // C-278：最近一次 /api/state 快照（角色下拉联动用）
 };
 
 /* ---------------- 基础请求 ---------------- */
@@ -68,6 +69,31 @@ function toast(msg) {
   line.textContent = '[提示] ' + msg;
   box.appendChild(line);
   box.scrollTop = box.scrollHeight;
+}
+
+/* ---------------- C-278：角色预设（config ∪ assets/players/） ---------------- */
+function escapeAttr(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** 把当前选中角色的模板目录 / 模型 / 职业写到下拉框下方（比 title 更可见）。 */
+function renderProfileHint(st) {
+  const el = $('#playerProfileHint');
+  if (!el) return;
+  const cur = st.player_profile || 'default';
+  const m = (st.player_profile_meta || {})[cur] || {};
+  if (!st.player_profiles || !st.player_profiles.length) {
+    el.textContent = '未发现角色（assets/players/<角色名>/ 里放 player_nametag.png 即可）';
+    return;
+  }
+  const bits = ['模板 ' + (m.template_dir || 'assets/templates')];
+  bits.push(m.model ? '模型 ' + m.model : '模型 = config 默认');
+  if (m.job) bits.push('职业 ' + m.job);
+  if (m.player_hat_to_feet != null) bits.push('帽底到脚 ' + m.player_hat_to_feet + 'px');
+  if (m.template_dir_exists === false) bits.push('⚠ 目录不存在');
+  el.textContent = bits.join(' ｜ ');
 }
 
 /* ---------------- 视图切换 ---------------- */
@@ -138,6 +164,7 @@ async function pullState() {
   const st = await res.json();
   if (seq !== APP.stateSeq) return;    // C-264：晚到的旧响应直接丢弃
   if (!st || APP.override) return;
+  APP.lastState = st;                  // C-278：下拉联动用最近一次快照
   applyOverride(!!st.override_active, st);
 
   $('#pillConn').textContent = '连接：正常';
@@ -463,13 +490,23 @@ function fillCombat(st) {
     const pp = $('#inPlayerProfile');
     if (pp && Array.isArray(st.player_profiles) && st.player_profiles.length) {
       const cur = st.player_profile || 'default';
+      const meta = st.player_profile_meta || {};
       const names = st.player_profiles.join('|');
       if (pp.dataset.names !== names) {
-        pp.innerHTML = st.player_profiles.map(
-          (n) => '<option value="' + n + '">' + n + '</option>').join('');
+        pp.innerHTML = st.player_profiles.map((n) => {
+          const m = meta[n] || {};
+          const label = m.model ? n + ' · 有模型' : n;
+          const tip = [m.template_dir || '', m.job ? '职业 ' + m.job : '',
+                       m.model || '（用 config 默认模型）',
+                       m.template_dir_exists === false ? '目录不存在' : '']
+                       .filter(Boolean).join(' ｜ ');
+          return '<option value="' + escapeAttr(n) + '" title="' + escapeAttr(tip) + '">'
+                 + escapeAttr(label) + '</option>';
+        }).join('');
         pp.dataset.names = names;
       }
       pp.value = cur;
+      renderProfileHint(st);
     }
   }
   if (!APP.inputTouched) {
@@ -562,6 +599,21 @@ function markTouched(sel, flag) {
  ['#inPotions', 'inputTouched'], ['#inHpKey', 'inputTouched'], ['#inMpKey', 'inputTouched'],
  ['#inHpThr', 'inputTouched'], ['#inMpThr', 'inputTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
+
+// C-278：换下拉立刻把该角色的模板/模型/职业显示出来（不必先点保存）
+if ($('#inPlayerProfile')) {
+  $('#inPlayerProfile').addEventListener('change', () => {
+    const cur = $('#inPlayerProfile').value;
+    const base = APP.lastState || {};
+    const meta = base.player_profile_meta || {};
+    renderProfileHint({player_profile: cur, player_profile_meta: meta,
+                       player_profiles: base.player_profiles || []});
+    const m = meta[cur] || {};
+    if (m.player_hat_to_feet != null && $('#inHatToFeet')) {
+      $('#inHatToFeet').value = m.player_hat_to_feet;   // 联动帽底到脚距离
+    }
+  });
+}
 
 if ($('#btnWinList')) {
   $('#btnWinList').addEventListener('click', async () => {

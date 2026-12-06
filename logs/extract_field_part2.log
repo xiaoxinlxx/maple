@@ -1,0 +1,155 @@
+[定位] D:/MXD 无 StreamingAssets/aa/w，改用 D:\MXD\冒险岛online
+[扫描] D:\MXD\冒险岛online → 发现 1750 张地图（source=unity）
+[分批] id ∈ [200000000, 499999999] → 94 张
+[模式] 分图写入 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\assets\maps（不写 maps_offline.json；--no-split 可改回聚合）
+[筛选] 只保留野外图（footholds + 小地图 + 刷怪；数据源不给 mobs 时用 life_count>=1，D-227）
+[提取] #200000000 Map_200000000 footholds=405 ropes=13 portals=42 mobs=0 life=24 canvas=有
+[写入] #200000000 → assets/maps/200000000.json 132KB
+[提取] #200000100 Map_200000100 footholds=92 ropes=2 portals=5 mobs=0 life=2 canvas=有
+[写入] #200000100 → assets/maps/200000100.json 31KB
+[提取] #200000200 Map_200000200 footholds=206 ropes=5 portals=7 mobs=0 life=6 canvas=有
+[写入] #200000200 → assets/maps/200000200.json 66KB
+[提取] #200000300 Map_200000300 footholds=90 ropes=4 portals=11 mobs=0 life=2 canvas=有
+[写入] #200000300 → assets/maps/200000300.json 37KB
+[提取] #200000301 Map_200000301 footholds=73 ropes=4 portals=3 mobs=0 life=3 canvas=有
+[写入] #200000301 → assets/maps/200000301.json 18KB
+[提取] #200010000 Map_200010000 footholds=189 ropes=14 portals=9 mobs=0 life=38 canvas=有
+[写入] #200010000 → assets/maps/200010000.json 57KB
+[提取] #200010100 Map_200010100 footholds=124 ropes=8 portals=9 mobs=0 life=27 canvas=有
+[写入] #200010100 → assets/maps/200010100.json 40KB
+[提取] #200010110 Map_200010110 footholds=125 ropes=5 portals=4 mobs=0 life=22 canvas=有
+[写入] #200010110 → assets/maps/200010110.json 35KB
+[提取] #200010111 Map_200010111 footholds=143 ropes=3 portals=5 mobs=0 life=29 canvas=有
+[写入] #200010111 → assets/maps/200010111.json 40KB
+[提取] #200010120 Map_200010120 footholds=108 ropes=6 portals=5 mobs=0 life=22 canvas=有
+[写入] #200010120 → assets/maps/200010120.json 32KB
+[提取] #200010121 Map_200010121 footholds=113 ropes=4 portals=5 mobs=0 life=30 canvas=有
+[写入] #200010121 → assets/maps/200010121.json 33KB
+[提取] #200010130 Map_200010130 footholds=102 ropes=6 portals=6 mobs=0 life=23 canvas=有
+[写入] #200010130 → assets/maps/200010130.json 31KB
+[提取] #200010131 Map_200010131 footholds=122 ropes=6 portals=7 mobs=0 life=28 canvas=有
+[写入] #200010131 → assets/maps/200010131.json 37KB
+[提取] #200010200 Map_200010200 footholds=145 ropes=8 portals=9 mobs=0 life=32 canvas=有
+[写入] #200010200 → assets/maps/200010200.json 47KB
+[提取] #200010300 Map_200010300 footholds=106 ropes=6 portals=5 mobs=0 life=9 canvas=有
+[写入] #200010300 → assets/maps/200010300.json 32KB
+[提取] #200010301 Map_200010301 footholds=80 ropes=4 portals=4 mobs=0 life=14 canvas=有
+[写入] #200010301 → assets/maps/200010301.json 26KB
+[提取] #200010302 Map_200010302 footholds=79 ropes=5 portals=4 mobs=0 life=15 canvas=有
+[写入] #200010302 → assets/maps/200010302.json 25KB
+[提取] #200020000 Map_200020000 footholds=145 ropes=12 portals=8 mobs=0 life=29 canvas=有
+[写入] #200020000 → assets/maps/200020000.json 45KB
+[提取] #200030000 Map_200030000 footholds=212 ropes=9 portals=6 mobs=0 life=25 canvas=有
+[写入] #200030000 → assets/maps/200030000.json 57KB
+[提取] #200040000 Map_200040000 footholds=193 ropes=14 portals=7 mobs=0 life=33 canvas=有
+[写入] #200040000 → assets/maps/200040000.json 57KB
+[提取] #200040001 Map_200040001 footholds=144 ropes=9 portals=6 mobs=0 life=30 canvas=有
+[写入] #200040001 → assets/maps/200040001.json 41KB
+[提取] #200050000 Map_200050000 footholds=221 ropes=9 portals=9 mobs=0 life=33 canvas=有
+[写入] #200050000 → assets/maps/200050000.json 59KB
+[提取] #200060000 Map_200060000 footholds=220 ropes=10 portals=8 mobs=0 life=25 canvas=有
+[写入] #200060000 → assets/maps/200060000.json 58KB
+[提取] #200070000 Map_200070000 footholds=224 ropes=12 portals=9 mobs=0 life=33 canvas=有
+[写入] #200070000 → assets/maps/200070000.json 59KB
+[提取] #200080000 Map_200080000 footholds=222 ropes=10 portals=8 mobs=0 life=36 canvas=有
+[写入] #200080000 → assets/maps/200080000.json 57KB
+[提取] #200080200 Map_200080200 footholds=216 ropes=11 portals=3 mobs=0 life=24 canvas=有
+[写入] #200080200 → assets/maps/200080200.json 46KB
+[提取] #200080300 Map_200080300 footholds=206 ropes=11 portals=4 mobs=0 life=19 canvas=有
+[写入] #200080300 → assets/maps/200080300.json 45KB
+[提取] #200080400 Map_200080400 footholds=170 ropes=10 portals=6 mobs=0 life=17 canvas=有
+[写入] #200080400 → assets/maps/200080400.json 36KB
+[提取] #200080500 Map_200080500 footholds=190 ropes=24 portals=4 mobs=0 life=16 canvas=有
+[写入] #200080500 → assets/maps/200080500.json 42KB
+[提取] #200080600 Map_200080600 footholds=201 ropes=22 portals=6 mobs=0 life=21 canvas=有
+[写入] #200080600 → assets/maps/200080600.json 44KB
+[提取] #200080700 Map_200080700 footholds=184 ropes=24 portals=5 mobs=0 life=18 canvas=有
+[写入] #200080700 → assets/maps/200080700.json 42KB
+[提取] #200080800 Map_200080800 footholds=192 ropes=37 portals=4 mobs=0 life=15 canvas=有
+[写入] #200080800 → assets/maps/200080800.json 44KB
+[提取] #200080900 Map_200080900 footholds=183 ropes=20 portals=5 mobs=0 life=19 canvas=有
+[写入] #200080900 → assets/maps/200080900.json 40KB
+[提取] #200081000 Map_200081000 footholds=205 ropes=23 portals=3 mobs=0 life=19 canvas=有
+[写入] #200081000 → assets/maps/200081000.json 45KB
+[提取] #200081100 Map_200081100 footholds=171 ropes=21 portals=4 mobs=0 life=17 canvas=有
+[写入] #200081100 → assets/maps/200081100.json 39KB
+[提取] #200081200 Map_200081200 footholds=248 ropes=34 portals=6 mobs=0 life=22 canvas=有
+[写入] #200081200 → assets/maps/200081200.json 55KB
+[提取] #200081300 Map_200081300 footholds=149 ropes=20 portals=5 mobs=0 life=13 canvas=有
+[写入] #200081300 → assets/maps/200081300.json 33KB
+[提取] #200081400 Map_200081400 footholds=197 ropes=27 portals=6 mobs=0 life=19 canvas=有
+[写入] #200081400 → assets/maps/200081400.json 44KB
+[提取] #200081500 Map_200081500 footholds=177 ropes=31 portals=6 mobs=0 life=19 canvas=有
+[写入] #200081500 → assets/maps/200081500.json 42KB
+[提取] #200081600 Map_200081600 footholds=159 ropes=18 portals=6 mobs=0 life=14 canvas=有
+[写入] #200081600 → assets/maps/200081600.json 36KB
+[提取] #200081700 Map_200081700 footholds=214 ropes=14 portals=6 mobs=0 life=27 canvas=有
+[写入] #200081700 → assets/maps/200081700.json 47KB
+[提取] #200081800 Map_200081800 footholds=203 ropes=25 portals=5 mobs=0 life=17 canvas=有
+[写入] #200081800 → assets/maps/200081800.json 44KB
+[提取] #200081900 Map_200081900 footholds=203 ropes=25 portals=5 mobs=0 life=26 canvas=有
+[写入] #200081900 → assets/maps/200081900.json 45KB
+[提取] #200082000 Map_200082000 footholds=196 ropes=19 portals=6 mobs=0 life=24 canvas=有
+[写入] #200082000 → assets/maps/200082000.json 45KB
+[提取] #200082100 Map_200082100 footholds=249 ropes=45 portals=6 mobs=0 life=22 canvas=有
+[写入] #200082100 → assets/maps/200082100.json 59KB
+[提取] #211000000 Map_211000000 footholds=281 ropes=8 portals=22 mobs=0 life=21 canvas=有
+[写入] #211000000 → assets/maps/211000000.json 89KB
+[提取] #211000100 Map_211000100 footholds=175 ropes=7 portals=10 mobs=0 life=4 canvas=有
+[写入] #211000100 → assets/maps/211000100.json 62KB
+[提取] #211000200 Map_211000200 footholds=152 ropes=49 portals=8 mobs=0 life=48 canvas=有
+[写入] #211000200 → assets/maps/211000200.json 63KB
+[提取] #211010000 Map_211010000 footholds=80 ropes=4 portals=4 mobs=0 life=27 canvas=有
+[写入] #211010000 → assets/maps/211010000.json 39KB
+[提取] #211020000 Map_211020000 footholds=103 ropes=4 portals=5 mobs=0 life=28 canvas=有
+[写入] #211020000 → assets/maps/211020000.json 40KB
+[提取] #211030000 Map_211030000 footholds=103 ropes=5 portals=5 mobs=0 life=36 canvas=有
+[写入] #211030000 → assets/maps/211030000.json 40KB
+[提取] #211040000 Map_211040000 footholds=170 ropes=11 portals=7 mobs=0 life=35 canvas=有
+[保留] #211040000 已存在 211040000.json（--overwrite 覆盖）
+[提取] #211040001 Map_211040001 footholds=88 ropes=4 portals=3 mobs=0 life=21 canvas=有
+[写入] #211040001 → assets/maps/211040001.json 28KB
+[提取] #211040100 Map_211040100 footholds=153 ropes=11 portals=3 mobs=0 life=20 canvas=有
+[写入] #211040100 → assets/maps/211040100.json 41KB
+[提取] #211040101 Map_211040101 footholds=64 ropes=6 portals=5 mobs=0 life=18 canvas=有
+[写入] #211040101 → assets/maps/211040101.json 18KB
+[提取] #211040300 Map_211040300 footholds=170 ropes=10 portals=6 mobs=0 life=33 canvas=有
+[写入] #211040300 → assets/maps/211040300.json 46KB
+[提取] #211040400 Map_211040400 footholds=152 ropes=12 portals=7 mobs=0 life=29 canvas=有
+[写入] #211040400 → assets/maps/211040400.json 40KB
+[提取] #211040401 Map_211040401 footholds=82 ropes=7 portals=4 mobs=0 life=1 canvas=有
+[写入] #211040401 → assets/maps/211040401.json 27KB
+[提取] #211040500 Map_211040500 footholds=131 ropes=11 portals=7 mobs=0 life=21 canvas=有
+[写入] #211040500 → assets/maps/211040500.json 35KB
+[提取] #211040600 Map_211040600 footholds=139 ropes=13 portals=8 mobs=0 life=22 canvas=有
+[写入] #211040600 → assets/maps/211040600.json 37KB
+[提取] #211040700 Map_211040700 footholds=167 ropes=9 portals=6 mobs=0 life=27 canvas=有
+[写入] #211040700 → assets/maps/211040700.json 40KB
+[提取] #211040800 Map_211040800 footholds=65 ropes=7 portals=4 mobs=0 life=13 canvas=有
+[写入] #211040800 → assets/maps/211040800.json 22KB
+[提取] #211040900 Map_211040900 footholds=91 ropes=7 portals=4 mobs=0 life=14 canvas=有
+[写入] #211040900 → assets/maps/211040900.json 26KB
+[提取] #211041000 Map_211041000 footholds=77 ropes=8 portals=4 mobs=0 life=18 canvas=有
+[写入] #211041000 → assets/maps/211041000.json 25KB
+[提取] #211041100 Map_211041100 footholds=121 ropes=7 portals=8 mobs=0 life=27 canvas=有
+[写入] #211041100 → assets/maps/211041100.json 44KB
+[提取] #211041200 Map_211041200 footholds=114 ropes=4 portals=9 mobs=0 life=20 canvas=有
+[写入] #211041200 → assets/maps/211041200.json 34KB
+[提取] #211041300 Map_211041300 footholds=94 ropes=7 portals=9 mobs=0 life=19 canvas=有
+[写入] #211041300 → assets/maps/211041300.json 32KB
+[提取] #211041400 Map_211041400 footholds=91 ropes=5 portals=9 mobs=0 life=17 canvas=有
+[写入] #211041400 → assets/maps/211041400.json 31KB
+[提取] #211041500 Map_211041500 footholds=106 ropes=5 portals=4 mobs=0 life=24 canvas=有
+[写入] #211041500 → assets/maps/211041500.json 33KB
+[提取] #211041600 Map_211041600 footholds=139 ropes=6 portals=5 mobs=0 life=35 canvas=有
+[写入] #211041600 → assets/maps/211041600.json 40KB
+[提取] #211041700 Map_211041700 footholds=126 ropes=8 portals=5 mobs=0 life=29 canvas=有
+[写入] #211041700 → assets/maps/211041700.json 39KB
+[提取] #211041800 Map_211041800 footholds=132 ropes=8 portals=6 mobs=0 life=28 canvas=有
+[写入] #211041800 → assets/maps/211041800.json 41KB
+[提取] #211050000 Map_211050000 footholds=138 ropes=14 portals=5 mobs=0 life=28 canvas=有
+[写入] #211050000 → assets/maps/211050000.json 47KB
+[名表] 本批名称写入 logs/_names_part2.json（0 条，供并行合并）
+
+[完成] 成功 73 / 失败 0 / 非野外跳过 21 / 已存在保留 1
+[统计] 本次写入 72 个分图文件，共 3.0MB（旧聚合文件未改动）

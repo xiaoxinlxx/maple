@@ -171,6 +171,57 @@ def parse_wzjs(data: bytes) -> Dict[str, Any]:
         "mini_map": minimap,
         "roots": roots,
         "spans": {"foothold": fh_span, "portal": pt_span, "ladder": ld_span},
+        "life_count": _life_count(records, names),
+    }
+
+
+def _life_count(records: List[Tuple[int, ...]], names: List[str]) -> int:
+    """`life` 节点的子节点数 = 该图的刷怪/NPC 条目数。
+
+    D-227（待确认）：WZJS 的 **值区** 尚未解码，所以拿不到每个条目的
+    `type`（m/n）、`id`、`x/y`、`rx0/rx1` —— 只能拿到"有几条"。
+    这对 `--field-only` 够用（野外图 life 必然 > 0），但**分不出怪和 NPC**，
+    所以城镇也会命中；`mobs` 列表仍为空，不要拿它当刷怪点用。
+    """
+    if "life" not in names:
+        return 0
+    idx = names.index("life")
+    for rec in records:
+        if rec[3] == idx:
+            try:
+                return max(0, int(rec[6]))
+            except (IndexError, TypeError, ValueError):
+                return 0
+    return 0
+
+
+def parse_wzjs_meta(data: bytes) -> Dict[str, int]:
+    """**只**读头 + 节点表 + 短名池，不扫值区（约 5~15ms，对比整图 0.9~2s）。
+
+    给 `--field-only` 之类"还没决定要不要这张图"的场景做预筛：
+    没有 `life` 节点的地图直接判掉，不必为它付整块 foothold/portal 扫描的代价。
+    返回 `{"version", "node_count", "life_count", "foothold_children"}`。
+    """
+    if len(data) < WZJS_OFFSET + 8 or data[WZJS_OFFSET:WZJS_OFFSET + 4] != WZJS_MAGIC:
+        raise WzjsReadError("缺少 WZJS 魔数，不是地图 JSON")
+    node_count = _u32(data, HDR_NODE_COUNT)
+    if not (0 < node_count < 2_000_000):
+        raise WzjsReadError(f"节点数异常：{node_count}")
+    records_end = WZJS_OFFSET + RECORD_SIZE * node_count
+    pool_off = _u32(data, HDR_SHORTNAME_POOL) + WZJS_OFFSET
+    if not (records_end < pool_off <= len(data)):
+        raise WzjsReadError(f"短名池偏移异常：{pool_off:#x}（记录区结束 {records_end:#x}）")
+    records = [
+        struct.unpack_from("<8i", data, WZJS_OFFSET + RECORD_SIZE * i)
+        for i in range(node_count)
+    ]
+    names = _read_short_names(data, pool_off, _u32(data, 156) + WZJS_OFFSET)
+    roots = _find_root_nodes(records, names)
+    return {
+        "version": _u32(data, WZJS_OFFSET + 4),
+        "node_count": node_count,
+        "life_count": _life_count(records, names),
+        "foothold_children": int((roots.get("foothold") or {}).get("children") or 0),
     }
 
 
@@ -402,6 +453,21 @@ def _infer_links(footholds: List[Dict[str, int]], tol: int = 20) -> None:
         f["prev"] = best_pr[1]
 
 
+def _alias_padded(table: Dict[str, Any]) -> Dict[str, Any]:
+    """给"零填充的 9 位数字名"建一个去零别名（C-278）。
+
+    实测：bundle 里除 `101000000` 这类标准 id，还存在 `001000000` / `000020000` 这种
+    **补零到 9 位**的资源名。`int("001000000")` 会变成 `1000000`，若只按去零后的
+    字符串回查就永远命中不到（本轮 40 张里 26 张"地图不存在"就是这么来的）。
+    """
+    for key in list(table.keys()):
+        if len(key) == 9 and key.isdigit():
+            alias = str(int(key))
+            if alias != key:
+                table.setdefault(alias, table[key])
+    return table
+
+
 class UnityMapReader:
     """从怀旧服（Unity）客户端读取地图，接口对齐 `WzMapReader`。"""
 
@@ -435,6 +501,7 @@ class UnityMapReader:
             base = os.path.basename(name or "")
             if base and base not in table:
                 table[base] = obj
+        _alias_padded(table)
         self._env = env
         self._objects = table
         return table
@@ -448,6 +515,17 @@ class UnityMapReader:
 
     def has_map(self, map_id: int) -> bool:
         return str(int(map_id)) in self._env_objects()
+
+    def life_count(self, map_id: int) -> int:
+        """该图 `life` 条目数（怪 + NPC）；**不扫值区**，约 10ms（D-227 / C-278）。"""
+        map_id = int(map_id)
+        cached = self._cache.get(map_id)
+        if cached is not None:
+            return int(cached.get("life_count") or 0)
+        obj = self._env_objects().get(str(map_id))
+        if obj is None:
+            raise FileNotFoundError(f"怀旧服客户端里没有地图 {map_id}")
+        return int(parse_wzjs_meta(bytes(obj.get_raw_data()))["life_count"])
 
     def load_map(self, map_id: int, with_canvas: bool = False) -> Dict[str, Any]:
         map_id = int(map_id)
@@ -497,6 +575,7 @@ class UnityMapReader:
                 continue
             if name and name.endswith("_0") and name[:-2].isdigit():
                 table[name[:-2]] = obj
+        _alias_padded(table)
         self._canvas_env = env
         self._canvas_objects = table
         return table
@@ -570,6 +649,8 @@ def _to_map_dict(parsed: Dict[str, Any], map_id: int, source: str) -> Dict[str, 
         "portals": portals,
         "mobs": [],
         "npcs": [],
+        # D-227：只有条目数，没有具体刷怪点（值区未解码）；见 `_life_count`
+        "life_count": int(parsed.get("life_count") or 0),
         "_source": "unity_wzjs",
         "_source_path": source,
     }
