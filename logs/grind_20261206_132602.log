@@ -1,0 +1,274 @@
+[2026-12-06 13:26:02] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --seconds 0 --grind-mode patrol --dry-run --no-preview --input-driver auto --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 =====
+[13:26:02] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[13:26:02] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[13:26:02] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[13:26:02] [按键] 攻击=q 跳跃=alt
+[13:26:02] [窗口] 按 --hwnd 绑定：131460
+[13:26:02] [窗口] hwnd=131460 客户区=1366x768
+[13:26:02] [地图] 211040000
+[13:26:02] [地图数据] 来源=WZ img 211040000.img
+[13:26:02] [拓扑] 平台=14 梯绳=11
+[13:26:02] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[13:26:02] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[13:26:03] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[13:26:03] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[13:26:03] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640（钳制自 416） 按需触发(miss>=2)
+[13:26:03] [输入] driver=interception mode=interception dry_run=True
+[13:26:03] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[13:26:03] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[13:26:03] [path] 爬绳定位器=PlayerLocator（带 UI 禁区 + 铭牌文字验证）
+[13:26:03] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[13:26:03] [state] WAIT 快照过期 10427.11s(>0.75)
+[13:26:03] [locate] 小地图形态=full_thumb inner=214x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[13:26:03] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[13:26:03] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[13:26:03] [bounds] 当帧无边界 → 用 #13 地图边界投影 [159,848]（world_x=420 anchor_x=657）
+[13:26:03] [human] 长距离走动中短跳一次
+[13:26:03] [state] POSITION 走向 410（当前 657）
+[13:26:03] [state] IDLE 反应延迟 0.10s
+[13:26:03] [state] APPROACH dx=-336
+[13:26:04] [recover] 巡逻平台锁定 = #13（pid_now=13 vision=13 world=(420,-836) locate_ok=True）
+[13:26:06] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[13:26:06] [state] PATROL chase_budget_exceeded
+[13:26:06] [state] CHASE_CD left 冷却中
+[13:26:06] [state] APPROACH dx=-406
+[13:26:07] [state] POSITION 走向 410（当前 657）
+[13:26:07] [state] APPROACH dx=-404
+[13:26:07] [fence] 目标 野狼 世界 x=670 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 0 次同类拦截已省略）
+[13:26:07] [state] POSITION 走向 410（当前 657）
+[13:26:07] [state] APPROACH dx=-384
+[13:26:08] [state] POSITION 走向 410（当前 657）
+[13:26:08] [human] 长距离走动中短跳一次
+[13:26:08] [state] APPROACH dx=-475
+[13:26:08] [state] POSITION 走向 410（当前 657）
+[13:26:09] [fence] 目标 白狼 世界 x=772 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 28 次同类拦截已省略）
+[13:26:10] [vision] 均值/P95 capture=5.1/8.9ms  tracker=3.7/6.7ms  bars=0.3/0.7ms  anchor=7.1/10.8ms  loop=16.7/44.1ms  yolo=19.3/30.6ms  platform=9.9/15.6ms  probe=9.8/13.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:74,nametag:1  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:10] [human] 长距离走动中短跳一次
+[13:26:10] [fence] 目标 白狼 世界 x=770 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 47 次同类拦截已省略）
+[13:26:11] [control] tick 均值=1.23ms P95=2.13ms 最大=11.28ms >30ms=0/300  sensor=516.6ms/14次  换向被挡=0  lock=0 switch=0 abort=1 cd=31 cast=0 reach=0
+[13:26:12] [fence] 目标 白狼 世界 x=751 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 100 次同类拦截已省略）
+[13:26:13] [fence] 目标 白狼 世界 x=788 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 138 次同类拦截已省略）
+[13:26:14] [state] APPROACH dx=-376
+[13:26:14] [state] POSITION 走向 410（当前 657）
+[13:26:14] [state] APPROACH dx=78
+[13:26:14] [human] 换向 right（间隙 45ms）
+[13:26:15] [fence] 目标 白狼 世界 x=629 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 147 次同类拦截已省略）
+[13:26:15] [human] 换向 left（间隙 35ms）
+[13:26:15] [state] POSITION 走向 410（当前 657）
+[13:26:16] [human] 长距离走动中短跳一次
+[13:26:16] [state] APPROACH dx=-364
+[13:26:17] [fence] 目标 白狼 世界 x=723 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 195 次同类拦截已省略）
+[13:26:17] [state] POSITION 走向 433（当前 698）
+[13:26:17] [vision] 均值/P95 yolo=19.0/22.4ms  bars=0.3/0.8ms  probe=10.0/12.0ms  platform=10.6/13.6ms  loop=15.9/44.9ms  capture=4.9/7.5ms  anchor=4.6/6.0ms  tracker=3.1/4.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:18] [fence] 目标 白狼 世界 x=789 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 253 次同类拦截已省略）
+[13:26:18] [control] tick 均值=1.33ms P95=2.46ms 最大=4.57ms >30ms=0/300  sensor=721.6ms/28次  换向被挡=0  lock=0 switch=0 abort=1 cd=31 cast=0 reach=0
+[13:26:19] [state] APPROACH dx=-359
+[13:26:21] [state] POSITION 走向 488（当前 646）
+[13:26:21] [fence] 目标 白狼 世界 x=807 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 283 次同类拦截已省略）
+[13:26:21] [state] APPROACH dx=-403
+[13:26:22] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=134px）
+[13:26:22] [human] 换向 right（间隙 42ms）
+[13:26:23] [chase] 换边 right→left（TTL 1.0s 已过，目标 野狼 dx=-6px）
+[13:26:23] [human] 换向 left（间隙 36ms）
+[13:26:24] [human] 换向 right（间隙 32ms）
+[13:26:25] [vision] 均值/P95 yolo=20.4/29.8ms  bars=0.3/0.6ms  probe=9.4/11.0ms  platform=9.6/12.9ms  loop=19.6/64.5ms  capture=5.1/9.0ms  anchor=17.0/64.3ms  tracker=3.6/7.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:60,nametag:15  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:25] [fence] 目标 野狼 世界 x=636 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 284 次同类拦截已省略）
+[13:26:25] [human] 换向 left（间隙 44ms）
+[13:26:25] [state] POSITION 走向 481（当前 713）
+[13:26:25] [human] 长距离走动中短跳一次
+[13:26:26] [control] tick 均值=1.39ms P95=2.38ms 最大=6.79ms >30ms=0/300  sensor=555.4ms/41次  换向被挡=0  lock=70 switch=3 abort=1 cd=31 cast=0 reach=0
+[13:26:27] [fence] 目标 野狼 世界 x=734 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 342 次同类拦截已省略）
+[13:26:28] [human] 长距离走动中短跳一次
+[13:26:28] [state] APPROACH dx=102
+[13:26:28] [human] 换向 right（间隙 37ms）
+[13:26:29] [fence] 目标 白狼 世界 x=628 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 385 次同类拦截已省略）
+[13:26:29] [human] 换向 left（间隙 49ms）
+[13:26:29] [state] POSITION 走向 481（当前 713）
+[13:26:30] [state] APPROACH dx=-286
+[13:26:31] [vision] 均值/P95 tracker=3.4/6.7ms  yolo=18.2/28.5ms  bars=0.4/0.8ms  probe=11.5/13.5ms  platform=11.8/18.0ms  loop=16.6/46.9ms  capture=5.3/10.1ms  anchor=5.1/8.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:34] [control] tick 均值=1.49ms P95=2.81ms 最大=8.32ms >30ms=0/300  sensor=610.4ms/53次  换向被挡=0  lock=70 switch=3 abort=1 cd=31 cast=0 reach=0
+[13:26:35] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=80px）
+[13:26:35] [human] 换向 right（间隙 37ms）
+[13:26:37] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-7px）
+[13:26:37] [human] 换向 left（间隙 24ms）
+[13:26:38] [human] 换向 right（间隙 52ms）
+[13:26:39] [vision] 均值/P95 yolo=20.2/27.5ms  bars=0.4/0.8ms  probe=11.3/16.2ms  platform=10.6/12.5ms  loop=17.1/48.5ms  capture=5.3/9.3ms  anchor=5.0/8.3ms  tracker=3.2/4.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:39] [human] 换向 left（间隙 33ms）
+[13:26:40] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=93px）
+[13:26:40] [human] 换向 right（间隙 32ms）
+[13:26:41] [fence] 目标 白狼 世界 x=628 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 406 次同类拦截已省略）
+[13:26:41] [human] 换向 left（间隙 41ms）
+[13:26:41] [state] POSITION 走向 481（当前 713）
+[13:26:41] [human] 长距离走动中短跳一次
+[13:26:41] [state] APPROACH dx=-266
+[13:26:41] [control] tick 均值=1.51ms P95=2.59ms 最大=10.99ms >30ms=0/300  sensor=616.3ms/66次  换向被挡=0  lock=129 switch=7 abort=1 cd=31 cast=0 reach=0
+[13:26:42] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=180px）
+[13:26:42] [human] 换向 right（间隙 26ms）
+[13:26:44] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-10px）
+[13:26:44] [human] 换向 left（间隙 28ms）
+[13:26:45] [human] 换向 right（间隙 36ms）
+[13:26:46] [vision] 均值/P95 yolo=19.7/28.2ms  bars=0.3/0.7ms  probe=12.2/21.3ms  platform=11.8/22.5ms  loop=17.2/47.8ms  capture=5.3/10.2ms  anchor=5.3/9.1ms  tracker=3.5/6.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:47] [human] 换向 left（间隙 33ms）
+[13:26:47] [state] POSITION 走向 481（当前 713）
+[13:26:47] [human] 长距离走动中短跳一次
+[13:26:47] [fence] 目标 白狼 世界 x=774 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 422 次同类拦截已省略）
+[13:26:47] [state] APPROACH dx=157
+[13:26:47] [human] 换向 right（间隙 49ms）
+[13:26:48] [human] 换向 left（间隙 24ms）
+[13:26:48] [state] POSITION 走向 481（当前 713）
+[13:26:48] [state] APPROACH dx=130
+[13:26:48] [human] 换向 right（间隙 25ms）
+[13:26:49] [human] 换向 left（间隙 48ms）
+[13:26:49] [state] POSITION 走向 481（当前 713）
+[13:26:49] [state] APPROACH dx=114
+[13:26:49] [human] 换向 right（间隙 45ms）
+[13:26:49] [control] tick 均值=1.46ms P95=2.96ms 最大=6.63ms >30ms=0/300  sensor=538.7ms/78次  换向被挡=0  lock=165 switch=10 abort=1 cd=31 cast=0 reach=0
+[13:26:50] [chase] 换边 right→left（TTL 1.0s 已过，目标 野狼 dx=-285px）
+[13:26:50] [human] 换向 left（间隙 25ms）
+[13:26:51] [fence] 目标 野狼 世界 x=639 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 424 次同类拦截已省略）
+[13:26:51] [state] POSITION 走向 481（当前 713）
+[13:26:52] [state] APPROACH dx=-347
+[13:26:53] [vision] 均值/P95 yolo=20.7/34.6ms  bars=0.4/0.8ms  probe=11.6/15.7ms  platform=11.3/14.6ms  loop=17.5/48.0ms  capture=5.5/11.2ms  anchor=5.0/9.4ms  tracker=3.3/4.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:26:53] [chase] 换边 left→right（TTL 1.0s 已过，目标 野狼 dx=194px）
+[13:26:53] [human] 换向 right（间隙 37ms）
+[13:26:54] [human] 换向 left（间隙 35ms）
+[13:26:56] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 2 次）
+[13:26:56] [state] PATROL chase_budget_exceeded
+[13:26:56] [state] CHASE_CD left 冷却中
+[13:26:57] [state] APPROACH dx=170
+[13:26:57] [control] tick 均值=1.54ms P95=3.31ms 最大=10.92ms >30ms=0/300  sensor=675.3ms/90次  换向被挡=0  lock=197 switch=12 abort=2 cd=61 cast=0 reach=0
+[13:26:57] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=194px）
+[13:26:57] [human] 换向 right（间隙 29ms）
+[13:26:57] [fence] 目标 白狼 世界 x=635 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 480 次同类拦截已省略）
+[13:26:57] [human] 换向 left（间隙 24ms）
+[13:26:57] [human] 长距离走动中短跳一次
+[13:26:57] [state] POSITION 走向 481（当前 713）
+[13:26:58] [state] APPROACH dx=-339
+[13:26:59] [fence] 目标 白狼 世界 x=626 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 500 次同类拦截已省略）
+[13:26:59] [state] POSITION 走向 481（当前 713）
+[13:26:59] [state] APPROACH dx=-328
+[13:27:00] [vision] 均值/P95 yolo=20.8/29.8ms  bars=0.3/0.6ms  probe=11.6/12.9ms  platform=11.7/16.4ms  loop=17.7/47.0ms  capture=5.6/10.7ms  anchor=4.9/8.0ms  tracker=3.3/5.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:00] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=208px）
+[13:27:00] [human] 换向 right（间隙 47ms）
+[13:27:01] [fence] 目标 白狼 世界 x=627 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 502 次同类拦截已省略）
+[13:27:01] [human] 换向 left（间隙 55ms）
+[13:27:01] [state] POSITION 走向 481（当前 713）
+[13:27:01] [human] 长距离走动中短跳一次
+[13:27:01] [state] APPROACH dx=-364
+[13:27:01] [state] POSITION 走向 481（当前 713）
+[13:27:02] [state] APPROACH dx=-269
+[13:27:03] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=62px）
+[13:27:03] [human] 换向 right（间隙 50ms）
+[13:27:05] [control] tick 均值=1.42ms P95=2.87ms 最大=6.73ms >30ms=0/300  sensor=730.7ms/103次  换向被挡=0  lock=226 switch=15 abort=2 cd=61 cast=0 reach=0
+[13:27:06] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 3 次）
+[13:27:06] [state] PATROL chase_budget_exceeded
+[13:27:06] [state] CHASE_CD right 冷却中
+[13:27:07] [state] APPROACH dx=134
+[13:27:07] [fence] 目标 白狼 世界 x=631 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 534 次同类拦截已省略）
+[13:27:07] [human] 换向 left（间隙 34ms）
+[13:27:07] [state] POSITION 走向 481（当前 713）
+[13:27:07] [vision] 均值/P95 yolo=20.7/30.1ms  bars=0.4/1.1ms  probe=11.3/14.7ms  platform=11.7/14.8ms  loop=17.7/48.9ms  capture=5.5/10.3ms  anchor=5.3/10.9ms  tracker=3.8/7.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:07] [human] 长距离走动中短跳一次
+[13:27:08] [state] APPROACH dx=-386
+[13:27:08] [state] POSITION 走向 481（当前 713）
+[13:27:08] [state] APPROACH dx=-384
+[13:27:08] [state] POSITION 走向 481（当前 713）
+[13:27:09] [fence] 目标 白狼 世界 x=701 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 579 次同类拦截已省略）
+[13:27:10] [state] APPROACH dx=-274
+[13:27:10] [state] POSITION 走向 481（当前 713）
+[13:27:10] [fence] 目标 白狼 世界 x=679 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 620 次同类拦截已省略）
+[13:27:10] [state] APPROACH dx=80
+[13:27:10] [human] 换向 right（间隙 54ms）
+[13:27:13] [control] tick 均值=1.43ms P95=2.99ms 最大=7.51ms >30ms=0/300  sensor=539.9ms/116次  换向被挡=0  lock=226 switch=15 abort=3 cd=91 cast=0 reach=0
+[13:27:13] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-10px）
+[13:27:13] [human] 换向 left（间隙 29ms）
+[13:27:14] [human] 换向 right（间隙 49ms）
+[13:27:14] [vision] 均值/P95 yolo=20.4/29.5ms  bars=0.4/0.7ms  probe=11.5/16.0ms  platform=10.9/14.2ms  loop=16.9/48.5ms  capture=5.2/9.3ms  tracker=2.9/3.8ms  anchor=4.6/6.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:15] [fence] 目标 白狼 世界 x=633 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 620 次同类拦截已省略）
+[13:27:15] [human] 换向 left（间隙 39ms）
+[13:27:15] [human] 长距离走动中短跳一次
+[13:27:15] [state] POSITION 走向 481（当前 713）
+[13:27:16] [fence] 目标 白狼 世界 x=680 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 677 次同类拦截已省略）
+[13:27:17] [state] APPROACH dx=216
+[13:27:17] [human] 换向 right（间隙 44ms）
+[13:27:18] [human] 换向 left（间隙 49ms）
+[13:27:18] [state] POSITION 走向 481（当前 713）
+[13:27:18] [state] APPROACH dx=109
+[13:27:18] [human] 换向 right（间隙 53ms）
+[13:27:19] [human] 换向 left（间隙 63ms）
+[13:27:19] [state] POSITION 走向 481（当前 713）
+[13:27:19] [state] APPROACH dx=134
+[13:27:19] [human] 换向 right（间隙 67ms）
+[13:27:20] [control] tick 均值=1.45ms P95=2.90ms 最大=8.94ms >30ms=0/300  sensor=651.6ms/128次  换向被挡=0  lock=253 switch=17 abort=3 cd=91 cast=0 reach=0
+[13:27:20] [human] 换向 left（间隙 38ms）
+[13:27:20] [human] 长距离走动中短跳一次
+[13:27:20] [state] POSITION 走向 481（当前 713）
+[13:27:20] [state] APPROACH dx=118
+[13:27:20] [human] 换向 right（间隙 55ms）
+[13:27:21] [human] 换向 left（间隙 22ms）
+[13:27:21] [state] POSITION 走向 481（当前 713）
+[13:27:22] [fence] 目标 白狼 世界 x=740 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 695 次同类拦截已省略）
+[13:27:22] [vision] 均值/P95 yolo=21.7/30.4ms  bars=0.3/0.8ms  probe=11.4/13.9ms  platform=13.0/21.6ms  loop=19.1/51.7ms  capture=6.2/11.7ms  anchor=5.7/10.6ms  tracker=3.9/7.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:23] [fence] 目标 白狼 世界 x=714 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 725 次同类拦截已省略）
+[13:27:24] [human] 长距离走动中短跳一次
+[13:27:24] [state] APPROACH dx=-349
+[13:27:25] [chase] 换边 left→right（TTL 1.0s 已过，目标 野狼 dx=140px）
+[13:27:25] [human] 换向 right（间隙 28ms）
+[13:27:26] [fence] 目标 白狼 世界 x=787 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 735 次同类拦截已省略）
+[13:27:26] [human] 换向 left（间隙 56ms）
+[13:27:26] [state] POSITION 走向 481（当前 713）
+[13:27:26] [state] APPROACH dx=112
+[13:27:26] [human] 换向 right（间隙 31ms）
+[13:27:28] [human] 换向 left（间隙 41ms）
+[13:27:28] [state] POSITION 走向 481（当前 713）
+[13:27:28] [human] 长距离走动中短跳一次
+[13:27:28] [fence] 目标 白狼 世界 x=708 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 747 次同类拦截已省略）
+[13:27:28] [control] tick 均值=1.67ms P95=3.28ms 最大=20.90ms >30ms=0/300  sensor=540.8ms/140次  换向被挡=0  lock=288 switch=18 abort=3 cd=91 cast=0 reach=0
+[13:27:29] [vision] 均值/P95 yolo=17.8/24.1ms  bars=0.4/0.9ms  probe=11.0/13.0ms  death=2.9/2.9ms  platform=11.5/15.4ms  loop=16.6/45.1ms  capture=5.5/11.9ms  anchor=5.0/8.4ms  tracker=3.7/6.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:29] [fence] 目标 白狼 世界 x=721 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 792 次同类拦截已省略）
+[13:27:31] [fence] 目标 白狼 世界 x=793 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 836 次同类拦截已省略）
+[13:27:31] [state] APPROACH dx=77
+[13:27:31] [human] 换向 right（间隙 51ms）
+[13:27:32] [human] 换向 left（间隙 34ms）
+[13:27:32] [state] POSITION 走向 481（当前 713）
+[13:27:32] [state] APPROACH dx=144
+[13:27:32] [human] 换向 right（间隙 23ms）
+[13:27:34] [human] 换向 left（间隙 33ms）
+[13:27:34] [human] 长距离走动中短跳一次
+[13:27:34] [state] POSITION 走向 481（当前 713）
+[13:27:34] [state] APPROACH dx=124
+[13:27:34] [human] 换向 right（间隙 67ms）
+[13:27:35] [human] 换向 left（间隙 45ms）
+[13:27:35] [state] POSITION 走向 481（当前 713）
+[13:27:36] [state] APPROACH dx=114
+[13:27:36] [human] 换向 right（间隙 53ms）
+[13:27:36] [vision] 均值/P95 yolo=18.7/23.3ms  bars=0.4/1.0ms  probe=10.3/12.0ms  platform=11.0/13.8ms  loop=16.2/43.9ms  capture=5.2/7.6ms  tracker=3.4/4.5ms  anchor=4.7/6.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:36] [control] tick 均值=1.44ms P95=2.63ms 最大=6.30ms >30ms=0/300  sensor=549.4ms/153次  换向被挡=0  lock=288 switch=18 abort=3 cd=91 cast=0 reach=0
+[13:27:37] [human] 换向 left（间隙 39ms）
+[13:27:37] [state] POSITION 走向 481（当前 713）
+[13:27:37] [fence] 目标 白狼 世界 x=883 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 861 次同类拦截已省略）
+[13:27:39] [state] APPROACH dx=36
+[13:27:39] [human] 换向 right（间隙 38ms）
+[13:27:40] [human] 换向 left（间隙 41ms）
+[13:27:40] [state] POSITION 走向 481（当前 713）
+[13:27:40] [fence] 目标 白狼 世界 x=753 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 892 次同类拦截已省略）
+[13:27:40] [state] APPROACH dx=80
+[13:27:40] [human] 换向 right（间隙 27ms）
+[13:27:41] [human] 换向 left（间隙 54ms）
+[13:27:42] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=86px）
+[13:27:42] [human] 换向 right（间隙 58ms）
+[13:27:42] [human] 换向 left（间隙 52ms）
+[13:27:43] [vision] 均值/P95 tracker=3.6/6.0ms  yolo=20.2/26.8ms  bars=0.3/0.7ms  probe=11.6/15.1ms  platform=11.3/19.6ms  loop=17.0/47.1ms  capture=5.1/9.3ms  anchor=5.0/8.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=nametag_fast:75  od锁=1 miss=0 兜底段=0 兜底tick=0 小地图=full_thumb
+[13:27:43] [human] 换向 right（间隙 25ms）
+[13:27:43] [human] 换向 left（间隙 34ms）
+[13:27:43] [state] POSITION 走向 481（当前 713）
+[13:27:43] [fence] 目标 野狼 世界 x=849 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 893 次同类拦截已省略）
+[13:27:43] [human] 长距离走动中短跳一次
+[13:27:44] [state] APPROACH dx=128
+[13:27:44] [human] 换向 right（间隙 25ms）
+[13:27:44] [control] tick 均值=1.45ms P95=2.96ms 最大=8.52ms >30ms=0/300  sensor=622.7ms/165次  换向被挡=0  lock=366 switch=20 abort=3 cd=91 cast=0 reach=0
+[13:27:44] [human] 换向 left（间隙 46ms）
+[13:27:44] [state] POSITION 走向 481（当前 713）
+[13:27:45] [fence] 目标 野狼 世界 x=846 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 921 次同类拦截已省略）
+[13:27:46] [state] APPROACH dx=80
+[13:27:46] [human] 换向 right（间隙 45ms）
