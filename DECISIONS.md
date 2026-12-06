@@ -5793,3 +5793,19 @@
   - 小地图：`aa/w/spritesheet_fa1998bbc1509b70c09550e4d5a164c7.bundle`，`…/Map/MapN/{map}_0.png`（Sprite，需按 alpha 裁边）；
   - `MonoBehaviour` 无 TypeTree（IL2CPP），`obj.read()` 读字段会 `Expected to read N bytes, but only read 44`，
     只能 `deref().get_raw_data()` 拿原始字节，再按 `WZJS` 头自己解。
+
+## D-224　同步脚本自适配「git 位置」与「无 .git 仓库」，并接受一次性的远端摘除（C-275）
+
+- **背景**：迁移到新机后 `python tools/sync_github.py` 直接 `❌ 失败：WinError 2 系统找不到指定的文件`。
+  两个原因叠加：① 脚本把 git 写死成 `C:/Program Files\Git\cmd\git.exe`，本机没有（git 是 IDE 自带的 PortableGit
+  `D:/Program Files\WorkBuddy\versions\5.12.3\resources\vendor\PortableGit\mingw64\bin\git.exe`）；
+  ② 迁移包**不含 `.git`**，脚本靠 `git add -A` / `git ls-files -s` 归一化 blob，没有仓库就跑不起来。
+- **决定**：
+  1. `_find_git()`：环境变量 `GIT_EXE` → `shutil.which("git")` → 官方安装路径 → WorkBuddy PortableGit 各版本目录，取第一个存在的。
+  2. `ensure_repo()`：没有 `.git` 就地 `git init -q` + `core.fileMode=false`。**只初始化与暂存，不 commit 不 push**
+     （AGENTS §3.8），提交仍由 RestAPI 生成。
+- **代价（必须知道）**：脚本的删除策略是「远端有、本地没有 → 摘除」。首次真同步因此摘掉了 **618 个远端文件**：
+  `参考/` 的 GBK 乱码名副本（现按正确 UTF-8 名重传）、旧 `config.json.bak_c236/238/240`、迁移包未带的旧 `logs/*.log`。
+  内容没有丢，历史仍在 git 提交里（`7a3ec90` 前后可回溯）；但**HEAD 从此与本地严格一致**，别指望在 HEAD 上找到老日志。
+- **验证**：`--dry-run` 正常；真跑 4 批 → `60d806c`；远端 `main` 树 396 个 blob，与本地索引逐项对应。
+- **未做**：把「远端多出来的文件」先落一份 `_remote_extra.json` 备份再删（本次没做，仅记在这里）。
