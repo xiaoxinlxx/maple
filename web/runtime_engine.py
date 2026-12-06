@@ -184,6 +184,79 @@ class RuntimeEngine:
         self._last_jpeg: Optional[bytes] = None
         self._last_minimap_jpeg: Optional[bytes] = None
         self._first_frame_at = 0.0
+        # C-268：全局 F9 启动热键（只读 GetAsyncKeyState，零合成输入）
+        self._hotkey_stop_evt = threading.Event()
+        self._hotkey_thread: Optional[threading.Thread] = None
+        self._hotkey_prev_down = False
+        self._hotkey_enabled = bool(self.cfg.get("web_hotkey_enabled", True))
+        self._last_start_error = ""
+        self.start_global_hotkey()
+
+    # ---------------- C-268：全局 F9 启动热键 ----------------
+    def start_global_hotkey(self) -> None:
+        """启动全局 F9 轮询线程（仅 Windows；测试可置 `web_hotkey_enabled=False`）。
+
+        **只读** `user32.GetAsyncKeyState(0x78)` 做上升沿检测 —— 不抓屏、不注入、不读内存。
+        """
+        if os.name != "nt" or not self._hotkey_enabled:
+            return
+        if self._hotkey_thread is not None and self._hotkey_thread.is_alive():
+            return
+        self._hotkey_stop_evt.clear()
+        self._hotkey_thread = threading.Thread(target=self._hotkey_loop,
+                                               daemon=True, name="f9-hotkey")
+        self._hotkey_thread.start()
+
+    def clear_stale_hwnd(self, reason: str = "") -> bool:
+        """C-268：子进程报窗口类错误时清除过期 `window_hwnd`，避免每次都失败。"""
+        try:
+            if not int(self.cfg.get("window_hwnd") or 0):
+                return False
+            self.cfg["window_hwnd"] = 0
+            if reason:
+                self.push_log(f"[窗口] 已清除失效句柄（{reason}），下次按标题/进程查找", "warn")
+            return True
+        except Exception:
+            return False
+
+    def stop_global_hotkey(self) -> None:
+        """停止热键线程（引擎退出 / 测试清理）。"""
+        self._hotkey_stop_evt.set()
+
+    def _hotkey_down(self) -> bool:
+        """只读查询 F9 物理按键状态。"""
+        try:
+            import ctypes                                  # noqa: PLC0415
+            return bool(ctypes.windll.user32.GetAsyncKeyState(0x78) & 0x8000)
+        except Exception:
+            return False
+
+    def _hotkey_loop(self, hz: float = 20.0) -> None:
+        interval = 1.0 / max(5.0, float(hz))
+        while not self._hotkey_stop_evt.is_set():
+            try:
+                down = self._hotkey_down()
+                if down and not self._hotkey_prev_down:
+                    self._on_global_f9()
+                self._hotkey_prev_down = down
+            except Exception:
+                pass
+            if self._hotkey_stop_evt.wait(interval):
+                break
+
+    def _on_global_f9(self) -> None:
+        """F9 上升沿：主程序未运行且无接管时，按当前配置启动。"""
+        try:
+            if self.override_active():
+                return
+            if self.proc is not None and self.proc.poll() is None:
+                return
+            self.push_log("[热键] 检测到全局 F9 → 启动打怪主程序")
+            res = self._start({"map_id": self._map_id})
+            if not res.get("ok"):
+                self.push_log(f"[热键] 启动失败：{res.get('error')}", "error")
+        except Exception as e:      # noqa: BLE001
+            self.push_log(f"[热键] 启动异常：{e}", "error")
 
     # ---------------- 状态 ----------------
     def snapshot(self) -> dict:
@@ -594,14 +667,42 @@ class RuntimeEngine:
             return {"ok": True}
 
     def _pump(self, proc: subprocess.Popen) -> None:
+        t0 = time.time()
+        fails: list = []
         try:
             assert proc.stdout is not None
             for line in proc.stdout:
                 if line.strip():
-                    self.push_log(line.rstrip())
+                    txt = line.rstrip()
+                    self.push_log(txt)
+                    if ("[失败]" in txt) or ("ERROR" in txt) or ("Traceback" in txt):
+                        fails.append(txt)
         except Exception:
             pass
-        self.push_log("打怪主程序已退出")
+        rc = None
+        try:
+            rc = proc.wait(timeout=3)
+        except Exception:
+            try:
+                rc = proc.poll()
+            except Exception:
+                rc = None
+        _elapsed = time.time() - t0
+        if rc not in (0, None):
+            # C-268：非 0 退出 → error 级别透传，快速退出（≤5s）额外标红
+            _quick = _elapsed <= 5.0
+            _tail = fails[-1] if fails else ""
+            self._last_start_error = _tail or f"exit={rc}"
+            if any(k in (_tail or "") for k in ("已失效", "没找到游戏窗口",
+                                               "取不到游戏客户区", "客户区")):
+                self.clear_stale_hwnd(_tail[:60])
+            msg = (f"[失败] 打怪主程序退出码={rc}"
+                   + ("（启动后 %.1fs 内退出，疑似窗口/抓帧/地图/UIPI 问题）" % _elapsed
+                      if _quick else "")
+                   + (f"：{_tail}" if _tail else ""))
+            self.push_log(msg, "error")
+        else:
+            self.push_log("打怪主程序已退出")
 
     def _stop(self) -> dict:
         with self._lock:

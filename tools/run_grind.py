@@ -299,8 +299,12 @@ def main():
     if getattr(args, "hwnd", 0):
         try:
             hwnd = int(args.hwnd)
-            wm.select_window(hwnd)
-            log(f"[窗口] 按 --hwnd 绑定：{hwnd}")
+            ok = wm.select_window(hwnd)     # C-268：必须看返回值（句柄可能已失效）
+            if ok is False:
+                log(f"[窗口] --hwnd {hwnd} 已失效，自动回退按标题/进程查找")
+                hwnd = 0
+            else:
+                log(f"[窗口] 按 --hwnd 绑定：{hwnd}")
         except Exception as e:      # noqa: BLE001
             log(f"[窗口] --hwnd 绑定失败（{e}），回退按标题/进程查找")
             hwnd = 0
@@ -310,6 +314,11 @@ def main():
         log(f"[失败] 没找到游戏窗口（title={_wtitle!r} process={_wproc!r}）")
         return 2
     rect = wm.get_client_rect()
+    if not rect:
+        # C-268：客户区取不到（窗口最小化/已关闭/权限不足）→ 明确报错退出 2
+        log(f"[失败] 取不到游戏客户区（hwnd={hwnd}，窗口可能已关闭/最小化，"
+            f"或与游戏不同权限级导致 UIPI 拦截）")
+        return 2
     log(f"[窗口] hwnd={hwnd} 客户区={rect['width']}x{rect['height']}")
     # C-187：config 里的 client_size 只是记录值，以实际客户区为准；不一致要说出来，
     # 因为屏蔽区/模板裁剪都是按分辨率标的（屏蔽区另有自动缩放兜底）。

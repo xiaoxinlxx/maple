@@ -5097,6 +5097,44 @@
     词法级配平自检 **OK**（906 行，`inSkillKey` 已完全移除）。
 - **状态**：可用
 
+## D-216　全局 F9 启动 + 窗口绑定失效回退 + 快速退出诊断（C-268）
+
+- **日期**：2026-12-06
+- **1. 全局 F9 启动（`web/runtime_engine.py`）**
+  - 新增守护线程 `_hotkey_thread`（20Hz），**只读** `user32.GetAsyncKeyState(0x78)` 做上升沿检测：
+    零合成输入、零抓屏、零内存读取（静态扫描 A8 断言）。
+  - 上升沿且 `override_active() == False`、主程序未在运行时调 `_start({"map_id": self._map_id})`，
+    日志写 `[热键] 检测到全局 F9 → 启动打怪主程序`；失败写 error 级日志。
+  - `start_global_hotkey()` / `stop_global_hotkey()` 显式启停；`config.web_hotkey_enabled`
+    （默认 true）+ 非 Windows 自动不启动，**测试环境不会误触发**。
+- **2. 句柄/进程绑定失效回退**
+  - `tools/run_grind.py`：`ok = wm.select_window(hwnd)`，`ok is False` →
+    打 `[窗口] --hwnd {hwnd} 已失效，自动回退按标题/进程查找`，`hwnd=0` 并 `find_game_window()`。
+  - `get_client_rect()` 返回 `None` → 打 `[失败] 取不到游戏客户区（… UIPI 拦截）` 并 `return 2`，
+    不再抛 `TypeError`（原来直接 `rect['width']`）。
+  - `runtime_engine._pump()` 里若最后一条失败信息含「已失效/没找到游戏窗口/客户区」，
+    自动 `clear_stale_hwnd()` 把 `cfg["window_hwnd"]` 归零，下次按标题/进程查找。
+- **3. `--input-mode` 补传（`tools/grind_ui.py`）**
+  - `build_run_args()` 之前只拼 `--input-driver`，漏了 `--input-mode`；
+    现在 UI 选的 `foreground` / `background` 会正确传给 `run_grind.py`。
+- **4. 快速退出诊断透传**
+  - `_pump()` 记录子进程退出码与最后一条 `[失败]`/`ERROR`/`Traceback`：
+    非 0 退出 → `error` 级日志 `[失败] 打怪主程序退出码=N（启动后 x.xs 内退出，疑似窗口/抓帧/地图/UIPI 问题）：<tail>`；
+    正常退出仍为普通日志。
+- **5. 前端（`app.js`）**
+  - F9：已运行则直接 return（后端全局 F9 可能同时触发，避免重复启动报错）；启动后 `pullState()` +
+    `pullLogs()` 立刻看到 `[热键]` / `[失败]` 日志。
+- **6. 验证**
+  - 新增 `tests/test_c268_global_f9_window_fix.py` **35 项全通过**
+    （A 全局 F9 10 项；B 窗口回退 10 项；C `--input-mode` 3 项；D 诊断透传 7 项；E 前端 4 项）。
+  - `python -m unittest discover -s tests -v` → **Ran 56 tests / OK / exit=0**（连跑 2 次稳定）。
+  - **`node --check web/static/app.js` 未执行**：本机未安装 Node.js；词法配平自检 **OK**（909 行）。
+  - 静态隔离扫描：`web/*.py` + `src/core/window.py` 无 `SendInput`/`keybd_event`/`PostMessage(`/
+    `ReadProcessMemory`/`mouse_event`/`CreateFileMapping` —— **零命中**。
+  - 连带修正：`test_c266` A1 由"等于固定标题"改为"已配置且非空"（实际端标题为「北斗」、
+    进程 `Maplestory.exe`，硬编码会误判）。
+- **状态**：可用
+
 ---
 
 ## 待决清单（尚未决定，禁止当作已定）

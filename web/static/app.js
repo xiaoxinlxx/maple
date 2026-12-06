@@ -771,9 +771,12 @@ window.addEventListener('keydown', async (ev) => {
   if (ev.key === 'F9') {
     ev.preventDefault();
     await pullState();                 // 先刷新一次 running 状态
-    if (!APP.lastRunning && $('#btnStart') && !$('#btnStart').disabled) {
+    if (APP.lastRunning) return;       // C-268：已在跑就不重复启动（后端全局 F9 也可能刚触发）
+    if ($('#btnStart') && !$('#btnStart').disabled) {
       $('#btnStart').click();          // 等同点击「开始运行」
     }
+    await pullState();
+    if (typeof pullLogs === 'function') await pullLogs();   // 立刻看到 [热键]/[失败] 日志
   } else if (ev.key === 'F10') {
     ev.preventDefault();
     // 主程序在跑时由 ControlWorker 全局 GetAsyncKeyState(0x79) 接管，前端只同步显示

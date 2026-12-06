@@ -296,9 +296,9 @@
     },
     "mode": "coexist"
   },
-  "window_title": "冒险岛怀旧服",
-  "window_process": "Maplestory_Classic.exe",
-  "window_hwnd": 0,
+  "window_title": "北斗",
+  "window_process": "Maplestory.exe",
+  "window_hwnd": 11666988,
   "input_driver": "auto",
   "player_profiles": {
     "default": {
@@ -307,5 +307,6 @@
       "job": "ice_lightning"
     }
   },
-  "player_profile": "default"
+  "player_profile": "default",
+  "web_hotkey_enabled": true
 }

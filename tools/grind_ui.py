@@ -393,6 +393,8 @@ def build_run_args(cfg: Dict[str, Any], ui: Dict[str, Any]) -> List[str]:
         args.append("--no-yolo")
     if ui.get("input_driver"):
         args += ["--input-driver", str(ui["input_driver"])]
+    if ui.get("input_mode"):          # C-268：补上漏传的 --input-mode
+        args += ["--input-mode", str(ui["input_mode"])]
 
     # 攻击盒命令行覆盖（与 config 同值也发，保证"UI 上改了就一定生效"）
     ab = (cfg.get("grind") or {}).get("attack") or {}

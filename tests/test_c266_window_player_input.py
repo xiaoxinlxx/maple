@@ -43,9 +43,10 @@ def check(name: str, ok: bool, detail: str = ""):
 def group_a():
     print("\n--- A. 配置与引擎 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
-    for k, want in (("window_title", "冒险岛怀旧服"),
-                    ("window_process", "Maplestory_Classic.exe")):
-        check(f"A1 config.{k}", cfg.get(k) == want, f"{cfg.get(k)!r}")
+    # 只校验"有值且是字符串"——实际标题/进程名随当前运行端而定（如 北斗/Maplestory.exe）
+    for k in ("window_title", "window_process"):
+        _v = cfg.get(k)
+        check(f"A1 config.{k} 已配置", isinstance(_v, str) and bool(_v.strip()), f"{_v!r}")
     check("A2 config.window_hwnd 存在", "window_hwnd" in cfg, f"{cfg.get('window_hwnd')}")
     check("A3 player_detector_mode", cfg.get("player_detector_mode") in
           ("fusion", "opencv", "yolo"), f"{cfg.get('player_detector_mode')}")
