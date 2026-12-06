@@ -1,6 +1,28 @@
 # HANDOFF.md — 交接书
 
-> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 129 全绿（skip 7）+ 双机边界门禁 8/8；真机验收要等游戏机接上（最新 C-279 / D-228）
+> 最近更新：2026-12-06（迁移到新机后） ｜ 交接状态：本机环境已落地、双机链路已回环验证、单测 184 全绿（skip 7）+ 双机边界门禁 8/8；真机验收要等游戏机接上（最新 C-280 / D-229）
+>
+> **C-280 / D-229 速览（网页实时标注帧 + 喝药保护 + 经验三指标）**：
+> ① **三条旁路全部走"文件级只读状态交换"**，不共享内存：`logs/live_telemetry.json`（机器人 5Hz）、
+> `logs/live_preview.lease`（网页每次 `/api/frame` 续租，TTL 2.5s）、`logs/live_preview.jpg`（机器人，
+> **仅租约有效且未 override** 才生成）。全部原子写（`.tmp` + `os.replace`）、只存仓库相对路径、
+> 读侧坏文件/过期一律当"没有遥测"，**绝不抛异常**。
+> ② **门控顺序是硬约束**：主循环先 `_lease.due()` 再 `_encode_preview_jpeg()`，没人看网页时零绘制零编码；
+> `test_preview_is_lease_gated_before_encoding` 用源码行号锁死，谁调换顺序立刻红。
+> ③ **标注帧复用 `draw_debug()`**（与桌面 `--preview` 同源）：攻击盒 / 后手盒 / 怪物框 / `fence_lo|fence_hi` /
+> 屏蔽区 / 锚点；实测 1366×768→1024×576、**77 KB / 13.4 ms**。`/api/frame` 优先转发它（`X-Live-Preview: 1`），
+> 遥测或 JPEG 过期自动回落服务器抓屏（主程序没跑时行为与以前完全一样）。
+> ④ **喝药不再是"读数即按"**：`src/engine/potion_guard.py` 10Hz 纯逻辑层，四道闸
+> （override / dead / 快照过期 / 通道异常），通道连续 5 次异常悬挂、连续 3 次正常恢复；
+> `config.grind.potions` **已启用**（`hp_threshold=0.6` / `mp_threshold=0.35` / `cooldown_sec=0.6`）。
+> ⑤ **经验三指标**：`total_gain` / `avg_exp_per_hour` / `realtime_exp_per_hour`（窗口 300s，**只留窗口内样本**）。
+> OCR 走 `src/engine/status_ocr.py`（1Hz daemon、帧龄 >0.5s 跳过、只认 EXP 行、`setNumThreads(1)`、
+> 整图兜底 `full_ocr_fallback_sec=30`），失败不编造 0（`ok=false + reason`）。
+> ⑥ 真机截图实测：EXP `1101614[25.30%]`、HP 52.8% / MP 75.2%（对照 UI 文本误差 ≤0.2%）、
+> OCR ROI `(460,726,520,42)`。`tests/test_c280_{live_telemetry,potions_guard,exp_window}.py` 共 **55 项**；
+> 全量 **Ran 184 / OK（55.3s，skip 7）**、`node --check` exit 0、`scan_boundaries` 8/8。
+> ⑦ 顺带修 `tools/test_bounds_fence_sim.py` 的假红：长平台巡逻用例靠真实墙钟推 40 次，满载时全落在同一毫秒、
+> 反应延迟永远没到 → `events=[]`；改假时钟每次 +0.6s。
 >
 > **C-279 / D-228 速览（人物模型只认角色目录）**：
 > ① `models/player/`（旧 8maps 权重，本端实机帧零检出）**已按要求删除**，`models/` 下只剩 4 张地图的怪物模型；

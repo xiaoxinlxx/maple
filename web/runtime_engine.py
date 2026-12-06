@@ -33,6 +33,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 # C-278：多角色预设（config ∪ assets/players/）——只读扫描，不碰游戏进程
 from src.core.player_profiles import (merge_profiles, persist_profile,  # noqa: E402
                                      sanitize_name, scan_player_dirs)
+# C-280：实时遥测/标注帧的只读交换（run_grind 写，网页读；全部原子文件）
+from src.core import live_telemetry as LT  # noqa: E402
 
 OFFLINE_PATH = os.path.join(ROOT, "assets", "maps_offline.json")
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -197,6 +199,10 @@ class RuntimeEngine:
             "map_id": self._map_id, "map_name": "", "platform_id": None,
             "world_x": None, "world_y": None, "facing": "right",
             "hp": 1.0, "mp": 1.0, "exp": 0.0, "exp_per_hour": 0.0,
+            # C-280：经验三指标 + OCR/遥测健康度（由 live_telemetry 合并进来）
+            "exp_percent": None, "exp_current": None, "total_exp_gain": 0,
+            "realtime_exp_per_hour": None, "avg_exp_per_hour": None,
+            "telemetry": {"ok": False, "age": None},
             "fps": 0.0, "elapsed": 0.0, "fsm_state": "-", "paused": False,
             "override_active": False, "override_game_type": "", "override_phase": "",
             "override_started_at": 0.0,
@@ -300,6 +306,8 @@ class RuntimeEngine:
             st["running"] = self.proc is not None and self.proc.poll() is None
             st["pid"] = getattr(self.proc, "pid", None) if st["running"] else None
             st["uptime"] = round(time.time() - self.started_at, 1)
+            # C-280：把主程序遥测合并进快照（文件读 + mtime 判活，不做任何 IPC）
+            self._merge_telemetry(st)
             # C-259：YOLO 推理设备（顶层 compute_device）
             st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
             # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
@@ -360,12 +368,83 @@ class RuntimeEngine:
                 st["player_profile"] = next(iter(_merged))
             st["input_driver"] = str(self.cfg.get("input_driver") or "auto")
             st["input_mode"] = str(self.cfg.get("input_mode") or "foreground")
-            st["potions_cfg"] = {"enabled": bool((_g.get("potions") or {}).get("enabled", False)),
-                                 "hp_key": str((_g.get("potions") or {}).get("hp_key", "1")),
-                                 "mp_key": str((_g.get("potions") or {}).get("mp_key", "2")),
-                                 "hp_threshold": (_g.get("potions") or {}).get("hp_threshold", 0.55),
-                                 "mp_threshold": (_g.get("potions") or {}).get("mp_threshold", 0.30)}
+            _pot = _g.get("potions") or {}
+            st["potions_cfg"] = {"enabled": bool(_pot.get("enabled", False)),
+                                 "hp_key": str(_pot.get("hp_key", "1")),
+                                 "mp_key": str(_pot.get("mp_key", "2")),
+                                 "hp_threshold": _pot.get("hp_threshold", 0.55),
+                                 "mp_threshold": _pot.get("mp_threshold", 0.30),
+                                 # C-280：冷却与 10Hz 评估节拍也走配置/控件
+                                 "cooldown_sec": _pot.get("cooldown_sec", 0.6),
+                                 "eval_hz": _pot.get("eval_hz", 10.0)}
+            # C-280：EXP OCR 配置回显（网页只读展示，改 ROI 请走 config）
+            _ocr = self.cfg.get("status_bar_ocr") or {}
+            st["status_bar_ocr"] = {"enabled": bool(_ocr.get("enabled", True)),
+                                    "hz": _ocr.get("hz", 1.0),
+                                    "roi": bool(_ocr.get("roi")),
+                                    "window_sec": _ocr.get("window_sec", 300.0)}
             return st
+
+    # ---------------- C-280：实时遥测 ----------------
+    def telemetry(self, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        """读主程序写的 `logs/live_telemetry.json`；过期/不存在 → None。"""
+        try:
+            return LT.read_telemetry(self.cfg.get("live_telemetry"), now=now)
+        except Exception:
+            return None
+
+    def _merge_telemetry(self, st: Dict[str, Any]) -> None:
+        """把遥测里**只可能来自主程序**的字段合并进快照（网页自身状态优先保留）。
+
+        合并原则：数值/状态类字段以主程序为准（它才看得见游戏），网页自己维护的
+        接管/窗口/配置回显字段不动；遥测过期则清空 `telemetry.ok`，前端据此显示
+        "主程序未运行"，而不是把上一轮的死数据当实时值。
+        """
+        tm = self.telemetry()
+        if not tm:
+            st["telemetry"] = {"ok": False, "age": None}
+            return
+        for src, dst in (("world_x", "world_x"), ("world_y", "world_y"),
+                         ("platform_id", "platform_id"), ("facing", "facing"),
+                         ("fsm_state", "fsm_state"), ("fps", "fps"),
+                         ("elapsed", "elapsed")):
+            if tm.get(src) is not None:
+                st[dst] = tm[src]
+        for key in ("hp", "mp"):
+            if tm.get(key) is not None:
+                st[key] = tm[key]
+        exp_pct = tm.get("exp_percent")
+        if exp_pct is not None:
+            st["exp_percent"] = exp_pct
+            st["exp"] = max(0.0, min(1.0, float(exp_pct) / 100.0))
+        for src, dst in (("exp_current", "exp_current"),
+                         ("total_gain", "total_exp_gain"),
+                         ("avg_exp_per_hour", "avg_exp_per_hour"),
+                         ("realtime_exp_per_hour", "realtime_exp_per_hour")):
+            if tm.get(src) is not None:
+                st[dst] = tm[src]
+        # 兼容旧前端：`exp_per_hour` = 平均经验/时
+        if tm.get("avg_exp_per_hour") is not None:
+            st["exp_per_hour"] = tm.get("avg_exp_per_hour")
+        st["map_id"] = str(tm.get("map_id") or st.get("map_id") or "")
+        st["attack_box"] = tm.get("attack_box")
+        st["fence_lo"] = tm.get("fence_lo")
+        st["fence_hi"] = tm.get("fence_hi")
+        st["targets_seen"] = tm.get("targets")
+        st["anchor_source"] = tm.get("anchor_source")
+        if isinstance(tm.get("potions"), dict):
+            st["potions_guard"] = tm["potions"]
+        age = None
+        try:
+            tb = LT.telemetry_path(self.cfg.get("live_telemetry"))
+            if os.path.isfile(tb):
+                age = round(max(0.0, time.time() - os.path.getmtime(tb)), 2)
+        except Exception:
+            age = None
+        st["telemetry"] = {"ok": True, "age": age,
+                           "ocr": tm.get("ocr") or {},
+                           "preview": tm.get("preview") or {},
+                           "pid": tm.get("pid")}
 
     def push_log(self, line: str, level: str = "info") -> None:
         with self._lock:
@@ -471,12 +550,16 @@ class RuntimeEngine:
         return {"ok": True, **topo}
 
     def live(self) -> dict:
-        """高频轻量负载：只回角色坐标/朝向/路径/接管，不做任何编码。"""
+        """高频轻量负载：只回角色坐标/朝向/路径/接管，不做任何编码。
+
+        C-280：优先取主程序遥测（它才是真实来源）；遥测过期才回落到本地 state。
+        """
+        tm = self.telemetry()
         with self._lock:
             st = self.state
             feet = float(self.cfg.get("physics", {}).get("feet_offset", 45.0)
                          if isinstance(self.cfg.get("physics"), dict) else 45.0)
-            return {
+            body = {
                 "ok": True, "ts": round(time.time(), 3),
                 "map_id": st["map_id"], "platform_id": st["platform_id"],
                 "world_x": st["world_x"], "world_y": st["world_y"],
@@ -485,6 +568,21 @@ class RuntimeEngine:
                 "fsm_state": st["fsm_state"],
                 "override_active": bool(st["override_active"]),
             }
+            if tm:
+                for k in ("map_id", "platform_id", "world_x", "world_y", "facing",
+                          "fsm_state"):
+                    if tm.get(k) is not None:
+                        body[k] = tm[k]
+                body["telemetry_age"] = None
+                body["attack_box"] = tm.get("attack_box")
+                body["fence_lo"], body["fence_hi"] = tm.get("fence_lo"), tm.get("fence_hi")
+                body["fps"] = tm.get("fps")
+                body["hp"], body["mp"] = tm.get("hp"), tm.get("mp")
+                body["exp_percent"] = tm.get("exp_percent")
+                body["total_gain"] = tm.get("total_gain")
+                body["avg_exp_per_hour"] = tm.get("avg_exp_per_hour")
+                body["realtime_exp_per_hour"] = tm.get("realtime_exp_per_hour")
+            return body
 
     # ---------------- 接管（小游戏高优） ----------------
     def set_override(self, active: bool, game_type: str = "", phase: str = "") -> dict:
@@ -504,7 +602,12 @@ class RuntimeEngine:
                 self.state["override_started_at"] = 0.0
             if was != bool(active):
                 self.push_log("小游戏高优接管：" + ("开始，已暂停画面与推理" if active else "结束，恢复实时"), "warn")
-            return {"ok": True, "override_active": self.state["override_active"]}
+            _ret = {"ok": True, "override_active": self.state["override_active"]}
+        try:
+            LT.touch_lease(self.cfg.get("live_telemetry"), override=bool(active))
+        except Exception:
+            pass
+        return _ret
 
     def override_active(self) -> bool:
         with self._lock:
@@ -512,8 +615,17 @@ class RuntimeEngine:
 
     # ---------------- 预览租约 ----------------
     def touch_lease(self) -> None:
+        """续本地租约**并**通知主程序（C-280：写 `logs/live_preview.lease`）。
+
+        主程序读到租约才画标注帧；没有网页访问时它一个像素都不画、一帧都不编码。
+        """
         with self._lock:
             self._lease_until = time.time() + FRAME_LEASE_SEC
+            _ov = bool(self.state.get("override_active"))
+        try:
+            LT.touch_lease(self.cfg.get("live_telemetry"), override=_ov)
+        except Exception:
+            pass
 
     def lease_active(self) -> bool:
         with self._lock:
@@ -533,6 +645,14 @@ class RuntimeEngine:
         if not self.lease_active():
             return 204, None, {"X-Override-Active": "0"}
         now = time.time()
+        # C-280：主程序在跑且已产出标注帧 → 直接转发它画好的那一张（零重复绘制）
+        if stream == "main":
+            live = self.live_preview_jpeg(now)
+            if live is not None:
+                with self._lock:
+                    self._last_frame_at = now
+                    self._last_jpeg = live
+                return 200, live, {"X-Live-Preview": "1"}
         with self._lock:
             if now - self._last_frame_at < FRAME_MIN_INTERVAL:
                 cached = self._last_jpeg if stream == "main" else self._last_minimap_jpeg
@@ -550,6 +670,30 @@ class RuntimeEngine:
             if not self._first_frame_at:
                 self._first_frame_at = now
         return 200, jpeg, {}
+
+    def live_preview_jpeg(self, now: Optional[float] = None) -> Optional[bytes]:
+        """主程序产出的实时标注帧（C-280）。
+
+        两个条件同时满足才用：① 遥测还没过期（说明 run_grind 活着）；② JPEG 的
+        mtime 在 `2/preview.hz` 以内（说明它真的在按节拍刷新）。任一不满足都回落
+        到原来的抓屏/小地图逻辑——"主程序没跑"时页面行为和以前完全一致。
+        """
+        try:
+            now = time.time() if now is None else float(now)
+            if not self.telemetry(now):
+                return None
+            jpeg = LT.read_preview_jpeg(self.cfg.get("live_telemetry"), now=now)
+            if not jpeg:
+                return None
+            path = LT.preview_path(self.cfg.get("live_telemetry"))
+            hz = float(((LT.resolve_config(self.cfg.get("live_telemetry")).get("preview") or {})
+                        .get("hz") or 6.0))
+            max_age = max(0.35, 2.0 / max(0.2, hz))
+            if os.path.isfile(path) and (now - os.path.getmtime(path)) > max_age:
+                return None
+            return jpeg
+        except Exception:
+            return None
 
     def _encode_now(self, stream: str) -> Optional[bytes]:
         """真机有窗口就抓一帧；没有就退化成"小地图 canvas"（仍是真实资产）。"""
@@ -910,6 +1054,22 @@ class RuntimeEngine:
                             if not math.isfinite(fv):
                                 continue
                             pot[pk] = fv if fv <= 1.0 else fv / 100.0
+                        elif pk == "cooldown_sec":          # C-280：冷却时间
+                            try:
+                                fv = float(pv2)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv) or fv < 0 or fv > 30:
+                                continue
+                            pot[pk] = fv
+                        elif pk == "eval_hz":               # C-280：评估频率（1~30Hz）
+                            try:
+                                fv = float(pv2)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv) or fv < 1.0 or fv > 30.0:
+                                continue
+                            pot[pk] = fv
                     changed.append("potions")
             elif k == "jump_key":     # C-265：跳跃键
                 jk = str(v or "").strip().lower()

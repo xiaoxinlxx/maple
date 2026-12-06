@@ -133,6 +133,66 @@ Rules:
 
 ---
 
+## Step 2c: Live Telemetry & Preview-Lease Contract (side channel, never the hot path)
+
+The dashboard must show the **real annotated frame** the bot is acting on, plus live state
+(world x/y, platform, facing, FSM, HP/MP/EXP, boxes, fps) — without the bot and the web server
+sharing memory, and **without paying for a frame nobody is watching**.
+
+Three files, all relative to the workspace root, all listed in `config.json.live_telemetry`
+(no absolute paths — resolve from the workspace root):
+
+| file | producer | consumer | cadence |
+| :--- | :--- | :--- | :--- |
+| `logs/live_telemetry.json` | bot process | web server | `hz` (default **5 Hz**) |
+| `logs/live_preview.lease` | web server | bot process | written on **every** `/api/frame` poll |
+| `logs/live_preview.jpg` | bot process | web server | only while the lease is active |
+
+Invariants:
+
+1. **Atomic publish**: serialize to `<file>.tmp` then `os.replace()` (atomic on Windows/POSIX).
+   Readers must never observe a half-written JSON; every read failure (missing / truncated /
+   non-JSON / `ts` older than `stale_sec`) degrades to "no telemetry" and **never raises**.
+2. **Zero idle waste — gate before you draw**: evaluate `lease.due(now)` **first**; only then call
+   the overlay drawer and the JPEG encoder. With no dashboard open the whole path costs one
+   ~tens-of-bytes file read per loop tick (`zero draw, zero encode`). Lock this ordering with a
+   source-level test that asserts the `due()` line number precedes the `encode(` call.
+3. **Lease semantics**: the lease file carries `{ts, override, ...}` with TTL `lease_ttl_sec`
+   (default **2.5 s**) — a closed browser simply stops renewing and previews stop within TTL.
+   `override=true` (minigame takeover) suppresses preview encoding *and* suppresses potion/key
+   actions, even while the bot keeps running.
+4. **Preview freshness gate on the reader side too**: serve the bot's JPEG only when telemetry is
+   non-stale **and** the JPEG mtime is within `max(0.35, 2/hz)`; otherwise fall back to the
+   server's own grab (or `204`). The bot may die mid-run — the dashboard must not freeze on a
+   stale picture and claim it is live.
+5. **Reuse the desktop overlay, never re-implement it**: the preview must be produced by the same
+   `draw_debug()` used by `--preview` (attack box, rear box, monster boxes, `fence_lo/fence_hi`,
+   exclusion regions, anchor dot), so the browser and the operator see *one* truth. Resolution
+   wins: `scale` (default 0.75) then `IMWRITE_JPEG_QUALITY` (default 70) — measured 1366×768 →
+   1024×576 at ~77 KB / ~13 ms including detection-free drawing.
+6. **Restart/respawn resilience**: `telemetry` is a *bypass*, so a broken writer must never take
+   the bot down — wrap the whole publish in `try/except` and keep counters
+   (`write_count` / `fail_count` / `encode_count` / drop reasons) visible in `/api/state`.
+7. **Two slow paths stay off the hot loop** (both must be background, both config-driven):
+   - **Status OCR** (`status_ocr` worker): daemon thread at `hz` (default **1.0**), reads only the
+     current frame if `frame_age <= max_frame_age_sec` (0.5 s), OCRs the **EXP line only**
+     (`ocr_hp_mp=false`), and calls `cv2.setNumThreads(1)` on entry. `roi` comes from config; when
+     absent, derive it from `status_bars` (union of hp/mp/exp rects + text padding
+     `pad_top=44` / `pad_bottom=14` / `pad_x=10`) and store `frame_w/frame_h` so the ROI can be
+     rescaled on a different resolution. A full-image OCR fallback is rate-limited by
+     `full_ocr_fallback_sec` (default **30 s**) — cheap always, accurate eventually.
+     Never fabricate `0` on failure: after `max_fail` consecutive misses set `ok=false` + `reason`.
+   - **Object detection** may be throttled, but `EXP` text caching must be: text-band unchanged →
+     0~1 ms, changed → ~31 ms, first call ~580 ms (model load).
+8. **Potion guard is a pure logic layer, not a key sender**: evaluate at `eval_hz` (default
+   **10 Hz**) and run four gates in order — `override` → `dead` → stale snapshot
+   (`snap_age > snap_stale_sec`) → per-channel anomaly state. A channel hangs after
+   `anomaly_frames` (5) consecutive anomalies (`None`, non-numeric, out of `[0,1]`, `< min_valid`,
+   single drop `> max_drop`) and recovers after `recover_frames` (3) healthy reads, so a glitched
+   frame can never spam potions. `dry_run` logs `[potion][dry]` and injects nothing.
+
+---
+
 ## Step 3: Build Sequence & Core Algorithms
 
 Implement and unit-test phase by phase:
@@ -184,7 +244,8 @@ Implement and unit-test phase by phase:
    - Predict player facing independently of locator source (fast mirrored HOG linear / lightweight classifier + YOLO directional pose + motion hysteresis) so wrong-facing single-target attacks stay minimal even after turns/knockbacks.
 3. **10 Hz Status Bar + EXP Rate (`status_bar_reader.py`)**:
    - User-selectable (or auto-detected) bottom HUD ROI stored normalized (`nx, ny, nw, nh`).
-   - Run 10 Hz fast HSV color-bar fill measurement for near-zero-lag HP/MP percentages; run decoupled lower-rate OCR (e.g., 0.5–1 Hz or 10 s HP/MP max calibration) to populate exact denominators and EXP integers with outlier/digit-insertion rejection and a 10-minute rolling EXP/h + EXP/min + hunt-session tracker.
+   - Run 10 Hz fast HSV color-bar fill measurement for near-zero-lag HP/MP percentages; run decoupled lower-rate OCR (e.g., 0.5–1 Hz or 10 s HP/MP max calibration) to populate exact denominators and EXP integers with outlier/digit-insertion rejection.
+   - EXP efficiency is reported as **three** numbers (Step 2c §7): session `total_gain`, whole-session `avg_exp_per_hour`, and a sliding-window `realtime_exp_per_hour` (default `window_sec=300`). The window keeps **only in-window samples** and borrows a single older anchor *only* when fewer than 2 samples remain — carrying a permanent old anchor doubles the span and inflates the "real-time" rate (a real bug found by test). Never divide by a span shorter than `min_span_sec` (5 s) — return `None` instead of a fabricated number.
 
 ### Phase 5 — Combat & Patrol Engine (`combat/`)
 1. **Skill Model & Clustering (`attack_skills.py`)**:

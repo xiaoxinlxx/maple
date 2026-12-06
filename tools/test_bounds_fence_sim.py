@@ -286,13 +286,24 @@ def test_long_platform():
     got2 = w._span_of(s2)
     check("仅右侧出屏时保留左端点", got2 == (260, 1366), f"got={got2}")
 
-    # 裁剪后巡逻应该能走（不再原地停稳）。巡逻带随机 dwell/驻留，多推几次避免抖动
-    drv.events.clear()
-    for _ in range(40):
-        w.state = "IDLE"
-        w._dwell_until = 0.0
-        w._fidget_at = 0.0
-        w._patrol_step(s)
+    # 裁剪后巡逻应该能走（不再原地停稳）。巡逻带随机 dwell/驻留，多推几次避免抖动。
+    # C-280：原来靠真实墙钟推进 —— 满载跑全量单测时 40 次循环全落在同一毫秒内，
+    # `_move_ready_at`（反应延迟 0.15~0.35s）永远没走完 → 假红一次。改成假时钟，
+    # 每次 +0.6s 跨过反应延迟与停留窗口，结果与机器负载无关。
+    real_time = gb.time
+    clock = Clock(time.perf_counter())
+    gb.time = clock
+    try:
+        drv.events.clear()
+        for _ in range(40):
+            clock.t += 0.6
+            w.state = "IDLE"
+            w._move_ready_at = 0.0
+            w._dwell_until = 0.0
+            w._fidget_at = 0.0
+            w._patrol_step(s)
+    finally:
+        gb.time = real_time
     moved = [e for e in drv.events if e[1] in ("left", "right")]
     check("长平台上巡逻会移动（不再 IDLE 停稳）", bool(moved), f"events={drv.events[:6]}")
 

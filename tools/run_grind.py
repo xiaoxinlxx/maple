@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import time
+from typing import Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -36,6 +37,7 @@ except Exception:
 from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
 from src.core.player_profiles import resolve_profile, profile_names
+from src.core.live_telemetry import PreviewLease, TelemetryWriter
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector, DualDetector
@@ -44,6 +46,7 @@ from src.vision.offline_maps import (DEFAULT_OFFLINE_PATH, MapSourceError,
                                      load_map_dict)
 from src.engine.platform_graph import PlatformGraphBuilder
 from src.engine.grind_bot import VisionWorker, ControlWorker, Snapshot
+from src.engine.status_ocr import StatusOcrWorker
 
 # C-188：不再写死客户端绝对路径。候选目录由 `offline_maps.candidate_client_roots()`
 # 统一给出（--client-root → config.client_root → 仓库同级 BeiDou-Client →
@@ -77,6 +80,126 @@ def log(msg: str):
         _log_file().write(line + "\n")
     except Exception:
         pass
+
+
+def _rel(path: str) -> str:
+    """日志里只打印仓库内相对路径（可移植性规范：不暴露本机盘符）。"""
+    try:
+        p = os.path.abspath(str(path or ""))
+        if p.startswith(ROOT + os.sep):
+            return os.path.relpath(p, ROOT).replace(os.sep, "/")
+        return str(path)
+    except Exception:
+        return str(path)
+
+
+# ---------------- C-280：网页标注帧 + 遥测 ----------------
+def _encode_preview_jpeg(frame, snap, control, held, fps, extra, lease) -> Optional[bytes]:
+    """按租约生成一帧**带标注**的 JPEG（只有网页在看时才会被调用）。
+
+    复用 `src/vision/debug_overlay.draw_debug()` 的既有标注（攻击盒 / 回身盒 /
+    怪物框 / 围栏 / 屏蔽区 / 人物定位点），因此预览与桌面 `--preview` 窗口画的是
+    同一套东西——不会出现"两个界面说法不一致"。
+    """
+    try:
+        from src.vision.debug_overlay import draw_debug      # noqa: PLC0415
+        img = frame
+        if lease.draw:
+            img = draw_debug(frame, snap, getattr(control, "state", ""),
+                             getattr(control, "path_fsm", None), held, fps, extra)
+        sc = float(getattr(lease, "scale", 1.0) or 1.0)
+        if 0.1 < sc < 1.0:
+            img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img,
+                               [int(cv2.IMWRITE_JPEG_QUALITY), int(getattr(lease, "quality", 70))])
+        return buf.tobytes() if ok else None
+    except Exception:
+        return None
+
+
+def _make_regions_resolver(raw, base_size):
+    """返回 `f(shape) -> list`：把 config 的屏蔽区换算到当前帧尺寸（同一尺寸缓存）。
+
+    与 `DebugViewer._regions_for` 同一逻辑，只是这边是函数式、无对象状态。
+    """
+    cache = {"key": None, "val": None}
+
+    def resolve(shape):
+        if not raw:
+            return None
+        try:
+            key = (int(shape[1]), int(shape[0]))
+        except (IndexError, TypeError, ValueError):
+            return None
+        if key == cache["key"]:
+            return cache["val"]
+        try:
+            from src.vision.exclusion import scale_regions   # noqa: PLC0415
+            cache["val"] = scale_regions(raw, key[0], key[1], base_size)
+        except Exception:
+            cache["val"] = None
+        cache["key"] = key
+        return cache["val"]
+
+    return resolve
+
+
+def _telemetry_payload(*, snap, control, fps, elapsed, map_id, lease_state,
+                       ocr_state, extra, preview_stats) -> dict:
+    """遥测快照：网页 `/api/state`、`/api/topology/live` 唯一的数据来源。"""
+    _lease_ok, _override = lease_state
+    box = extra.get("attack_box")
+    payload = {
+        "running": True,
+        "elapsed": round(float(elapsed), 1),
+        "map_id": str(map_id),
+        "world_x": float(getattr(snap, "world_x", 0.0) or 0.0),
+        "world_y": float(getattr(snap, "world_y", 0.0) or 0.0),
+        "platform_id": getattr(snap, "map_platform_id", None),
+        "locate_ok": bool(getattr(snap, "locate_ok", False)),
+        "facing": str(getattr(control, "facing", "right") or "right"),
+        "fsm_state": str(getattr(control, "state", "") or "-"),
+        "fps": round(float(fps), 2),
+        "hp": getattr(snap, "hp_ratio", None),
+        "mp": getattr(snap, "mp_ratio", None),
+        "attack_box": [round(float(v), 1) for v in box] if isinstance(box, (list, tuple)) and len(box) >= 4 else None,
+        "rear_box": extra.get("rear_box") if isinstance(extra.get("rear_box"), (list, tuple)) else None,
+        "fence_lo": extra.get("fence_lo"),
+        "fence_hi": extra.get("fence_hi"),
+        "fence_src": extra.get("fence_src"),
+        "target_pid": extra.get("target_pid"),
+        "targets": int(len(getattr(snap, "monsters", []) or [])),
+        "attack_targets": int(len(extra.get("attack_targets") or []))
+                          if isinstance(extra.get("attack_targets"), (list, tuple)) else None,
+        "anchor_source": str(getattr(snap, "anchor_source", "") or ""),
+        "infer_ms": round(float(getattr(snap, "infer_ms", 0.0) or 0.0), 1),
+        "preview": {"lease": bool(_lease_ok), "override": bool(_override),
+                    "encoded": int(preview_stats.get("encoded", 0))},
+    }
+    guard = getattr(control, "_potion_guard", None)
+    if guard is not None:
+        try:
+            payload["potions"] = guard.status()
+        except Exception:
+            pass
+    if ocr_state:
+        ocr = dict(ocr_state)
+        payload["exp_percent"] = ocr.get("exp_percent")
+        payload["exp_current"] = ocr.get("exp_current")
+        payload["total_gain"] = ocr.get("total_gain")
+        payload["avg_exp_per_hour"] = ocr.get("avg_exp_per_hour")
+        payload["realtime_exp_per_hour"] = ocr.get("realtime_exp_per_hour")
+        payload["exp_hour"] = ocr.get("avg_exp_per_hour")
+        payload["ocr"] = {k: ocr.get(k) for k in
+                          ("ok", "reason", "ocr_ms", "ocr_confidence", "samples", "reads")}
+        # 血/蓝优先用色条快读数；色条读不到时才回落到 OCR 文本值（并标注来源）
+        if payload["hp"] is None and ocr.get("hp_percent") is not None:
+            payload["hp"] = ocr.get("hp_percent")
+            payload["hp_src"] = "ocr"
+        if payload["mp"] is None and ocr.get("mp_percent") is not None:
+            payload["mp"] = ocr.get("mp_percent")
+            payload["mp_src"] = "ocr"
+    return payload
 
 
 def detect_map_id(frame) -> int:
@@ -687,6 +810,49 @@ def main():
 
     vision.start()
     control.start()
+
+    # ---------------- C-280：遥测 / 网页标注帧 / EXP OCR ----------------
+    # 三样都是旁路：初始化失败只降级，绝不让打怪起不来。
+    _tel = None
+    _lease = None
+    _ocr = None
+    _preview_stats = {"encoded": 0}
+    _regions_for = _make_regions_resolver(
+        cfg.get("recognition_exclusion_regions"),
+        cfg.get("recognition_exclusion_base_size"))
+    try:
+        _tel = TelemetryWriter(cfg.get("live_telemetry"))
+        log(f"[遥测] live_telemetry → {_rel(_tel.path)}（{_tel.hz:.1f}Hz，"
+            f"{'开启' if _tel.enabled else '关闭'}）")
+    except Exception as exc:                       # noqa: BLE001
+        _tel = None
+        log(f"[遥测] 初始化失败（不影响挂机）：{exc}")
+    try:
+        _lease = PreviewLease(cfg.get("live_telemetry"))
+        if _lease.enabled:
+            # 小游戏接管时网页会写 override=true → 主程序停画、喝药也停
+            control.override_check = lambda: bool(_lease.state()[1])
+        log(f"[遥测] 网页标注帧={'按需 ' + format(_lease.hz, '.1f') + 'Hz（租约 '
+                                 + format(_lease.ttl, '.1f') + 's）' if _lease.enabled else '关闭'}"
+            f" → {_rel(_lease.jpg_path)}；无租约时零绘制/零编码")
+    except Exception as exc:                       # noqa: BLE001
+        _lease = None
+        log(f"[遥测] 标注帧初始化失败（不影响挂机）：{exc}")
+    try:
+        _ocr_cfg = cfg.get("status_bar_ocr") or {}
+        if _ocr_cfg.get("enabled", True):
+            _ocr = StatusOcrWorker(vision, bars_cfg=cfg.get("status_bars"),
+                                   ocr_cfg=_ocr_cfg, log=log)
+            _ocr.start()
+            _roi_src = "config.status_bar_ocr.roi" if _ocr_cfg.get("roi") else "status_bars 推导"
+            log(f"[经验] EXP OCR 线程启动（{_ocr.hz:.1f}Hz，ROI={_roi_src}，"
+                f"窗口={_ocr.tracker.window_sec:.0f}s；主循环不参与 OCR）")
+        else:
+            log("[经验] EXP OCR 关闭（status_bar_ocr.enabled=false）")
+    except Exception as exc:                       # noqa: BLE001
+        _ocr = None
+        log(f"[经验] EXP OCR 启动失败（不影响挂机）：{exc}")
+
     t0 = time.time()
     samples = []
     try:
@@ -716,41 +882,62 @@ def main():
                            f"，重规划={getattr(_st, 'replans', '?')}" if _st else ""))
                     break
             time.sleep(0.05)
-            if _viewer is not None:
-                try:
-                    _snap = vision.snapshot()
-                    # C-193：**复用视觉线程已经抓过的那一帧**（`VisionWorker._last_frame`，
-                    # C-173 就有），不再在主循环里二次 `capture_frame()` —— 原来那一发
-                    # 会额外跑一次 WGC 抓屏（实测 20ms 级），直接把视觉 FPS 打下来。
-                    _frame = vision.latest_frame()
-                    _age = vision.latest_frame_age()
-                    if _frame is not None and _age <= 0.5:
-                        _held = list(getattr(driver, "active_keys", {}) or {})
-                        _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
-                        _dbg = getattr(control, "dbg", None) or {}
-                        _band = _dbg.get("band")
-                        _extra = {
-                            "attack_box": getattr(control, "last_box", None),
-                            "target_pid": getattr(control, "home_pid", None),
-                            "patrol_target": _dbg.get("patrol_target"),
-                            "target_center": _dbg.get("target_center"),
-                            # C-238：回身盒（two_way=false 时才有）+ 攻击盒命中集合 +
-                            # 需过滤类别 + 当前生效的围栏来源（world=wfence / screen=sfence）
-                            "rear_box": _dbg.get("rear_box"),
-                            "attack_targets": _dbg.get("attack_targets"),
-                            "filter_classes": _dbg.get("filter_classes"),
-                            "fence_src": _dbg.get("fence_src"),
-                            # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
-                            # 否则全血时预览上写着 hp 16%，看的人会被带偏。
-                            "bars_trusted": bool(
-                                (getattr(control, "potions", {}) or {}).get("enabled", True)),
-                        }
-                        if _band:
-                            _extra["fence_lo"], _extra["fence_hi"] = _band[0], _band[1]
-                        _viewer.submit(_frame, _snap, getattr(control, "state", ""),
-                                       getattr(control, "path_fsm", None), _held, _fps, _extra)
-                except Exception:
-                    pass
+            # C-280：每轮只取一次快照 + 一次帧引用，供「桌面预览窗口」「网页标注帧」
+            # 「遥测」三处复用 —— 任何一方都不许再单独抓屏（C-193 的教训）。
+            try:
+                _snap = vision.snapshot()
+                _frame = vision.latest_frame()
+                _age = vision.latest_frame_age()
+                _frame_ok = _frame is not None and _age <= 0.5
+                _held = list(getattr(driver, "active_keys", {}) or [])
+                _fps = float(getattr(vision, "frames", 0)) / max(1e-3, time.time() - t0)
+                _dbg = getattr(control, "dbg", None) or {}
+                _band = _dbg.get("band")
+                _extra = {
+                    "attack_box": getattr(control, "last_box", None),
+                    "target_pid": getattr(control, "home_pid", None),
+                    "patrol_target": _dbg.get("patrol_target"),
+                    "target_center": _dbg.get("target_center"),
+                    # C-238：回身盒（two_way=false 时才有）+ 攻击盒命中集合 +
+                    # 需过滤类别 + 当前生效的围栏来源（world=wfence / screen=sfence）
+                    "rear_box": _dbg.get("rear_box"),
+                    "attack_targets": _dbg.get("attack_targets"),
+                    "filter_classes": _dbg.get("filter_classes"),
+                    "fence_src": _dbg.get("fence_src"),
+                    # 血蓝条在测试端是伪值（D-140 挂起）：HUD 要标"未标定"，
+                    # 否则全血时预览上写着 hp 16%，看的人会被带偏。
+                    "bars_trusted": bool(
+                        (getattr(control, "potions", {}) or {}).get("enabled", True)),
+                }
+                if _band:
+                    _extra["fence_lo"], _extra["fence_hi"] = _band[0], _band[1]
+                # ① 网页标注帧：只在「有活跃租约 + 未接管 + 到刷新节拍」时绘制与编码。
+                #    没有网页在看时，这里只剩一次几十字节的租约文件读 —— 零绘制零编码。
+                _lease_state = (False, False)
+                if _lease is not None:
+                    _lease_state = _lease.state()
+                    if _lease_state[0] and not _lease_state[1] and _frame_ok and _lease.due():
+                        # 屏蔽区按当前帧尺寸换算（同一尺寸只算一次），与桌面 --preview 一致
+                        _excl = _regions_for(_frame.shape)
+                        if _excl:
+                            _extra["exclusion_regions"] = _excl
+                        _jpg = _encode_preview_jpeg(_frame, _snap, control, _held, _fps, _extra, _lease)
+                        if _jpg and _lease.publish_jpeg(_jpg):
+                            _preview_stats["encoded"] += 1
+                # ② 桌面预览窗口（--preview）：与网页标注帧共用同一套 _extra
+                if _viewer is not None and _frame_ok:
+                    _viewer.submit(_frame, _snap, getattr(control, "state", ""),
+                                   getattr(control, "path_fsm", None), _held, _fps, _extra)
+                # ③ 遥测（自带节流，默认 5Hz）
+                if _tel is not None:
+                    _ocr_state = _ocr.snapshot() if _ocr is not None else None
+                    _tel.publish(_telemetry_payload(
+                        snap=_snap, control=control, fps=_fps,
+                        elapsed=time.time() - t0, map_id=map_id,
+                        lease_state=_lease_state, ocr_state=_ocr_state,
+                        extra=_extra, preview_stats=_preview_stats))
+            except Exception:
+                pass
             s = vision.snapshot()
             if s.dot_norm != (0.0, 0.0):
                 samples.append((round(time.time() - t0, 1), round(s.dot_norm[0], 4),
@@ -761,6 +948,7 @@ def main():
         # C-172：每一段都单独兜住异常 —— 以前 _viewer.stop() 抛错会直接截断
         # finally，导致 driver.release_all_keys() 不执行 → 粘键。
         for _step in (
+            (lambda: _ocr.stop()) if _ocr is not None else None,
             (lambda: _viewer.stop()) if _viewer is not None else None,
             control.stop,
             vision.stop,
@@ -791,7 +979,20 @@ def main():
             log(f"   t={s[0]:>4}s nx={s[1]:.4f} 目标={s[2]} 状态={s[3]}")
 
     snap = vision.snapshot()
-    log(f"[结束] 视觉帧={getattr(vision, 'frames', 0)} 定位失败={getattr(vision, 'locate_fail', 0)} "
+    _ocr_final = None
+    try:
+        _ocr_final = _ocr.snapshot() if _ocr is not None else None
+        if _tel is not None:
+            _end = _telemetry_payload(snap=snap, control=control, fps=0.0,
+                                      elapsed=time.time() - t0, map_id=map_id,
+                                      lease_state=(False, False), ocr_state=_ocr_final,
+                                      extra={}, preview_stats=_preview_stats)
+            _end.update(running=False, stopped=True)
+            _tel.publish(_end, force=True)
+    except Exception:
+        pass
+    log(f"[结束] 视觉帧={getattr(vision, 'frames', 0)} "
+        f"定位失败={getattr(vision, 'locate_fail', 0)} "
         f"动作={control.actions} 最后状态={control.state}")
     log(f"[结束] 位置=({snap.world_x:.0f},{snap.world_y:.0f}) 平台={snap.platform_id} "
         f"目标={len(snap.monsters)} 推理={snap.infer_ms:.1f}ms")
@@ -800,7 +1001,8 @@ def main():
                    "locate_fail": getattr(vision, "locate_fail", 0),
                    "actions": control.actions, "state": control.state,
                    "dot_norm": snap.dot_norm, "targets": len(snap.monsters),
-                   "infer_ms": snap.infer_ms, "log": LOG_PATH},
+                   "infer_ms": snap.infer_ms, "log": LOG_PATH,
+                   "exp": (_ocr_final or {})},
                   open(os.path.join(LOG_DIR, "last_run.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
     except Exception:

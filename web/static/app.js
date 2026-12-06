@@ -183,8 +183,31 @@ async function pullState() {
   $('#ovPlat').textContent = st.platform_id == null ? '-' : '#' + st.platform_id;
   $('#ovPos').textContent = (st.world_x == null) ? '-'
     : '(' + Math.round(st.world_x) + ', ' + Math.round(st.world_y) + ')';
-  $('#ovExpH').textContent = st.exp_per_hour ? Math.round(st.exp_per_hour) + ' / 时' : '-';
+  // C-280：经验三指标（总 / 平均每小时 / 最近 5 分钟实时每小时）
+  const fmtInt = (v) => (v == null ? '-' : Math.round(Number(v)).toLocaleString('zh-CN'));
+  const fmtHour = (v) => (v == null ? '-' : Math.round(Number(v)).toLocaleString('zh-CN') + ' / 时');
+  $('#ovExpH').textContent = fmtHour(st.exp_per_hour);
+  if ($('#ovExpTotal')) $('#ovExpTotal').textContent = fmtInt(st.total_exp_gain);
+  if ($('#ovExpAvg')) $('#ovExpAvg').textContent = fmtHour(st.avg_exp_per_hour);
+  if ($('#ovExpRT')) $('#ovExpRT').textContent = fmtHour(st.realtime_exp_per_hour);
   $('#ovFsm').textContent = st.fsm_state || '-';
+
+  // C-280：遥测健康度（主程序没跑 / 超过 stale_sec 没更新 → 明确标出来）
+  const tele = st.telemetry || {};
+  const pt = $('#pillTele');
+  if (pt) {
+    if (!st.running) {
+      pt.textContent = '遥测：主程序未运行';
+      pt.className = 'pill';
+    } else if (tele.ok) {
+      pt.textContent = '遥测：实时' + (tele.age != null ? ' · ' + Number(tele.age).toFixed(1) + 's' : '');
+      pt.className = 'pill ok';
+    } else {
+      pt.textContent = '遥测：无数据（回退本地抓屏）';
+      pt.className = 'pill warn';
+    }
+  }
+  renderExpHint(st);
 
   setBar('hp', st.hp); setBar('mp', st.mp); setBar('exp', st.exp);
   if (st.skills) {
@@ -214,6 +237,26 @@ async function pullState() {
     }
   }
   if (st.map_id && !$('#inMap').value) $('#inMap').value = st.map_id;
+}
+
+// C-280：EXP 来源与 OCR 健康度（读不到就说读不到，绝不显示 0% 冒充）
+function renderExpHint(st) {
+  const el = $('#expHint');
+  if (!el) return;
+  const ocr = (st.telemetry || {}).ocr || {};
+  if (!st.running) { el.textContent = 'EXP OCR：主程序未运行'; return; }
+  if (!ocr || Object.keys(ocr).length === 0) {
+    el.textContent = 'EXP OCR：尚未采样（1Hz 低频线程）';
+    return;
+  }
+  if (!ocr.ok) {
+    el.textContent = 'EXP OCR：' + (ocr.reason || '读不到经验条') + '（不影响打怪）';
+    return;
+  }
+  const cur = st.exp_current == null ? '-' : Number(st.exp_current).toLocaleString('zh-CN');
+  const pct = st.exp_percent == null ? '-' : Number(st.exp_percent).toFixed(2) + '%';
+  el.textContent = 'EXP OCR：' + cur + '（' + pct + '）· 采样 ' + (ocr.samples || 0)
+    + ' 次 · ' + (ocr.ocr_ms != null ? Number(ocr.ocr_ms).toFixed(0) + 'ms/次' : '-');
 }
 
 function setBar(id, ratio) {
@@ -519,6 +562,8 @@ function fillCombat(st) {
     set('#inMpKey', pc.mp_key || '2');
     set('#inHpThr', pc.hp_threshold != null ? pc.hp_threshold : 0.55);
     set('#inMpThr', pc.mp_threshold != null ? pc.mp_threshold : 0.30);
+    set('#inPotCd', pc.cooldown_sec != null ? pc.cooldown_sec : 0.6);
+    set('#inPotHz', pc.eval_hz != null ? pc.eval_hz : 10);
   }
   APP.combatInit = true;
 }
@@ -597,7 +642,8 @@ function markTouched(sel, flag) {
  ['#inPlayerProfile', 'playerTouched'],
  ['#inInputDriver', 'inputTouched'], ['#inInputMode', 'inputTouched'],
  ['#inPotions', 'inputTouched'], ['#inHpKey', 'inputTouched'], ['#inMpKey', 'inputTouched'],
- ['#inHpThr', 'inputTouched'], ['#inMpThr', 'inputTouched']].forEach(
+ ['#inHpThr', 'inputTouched'], ['#inMpThr', 'inputTouched'],
+ ['#inPotCd', 'inputTouched'], ['#inPotHz', 'inputTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
 
 // C-278：换下拉立刻把该角色的模板/模型/职业显示出来（不必先点保存）
@@ -666,6 +712,8 @@ if ($('#btnInputSave')) {
       mp_key: $('#inMpKey').value,
       hp_threshold: Number($('#inHpThr').value),
       mp_threshold: Number($('#inMpThr').value),
+      cooldown_sec: Number($('#inPotCd').value || 0.6),
+      eval_hz: Number($('#inPotHz').value || 10),
     }});
     APP.inputTouched = false;
     await pullState();

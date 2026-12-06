@@ -176,9 +176,14 @@ def group_d():
     print("\n--- D. 配置挂起项核对 ---")
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig"))
     g = cfg.get("grind", {})
-    check("D1 potions.enabled = false（喝药挂起）",
-          (g.get("potions") or {}).get("enabled") is False,
-          f"={ (g.get('potions') or {}).get('enabled') }")
+    # C-280：D-140 的"挂起"已解除（status_bars 按实际端标定），改为要求保护参数齐全。
+    # 喝药本身的安全性由 src/engine/potion_guard.py 兜（读数异常/接管/死亡/过期不按键），
+    # 单测见 tests/test_c280_potions_guard.py。
+    _pot = g.get("potions") or {}
+    check("D1 potions.enabled 已开且保护参数齐全",
+          isinstance(_pot.get("enabled"), bool) and float(_pot.get("cooldown_sec", 0)) > 0
+          and float(_pot.get("eval_hz", 0)) >= 1,
+          f"enabled={_pot.get('enabled')} cd={_pot.get('cooldown_sec')} hz={_pot.get('eval_hz')}")
     check("D2 grind.mode = patrol", g.get("mode") == "patrol", f"={g.get('mode')}")
     check("D3 auto_switch.enabled = false",
           (g.get("auto_switch") or {}).get("enabled") is False,

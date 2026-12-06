@@ -1,0 +1,54 @@
+.sssssss...............................................................................................C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\src\net\frame_source.py:174: ResourceWarning: unclosed <socket.socket fd=1960, family=2, type=1, proto=0, laddr=('127.0.0.1', 58022), raddr=('127.0.0.1', 58021)>
+  continue
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........................................................................
+----------------------------------------------------------------------
+Ran 177 tests in 54.743s
+
+OK (skipped=7)
+
+--- 1. 协议编解码 ---
+  ✓ A1 包头 kind/长度正确
+  ✓ A2 magic 前缀
+  ✓ A3 命令往返一致
+  ✓ A4 帧往返一致
+  ✓ A5 坏包头被拒
+  ✓ A6 超长 payload 被拒
+  ✓ A7 帧尺寸越界被拒
+  ✓ A8 键名过长被拒
+  ✓ A9 握手口令往返
+  ✓ A10 ACK 语义
+
+--- 2. TCP 帧源 ---
+  ✓ B1 收到帧
+  ✓ B2 形状为 HxWx3
+  ✓ B3 BGRA 第 3 通道被丢弃
+  ✓ B4 计数与丢帧（慢消费者只留最新）
+  ✓ B5 尺寸上报正确
+  ✓ B6 close 后线程退出
+  ✓ B7 口令错误时无帧
+  ✓ B8 错误被记录
+  ✓ B9 首次连接拿到帧
+  ✓ B10 断线后进入重连且不崩
+
+--- 3. TCP HID 网关 ---
+  ✓ C1 有命令到达
+  ✓ C2 连接后先全松再按键
+  ✓ C3 key_down/key_up 成对且顺序正确
+  ✓ C4 press_key 变成 down+up 两条（非阻塞）
+  ✓ C5 release_all 已发送
+  ✓ C6 统计 sent>0 且 held 已清
+  ✓ C7 close 后不再持有键
+  ✓ C8 LocalKeySink 透传与收尾全松
+  ✓ C9 队列上限触发丢帧+全松
+
+--- 4. RemoteScreenCapture 适配器 ---
+  ✓ D1 capture_frame 返回帧
+  ✓ D2 frame_seq 递增
+  ✓ D3 roi 裁剪生效
+  ✓ D4 前台登录抓帧为空（不冒充）
+  ✓ D5 rebind 始终 True
+  ✓ D6 release 不抛异常
+
+共 35 项，通过 35，失败 0
+总判定: 通过

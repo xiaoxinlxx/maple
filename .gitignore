@@ -1,4 +1,4 @@
-﻿# ===== 依赖 / 虚拟环境 =====
+# ===== 依赖 / 虚拟环境 =====
 .venv/
 venv/
 __pycache__/
@@ -57,3 +57,10 @@ desktop.ini
 # ===== 本地凭据（绝不入库）=====
 .secrets/
 
+# ===== 实时遥测交换文件（C-280）：纯运行时旁路数据，每秒被重写，绝不入库 =====
+# 生产者 = tools/run_grind.py，消费者 = web/runtime_engine.py（原子写 .tmp 再 replace）
+logs/live_telemetry.json
+logs/live_preview.jpg
+logs/live_preview.lease
+logs/live_preview.jpg.tmp
+logs/live_telemetry.json.tmp

@@ -158,6 +158,37 @@
 - **野外图过滤**：`--field-only` = footholds + 小地图 + 刷怪。怀旧服 WZJS 目前只能给 `life` 条目数
   （值区未解码），所以城镇也会命中——属已知限制（D-227），不得据此宣称"已识别刷怪点"。
 
+## 遥测与状态条约定（C-280 / D-229）
+
+> 网页要看"机器人真正在看的画面"，但不能让网页拖慢主循环，也不能在没人看时白画。
+
+- **三个旁路文件**（全部在 `logs/`，路径写进 `config.live_telemetry`，**只能是仓库相对路径**，运行期按工作区根展开）：
+  | 文件 | 生产者 | 消费者 | 节拍 |
+  | :--- | :--- | :--- | :--- |
+  | `live_telemetry.json` | `run_grind` | 网页服务 | `hz=5`，`stale_sec=3` |
+  | `live_preview.lease` | 网页服务（每次 `/api/frame` 续租） | `run_grind` | TTL `2.5s` |
+  | `live_preview.jpg` | `run_grind`（**仅租约有效且未 override**） | 网页服务 | `hz=6` |
+- **原子写**：先写 `.tmp` 再 `os.replace()`；读侧遇到缺失/截断/过期一律当"没有遥测"，**不抛异常**。
+  （这三个文件已进 `.gitignore`，不进库。）
+- **零空闲浪费**：主循环里 **先** 判 `lease.due(now)`，**后** 画标注帧 + 编码 JPEG。
+  没有网页时只剩一次几十字节文件读；有测试锁死这个先后顺序（`due()` 行号必须在 `encode(` 之前）。
+- **标注帧复用桌面那一套**：`live_preview.jpg` 由 `src/vision/debug_overlay.py` 的 `draw_debug()` 生成
+  （攻击盒 / 后手盒 / 怪物框 / `fence_lo|fence_hi` / 屏蔽区 / 定位点），与 `--preview` 同源，
+  避免网页和桌面两套画法互相打脸。缩放 `scale=0.75`、`quality=70`（1366×768 → 1024×576 ≈ 77KB / 13ms）。
+- **回落**：网页只在「遥测未过期 + JPEG 新鲜（`max(0.35, 2/hz)`）」时转发主程序帧，否则回落自带抓屏，
+  主程序没跑时行为与以前完全一致。`override_active` 时预览与喝药**都停**。
+- **EXP OCR**（`config.status_bar_ocr`）：独立 daemon 线程，默认 `hz=1.0`，只读当前帧（帧龄 > `max_frame_age_sec=0.5` 跳过），
+  **只认 EXP 行**（`ocr_hp_mp=false`），入口 `cv2.setNumThreads(1)`。
+  `roi` 优先用配置值（1366×768 标定 `(460,726,520,42)`），缺省时由 `status_bars` 的 hp/mp/exp 三矩形并集推导
+  （上扩 44 / 下扩 14 / 左右 10），并带 `frame_w/frame_h` 供换分辨率等比缩放。
+  整图兜底 OCR 由 `full_ocr_fallback_sec=30` 限频；连续 `max_fail=5` 次失败置 `ok=false + reason`，**不编造 0**。
+- **经验三指标**：`total_gain`（本次总经验）、`avg_exp_per_hour`（全程平均）、`realtime_exp_per_hour`（滑动窗口，默认 300s）。
+  窗口**只保留窗口内样本**，不足 2 个才借一个更早锚点；跨度小于 `min_span_sec=5s` 一律返回 `None`。
+- **喝药保护**（`config.grind.potions`）：`eval_hz=10` 的纯逻辑层，依次过 `override` → `dead` → 快照过期 → 通道异常四道闸；
+  通道连续 `anomaly_frames=5` 次异常悬挂、连续 `recover_frames=3` 次正常恢复；`dry_run` 只写 `[potion][dry]` 日志不按键。
+
+---
+
 ## 6. 运行拓扑（双机，C-271 / D-219）
 
 > 2026-12-06 起：旧电脑**只作纯游戏主机**（不安装本项目代码、不跑控制台），新电脑作**开发 + 控制运行机**。

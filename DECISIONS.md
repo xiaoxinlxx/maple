@@ -6061,3 +6061,85 @@
   1. 实机帧验收仍欠：需在 5 张图上抓真帧跑 `detect_split()`，确认 conf ≥ 0.5、锚点与铭牌偏差 ≤ 15px（N-27 收尾）。
   2. `player_class_names=['player','hero']` 里的 `hero` 在新模型里也不存在（无害冗余，保留兼容旧权重）。
   3. 若以后要复现旧模型的对比实验，只能重训，无备份。
+
+---
+
+## D-229　网页实时标注帧 / 喝药保护 / 经验三指标：三条旁路 + 一条门控顺序（C-280）
+
+- **日期**：2026-12-06
+- **背景**：网页总览只能看"服务器自己抓的屏"，而机器人真正在用的帧（带攻击盒/围栏/怪物框）只有桌面 `--preview`
+  能看到；血蓝条读出来只用于显示、不能吃药；经验只有一个会被人为升级回卷冲淡的平均值。
+  用户的约束是 `SKILL.md` 那三条：**非阻塞热循环**、**零空闲浪费**、**阈值与几何全走 `config.json`**。
+
+- **决定 1：状态同步走"文件级只读状态交换"，不共享内存、不建 RPC**
+  - 三个文件，全部在 `logs/`，路径写进 `config.live_telemetry`：
+    `live_telemetry.json`（生产者=机器人，5 Hz）、`live_preview.lease`（生产者=网页，每次 `/api/frame` 续租）、
+    `live_preview.jpg`（生产者=机器人，**仅租约有效且未 override**）。
+  - 为什么不用 SHM：SHM 只在同机有效，且要管生命周期/清理（`unlink` 被 Step 1 门禁禁止）；
+    文件方案天然跨进程、可重启、可 `cat` 排查，代价只是一次几十字节读。
+  - 三条硬规矩：① **原子写**（写 `.tmp` 再 `os.replace`）；② 路径只存**仓库相对路径**（运行期按工作区根展开，
+    存绝对路径就破坏可移植性）；③ 读侧遇到缺失/截断/坏 JSON/`ts` 过期一律降级为"没有遥测"，**绝不抛异常**——
+    遥测是旁路，坏掉不能把机器人拖死。
+
+- **决定 2：门控顺序写死在主循环里 —— 先判租约，再画帧**
+  - `_lease.due(now)` 为真才调 `_encode_preview_jpeg()`（内部 `draw_debug()` → resize → JPEG）。
+    没人看网页时整条链路只剩一次文件读，**零绘制零编码**。
+  - 这个顺序不能靠"记得"：`test_preview_is_lease_gated_before_encoding` 读源码，断言
+    `_lease.due(` 出现的行号 **小于** `_encode_preview_jpeg(` 的行号。谁把顺序调过来，测试立刻红。
+  - 租约 TTL 2.5s：关掉浏览器就自然停，不需要任何握手/退出通知。`override=true` 时预览与按键动作**都停**。
+
+- **决定 3：标注画面复用桌面那一套 `draw_debug()`，不另写一份**
+  - 网页画的框/围栏/屏蔽区/定位点必须和桌面 `--preview`、和真正的控制决策**同源同参数**。两套画法必然打架，
+    且排查时会看到"网页有框、桌面没框"这种假象。
+  - 消费侧也设新鲜度门槛：遥测未过期 **且** JPEG mtime 在 `max(0.35, 2/hz)` 内才转发，
+    否则回落服务器自查抓屏（主程序没跑时行为与改动前完全一致）。主程序崩了网页不能拿旧图当"实时"。
+
+- **决定 4：EXP OCR 独立 daemon 线程，只认 EXP 行，兜底限频**
+  - 1 Hz 线程（`config.status_bar_ocr.hz`），只读 `vision.latest_frame()`；帧龄 > `max_frame_age_sec=0.5` 直接跳过
+    （拿旧帧 OCR 会读出上一张图的数字，比不读更危险）。入口 `cv2.setNumThreads(1)`（Step 1 硬约束）。
+  - `ocr_hp_mp=false`：HP/MP 已有 10 Hz HSV 色条，多 OCR 一行只是白花时间。文字带不变时 OCR 走缓存 **0~1ms**，
+    变化后 ~31ms，首次含模型加载 ~580ms。
+  - `roi` 优先取配置；缺省由 `status_bars` 三矩形并集推导（上扩 44 / 下扩 14 / 左右 10）并带 `frame_w/frame_h`
+    供换分辨率等比缩放。**整图兜底 OCR（2.7s/次）由 `full_ocr_fallback_sec=30` 限频**——不设限就是把主循环偷成幻灯片。
+  - 失败不编造：连续 `max_fail=5` 次才置 `ok=false + reason`，网页显示"OCR 不可用"，而不是显示 0 经验。
+
+- **决定 5：喝药从"读数即按"升级为 10 Hz 纯逻辑层 `PotionGuard`**
+  - 机器人只负责**提供读数与按键**；要不要喝由 `PotionGuard.tick()` 决定，四道闸按序：
+    `override` → `dead` → 快照过期（`snap_age > 0.75s`）→ 通道异常状态。
+  - 通道级异常判据：`None` / 非数字 / 越界 `[0,1]` / `< min_valid(0.02)`（条被遮挡/切图）/ 单次下跌 `> max_drop(0.75)`。
+    连续 `anomaly_frames=5` 次异常 → 该通道**悬挂**（不再喝）；连续 `recover_frames=3` 次正常 → 恢复。
+    没有这层，一次 UI 遮挡就能在 0.1s 内把整背包药灌完。
+  - 严格守 `cooldown_sec`（默认 0.6s）与 `dry_run`（只写 `[potion][dry]` 日志，不注入）。
+  - 因此 `test_c236_fixes.py` 的 D1 断言（"`potions.enabled` 必须为 false"，来自 D-140 的挂起决定）**本轮解除**，
+    改为断言"`enabled` 是 bool + `cooldown_sec>0` + `eval_hz>=1` 保护参数齐全"，安全性由 guard 与
+    `test_c280_potions_guard.py` 的 13 项兜。
+
+- **决定 6：经验三指标 + 实时窗口（修掉一个真 bug）**
+  - 保留 `total_gain` / `avg_exp_per_hour`，新增 `realtime_exp_per_hour`（滑动窗口 `window_sec=300`）。
+  - **`_prune()` 只保留窗口内样本，只有窗口内不足 2 个时才借一个更早锚点**。
+    初版把窗口外最后一个样本**常驻**保留，120s 窗口实际跨度变 240s → 实时时速虚高一倍
+    （测试先报 20828、改窗口后仍报 9450，才发现是锚点把跨度撑大）。跨度 < `min_span_sec=5s` 返回 `None`。
+  - 升级回卷（`exp_value < last_exp` 且百分比未倒退）仍按离群过滤，不污染累计值；"经验不变"是合法状态，不计离群。
+
+- **实测证据（写死在测试里，不只写在文档里）**
+  - 标注帧冒烟：1366×768 → 1024×576、**77 KB / 13.4 ms**（`draw_debug` + resize + JPEG70），
+    含 HUD、`fence_lo/fence_hi` 品红虚线、`attack_box` / `rear_box`、锚点、4 个屏蔽区：
+    `logs/_probe/preview_overlay_smoke.jpg`。
+  - 真机截图（1366×768）：HP **52.8%**、MP **75.2%**（对照 UI 文本 52.6% / 75.1%，误差 ≤0.2%）、
+    EXP `1101614[25.30%]`、OCR ROI `(460,726,520,42)`；`RealFrameOcrTest` 在 `logs/_probe/shot.png` 上跑通。
+  - 门禁：`python -m unittest discover -s tests -v` 全绿、`node --check web/static/app.js` exit 0、
+    `tools/scan_boundaries.py` 8/8。
+  - 顺带修掉 `tools/test_bounds_fence_sim.py` 的**假红**：长平台巡逻用例靠真实墙钟推 40 次，
+    满载跑全量时全落在同一毫秒内、反应延迟（0.15~0.35s）永远没到 → `events=[]`。改成假时钟每次 +0.6s。
+
+- **影响面**：`src/core/live_telemetry.py`（新）、`src/engine/potion_guard.py`（新）、`src/engine/status_ocr.py`（新）、
+  `tools/run_grind.py`、`web/runtime_engine.py`、`web/static/{index.html,app.js}`、`src/engine/grind_bot.py`、
+  `src/vision/status_bar_reader.py`、`config.json`（`live_telemetry` / `status_bar_ocr` / `status_bars.exp_rect` /
+  `grind.potions` 启用）、`.gitignore`（三个 live 产物）。
+
+- **待确认**
+  1. **实机窗口验收未做**：现只有离线截图证据。需在真游戏窗口跑 `--seconds 300` 确认遥测 5 Hz、
+     网页标注帧 6 Hz、EXP OCR 真读到数字（不是 `ok=false`）。
+  2. **HP 色条读数系统性偏低约 0.08**（读 0.52 时文本 0.60，C-277 已记录）。`hp_threshold=0.6` 实际约等于真值 0.68 触发，
+     宁可早喝；但阈值语义必须在页面写明"按色条读数"，否则运维会以为设 0.6 是 60%。
+  3. `status_bar_ocr.roi=(460,726,520,42)` 是 **1366×768** 标定值，其它分辨率靠 `frame_w/frame_h` 等比缩放，**未实测**。

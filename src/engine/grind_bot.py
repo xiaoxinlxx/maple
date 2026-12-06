@@ -1551,6 +1551,10 @@ class ControlWorker(threading.Thread):
         }
         self._last_hp_drink = 0.0
         self._last_mp_drink = 0.0
+        # C-280：读数保护/节流（10Hz 评估、异常悬挂、上下文拦截），纯逻辑层
+        from src.engine.potion_guard import PotionGuard          # noqa: PLC0415
+        self._potion_guard = PotionGuard(self.potions)
+        self.override_check = None      # 由 run_grind 注入：小游戏接管时返回 True
         # 阈值允许写成百分比（75）或小数（0.75）
         for key in ("hp_threshold", "mp_threshold"):
             v = float(self.potions[key])
@@ -3425,30 +3429,59 @@ class ControlWorker(threading.Thread):
         return False
 
     def _maybe_drink(self, snap: Snapshot):
-        """血/蓝低于阈值就按药水键（带冷却）。挂起时直接跳过。"""
-        if not self.potions.get("enabled", True):
+        """血/蓝低于阈值就按药水键（10Hz 评估 + 冷却 + 读数保护，C-280）。
+
+        保护规则见 `src/engine/potion_guard.py`：读数为 None / 低于可信下限 / 单次
+        大跌 / 快照过期 / 死亡 / 小游戏接管 → 一律不按键。`dry_run` 时只记日志不注入。
+        """
+        pot = self.potions
+        if not pot.get("enabled", True):
+            return
+        guard = getattr(self, "_potion_guard", None)
+        if guard is None:
             return
         now = time.perf_counter()
-        cd = self.potions["cooldown_sec"]
-        hp_ok = snap.hp_ratio is not None and snap.hp_ratio > 0.02   # <2% 视为读数异常，不刷药
         if self._hp_thr_rand is None:
-            base = self.potions["hp_threshold"]
+            base = pot["hp_threshold"]
             # 拟人：阈值不用固定值，取 base±8 区间内的随机点（一次会话内稳定）
             self._hp_thr_rand = max(0.25, min(0.90, trunc_gauss(base, 0.05, base - 0.08, base + 0.08)))
         if self._mp_thr_rand is None:
-            base = self.potions["mp_threshold"]
+            base = pot["mp_threshold"]
             self._mp_thr_rand = max(0.10, min(0.80, trunc_gauss(base, 0.04, base - 0.07, base + 0.07)))
-        if hp_ok and snap.hp_ratio < self._hp_thr_rand:
-            if now - self._last_hp_drink >= cd:
-                self._last_hp_drink = now
-                self._tap_nb(self.potions["hp_key"])
-                self.log("[potion] HP {:.0f}% -> 按 {}".format(snap.hp_ratio * 100, self.potions["hp_key"]))
-        mp_ok = snap.mp_ratio is not None and snap.mp_ratio > 0.02
-        if mp_ok and snap.mp_ratio < self._mp_thr_rand:
-            if now - self._last_mp_drink >= cd:
-                self._last_mp_drink = now
-                self._tap_nb(self.potions["mp_key"])
-                self.log("[potion] MP {:.0f}% -> 按 {}".format(snap.mp_ratio * 100, self.potions["mp_key"]))
+        _ov = None
+        _chk = getattr(self, "override_check", None)
+        if callable(_chk):
+            try:
+                _ov = bool(_chk())
+            except Exception:
+                _ov = None
+        d = guard.tick(
+            hp=snap.hp_ratio, mp=snap.mp_ratio, now=now,
+            hp_threshold=self._hp_thr_rand, mp_threshold=self._mp_thr_rand,
+            hp_last_drink=self._last_hp_drink, mp_last_drink=self._last_mp_drink,
+            cooldown_sec=pot["cooldown_sec"],
+            snap_age=max(0.0, now - float(getattr(snap, "ts", now) or now)),
+            dead=bool(getattr(snap, "dead", False)),
+            override=bool(_ov),
+        )
+        if d.get("hp"):
+            self._last_hp_drink = now
+            if self.dry_run:
+                self.log("[potion][dry] HP {:.0f}% -> 按 {}".format(
+                    float(snap.hp_ratio) * 100, pot["hp_key"]))
+            else:
+                self._tap_nb(pot["hp_key"])
+                self.log("[potion] HP {:.0f}% -> 按 {}".format(
+                    float(snap.hp_ratio) * 100, pot["hp_key"]))
+        if d.get("mp"):
+            self._last_mp_drink = now
+            if self.dry_run:
+                self.log("[potion][dry] MP {:.0f}% -> 按 {}".format(
+                    float(snap.mp_ratio) * 100, pot["mp_key"]))
+            else:
+                self._tap_nb(pot["mp_key"])
+                self.log("[potion] MP {:.0f}% -> 按 {}".format(
+                    float(snap.mp_ratio) * 100, pot["mp_key"]))
 
     def _handle_death(self):
         """死亡弹窗处理：松开方向键，点一次「确定」复活，然后等待场景切换。"""

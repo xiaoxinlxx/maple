@@ -114,13 +114,18 @@
     "stuck_min_dx": 12,
     "stuck_min_norm": 0.004,
     "potions": {
-      "enabled": false,
-      "note": "2026-12-02 挂起（C-192/D-140）：测试端(北斗)与实际运行端的血/蓝/经验 UI 几何不同，status_bars 固定矩形读出来是伪值（实测恒 16%），按药键只会白刷。实际端 UI 定版后重新标定 hp_rect/mp_rect 并把 enabled 改回 true。",
+      "enabled": true,
+      "note": "C-280 启用（C-277 已按实际端标定 status_bars hp=(465,747,167,16)/mp=(633,747,167,16)）。读数为 None/低于 2%/单次下跌>0.75/快照过期/死亡/接管 → 一律不按键；连续 5 次异常悬挂该通道，连续 3 次正常恢复。HP 读数偏低约 0.08（读 0.52 时真实 0.60），阈值 0.60 约等于真值 0.68 触发——宁早不晚。",
       "hp_key": "1",
       "mp_key": "2",
-      "hp_threshold": 60,
-      "mp_threshold": 35,
-      "cooldown_sec": 0.6
+      "hp_threshold": 0.6,
+      "mp_threshold": 0.35,
+      "cooldown_sec": 0.6,
+      "eval_hz": 10,
+      "min_valid": 0.02,
+      "anomaly_frames": 5,
+      "recover_frames": 3,
+      "max_drop": 0.75
     },
     "patrol_edge_margin": 70,
     "fence_margin_px": 80,
@@ -349,6 +354,54 @@
     ],
     "fill_threshold": 0.4,
     "calibrated_at": "2026-12-06 12:12:48",
-    "calibrated_from": "shot.png"
+    "calibrated_from": "shot.png",
+    "exp_rect": [
+      810,
+      747,
+      167,
+      16
+    ],
+    "frame_w": 1366,
+    "frame_h": 768,
+    "note": "C-280 在 logs/_probe/shot.png(1366x768) 上复核：HP(465,747,167,16)=52.8%、MP(633,747,167,16)=75.2%（UI 文本 1378/2620=52.6%、1304/1737=75.1%，误差 ≤0.2%），EXP 条 (810,747,167,16)。三条同排、从左到右 = HP / MP / EXP。"
+  },
+  "live_telemetry": {
+    "enabled": true,
+    "file": "logs/live_telemetry.json",
+    "hz": 5,
+    "stale_sec": 3.0,
+    "preview": {
+      "enabled": true,
+      "file": "logs/live_preview.jpg",
+      "lease_file": "logs/live_preview.lease",
+      "lease_ttl_sec": 2.5,
+      "hz": 6,
+      "quality": 70,
+      "scale": 0.75,
+      "draw": true
+    },
+    "note": "C-280：run_grind 原子写遥测(5Hz)；只有 /api/frame 在租约内且未接管时才画标注帧并编码 JPEG(6Hz)。路径全部相对仓库根。"
+  },
+  "status_bar_ocr": {
+    "enabled": true,
+    "hz": 1.0,
+    "ocr_hp_mp": false,
+    "max_frame_age_sec": 0.5,
+    "max_fail": 5,
+    "roi": {
+      "x": 460,
+      "y": 726,
+      "w": 520,
+      "h": 42,
+      "frame_w": 1366,
+      "frame_h": 768
+    },
+    "roi_pad_top": 44,
+    "roi_pad_bottom": 14,
+    "roi_pad_x": 10,
+    "window_sec": 300.0,
+    "note": "C-280：独立 1Hz 线程跑 EXP OCR，绝不进 40Hz 主循环。roi=null 时由 status_bars 的 hp/mp 矩形并集外扩推导；读不到就报 ok=false，不编造 0。",
+    "calibrated_from": "logs/_probe/shot.png（1366x768）",
+    "full_ocr_fallback_sec": 30
   }
 }

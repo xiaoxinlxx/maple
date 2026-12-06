@@ -49,7 +49,8 @@ class StatusBarReading:
 class StatusBarReader:
     """Read a user-selected status-bar ROI from a BGR game frame."""
 
-    def __init__(self) -> None:
+    def __init__(self, full_ocr_fallback_sec: float = 10.0) -> None:
+        self.full_ocr_fallback_sec = max(2.0, float(full_ocr_fallback_sec or 10.0))
         self._ocr = None
         self._ocr_init_lock = threading.Lock()
         # 状态栏布局固定为 HP / MP / EXP 三段。正常路径直接把三段文字送
@@ -353,7 +354,7 @@ class StatusBarReader:
         if not required.issubset(parsed) and now >= self._next_full_ocr_fallback_at:
             # 非标准皮肤/框选偏差仍保留原完整 OCR 作为兼容兜底，但至多
             # 每 10 秒一次，绝不能再次形成 0.5 秒周期追赶 1 秒推理的死循环。
-            self._next_full_ocr_fallback_at = now + 10.0
+            self._next_full_ocr_fallback_at = now + self.full_ocr_fallback_sec
             enlarged = cv2.resize(
                 crop, None, fx=3.0, fy=3.0, interpolation=cv2.INTER_CUBIC
             )
@@ -390,9 +391,22 @@ class StatusBarReader:
 
 
 class ExperienceRateTracker:
-    """Accumulate observed EXP gains and expose a session hourly rate."""
+    """Accumulate observed EXP gains and expose session + realtime hourly rates.
 
-    def __init__(self) -> None:
+    C-280 扩展（D-229）：
+      - `total_gain`     本轮总获得经验（保留）
+      - `per_hour()`     平均经验/时 = total_gain / 累计时长（保留原名，GUI 在用）
+      - `avg_per_hour()` 同上，语义化别名（网页用）
+      - `realtime_per_hour()`  **滑动窗口**实时经验/时（默认最近 300s，可配置）
+      - `stats()`        一次性打包给遥测/网页
+
+    升级回卷（百分比倒退）与 OCR 离群值过滤逻辑保持不变；滑动窗口只消费
+    **已通过过滤**的样本，因此不会被坏读数带飞。
+    """
+
+    def __init__(self, window_sec: float = 300.0, min_span_sec: float = 5.0) -> None:
+        self.window_sec = max(10.0, float(window_sec or 300.0))
+        self.min_span_sec = max(1.0, float(min_span_sec or 5.0))
         self.reset()
 
     def reset(self) -> None:
@@ -400,15 +414,20 @@ class ExperienceRateTracker:
         self.last_exp: Optional[int] = None
         self.last_percent: Optional[float] = None
         self.total_gain = 0
+        self.samples: List[Tuple[float, int]] = []   # (ts, 累计 total_gain)
+        self.rejected = 0                            # 被过滤掉的坏样本数（诊断用）
 
+    # ---------------- 采样 ----------------
     def update(self, exp_value: int, exp_percent: float, timestamp: Optional[float] = None) -> None:
         now = time.perf_counter() if timestamp is None else float(timestamp)
         if exp_value < 0 or not 0.0 <= exp_percent < 100.0:
+            self.rejected += 1
             return
         if self.started_at is None:
             self.started_at = now
             self.last_exp = exp_value
             self.last_percent = exp_percent
+            self.samples.append((now, 0))
             return
         assert self.last_exp is not None
         delta = 0
@@ -423,13 +442,34 @@ class ExperienceRateTracker:
         else:
             # EXP cannot normally move backwards inside one level.  Treat this
             # as an OCR outlier and retain the last trusted sample.
+            self.rejected += 1
             return
         # Reject OCR catastrophes while still allowing large quest rewards.
         if delta <= max(10_000_000, self.last_exp * 20 + 1):
             self.total_gain += max(0, int(delta))
             self.last_exp = int(exp_value)
             self.last_percent = float(exp_percent)
+            self.samples.append((now, int(self.total_gain)))
+            self._prune(now)
+        else:
+            self.rejected += 1
 
+    def _prune(self, now: float) -> None:
+        """只保留窗口内的样本；窗口内不足 2 个时才借一个"窗口外锚点"当起点。
+
+        借锚点是为了让"刚过窗口边界、还没攒到新样本"时也能算出速率；但锚点只在
+        样本不足时借，不能常驻——否则实时速率会被窗口外的老数据稀释
+        （C-280 实测：常驻锚点会把 120s 窗口拉成 240s，实时时速虚高一倍）。
+        """
+        horizon = now - self.window_sec
+        kept = [s for s in self.samples if s[0] >= horizon]
+        if len(kept) < 2:
+            before = [s for s in self.samples if s[0] < horizon]
+            if before:
+                kept = [before[-1]] + kept
+        self.samples = kept
+
+    # ---------------- 速率 ----------------
     def per_hour(self, timestamp: Optional[float] = None) -> Optional[float]:
         if self.started_at is None:
             return None
@@ -438,3 +478,78 @@ class ExperienceRateTracker:
         if elapsed <= 0.0:
             return None
         return self.total_gain * 3600.0 / elapsed
+
+    def avg_per_hour(self, timestamp: Optional[float] = None) -> Optional[float]:
+        """会话平均经验/时（与 `per_hour` 同值，给网页一个明确命名的入口）。"""
+        return self.per_hour(timestamp)
+
+    def realtime_per_hour(self, timestamp: Optional[float] = None) -> Optional[float]:
+        """滑动窗口内的实时经验/时；样本不足或跨度过短 → None（不编造）。"""
+        if len(self.samples) < 2:
+            return None
+        now = time.perf_counter() if timestamp is None else float(timestamp)
+        ts0, g0 = self.samples[0]
+        ts1, g1 = self.samples[-1]
+        span = ts1 - ts0
+        if span < self.min_span_sec or span <= 0.0:
+            return None
+        gain = max(0, int(g1) - int(g0))
+        return gain * 3600.0 / span
+
+    def stats(self, timestamp: Optional[float] = None) -> Dict[str, Any]:
+        now = time.perf_counter() if timestamp is None else float(timestamp)
+        elapsed = (now - self.started_at) if self.started_at is not None else 0.0
+        return {
+            "total_gain": int(self.total_gain),
+            "avg_exp_per_hour": self.per_hour(now),
+            "realtime_exp_per_hour": self.realtime_per_hour(now),
+            "elapsed_sec": round(max(0.0, elapsed), 1),
+            "window_sec": float(self.window_sec),
+            "samples": len(self.samples),
+            "rejected": int(self.rejected),
+            "last_exp": self.last_exp,
+            "last_percent": self.last_percent,
+        }
+
+
+def derive_roi_from_bars(bars: Optional[Dict[str, Any]],
+                         frame_shape: Sequence[int],
+                         pad_top: int = 44, pad_bottom: int = 14,
+                         pad_x: int = 10) -> Optional[Dict[str, Any]]:
+    """C-280：从已标定的 `status_bars`（HP/MP 条矩形）推导 EXP OCR 的 ROI。
+
+    状态栏三段（HP/MP/EXP）在真实端是**同一块面板**：色条在下面，数值文字在
+    色条上方。`StatusBarReader` 需要一块同时包含文字与三条色条的矩形，所以这里
+    取 hp/mp 矩形的并集，向上扩 `pad_top`（文字行）、向下扩 `pad_bottom`（第三条
+    条/边框）、左右各扩 `pad_x`。
+
+    返回的字典带 `frame_w/frame_h`（= 标定帧尺寸），由 `resolve_roi` 按实际帧缩放
+    —— 这样换分辨率也不用重新标定。**推导不出来就返回 None**，让调用方显式报告
+    "EXP 未标定"，绝不瞎猜。
+    """
+    if not isinstance(bars, dict) or len(frame_shape) < 2:
+        return None
+    rects = []
+    for key in ("hp_rect", "mp_rect", "exp_rect"):
+        raw = bars.get(key)
+        if isinstance(raw, (list, tuple)) and len(raw) >= 4:
+            try:
+                rects.append(tuple(int(v) for v in raw[:4]))
+            except (TypeError, ValueError):
+                continue
+    if not rects:
+        return None
+    x0 = min(r[0] for r in rects)
+    y0 = min(r[1] for r in rects)
+    x1 = max(r[0] + r[2] for r in rects)
+    y1 = max(r[1] + r[3] for r in rects)
+    fw = int(bars.get("frame_w") or frame_shape[1])
+    fh = int(bars.get("frame_h") or frame_shape[0])
+    roi = {"x": max(0, x0 - pad_x),
+           "y": max(0, y0 - pad_top),
+           "w": max(1, (x1 - x0) + 2 * pad_x),
+           "h": max(1, (y1 - y0) + pad_top + pad_bottom),
+           "frame_w": fw, "frame_h": fh}
+    if roi["w"] < 90 or roi["h"] < 18:      # 与 resolve_roi 的下限一致
+        return None
+    return roi
