@@ -28,8 +28,10 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +39,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from src.core import interception_driver as ID                          # noqa: E402
+from src.engine import grind_bot as GB                                  # noqa: E402
 from src.engine.climb_fsm import ClimbCfg, ClimbSession                 # noqa: E402
 from src.engine.jump_model import peak_height                           # noqa: E402
 from src.engine.path_fsm import PathFSM                                 # noqa: E402
@@ -170,8 +173,11 @@ class HumanizedClickTest(unittest.TestCase):
         self.assertEqual(sum(p[0] for p in plan), 240, "末段必须精确闭合，不许累积取整误差")
         self.assertEqual(sum(p[1] for p in plan), -90)
         total = sum(p[2] for p in plan)
-        self.assertGreaterEqual(total, ID.InterceptionDriver.MOVE_TOTAL_MIN - 1e-6)
-        self.assertLessEqual(total, ID.InterceptionDriver.MOVE_TOTAL_MAX + 1e-6)
+        # C-294：时长不再固定 0.18~0.35s，而是按距离算（240,90 → 256px）
+        self.assertGreaterEqual(total, 1.5 * math.hypot(240, 90)
+                                / ID.InterceptionDriver.MOVE_MAX_SPEED_PX_S - 1e-6,
+                                "smoothstep 峰值 1.5·dist/total，必须压住速度上限")
+        self.assertLess(total, 1.0, "256px 不该慢到 1 秒以上")
         # 缓入缓出：中段单步位移必须大于起步段
         mid = plan[len(plan) // 2]
         self.assertGreater(abs(mid[0]) + abs(mid[1]),
@@ -276,6 +282,142 @@ class _Rng:
 
     def random(self):
         return 0.5
+
+
+# ================================================================ A2
+class SpeedAndStepLimitTest(unittest.TestCase):
+    """A2. C-294：长距离限速 + 动态时长/步数（不再固定 0.18~0.35s / 8~13 段）。"""
+
+    D = ID.InterceptionDriver
+
+    @staticmethod
+    def _peak(plan):
+        return max(math.hypot(a, b) / max(1e-9, c) for a, b, c in plan)
+
+    @staticmethod
+    def _max_step(plan):
+        return max(math.hypot(a, b) for a, b, c in plan)
+
+    def test_s1_long_move_peak_speed_capped(self):
+        plan = self.D.plan_relative_moves(1200, 0)
+        self.assertTrue(plan)
+        self.assertLessEqual(self._peak(plan), self.D.MOVE_MAX_SPEED_PX_S * 1.001,
+                             f"1200px 的单段瞬时速度超限：{self._peak(plan):.0f}px/s")
+        total = sum(p[2] for p in plan)
+        self.assertGreaterEqual(total, 1.5 * 1200 / self.D.MOVE_MAX_SPEED_PX_S - 1e-6,
+                                "峰值 1.5·d/total ⇒ 长距离必须靠加时长压住速度")
+        self.assertGreater(total, 1.0, "旧实现 0.35s 走 1200px = 5143px/s，必须变慢")
+
+    def test_s2_duration_scales_with_distance(self):
+        short = sum(p[2] for p in self.D.plan_relative_moves(120, 0))
+        long_ = sum(p[2] for p in self.D.plan_relative_moves(900, 0))
+        self.assertGreater(long_, short * 3.0, "不同距离不许共用同一段 0.18~0.35s")
+        self.assertLess(short, 0.5, "120px 仍要有人类手速，不能慢成散步")
+        self.assertGreater(short, 0.05, "再短也得比一次采样长")
+
+    def test_s3_steps_grow_with_distance_but_bounded(self):
+        p60 = self.D.plan_relative_moves(60, 0)
+        p1200 = self.D.plan_relative_moves(1200, 0)
+        self.assertGreater(len(p1200), len(p60))
+        self.assertEqual(len(p60), self.D.MOVE_STEP_MIN, "60px ≈2 段 → 抬到下限 8")
+        self.assertLessEqual(len(p1200), self.D.MOVE_STEP_MAX)
+        self.assertLessEqual(1200 / len(p1200), self.D.MOVE_MAX_STEP_PX + 1e-6,
+                             "平均单步不得超过 MOVE_MAX_STEP_PX")
+        self.assertLessEqual(self._max_step(p1200),
+                             1.6 * self.D.MOVE_MAX_STEP_PX + 1.0,
+                             "缓动峰值段约等于平均的 1.5 倍，不能失控")
+
+    def test_s4_delay_jitter_kept_and_speed_still_capped(self):
+        import random as _r
+        plan = self.D.plan_relative_moves(600, 0, rng=_r.Random(7))
+        delays = [p[2] for p in plan]
+        self.assertGreater(max(delays) - min(delays), 1e-4, "每段 delay 要有非均匀抖动")
+        self.assertGreaterEqual(sum(delays),
+                                1.5 * 600 / self.D.MOVE_MAX_SPEED_PX_S - 1e-6)
+        self.assertLessEqual(self._peak(plan), self.D.MOVE_MAX_SPEED_PX_S * 1.001)
+
+    def test_s5_long_move_exact_closure_and_arc_zero(self):
+        plan = self.D.plan_relative_moves(-1200, 0, rng=_Rng(arc=2.0))
+        self.assertEqual(sum(p[0] for p in plan), -1200, "末段必须精确闭合")
+        self.assertEqual(sum(p[1] for p in plan), 0, "弧线两端归零，总位移不能漂")
+
+    def test_s6_correction_uses_slower_cap(self):
+        # 修正段限速 420px/s，短距离（≤48px）整段耗时明显长于主段同距离
+        slow = sum(p[2] for p in self.D.plan_relative_moves(
+            48, 0, max_speed=self.D.CORRECT_SPEED_PX_S))
+        fast = sum(p[2] for p in self.D.plan_relative_moves(48, 0))
+        self.assertGreater(slow, fast, "闭环修正必须比主段更慢")
+
+
+class _CursorDevice:
+    """会累积相对位移的假光标设备；gain>1 模拟 Windows 指针加速。"""
+
+    def __init__(self, x, y, gain=1.0):
+        self.x, self.y, self.gain = int(x), int(y), float(gain)
+        self.strokes = 0
+
+    def send(self, strokes):
+        for s in strokes:
+            if isinstance(s, tuple):                 # 绝对移屏桩（不该被走到）
+                self.x, self.y = s[1], s[2]
+            elif s.state == 0:                       # 相对移动
+                self.x += int(round(s.x * self.gain))
+                self.y += int(round(s.y * self.gain))
+                self.strokes += 1
+        return len(strokes)
+
+
+# ================================================================ A3
+class ResidualCorrectTest(unittest.TestCase):
+    """A3. C-294：主段之后的闭环微调（抵消指针加速造成的落点偏差）。"""
+
+    D = ID.InterceptionDriver
+
+    def _driver(self, cur):
+        d = self.D.__new__(self.D)
+        d.mice, d.context, d.target_hwnd = [11], 0, 0
+        d.humanize_click = True
+        d._last_focus = 0.0
+        d._correct_count = 0
+        d._last_correct_giveup = 0.0
+        d._mouse_send = cur.send
+        d._cursor_screen_pos = lambda: (cur.x, cur.y)
+        d.ensure_focus = lambda force=False: True
+        d.move_to_screen = lambda sx, sy: True
+        return d
+
+    def test_c1_residual_corrected_under_acceleration(self):
+        cur = _CursorDevice(100, 100, gain=1.25)     # 注入 100px 实际走 125px
+        d = self._driver(cur)
+        rect = {"left": 0, "top": 0, "width": 800, "height": 600}
+        with mock.patch.object(ID.random, "uniform", return_value=0.0), \
+                mock.patch.object(ID.time, "sleep"):
+            ok = d.click_client(200, 100, window_rect=rect)
+        self.assertTrue(ok)
+        self.assertGreater(d._correct_count, 0, "有残差必须补，否则加速下越点越偏")
+        self.assertLessEqual(abs(cur.x - 200), self.D.CORRECT_PX + 1,
+                             f"闭环后必须落在目标附近（实际 x={cur.x}）")
+
+    def test_c2_far_residual_gives_up(self):
+        cur = _CursorDevice(100, 100, gain=0.0)      # 光标完全不响应注入
+        d = self._driver(cur)
+        rect = {"left": 0, "top": 0, "width": 800, "height": 600}
+        with mock.patch.object(ID.random, "uniform", return_value=0.0), \
+                mock.patch.object(ID.time, "sleep"):
+            d.click_client(500, 100, window_rect=rect)
+        self.assertEqual(d._correct_count, 0,
+                         "偏差 > CORRECT_MAX_STEP_PX 时不许追着跑（防死循环）")
+        self.assertGreaterEqual(d._last_correct_giveup, 300)
+
+    def test_c3_already_on_target_no_correction(self):
+        cur = _CursorDevice(200, 100)
+        d = self._driver(cur)
+        rect = {"left": 0, "top": 0, "width": 800, "height": 600}
+        with mock.patch.object(ID.random, "uniform", return_value=0.0), \
+                mock.patch.object(ID.time, "sleep"):
+            self.assertTrue(d.click_client(200, 100, window_rect=rect))
+        self.assertEqual(d._correct_count, 0, "已经到位就不该再发修正包")
+        self.assertEqual(cur.strokes, 0, "零位移不该产生相对移动包")
 
 
 # ================================================================ B
@@ -523,6 +665,153 @@ class SlopeTakeoffAndGapTest(unittest.TestCase):
         g = _Graph([_Node(1, 0, 2000, y=100.0)])
         s = _make_climb((700.0, 100.0), 800.0, g, bottom_y=60.0)
         self.assertEqual(s._conservative_gap(18.0, (700.0, 100.0)), 18.0)
+
+
+# ================================================================ G
+class _FocusDriver:
+    """桩驱动：记录 click_client 调用（含线程名），可选模拟拟人移动耗时。"""
+
+    def __init__(self, wait=0.0):
+        self.calls = []
+        self.wait = float(wait)
+
+    def click_client(self, x, y, humanize=True):
+        if self.wait > 0:
+            time.sleep(self.wait)
+        self.calls.append((int(x), int(y), threading.current_thread().name))
+        return True
+
+
+class _KeyDriver(_FocusDriver):
+    def __init__(self):
+        super().__init__()
+        self.downs, self.ups = [], []
+
+    def key_down(self, k):
+        self.downs.append(str(k))
+
+    def key_up(self, k):
+        self.ups.append(str(k))
+
+    def ensure_focus(self, force=False):
+        return True
+
+
+class _NoGapHuman:
+    def turn_gap(self):
+        return 0.0
+
+
+class FocusClickAsyncTest(unittest.TestCase):
+    """G. C-294：点画面恢复焦点 —— 非阻塞 + 冷却 + 焦点窗口门控。
+
+    实机 `logs/grind_20261207_172043.log`：`_check_stuck` 每 1.2s 调一次
+    `_click_game_view`，每次 `time.sleep(0.25)` + 拟人分段移动，`[control] tick`
+    峰值 813/840ms（40Hz 主环预算 25ms）。
+    """
+
+    def _worker(self, drv, cfg=None):
+        cw = GB.ControlWorker.__new__(GB.ControlWorker)
+        cw.cfg = dict(cfg or {})
+        cw.driver = drv
+        cw.log = (lambda m: None)
+        cw.dry_run = False
+        cw.actions = 0
+        cw.vision = None
+        cw._stopped = threading.Event()
+        cw._focus_click_at = 0.0
+        cw._focus_click_busy = False
+        cw._focus_settle_until = 0.0
+        cw._focus_click_count = 0
+        cw._focus_click_skip = 0
+        cw._focus_click_q = None
+        cw._focus_click_thread = None
+        cw._focus_click_dispatch = None
+        cw._focus_click_done = True
+        return cw
+
+    def test_g1_click_game_view_returns_immediately(self):
+        drv = _FocusDriver(wait=0.30)                 # 拟人长距离移动的典型耗时
+        cw = self._worker(drv)
+        t0 = time.perf_counter()
+        ok = cw._click_game_view("测试")
+        dt = time.perf_counter() - t0
+        try:
+            self.assertTrue(ok)
+            self.assertLess(dt, 0.10, f"主环被点击阻塞了 {dt * 1000:.0f}ms")
+            self.assertEqual(drv.calls, [], "点击必须后台执行，不能同步完成")
+            deadline = time.perf_counter() + 5.0
+            while time.perf_counter() < deadline and (
+                    not drv.calls or cw._focus_click_busy):
+                time.sleep(0.01)
+            self.assertEqual(len(drv.calls), 1, "请求应被后台线程兑现一次")
+            self.assertNotEqual(drv.calls[0][2], threading.current_thread().name,
+                                "必须在后台线程执行，否则仍然阻塞控制环")
+            self.assertFalse(cw._focus_click_busy, "完成后必须清掉门控标志")
+            self.assertGreater(cw._focus_settle_until, 0.0)
+        finally:
+            cw._stopped.set()
+
+    def test_g2_stuck_focus_click_is_throttled(self):
+        drv = _FocusDriver()
+        cw = self._worker(drv, {"focus_click_cooldown_sec": 9.0,
+                                "stuck_check_sec": 1.2,
+                                "stuck_min_norm": 0.004})
+        cw._focus_click_dispatch = (lambda r: drv.click_client(700, 300))
+        # 自救动作全部打桩（本用例只关心"点了没点"）
+        cw._release_moves = (lambda: None)
+        cw._key_down = (lambda k: None)
+        cw._at = (lambda t, fn: None)
+        cw._hold_dir = (lambda d: None)
+        cw._tap_async = (lambda k, ms=70: None)
+        cw._maybe_switch_input_mode = (lambda: None)
+        cw._held_dir = "right"
+        cw.patrol_dir = "right"
+        cw._stuck_mark = None
+        cw._stuck_hits = 0
+        cw.no_move_events = 0
+        cw._last_attack = 0.0
+        cw._tp_settle_until = 0.0
+        cw._fence_released_at = 0.0
+        cw._chase = None
+        cw._mode_switched = True
+        snap = SimpleNamespace(dot_norm=(0.405, 0.5))
+        clock = {"t": 1000.0}
+        with mock.patch.object(GB.time, "perf_counter", lambda: clock["t"]):
+            for _ in range(10):                       # 10 次 × 1.3s ≈ 13s
+                clock["t"] += 1.3
+                cw._check_stuck(snap)
+        self.assertEqual(len(drv.calls), 2,
+                         f"13s 内只该点 2 次（冷却 9s），实际 {len(drv.calls)} 次")
+        self.assertGreaterEqual(cw._focus_click_skip, 6, "被冷却挡下的请求要计数")
+
+    def test_g3_hold_dir_gated_during_focus_window(self):
+        drv = _KeyDriver()
+        cw = self._worker(drv)
+        cw.human = _NoGapHuman()
+        cw._turn_pending_dir = None
+        cw._turn_pending_at = 0.0
+        cw._chase = None
+        cw._turn_blocked = 0
+        cw._turn_block_log_at = 0.0
+        cw._held_dir = None
+        cw._focus_settle_until = time.perf_counter() + 0.5
+        cw._hold_dir("right")
+        self.assertEqual(drv.downs, [], "焦点恢复窗口内不许发方向键（游戏收不到）")
+        self.assertIsNone(cw._held_dir, "被门控挡下时不能留下假状态")
+        cw._focus_settle_until = 0.0
+        cw._hold_dir("right")
+        self.assertEqual(drv.downs, ["right"], "窗口过去后必须能正常按下")
+
+    def test_g4_no_cfg_uses_defaults(self):
+        drv = _FocusDriver()
+        cw = self._worker(drv)
+        self.assertEqual(cw.cfg.get("focus_click_cooldown_sec",
+                                    GB.ControlWorker.FOCUS_CLICK_COOLDOWN_SEC), 9.0)
+        cw._click_game_view("启动")
+        self.assertFalse(cw._click_game_view("检测到无位移"),
+                         "默认 9s 冷却内第二次必须被挡")
+        cw._stopped.set()
 
 
 if __name__ == "__main__":

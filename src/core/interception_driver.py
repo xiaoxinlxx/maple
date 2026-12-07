@@ -81,11 +81,29 @@ class InterceptionDriver:
 
     # ---- C-293：拟人化相对移动点击参数（全部只影响本地鼠标注入，不碰游戏内存）----
     CLICK_JITTER_PX = 6.0         # 目标点随机抖动半径（最终夹在客户区内）
-    MOVE_TOTAL_MIN = 0.18         # 整段移动耗时下限（秒）
-    MOVE_TOTAL_MAX = 0.35         # 整段移动耗时上限（拟人化波动区间）
+
+    # C-294：**限速 + 动态时长/步数**。C-293 把所有距离都压进 0.18~0.35s，
+    # 而 smoothstep 的导数峰值是 `1.5·dist/total`：1200px 只给 0.35s 就是
+    # 5143 px/s 的瞬时速度（人类手臂做不到，客户端也可能丢包/被反作弊标记）。
+    # 现在改为先按巡航速度估总耗时，再用**峰值速度上限**反推下限：
+    #     peak = 1.5·dist/total  ⇒  total ≥ 1.5·dist/max_speed
+    # 峰值上限本身带随机下调（只会更慢，绝不会超过 `MOVE_MAX_SPEED_PX_S`）。
+    MOVE_MAX_SPEED_PX_S = 1200.0  # 瞬时速度硬上限（px/s，含随机浮动）
+    MOVE_SPEED_PX_S = 900.0       # 期望巡航速度（短距离时由缓动+时间下限决定）
+    MOVE_TIME_FLOOR = 0.055       # 任何位移的最短耗时（Fitts 截距，≈一次抬手）
+    MOVE_SPEED_JITTER = 0.18      # 峰值上限随机下调幅度（0~18%，只降不升）
+    MOVE_MAX_STEP_PX = 32.0       # **平均**单步位移上限 → 步数 = ceil(dist/它)
     MOVE_STEP_MIN = 8             # 分段数下限（太少了像瞬移）
-    MOVE_STEP_MAX = 13            # 分段数上限（太多了单段位移 <1px，无意义）
+    MOVE_STEP_MAX = 48            # 分段数上限（C-294 由 13 放宽；再多单段 <1px 无意义）
+    MOVE_DELAY_JITTER = 0.22      # 每段 delay 的非均匀抖动（归一化后总时长不变）
     MOVE_ARC_PX = 2.4             # 横向弧线扰动幅度（垂直方向的最大偏移）
+
+    # C-294：短距闭环微调（抵消 Windows "提高指针精确度" 造成的落点偏差）
+    CORRECT_PX = 3.0              # 残差超过这个才补（像素）
+    CORRECT_MAX_TRIES = 2         # 最多补 2 次（硬上限，防死循环）
+    CORRECT_MAX_STEP_PX = 48.0    # 单次修正最大位移（再大就不是加速度问题了）
+    CORRECT_SPEED_PX_S = 420.0    # 修正段限速（慢速逼近，避免过冲）
+    CORRECT_SETTLE_SEC = 0.012    # 修正前等系统把上一次注入落定
     CLICK_PAUSE_MIN = 0.040       # 到位后停顿再按下左键
     CLICK_PAUSE_MAX = 0.090
     CLICK_HOLD_MIN = 0.050        # 左键按住时长
@@ -138,6 +156,9 @@ class InterceptionDriver:
         self.humanize_click = bool(humanize_click)
         self.input_mode = "interception"
         self._last_focus = 0.0
+        # C-294：闭环微调观测（只做统计，不参与决策）
+        self._correct_count = 0
+        self._last_correct_giveup = 0.0
         self.active_keys: Dict[str, int] = {}
         self.current_facing = "right"
         self.key_event_callback = None
@@ -294,7 +315,36 @@ class InterceptionDriver:
         return t * t * (3.0 - 2.0 * t)
 
     @classmethod
-    def plan_relative_moves(cls, dx: int, dy: int, rng=None
+    def move_duration_sec(cls, dist: float, rng=None,
+                          max_speed: Optional[float] = None) -> float:
+        """给定总位移算整段耗时：先估巡航耗时，再用峰值速度上限反推下限。
+
+        smoothstep 的导数峰值 = `1.5 · dist / total`（起步 0 → 中段 1.5 倍均速 →
+        临尾 0），所以"不得超速"等价于 `total >= 1.5·dist/max_speed`。
+
+        峰值上限带 0~`MOVE_SPEED_JITTER` 的**随机下调**（只降不升）：这样每一帧
+        抖动都不会把瞬时速度顶到硬上限之上，不同距离的耗时也不会是同一个数。
+        """
+        r = rng or random
+        try:
+            dist = max(0.0, float(dist))
+        except (TypeError, ValueError):
+            return 0.0
+        cap = float(max_speed or cls.MOVE_MAX_SPEED_PX_S)
+        try:
+            down = float(r.uniform(0.0, cls.MOVE_SPEED_JITTER))
+        except Exception:
+            down = 0.0
+        down = min(max(down, 0.0), cls.MOVE_SPEED_JITTER)
+        peak = max(1.0, cap * (1.0 - down))
+        base = cls.MOVE_TIME_FLOOR + dist / max(1.0, cls.MOVE_SPEED_PX_S)
+        floor_by_speed = 1.5 * dist / peak
+        return max(base, floor_by_speed)
+
+    @classmethod
+    def plan_relative_moves(cls, dx: int, dy: int, rng=None,
+                            max_speed: Optional[float] = None,
+                            max_step_px: Optional[float] = None
                             ) -> List[Tuple[int, int, float]]:
         """把总位移 `(dx, dy)` 拆成多段相对移动 `[(ddx, ddy, delay), ...]`。
 
@@ -303,6 +353,14 @@ class InterceptionDriver:
           1. 按 `_ease_in_out` 的累积比例切段（起步慢/中段快/临尾减速）；
           2. 沿位移法线加一段正弦弧线（端点为 0，中段最大 `MOVE_ARC_PX`）；
           3. 末段强制等于总位移，保证落点精确、不累积取整误差。
+
+        C-294 改动（**时长/步数不再固定**）：
+          · 步数 = `ceil(dist / MOVE_MAX_STEP_PX)`，夹在 `[MOVE_STEP_MIN, MOVE_STEP_MAX]`；
+            距离越长拆得越细（60px≈8 段，1200px=38 段），不再是一个常数。
+          · 整段耗时由 `move_duration_sec()` 按距离算：短距离 ≈ `MOVE_TIME_FLOOR + d/巡航速度`，
+            长距离由峰值速度上限 `1.5·d/total ≤ MOVE_MAX_SPEED_PX_S` 兜住。
+          · 每段 delay 先均分、再乘 0.78~1.22 的权重后归一化（总时长不变），最后对
+            **单段**再夹一次 `delay >= 段长/max_speed`，保证离散意义上也没有一段超速。
 
         纯几何计算，**不碰任何系统 API** —— 离线单测可直接调它。
         """
@@ -315,23 +373,22 @@ class InterceptionDriver:
         dist = math.hypot(dx, dy)
         if dist < 1.0:
             return []
-        steps = int(max(cls.MOVE_STEP_MIN, min(cls.MOVE_STEP_MAX, dist / 24.0)))
-        try:
-            total = float(r.uniform(cls.MOVE_TOTAL_MIN, cls.MOVE_TOTAL_MAX))
-        except Exception:
-            total = 0.24
-        delay = total / float(max(1, steps))
+        step_cap = max(1.0, float(max_step_px or cls.MOVE_MAX_STEP_PX))
+        steps = int(math.ceil(dist / step_cap))
+        steps = int(max(cls.MOVE_STEP_MIN, min(cls.MOVE_STEP_MAX, steps)))
+        total = cls.move_duration_sec(dist, r, max_speed)
+        peak = float(max_speed or cls.MOVE_MAX_SPEED_PX_S)
         nx, ny = (-dy / dist, dx / dist)          # 位移法线（弧线方向）
         try:
             arc = float(r.uniform(-cls.MOVE_ARC_PX, cls.MOVE_ARC_PX))
         except Exception:
             arc = 0.0
-        out: List[Tuple[int, int, float]] = []
-        prev_x = prev_y = 0
+
+        # 1) 几何：累积目标点（缓动 + 弧线），末段精确闭合
+        pts: List[Tuple[int, int]] = [(0, 0)]
         for i in range(1, steps + 1):
             t = i / float(steps)
             e = cls._ease_in_out(t)
-            # 累积目标（含弧线）→ 段内增量（驱动只吃相对位移）
             sx = int(round(dx * e))
             sy = int(round(dy * e))
             off = arc * math.sin(math.pi * t)     # 端点 0、中段最大
@@ -339,8 +396,27 @@ class InterceptionDriver:
             sy += int(round(ny * off))
             if i == steps:                        # 末段精确闭合
                 sx, sy = dx, dy
-            out.append((sx - prev_x, sy - prev_y, delay))
-            prev_x, prev_y = sx, sy
+            pts.append((sx, sy))
+
+        # 2) 时间：权重抖动 → 归一化回 total → 单段限速
+        weights: List[float] = []
+        for _ in range(steps):
+            try:
+                w = 1.0 + float(r.uniform(-cls.MOVE_DELAY_JITTER,
+                                          cls.MOVE_DELAY_JITTER))
+            except Exception:
+                w = 1.0
+            weights.append(max(0.2, w))
+        wsum = sum(weights) or 1.0
+        out: List[Tuple[int, int, float]] = []
+        for i in range(1, steps + 1):
+            sdx = pts[i][0] - pts[i - 1][0]
+            sdy = pts[i][1] - pts[i - 1][1]
+            seg = math.hypot(sdx, sdy)
+            delay = total * weights[i - 1] / wsum
+            if seg > 0.0:
+                delay = max(delay, seg / max(1.0, peak))
+            out.append((sdx, sdy, float(delay)))
         return out
 
     def _cursor_screen_pos(self) -> Optional[Tuple[int, int]]:
@@ -353,19 +429,8 @@ class InterceptionDriver:
             pass
         return None
 
-    def _click_relative(self, sx: int, sy: int, humanize: bool = True) -> bool:
-        """从当前光标位置**分段相对移动**到 `(sx, sy)`（屏幕坐标）。
-
-        拿不到光标位置时返回 False，由调用方退回绝对移屏（保持老路径可用）。
-        """
-        cur = self._cursor_screen_pos()
-        if cur is None:
-            return False
-        dx, dy = int(sx) - int(cur[0]), int(sy) - int(cur[1])
-        if humanize:
-            plan = self.plan_relative_moves(dx, dy)
-        else:
-            plan = [(dx, dy, 0.0)] if (dx or dy) else []
+    def _send_plan(self, plan) -> bool:
+        """按 `[(ddx, ddy, delay), ...]` 逐段注入相对移动；末段已由 plan 精确闭合。"""
         for ddx, ddy, delay in plan:
             st = InterceptionMouseStroke(state=0, flags=MOUSE_MOVE_RELATIVE,
                                          rolling=0, x=int(ddx), y=int(ddy),
@@ -376,6 +441,60 @@ class InterceptionDriver:
                 time.sleep(delay)
         return True
 
+    def _correct_residual(self, sx: int, sy: int) -> bool:
+        """C-294：闭环微调 —— 用真实光标位置把"注入量 vs 落点"的偏差补回来。
+
+        Windows 打开"提高指针精确度"（鼠标加速）时，注入 `dx` 后真实落点不是
+        `dx`（可能放大到 1.2~2 倍），长距离尤其明显。这里在**主段跑完后**读一次
+        `GetCursorPos`（只读，不设置），残差 `>CORRECT_PX` 就补 1~2 次**慢速短距**
+        相对移动：
+
+          · 单次修正不超过 `CORRECT_MAX_STEP_PX`（更远就不是加速度问题，是别的东西
+            抢了鼠标 → 直接放弃，绝不追着跑）；
+          · 修正段用 `CORRECT_SPEED_PX_S`（420 px/s）限速，宁可慢也不冲过头；
+          · 硬上限 `CORRECT_MAX_TRIES=2`，且每轮重读真实位置，天然收敛不会死循环。
+        """
+        tries = max(0, int(getattr(self, "CORRECT_MAX_TRIES", 2)))
+        for _ in range(tries):
+            if float(getattr(self, "CORRECT_SETTLE_SEC", 0.0) or 0.0) > 0.0:
+                time.sleep(float(self.CORRECT_SETTLE_SEC))
+            cur = self._cursor_screen_pos()
+            if cur is None:
+                return True                      # 读不到就认了，不再瞎猜
+            rx = int(sx) - int(cur[0])
+            ry = int(sy) - int(cur[1])
+            rdist = math.hypot(rx, ry)
+            if rdist <= float(getattr(self, "CORRECT_PX", 3.0)):
+                return True                      # 已到位
+            if rdist > float(getattr(self, "CORRECT_MAX_STEP_PX", 48.0)):
+                # 偏差过大：不是加速度问题（窗口被抢/光标被别的东西挪走），不追
+                self._last_correct_giveup = rdist
+                return True
+            fix = self.plan_relative_moves(
+                rx, ry, max_speed=float(getattr(self, "CORRECT_SPEED_PX_S", 420.0)))
+            if not self._send_plan(fix):
+                return False
+            self._correct_count = int(getattr(self, "_correct_count", 0)) + 1
+        return True
+
+    def _click_relative(self, sx: int, sy: int, humanize: bool = True) -> bool:
+        """从当前光标位置**分段相对移动**到 `(sx, sy)`（屏幕坐标）。
+
+        拿不到光标位置时返回 False，由调用方退回绝对移屏（保持老路径可用）。
+        C-294：主段跑完后做 1~2 次闭环微调（见 `_correct_residual`）。
+        """
+        cur = self._cursor_screen_pos()
+        if cur is None:
+            return False
+        dx, dy = int(sx) - int(cur[0]), int(sy) - int(cur[1])
+        if humanize:
+            plan = self.plan_relative_moves(dx, dy)
+        else:
+            plan = [(dx, dy, 0.0)] if (dx or dy) else []
+        if not self._send_plan(plan):
+            return False
+        return self._correct_residual(sx, sy)
+
     def click_client(self, x: int, y: int, window_rect=None,
                      humanize: Optional[bool] = None) -> bool:
         """在游戏客户区坐标 (x, y) 点击左键。window_rect 形如 {'left','top',...}。
@@ -383,6 +502,8 @@ class InterceptionDriver:
         C-293：改为**拟人化相对移动**——目标点带 ±6px 抖动、分段缓动走位、
         到位后随机停顿 40~90ms 再按下左键（按住 50~90ms）。旧实现用
         `move_to_screen()` 一步绝对瞬移，光标闪现，点弹窗/确定的动作完全不像人。
+        C-294：分段数/总时长不再固定，而是按距离算并受 `MOVE_MAX_SPEED_PX_S`
+        峰值限速；到位后若有残差再做 1~2 次慢速闭环微调（`_correct_residual`）。
         `humanize=False`（或构造参数 `humanize_click=False`）可退回单段快速移动。
         """
         if not window_rect and self.window_mgr is not None:

@@ -1429,6 +1429,12 @@ class ControlWorker(threading.Thread):
     # `脱困脉冲 right 150ms` 一次都没把坐标救回来 —— 因为角色挂在绳/梯上时
     # 纯横向键被吸附吃掉，画面根本不动。必须能"跳一下"或"上下绳"。
     WORLD_ESCAPE_PLAN = ("move", "move_jump", "up", "move_jump", "down_jump")
+    # C-294：点画面恢复键盘焦点（`_click_game_view`）改为**非阻塞 + 冷却**。
+    # 实机 `logs/grind_20261207_172043.log`：`_check_stuck` 每 1.2s 调一次，
+    # 每次 `time.sleep(0.25)` + 拟人分段移动（长距离现在要 1.5s）→
+    # `[control] tick` 峰值 813/840ms，而 40Hz 主环的预算是 25ms。
+    FOCUS_CLICK_COOLDOWN_SEC = 9.0   # 同一次自救里不重复点画面（cfg: focus_click_cooldown_sec）
+    FOCUS_CLICK_SETTLE_SEC = 0.25    # 点完再等客户端切回游戏内输入上下文（cfg: focus_click_settle_sec）
 
     def __init__(self, vision: VisionWorker, driver: Any, graph: Any, cfg: Dict[str, Any],
                  dry_run: bool = False, stop_hotkey: int = 0x7B, log=print):
@@ -1451,6 +1457,15 @@ class ControlWorker(threading.Thread):
         self.no_move_events = 0
         self._mode_switched = False
         self._focus_click_done = False
+        # C-294：`_click_game_view` 非阻塞化 —— 主环只做时间戳记账，点击交后台线程
+        self._focus_click_at = 0.0        # 上次真正排入点击的时刻（冷却基准）
+        self._focus_click_busy = False    # 后台正在点：这段时间内不发移动键
+        self._focus_settle_until = 0.0    # 点完后等客户端切回输入上下文的窗口
+        self._focus_click_count = 0       # 实际排入次数（诊断用）
+        self._focus_click_skip = 0        # 被冷却/占用挡掉的次数
+        self._focus_click_q = None        # 懒创建的容量 1 队列（请求会合并）
+        self._focus_click_thread = None
+        self._focus_click_dispatch = None  # 测试注入：fn(reason)，不走线程
         self._held_dir = None
         self._pending_release = []      # C-173：非阻塞点按的"待松开"队列 [(at, key)]
         self._pending_actions = []      # C-173：延迟动作队列 [(at, fn)]（卡住自救用）
@@ -1784,17 +1799,124 @@ class ControlWorker(threading.Thread):
         except TypeError:
             return clicker(int(x), int(y))
 
-    def _click_game_view(self, reason: str):
+    # ---- C-294：点画面恢复键盘焦点（非阻塞 + 冷却）----
+    def _focus_settle_active(self, now: Optional[float] = None) -> bool:
+        """焦点恢复窗口内游戏收不到键 → 移动键先不发（意图由调用方保留）。"""
+        if bool(getattr(self, "_focus_click_busy", False)):
+            return True
+        t = float(now if now is not None else time.perf_counter())
+        return t < float(getattr(self, "_focus_settle_until", 0.0) or 0.0)
+
+    def _focus_click_worker(self):
+        """懒启动后台点击线程（daemon，容量 1 队列 → 连续请求自动合并）。"""
+        if getattr(self, "_focus_click_q", None) is not None:
+            return self._focus_click_q
+        try:
+            import queue
+            q = queue.Queue(maxsize=1)
+            th = threading.Thread(target=self._focus_click_loop, name="focus-click",
+                                  daemon=True)
+            self._focus_click_q = q
+            self._focus_click_thread = th
+            th.start()
+            return q
+        except Exception as exc:                       # 极端情况：起线程失败
+            self.log(f"[focus] 后台点击线程启动失败：{exc}")
+            return None
+
+    def _focus_click_loop(self):
+        q = getattr(self, "_focus_click_q", None)
+        while q is not None:
+            stop = getattr(self, "_stopped", None)
+            if stop is not None and stop.is_set():
+                break
+            try:
+                reason = q.get(timeout=0.5)
+            except Exception:
+                continue
+            try:
+                self._do_click_game_view(reason)
+            finally:
+                self._focus_click_busy = False
+                settle = float(self.cfg.get("focus_click_settle_sec",
+                                            self.FOCUS_CLICK_SETTLE_SEC) or 0.0)
+                self._focus_settle_until = max(
+                    float(getattr(self, "_focus_settle_until", 0.0) or 0.0),
+                    time.perf_counter() + settle)
+
+    def _do_click_game_view(self, reason: str) -> bool:
+        """真正点一次画面（只由后台线程或测试注入调用，不占用控制环）。"""
         clicker = getattr(self.driver, "click_client", None)
         if clicker is None:
-            return
+            return False
         spot = self.cfg.get("focus_click", [700, 300])
         try:
             ok = self._click_client_humanized(clicker, spot[0], spot[1])
             self.log(f"[focus] 点击游戏画面恢复键盘焦点（{reason}）: {ok}")
-            time.sleep(0.25)   # 给客户端一点时间切回游戏内输入上下文
+            return bool(ok)
         except Exception as exc:
             self.log(f"[focus] 点击失败：{exc}")
+            return False
+
+    def _click_game_view(self, reason: str) -> bool:
+        """排一次"点画面恢复键盘焦点"：**主环只记账，立即返回**（C-294）。
+
+        实机 `logs/grind_20261207_172043.log` 的两个问题都由它引起：
+          1. `_check_stuck` 每 1.2s 触发一次 → 每 9s 内连点 7~8 次，把鼠标强行
+             拖回 `focus_click` 点（本机日志里 17:20:46–17:21:10 共 13 次）。
+             现在用 `focus_click_cooldown_sec`（默认 9s）节流，冷却内只记账不点。
+          2. 原来在控制环里同步 `time.sleep(0.25)` + 拟人分段移动 →
+             `[control] tick` 出现 813/840ms 尖刺。现在点击交后台线程，主环只把
+             `focus_settle_until` 往后推，期间 `_hold_dir` 不发移动键。
+
+        返回 True = 本次排入（或已在后台执行中）；False = 被冷却/占用挡掉。
+        """
+        clicker = getattr(self.driver, "click_client", None)
+        if clicker is None:
+            return False
+        now = time.perf_counter()
+        cd = float(self.cfg.get("focus_click_cooldown_sec",
+                                self.FOCUS_CLICK_COOLDOWN_SEC) or 0.0)
+        if cd > 0.0 and (now - float(getattr(self, "_focus_click_at", 0.0) or 0.0)) < cd:
+            self._focus_click_skip = int(getattr(self, "_focus_click_skip", 0)) + 1
+            return False
+        if bool(getattr(self, "_focus_click_busy", False)):
+            self._focus_click_skip = int(getattr(self, "_focus_click_skip", 0)) + 1
+            return False
+        settle = float(self.cfg.get("focus_click_settle_sec",
+                                    self.FOCUS_CLICK_SETTLE_SEC) or 0.0)
+        self._focus_click_at = now
+        self._focus_click_busy = True
+        self._focus_click_count = int(getattr(self, "_focus_click_count", 0)) + 1
+        self._focus_settle_until = max(
+            float(getattr(self, "_focus_settle_until", 0.0) or 0.0), now + settle)
+
+        dispatch = getattr(self, "_focus_click_dispatch", None)
+        if callable(dispatch):
+            # 测试注入：同步执行但语义与后台一致（完成后清 busy、延 settle）
+            try:
+                dispatch(reason)
+            finally:
+                self._focus_click_busy = False
+                self._focus_settle_until = max(
+                    self._focus_settle_until, time.perf_counter() + settle)
+            return True
+
+        q = self._focus_click_worker()
+        if q is None:
+            # 线程起不来：宁可同步点一次，也不能让键盘焦点一直丢着
+            try:
+                self._do_click_game_view(reason)
+            finally:
+                self._focus_click_busy = False
+                self._focus_settle_until = max(
+                    self._focus_settle_until, time.perf_counter() + settle)
+            return True
+        try:
+            q.put_nowait(reason)          # 队列满 = 已有请求在等，合并即可
+        except Exception:
+            pass
+        return True
 
     def _key_up(self, key: str):
         if self.dry_run:
@@ -2215,6 +2337,10 @@ class ControlWorker(threading.Thread):
         技能前摇直接丢失，游戏里表现为"手在抖但打不出伤害"）。
         """
         now = time.perf_counter()
+        # C-294：点画面/恢复焦点期间游戏收不到键 → 先不发（保留意图，下个 tick 再按）。
+        # 只挡"按下"，不挡 `_release_moves` 的松开：急停/切状态时该松的必须松。
+        if self._focus_settle_active(now):
+            return
         # 有挂起的换向：到点再按
         if self._turn_pending_dir is not None:
             if now >= self._turn_pending_at:
@@ -5093,6 +5219,9 @@ class ControlWorker(threading.Thread):
                 self._at(now + 0.47, self._release_moves)
                 self.log(f"[stuck] 反向 {self.patrol_dir} 起跳")
                 self._stuck_hits = 0
+            # C-294：这里每个 stuck 周期都会请求一次"点画面恢复焦点"，但真正点击由
+            # `_click_game_view` 统一冷却（`focus_click_cooldown_sec`，默认 9s）+ 后台
+            # 线程执行。实机 17:20:46–17:21:10 曾连点 13 次、把 tick 拖到 840ms。
             self._click_game_view("检测到无位移")
             self._maybe_switch_input_mode()
         else:
