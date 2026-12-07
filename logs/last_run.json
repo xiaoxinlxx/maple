@@ -1,14 +1,14 @@
 {
- "frames": 315,
+ "frames": 2569,
  "locate_fail": 0,
  "actions": 1,
  "state": "RECOVER",
  "dot_norm": [
-  0.8743016759776536,
-  0.8883928571428571
+  0.5335195530726257,
+  0.47767857142857145
  ],
  "targets": 0,
  "infer_ms": 0.0,
- "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261207_190910.log",
+ "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261207_204106.log",
  "exp": {}
 }
