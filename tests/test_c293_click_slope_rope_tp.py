@@ -813,6 +813,22 @@ class FocusClickAsyncTest(unittest.TestCase):
                          "默认 9s 冷却内第二次必须被挡")
         cw._stopped.set()
 
+    def test_g5_pending_turn_gated_too(self):
+        """换向的"到点补按"也必须让位于焦点窗口（否则 20~70ms 间隙里漏发一次）。"""
+        drv = _KeyDriver()
+        cw = self._worker(drv)
+        cw.human = _NoGapHuman()
+        cw._held_dir = None
+        cw._turn_pending_dir = "left"
+        cw._turn_pending_at = 0.0
+        cw._focus_settle_until = time.perf_counter() + 0.5
+        cw._flush_pending_dir(time.perf_counter())
+        self.assertEqual(drv.downs, [], "焦点窗口内不许补按换向键")
+        self.assertEqual(cw._turn_pending_dir, "left", "意图必须保留，不许丢")
+        cw._focus_settle_until = 0.0
+        cw._flush_pending_dir(time.perf_counter())
+        self.assertEqual(drv.downs, ["left"], "窗口过去后补上")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -2386,6 +2386,9 @@ class ControlWorker(threading.Thread):
 
     def _flush_pending_dir(self, now: float):
         """把到点的换向按键补上（在 _tick 开头调用）。"""
+        # C-294：焦点恢复窗口内不发移动键（挂起保留，窗口过去再补，不丢意图）
+        if self._focus_settle_active(now):
+            return
         if self._turn_pending_dir is not None and now >= self._turn_pending_at:
             if self._held_dir and self._held_dir != self._turn_pending_dir:
                 self._key_up(self._held_dir)
