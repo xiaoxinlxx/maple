@@ -321,9 +321,13 @@
       "player_hat_to_feet": 38.0,
       "note": "本端实机角色（铭牌「龙港守法市民」，70x16 白底深字）。模板与 assets/templates 同源，改动两边要同步。",
       "model": "assets/players/龙港守法市民/best.onnx"
+    },
+    "浙CB88888": {
+      "template_dir": "assets/players/浙CB88888",
+      "model": "assets/players/浙CB88888/best.onnx"
     }
   },
-  "player_profile": "龙港守法市民",
+  "player_profile": "浙CB88888",
   "web_hotkey_enabled": true,
   "capture_source": "local",
   "input_sink": "local",
