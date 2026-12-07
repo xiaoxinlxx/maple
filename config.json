@@ -201,7 +201,7 @@
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
     "job": "ice_lightning",
-    "teleport_enabled": true,
+    "teleport_enabled": false,
     "teleport_key": "x",
     "teleport_trigger_dist": 260.0,
     "teleport_cooldown_sec": 0.55,
@@ -275,7 +275,7 @@
   "unity_client_root": "D:/MXD/冒险岛online",
   "map_prefer_unity": false,
   "physics": {
-    "teleport_distance": 180
+    "teleport_distance": 180.0
   },
   "skills": {
     "aoe": {
