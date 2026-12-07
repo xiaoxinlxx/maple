@@ -100,7 +100,10 @@
       <div class="row" style="margin-bottom:12px">
         <label class="f">地图
           <span class="combo">
-            <input id="topoMap" value="211040000" size="10" placeholder="编号或地图名"
+            <!-- C-295：这里**不许写死地图编号**。写死 `value="211040000"` 会让
+                 拓扑页首帧就"预填"结冰的平原Ⅱ，且 syncMapInputs 会把它当成
+                 用户在拓扑页手选的图保护起来，记忆值永远填不进来。 -->
+            <input id="topoMap" size="10" placeholder="编号或地图名"
                    autocomplete="off" spellcheck="false"/>
             <div class="combo-list hide" id="topoMapList" role="listbox"></div>
           </span>

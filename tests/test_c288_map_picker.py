@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -416,6 +417,73 @@ class FrontendStaticTest(unittest.TestCase):
 
     def test_street_heuristic_labelled(self):
         self.assertIn("·推定", self.js, "推定的地区名必须在 UI 上标明，不能当事实")
+
+    # ---------------- C-295：地图记忆被 HTML 默认值 / 拓扑载入污染 ----------------
+
+    def test_topo_map_input_has_no_hardcoded_value(self):
+        """`#topoMap` 不许写死编号（C-295）。
+
+        写死 `value="211040000"` 时：首帧 `syncMapInputs` 看到 `cur` 非空、
+        且 `cur !== prevMapId`（首帧 prevMapId 为空）、`cur !== id`（后端是记忆图），
+        命中"拓扑页允许用户载入别的图"的保护 → `return`，于是拓扑页永远载入
+        结冰的平原Ⅱ，记忆值一次都填不进来。
+        """
+        m = re.search(r'<input[^>]*id="topoMap"[^>]*>', self.html)
+        self.assertIsNotNone(m, "找不到 #topoMap")
+        tag = m.group(0)
+        self.assertNotIn("value=", tag,
+                         "#topoMap 不许写死 value；地图只能由记忆值/后端快照填")
+
+    def test_topo_load_does_not_write_running_map_memory(self):
+        """「载入地图」只切拓扑视图，不许写运行图记忆（C-295）。
+
+        共用 `maple_last_map_id` 会让"在拓扑页看了一眼别的图"变成
+        "下次启动的图"，再叠加 `maybeRestoreMapMemory` 的 localStorage 优先，
+        就会把后端 `config.last_map_id` 顶掉 —— 用户看到的就是"记忆又失效"。
+        """
+        start = self.js.index("$('#btnTopoLoad')")
+        block = self.js[start:start + 700]
+        self.assertNotIn("if (_tid) rememberMapId", block,
+                         "载入拓扑图 ≠ 选运行图；写进去会让下次启动跟着变")
+
+    def test_first_frame_aligns_inputs_when_backend_matches(self):
+        """后端已是记忆值时也要对齐输入框（C-295）。
+
+        旧实现 `if (id === backId) return;` 直接跳过，输入框里残留的 HTML 默认值
+        没人纠正 —— 这正是"后端明明是魔法密林、页面却显示结冰的平原Ⅱ"的成因。
+        """
+        self.assertIn("if (id === backId) {", self.js)
+        seg = self.js[self.js.index("if (id === backId) {"):]
+        seg = seg[:seg.index("}") + 1]
+        self.assertIn("restoreRememberedMap(true)", seg,
+                      "首帧必须把记忆值强写进两个输入框")
+
+    def test_backend_real_value_beats_stale_memory(self):
+        """后端非兜底值时，浏览器旧记忆必须被纠正（C-295）。
+
+        旧代码「载入即记忆」把"在拓扑页看了一眼的图"写进了 `maple_last_map_id`，
+        这些存量污染只能靠首帧自愈：后端 `config.last_map_id` 是用户明确设过的
+        真值，比浏览器里的历史值权威。
+        """
+        seg = self.js[self.js.index("function maybeRestoreMapMemory"):]
+        seg = seg[:seg.index("\n}") + 2]
+        self.assertIn("backId !== MAP_FALLBACK_ID", seg)
+        self.assertIn("rememberMapId(backId)", seg, "纠正记忆，别只改显示")
+
+    def test_fallback_map_id_matches_backend(self):
+        """`MAP_FALLBACK_ID` 必须与 runtime_engine 的兜底值一致（C-295）。
+
+        前端靠它区分"后端是用户设过的真值"与"后端只是兜底默认"；
+        两边不同步会让 C-292 的场景（默认值 vs 浏览器记忆）判错。
+        """
+        m = re.search(r"const MAP_FALLBACK_ID = '(\d+)';", self.js)
+        self.assertIsNotNone(m, "找不到 MAP_FALLBACK_ID")
+        with open(os.path.join(ROOT, "web", "runtime_engine.py"), encoding="utf-8") as fp:
+            py = fp.read()
+        m2 = re.search(r'get\("last_map_id"\) or "(\d+)"', py)
+        self.assertIsNotNone(m2, "找不到后端兜底值")
+        self.assertEqual(m.group(1), m2.group(1),
+                         "前端 MAP_FALLBACK_ID 与后端兜底值必须一致")
 
 
 if __name__ == "__main__":

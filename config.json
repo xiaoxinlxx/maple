@@ -205,7 +205,10 @@
     "teleport_key": "x",
     "teleport_trigger_dist": 260.0,
     "teleport_cooldown_sec": 0.55,
-    "teleport_settle_sec": 0.39
+    "teleport_settle_sec": 0.39,
+    "patrol_platforms": [
+      85
+    ]
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

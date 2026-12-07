@@ -182,6 +182,15 @@ function mapIdFromInput(sel) {
 /* ---------------- C-291：地图选择记忆 ---------------- */
 const MAP_MEM_KEY = 'maple_last_map_id';
 
+/**
+ * 后端 `config.last_map_id` 缺失时的兜底图（C-295）。
+ *
+ * 必须与 `web/runtime_engine.py` 的 `self.cfg.get("last_map_id") or "211040000"`
+ * 保持一致 —— 前端靠它区分"后端是用户设过的真值"还是"后端只是兜底默认"，
+ * 只有后者才允许浏览器记忆赢（C-292 的原始场景）。
+ */
+const MAP_FALLBACK_ID = '211040000';
+
 /** 记住这次选中的地图（localStorage；后端另有 config.json: last_map_id）。 */
 function rememberMapId(id) {
   id = String(id || '').trim();
@@ -237,9 +246,27 @@ function mapInputBusy() {
  */
 function maybeRestoreMapMemory(st) {
   const id = recallMapId();
-  if (!id) return;
   const backId = String((st && st.map_id) || '').trim();
-  if (id === backId) return;                 // 后端已经是记忆值，无需动作
+  // C-295：后端是"用户明确设过的图"（不是兜底默认）时，它比浏览器记忆权威。
+  // 浏览器里那个旧值多半是旧代码「载入即记忆」留下的 —— 用户只是在拓扑页
+  // 看了一眼别的图，就被记成"上次选的图"，再让 C-292 的浏览器优先去顶，
+  // 就会把 `config.last_map_id` 又改回去（用户看到的"记忆又失效"）。
+  // 只纠正记忆，不动正在跑的地图（运行中以实测为准）。
+  if (backId && backId !== MAP_FALLBACK_ID && id && id !== backId
+      && !(st && st.running) && !mapInputBusy()) {
+    rememberMapId(backId);
+    restoreRememberedMap(true);
+    return;
+  }
+  if (!id) return;                           // 无浏览器记忆：交给 syncMapInputs 填后端值
+  if (id === backId) {
+    // C-295：后端已是记忆值，**也要把输入框对齐一次**。
+    // 旧实现直接 return，于是 `#topoMap` 里 HTML 写死的 `value="211040000"`
+    // 一直留着；`syncMapInputs` 又把它当成"用户在拓扑页选的别的图"保护起来，
+    // 结果拓扑页永远载入结冰的平原Ⅱ。首帧是唯一能安全强写的时机（还没人输入）。
+    if (!mapInputBusy()) restoreRememberedMap(true);
+    return;
+  }
   if (st && st.running) return;              // 运行中以实测为准
   if (mapInputBusy()) return;                // 用户正在输入：不抢
   APP.mapPending = id;                       // 后端追平前，别被旧快照盖回
@@ -1393,6 +1420,10 @@ $('#btnStart').addEventListener('click', async () => {
     dry_run: $('#inDry').checked,
   };
   await cmd('start', params);
+  // C-295：**开始运行 = 明确选了这张图**，两端记忆一起写。
+  // 旧实现只靠后端 `_start` 落盘 config，浏览器侧不动 —— 手输编号启动后，
+  // 下次打开页面 localStorage 还是旧图，C-292 的浏览器优先又会把它顶回来。
+  if (pickMap) rememberMapId(pickMap);
   APP.mapTouched = false;       // C-288：已按当前选择启动 → 允许轮询回显
   await pullState();
   await pullLogs();
@@ -1467,8 +1498,11 @@ bindMapCombo('#topoMap', '#topoMapList', '#topoMapName', 'topo');
 
 $('#btnTopoLoad').addEventListener('click', async () => {
   APP.mapTouched = false;          // 明确按下载入 → 以输入框为准
-  const _tid = mapIdFromInput('#topoMap');
-  if (_tid) rememberMapId(_tid);   // C-291：载入即记忆（下次打开自动回填）
+  // C-295：**「载入地图」≠「选运行图」**。这里绝不写 `maple_last_map_id` ——
+  // 那个键是"运行图"的记忆，只由 `applyMapPick`（选图/开始运行）写。
+  // 旧实现在这里 `rememberMapId(_tid)`，于是"在拓扑页看了一眼结冰的平原Ⅱ"
+  // 会变成"下次打开默认结冰的平原Ⅱ"，而 `maybeRestoreMapMemory` 又让
+  // localStorage 压过后端 `config.last_map_id` —— 两处叠加就是记忆失效。
   await loadTopology();
 });
 $('#btnTopoReset').addEventListener('click', () => { TOPOVIEW.reset(); drawTopo(); });
