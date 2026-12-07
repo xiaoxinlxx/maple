@@ -1,0 +1,285 @@
+[2026-12-07 15:12:19] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --home-pid 85 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 浙CB88888 =====
+[15:12:19] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[15:12:19] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[15:12:19] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[15:12:19] [按键] 攻击=q 跳跃=alt
+[15:12:19] [窗口] 按 --hwnd 绑定：131460
+[15:12:19] [窗口] hwnd=131460 客户区=1366x768
+[15:12:19] [地图] 101000000
+[15:12:19] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[15:12:19] [拓扑] 瞬移边生成=关（键 x，距离 180px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[15:12:19] [地图数据] 来源=WZ img 101000000.img
+[15:12:19] [拓扑] 平台=87 梯绳=37
+[15:12:19] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[15:12:19] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[15:12:19] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[15:12:19] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[15:12:19] [输入] driver=interception mode=interception dry_run=False
+[15:12:19] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[15:12:19] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[15:12:19] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[15:12:19] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[15:12:19] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[15:12:19] [巡逻] 平台固定为 #85（y=-3985 x=[232,458] len=226）；走不到就先 PathFSM 过去
+[15:12:19] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[15:12:19] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[15:12:19] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[15:12:19] [state] WAIT 快照过期 103197.40s(>0.75)
+[15:12:19] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[15:12:19] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[15:12:19] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[15:12:19] [bounds] 当帧无边界 → #1 投影 2762px 超屏 → 裁到 [0,1366]（world_x=233 anchor_x=714）
+[15:12:19] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[15:12:20] [human] 长距离走动中短跳一次
+[15:12:20] [state] POSITION 走向 170（当前 714）
+[15:12:20] [recover] 平台 #1 ≠ #85 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=85 world=(233,244) path=True cands=[#1(y=293,r=11) #5(y=212,r=70) #9(y=-44,r=327) #11(y=-275,r=557)]
+[15:12:20] [recover] 开始回位 #1→#85 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[15:12:20] [state] RECOVER PathFSM 回 #85
+[15:12:20] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 180px，冷却 0.55s，settle 0.39s）
+[15:12:20] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[15:12:20] [pathfsm] 启动 → 目标平台 #85
+[15:12:20] [pathfsm] 寻路耗时 17.9ms（1→85，16 步；40Hz 预算 25ms）
+[15:12:20] [pathfsm] 规划 #1→#85：16 步 JUMP_UP | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:12:20] [pathfsm] WALK 平台辨识抖动 #1↔#5（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[15:12:21] [pathfsm] 临跳点过冲反转 1 次（残差 -5px，台沿余量 1218px）→ 停止修正，直接提交下一步动作
+[15:12:21] [pathfsm] 起跳前刹车 left 60ms（残余横速 +78px/s，纵向惯性，防起跳点偏移）
+[15:12:22] [pathfsm] 已落到目标平台 #5 且站稳 0.30s（0.33s）（wx=359 wy=164 残差=39px Y幅度=16px）→ 提前 VERIFY
+[15:12:22] [pathfsm] 边完成 1→5 (JUMP_UP)
+[15:12:23] [pathfsm] WALK 平台辨识抖动 #5↔#1（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[15:12:24] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:27] [control] tick 均值=4.61ms P95=2.81ms 最大=436.70ms >30ms=3/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0  最慢tick=301ms[pathfsm=283ms pf/total=283ms pf/WALK=283ms 相位=WALK(283ms)]
+[15:12:28] [vision] 均值/P95 capture=5.1/5.7ms  tracker=15.3/22.0ms  bars=0.4/0.7ms  anchor=45.3/162.9ms  loop=22.3/96.3ms  platform=5.1/8.4ms  probe=4.7/9.1ms  fast=9 slow=30 慢路径占比=77%  锚点源=hat:49,none:25,nametag_hat:1 小地图=scrolled
+[15:12:29] [pathfsm] 边失败 (5, 11, 'JUMP_LEFT', None)：落点不符（期望 #11，实际 #1，已确认落地 0.30s）（wx=-393 wy=180 残差=16px Y幅度=0px）（累计 1 次）→ 重规划
+[15:12:29] [pathfsm] 寻路耗时 11.9ms（1→85，16 步；40Hz 预算 25ms）
+[15:12:29] [pathfsm] 规划 #1→#85：16 步 JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:12:29] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:30] [climb] 开始 → 目标绳 world x=-316 绳顶 y=1
+[15:12:30] [climb] WALK t=0s 残差=+15 wx=-338 目标=-322
+[15:12:30] [climb] 横移到位 残差=-6 → ALIGN
+[15:12:30] [climb] 精对齐完成 世界残差=-6 屏幕差=None → JUMP
+[15:12:31] [climb] 抛物线斜跳 right（world、世界残差 +31px，保持 200ms）
+[15:12:31] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[15:12:31] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[15:12:31] [climb] 起跳完成（y0_world=180.36335403726753）→ HOLD
+[15:12:31] [climb] HOLD t=0s rise=24px（瞬时 +24） anchor=(None,None) rope_above=None Δx=-45.9 wy=156.4
+[15:12:31] [climb] 掉落基准采样 3 帧 → start_wy=156.4（中位数）
+[15:12:32] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:32] [climb] HOLD t=1s rise=176px（瞬时 +176） anchor=(None,None) rope_above=None Δx=-30.6 wy=4.6
+[15:12:32] [climb] 到顶（爬升 176px ≥ 绳长 194×0.85）→ TOP_HOLD
+[15:12:32] [climb] TOP_HOLD 首段 0.77s（保持按住 ↑）
+[15:12:33] [climb] 还没站上平台（平台 #5, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.07s）
+[15:12:33] [climb] TOP_HOLD 1.09s 到位（平台 #5，y 稳定）→ VERIFY
+[15:12:33] [climb] 到平台后踏出：按住 right 0.12s（距台沿 703px）
+[15:12:34] [climb] 连续 2 帧已在平台 #5（0.05s）→ 提前结束观察
+[15:12:34] [climb] 结束 ok=True
+[15:12:34] [pathfsm] 边完成 1→5 (JUMP_CLIMB_ROPE_UP)
+[15:12:35] [pathfsm] 起跳前刹车 right 60ms（残余横速 -352px/s，纵向惯性，防起跳点偏移）
+[15:12:35] [control] tick 均值=1.50ms P95=2.28ms 最大=62.19ms >30ms=1/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0  最慢tick=62ms[pathfsm=62ms pf/total=62ms pf/VERIFY=62ms 相位=VERIFY(62ms)]
+[15:12:35] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:36] [pathfsm] 边完成 5→11 (JUMP_UP)
+[15:12:38] [vision] 均值/P95 bars=0.5/0.8ms  probe=10.0/13.5ms  platform=9.4/11.7ms  loop=26.5/114.7ms  capture=4.0/5.2ms  anchor=56.8/181.5ms  tracker=20.0/21.4ms  fast=9 slow=71 慢路径占比=89%  锚点源=none:36,hat:32,nametag_hat:7 小地图=scrolled
+[15:12:39] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:43] [climb] 开始 → 目标绳 world x=322 绳顶 y=-692
+[15:12:43] [climb] WALK t=0s 残差=+7 wx=308 目标=316
+[15:12:43] [climb] 横移到位 残差=7 → ALIGN
+[15:12:43] [climb] 精对齐完成 世界残差=+7 屏幕差=None → JUMP
+[15:12:43] [control] tick 均值=1.57ms P95=2.41ms 最大=3.10ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:12:43] [climb] 抛物线斜跳 left（world、世界残差 -8px，保持 180ms）
+[15:12:43] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 180ms）
+[15:12:43] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:12:43] [climb] 起跳完成（y0_world=-363.00310559006175）→ HOLD
+[15:12:43] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=20.2 wy=-363.0
+[15:12:43] [climb] 掉落基准采样 3 帧 → start_wy=-363.0（中位数）
+[15:12:44] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:45] [climb] HOLD 丢帧 1.5s（已上升 0px，rope_above=None）→ 暂无视觉证据
+[15:12:46] [climb] HOLD t=3s rise=320px（瞬时 +320） anchor=(None,None) rope_above=None Δx=-24.5 wy=-682.6
+[15:12:46] [climb] 到顶（爬升 320px ≥ 绳长 341×0.85）→ TOP_HOLD
+[15:12:46] [climb] TOP_HOLD 首段 0.72s（保持按住 ↑）
+[15:12:47] [climb] TOP_HOLD 0.74s 到位（平台 #19，y 稳定）→ VERIFY
+[15:12:47] [climb] 到平台后踏出：按住 right 0.12s（距台沿 68px）
+[15:12:47] [climb] 连续 2 帧已在平台 #19（0.05s）→ 提前结束观察
+[15:12:47] [climb] 结束 ok=True
+[15:12:47] [pathfsm] 边完成 11→19 (JUMP_CLIMB_ROPE_UP)
+[15:12:47] [climb] 开始 → 目标绳 world x=224 绳顶 y=-971
+[15:12:47] [climb] WALK t=0s 残差=-68 wx=313 目标=245
+[15:12:48] [climb] 横移到位 残差=-2 → ALIGN
+[15:12:48] [climb] 精对齐完成 世界残差=-2 屏幕差=None → JUMP
+[15:12:48] [climb] 斜跳抓绳准备 left（绳偏离台沿 -21px，起跳后保持 47ms）
+[15:12:48] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 47ms）
+[15:12:48] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:12:48] [climb] 起跳完成（y0_world=None）→ HOLD
+[15:12:49] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:49] [climb] 起跳坐标缺失 → 用 HOLD 首个坐标做基线 y0=-651
+[15:12:49] [climb] HOLD t=1s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-82.3 wy=-650.7
+[15:12:49] [climb] 掉落基准采样 3 帧 → start_wy=-650.7（中位数）
+[15:12:49] [vision] 均值/P95 bars=0.4/0.7ms  probe=9.3/13.8ms  platform=9.6/13.3ms  loop=31.0/168.3ms  capture=3.9/5.3ms  tracker=13.4/21.0ms  anchor=78.2/185.4ms  fast=29 slow=100 慢路径占比=78%  锚点源=none:47,hat:27,nametag_hat:1 小地图=scrolled
+[15:12:49] [climb] HOLD t=1s rise=0px（瞬时 -8） anchor=(None,None) rope_above=None Δx=-86.1 wy=-642.7
+[15:12:50] [climb] HOLD t=2s rise=0px（瞬时 -8） anchor=(None,None) rope_above=None Δx=-80.8 wy=-642.7
+[15:12:50] [control] tick 均值=1.04ms P95=1.82ms 最大=3.63ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:12:50] [climb] 抓空（2.1s 仅上升 0px）→ 扫绳 #1 朝绳（残差 -81px） 往right 220ms（目标 40px，增益 1.00）后重抓
+[15:12:51] [climb] 扫绳/微修正后抛物线斜跳 right（继续朝绳（世界残差 -81px，上轮已朝 right 走近），空中保持 200ms）
+[15:12:51] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[15:12:51] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[15:12:51] [climb] 起跳完成（y0_world=-642.6770186335402）→ HOLD
+[15:12:51] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-45.2 wy=-642.7
+[15:12:53] [climb] 疑似掉层（Δy=+288px）→ 先复核 0.20s，避免单帧抖动误判
+[15:12:53] [climb] HOLD t=1s rise=8px（瞬时 -280） anchor=(None,None) rope_above=None Δx=9.8 wy=-363.0
+[15:12:53] [climb] 中止 起跳/扫绳掉层
+[15:12:53] [pathfsm] 边失败 (19, 25, 'JUMP_CLIMB_ROPE_UP', 11)：爬升失败（累计 1 次）→ 重规划
+[15:12:53] [pathfsm] 寻路耗时 12.4ms（11→85，14 步；40Hz 预算 25ms）
+[15:12:53] [pathfsm] 规划 #11→#85：14 步 JUMP_CLIMB_LADDER_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:12:55] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:12:56] [climb] 开始 → 目标绳 world x=627 绳顶 y=-757
+[15:12:56] [climb] WALK t=0s 残差=+18 wx=603 目标=620
+[15:12:57] [climb] WALK t=1s 残差=-15 wx=635 目标=620
+[15:12:58] [control] tick 均值=1.45ms P95=2.32ms 最大=15.75ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:12:58] [climb] WALK t=2s 残差=+12 wx=608 目标=620
+[15:12:59] [vision] 均值/P95 bars=0.5/0.7ms  loop=24.7/96.5ms  capture=4.0/5.7ms  anchor=56.7/170.7ms  tracker=17.8/21.9ms  platform=7.9/9.6ms  probe=9.4/9.6ms  fast=35 slow=136 慢路径占比=80%  锚点源=none:53,hat:19,nametag_hat:3 小地图=scrolled
+[15:12:59] [climb] 横移到位 残差=-7 → ALIGN
+[15:12:59] [climb] 精对齐完成 世界残差=-7 屏幕差=None → JUMP
+[15:12:59] [climb] 抛物线斜跳 left（offset、世界残差 -0px，保持 200ms）
+[15:12:59] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[15:13:00] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:00] [climb] 起跳完成（y0_world=-466.88198757763985）→ HOLD
+[15:13:00] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-28.3 wy=-466.9
+[15:13:00] [climb] 掉落基准采样 3 帧 → start_wy=-466.9（中位数）
+[15:13:01] [climb] HOLD t=1s rise=24px（瞬时 -16） anchor=(None,None) rope_above=None Δx=-106.7 wy=-450.9
+[15:13:01] [climb] 抓空（1.6s 仅上升 24px）→ 扫绳 #1 朝绳（残差 -107px） 往right 220ms（目标 40px，增益 1.00）后重抓
+[15:13:02] [climb] 扫绳闭环：期望 +40px / 实测 +21px → 增益 1.00→0.76
+[15:13:02] [climb] 扫绳/微修正后抛物线斜跳 right（继续朝绳（世界残差 -107px，上轮已朝 right 走近），空中保持 200ms）
+[15:13:02] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[15:13:02] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[15:13:02] [climb] 起跳完成（y0_world=-450.90062111801217）→ HOLD
+[15:13:02] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-67.0 wy=-450.9
+[15:13:04] [climb] HOLD 丢帧 1.5s（已上升 0px，rope_above=None）→ 暂无视觉证据
+[15:13:05] [climb] HOLD t=3s rise=312px（瞬时 +312） anchor=(None,None) rope_above=None Δx=-25.9 wy=-762.5
+[15:13:05] [climb] 到顶（爬升 312px ≥ 绳长 292×0.85）→ TOP_HOLD
+[15:13:05] [climb] TOP_HOLD 首段 0.97s（保持按住 ↑）
+[15:13:06] [control] tick 均值=1.08ms P95=1.80ms 最大=21.74ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:06] [climb] TOP_HOLD 0.99s 到位（平台 #21，y 稳定）→ VERIFY
+[15:13:06] [climb] 到平台后踏出：按住 right 0.12s（距台沿 344px）
+[15:13:06] [climb] 连续 2 帧已在平台 #21（0.05s）→ 提前结束观察
+[15:13:06] [climb] 结束 ok=True
+[15:13:06] [pathfsm] 边完成 11→21 (JUMP_CLIMB_LADDER_UP)
+[15:13:07] [pathfsm] 起跳前刹车 left 60ms（残余横速 +51px/s，纵向惯性，防起跳点偏移）
+[15:13:08] [pathfsm] 已落到目标平台 #25 且站稳 0.30s（0.56s）（wx=707 wy=-890 残差=7px Y幅度=0px）→ 提前 VERIFY
+[15:13:08] [pathfsm] 边完成 21→25 (JUMP_UP)
+[15:13:11] [vision] 均值/P95 bars=0.4/0.7ms  loop=31.8/165.7ms  capture=3.9/5.4ms  anchor=82.7/167.6ms  tracker=19.9/22.2ms  fast=35 slow=186 慢路径占比=84%  锚点源=none:75 小地图=scrolled
+[15:13:12] [climb] 开始 → 目标绳 world x=206 绳顶 y=-1194
+[15:13:12] [climb] WALK t=0s 残差=-21 wx=221 目标=200
+[15:13:13] [control] tick 均值=1.52ms P95=2.20ms 最大=2.94ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:13] [climb] WALK t=1s 残差=+38 wx=162 目标=200
+[15:13:14] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:14] [climb] 横移到位 残差=4 → ALIGN
+[15:13:14] [climb] 精对齐完成 世界残差=+4 屏幕差=None → JUMP
+[15:13:14] [climb] 抛物线斜跳 left（world、世界残差 -22px，保持 200ms）
+[15:13:14] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[15:13:14] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:14] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[15:13:14] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=42.9 wy=-1034.2
+[15:13:14] [climb] 掉落基准采样 3 帧 → start_wy=-1034.2（中位数）
+[15:13:15] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:15] [climb] HOLD t=1s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=4.4 wy=-1034.2
+[15:13:16] [climb] 抓空（1.6s 仅上升 0px）→ 扫绳 #1 交替微扫（残差 -10px） 往right 220ms（目标 30px，增益 1.00）后重抓
+[15:13:16] [climb] 扫绳闭环：期望 +30px / 实测 +25px → 增益 1.00→0.91
+[15:13:16] [climb] 扫绳/微修正后抛物线斜跳 left（反向扫（上次退开 right，小残差交替微扫），空中保持 200ms）
+[15:13:17] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[15:13:17] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:17] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[15:13:17] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=28.4 wy=-1034.2
+[15:13:18] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:18] [climb] HOLD t=1s rise=144px（瞬时 +144） anchor=(None,None) rope_above=None Δx=-17.3 wy=-1178.1
+[15:13:18] [climb] 到顶（爬升 200px ≥ 绳长 199×0.85）→ TOP_HOLD
+[15:13:18] [climb] TOP_HOLD 首段 1.32s（保持按住 ↑）
+[15:13:20] [climb] TOP_HOLD 1.32s 到位（平台 #41，y 稳定）→ VERIFY
+[15:13:20] [climb] 到平台后踏出：按住 right 0.12s（距台沿 1238px）
+[15:13:20] [climb] 连续 2 帧已在平台 #41（0.05s）→ 提前结束观察
+[15:13:20] [climb] 结束 ok=True
+[15:13:20] [pathfsm] 边完成 25→41 (JUMP_CLIMB_ROPE_UP)
+[15:13:20] [climb] 开始 → 目标绳 world x=139 绳顶 y=-1696
+[15:13:20] [climb] WALK t=0s 残差=-17 wx=205 目标=188
+[15:13:20] [climb] 窄台脉冲逼近 left 80ms（残差 -17）
+[15:13:21] [climb] 窄台脉冲逼近 left 80ms（残差 -17）
+[15:13:21] [control] tick 均值=1.03ms P95=1.97ms 最大=3.47ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:21] [climb] 窄台脉冲逼近 left 80ms（残差 -23）
+[15:13:21] [climb] 横移到位 残差=-8 → ALIGN
+[15:13:21] [climb] 精对齐完成 世界残差=-8 屏幕差=None → JUMP
+[15:13:21] [vision] 均值/P95 tracker=16.0/21.3ms  bars=0.4/0.7ms  loop=27.9/163.5ms  capture=3.9/5.4ms  anchor=69.2/166.4ms  platform=8.6/9.4ms  probe=9.0/9.4ms  fast=46 slow=221 慢路径占比=83%  锚点源=none:66,nametag_hat:8,hat:1 小地图=scrolled
+[15:13:21] [climb] 斜跳抓绳准备 left（绳偏离台沿 -49px，起跳后保持 115ms）
+[15:13:21] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 115ms）
+[15:13:21] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:21] [climb] 起跳完成（y0_world=-1210.0155279503106）→ HOLD
+[15:13:21] [climb] 掉落基准采样 3 帧 → start_wy=-1210.0（中位数）
+[15:13:21] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=9.5 wy=-1210.0
+[15:13:22] [climb] 疑似掉层（Δy=+176px）→ 先复核 0.20s，避免单帧抖动误判
+[15:13:22] [climb] 中止 起跳/扫绳掉层
+[15:13:22] [pathfsm] 边失败 (41, 48, 'JUMP_CLIMB_ROPE_UP', 16)：爬升失败（累计 1 次）→ 重规划
+[15:13:22] [pathfsm] 寻路耗时 12.7ms（25→85，14 步；40Hz 预算 25ms）
+[15:13:22] [pathfsm] 规划 #25→#85：14 步 JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:13:23] [climb] 开始 → 目标绳 world x=206 绳顶 y=-1194
+[15:13:23] [climb] WALK t=0s 残差=+16 wx=183 目标=200
+[15:13:24] [climb] WALK t=1s 残差=-41 wx=241 目标=200
+[15:13:25] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:25] [climb] WALK t=2s 残差=+31 wx=168 目标=200
+[15:13:25] [climb] 横移到位 残差=11 → ALIGN
+[15:13:25] [climb] 精对齐完成 世界残差=+11 屏幕差=None → JUMP
+[15:13:25] [climb] 抛物线斜跳 right（offset、世界残差 -4px，保持 200ms）
+[15:13:26] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[15:13:26] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[15:13:26] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[15:13:26] [climb] HOLD t=0s rise=16px（瞬时 +16） anchor=(None,None) rope_above=None Δx=19.9 wy=-1050.2
+[15:13:26] [climb] 掉落基准采样 3 帧 → start_wy=-1050.2（中位数）
+[15:13:27] [climb] HOLD t=1s rise=64px（瞬时 +8） anchor=(None,None) rope_above=None Δx=102.5 wy=-1042.2
+[15:13:27] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:27] [climb] 抓空（1.6s 仅上升 64px）→ 扫绳 #1 朝绳（残差 +112px） 往left 220ms（目标 40px，增益 1.00）后重抓
+[15:13:28] [climb] 扫绳/微修正后抛物线斜跳 left（继续朝绳（世界残差 +112px，上轮已朝 left 走近），空中保持 200ms）
+[15:13:28] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[15:13:28] [control] tick 均值=1.29ms P95=2.08ms 最大=14.84ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:28] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:28] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[15:13:28] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=65.3 wy=-1034.2
+[15:13:29] [climb] HOLD t=1s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-5.1 wy=-1034.2
+[15:13:30] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:30] [climb] 抓空（1.6s 仅上升 0px）→ 扫绳 #2 朝绳（残差 -12px） 往right 178ms（目标 22px，增益 1.00）后重抓
+[15:13:30] [climb] 扫绳闭环：期望 +22px / 实测 +18px → 增益 1.00→0.91
+[15:13:31] [climb] 扫绳后残差 -12px 已近（上轮朝 right 走近）→ 纯垂直 ↑+跳
+[15:13:31] [climb] 起跳完成（y0_world=-1034.2204968944097）→ HOLD
+[15:13:31] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=25.1 wy=-1034.2
+[15:13:32] [vision] 均值/P95 bars=0.4/0.7ms  loop=27.3/163.3ms  capture=3.9/5.3ms  anchor=68.8/182.7ms  tracker=13.6/21.1ms  probe=9.0/9.8ms  platform=9.3/10.7ms  fast=63 slow=247 慢路径占比=80%  锚点源=none:68,nametag_hat:4,hat:3 小地图=scrolled
+[15:13:33] [climb] HOLD 丢帧 1.5s（已上升 0px，rope_above=None）→ 暂无视觉证据
+[15:13:34] [climb] 世界坐标缺失 3.0s（已上升 0px，rope_above=None）→ 先脱绳（方向+跳）再中止
+[15:13:35] [climb] HOLD t=4s rise=96px（瞬时 +96） anchor=(None,None) rope_above=None Δx=74.6 wy=-1130.1
+[15:13:36] [climb] HOLD t=5s rise=112px（瞬时 +112） anchor=(None,None) rope_above=None Δx=167.8 wy=-1146.1
+[15:13:36] [control] tick 均值=0.92ms P95=1.43ms 最大=5.39ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:37] [climb] 疑似掉层（Δy=+80px）→ 先复核 0.20s，避免单帧抖动误判
+[15:13:37] [climb] 抓空（5.8s 仅上升 112px）→ 扫绳 #3 朝绳（残差 +261px） 往left 220ms（目标 44px，增益 0.91）后重抓
+[15:13:37] [climb] 扫绳闭环：期望 -44px / 实测 +23px → 增益 0.91→1.70
+[15:13:37] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[15:13:37] [climb] 扫绳/微修正后抛物线斜跳 left（继续朝绳（世界残差 +261px，上轮已朝 left 走近），空中保持 200ms）
+[15:13:37] [climb] 起跳同时斜跳 left（跳键 85ms / 方向 200ms）
+[15:13:38] [climb] 斜跳横向键 left 松开 → 只保留 ↑
+[15:13:38] [climb] 起跳完成（y0_world=-970.2950310559008）→ HOLD
+[15:13:38] [climb] 中止 起跳/扫绳掉层
+[15:13:38] [pathfsm] 边失败 (25, 41, 'JUMP_CLIMB_ROPE_UP', 13)：爬升失败（累计 1 次）→ 重规划
+[15:13:38] [pathfsm] 寻路耗时 11.2ms（25→85，14 步；40Hz 预算 25ms）
+[15:13:38] [pathfsm] 规划 #25→#85：14 步 JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_LEFT | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[15:13:40] [climb] 开始 → 目标绳 world x=206 绳顶 y=-1194
+[15:13:40] [climb] WALK t=0s 残差=-22 wx=222 目标=200
+[15:13:40] [climb] 横移到位 残差=2 → ALIGN
+[15:13:40] [climb] 精对齐完成 世界残差=+2 屏幕差=None → JUMP
+[15:13:41] [climb] 抛物线斜跳 right（world、世界残差 +29px，保持 200ms）
+[15:13:41] [climb] 起跳同时斜跳 right（跳键 85ms / 方向 200ms）
+[15:13:41] [climb] 斜跳横向键 right 松开 → 只保留 ↑
+[15:13:41] [climb] 起跳完成（y0_world=-1018.2391304347825）→ HOLD
+[15:13:41] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-37.1 wy=-1018.2
+[15:13:41] [climb] 掉落基准采样 3 帧 → start_wy=-1018.2（中位数）
+[15:13:41] [vision] 均值/P95 bars=0.4/0.7ms  probe=8.8/9.5ms  platform=8.8/10.1ms  loop=24.4/111.1ms  capture=4.0/5.4ms  anchor=54.0/168.2ms  tracker=14.4/22.0ms  fast=78 slow=273 慢路径占比=78%  锚点源=none:38,hat:37 小地图=scrolled
+[15:13:42] [climb] HOLD t=1s rise=32px（瞬时 +16） anchor=(None,None) rope_above=None Δx=5.5 wy=-1034.2
+[15:13:43] [climb] 抓空（1.7s 仅上升 32px）→ 扫绳 #1 朝绳（残差 +15px） 往left 202ms（目标 25px，增益 1.00）后重抓
+[15:13:43] [climb] 扫绳闭环：期望 -25px / 实测 -9px → 增益 1.00→0.70
+[15:13:43] [climb] 扫绳后残差 +15px 已近（上轮朝 left 走近）→ 纯垂直 ↑+跳
+[15:13:44] [climb] 起跳完成（y0_world=-1018.2391304347825）→ HOLD
+[15:13:44] [control] tick 均值=1.17ms P95=2.03ms 最大=13.85ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[15:13:44] [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(None,None) rope_above=None Δx=-18.2 wy=-1018.2
+[15:13:45] [climb] HOLD 丢帧 1.5s（已上升 0px，rope_above=None）→ 暂无视觉证据
+[15:13:47] [climb] 世界坐标缺失 3.0s（已上升 0px，rope_above=None）→ 先脱绳（方向+跳）再中止
