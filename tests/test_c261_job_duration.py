@@ -90,6 +90,13 @@ def group_b():
         captured["cmd"] = cmd
         return FakeProc()
     RE.subprocess.Popen = fake_popen
+    # C-293：`command("start")` 会走 `load_config()` → `apply_ui_config()` →
+    # `_remember_map()` 落盘。这里必须换成内存配置，否则每次跑单测都会把仓库里的
+    # `config.json` 写残（实测 `skills.single.reach 320→150`、`last_map_id → 211040000`）。
+    _disk = {"grind": {"mode": "patrol"}, "skills": {}}
+    _orig_load, _orig_save = RE.load_config, RE.save_config
+    RE.load_config = lambda: json.loads(json.dumps(_disk))
+    RE.save_config = lambda c: _disk.update(json.loads(json.dumps(c)))
     try:
         eng = RE.RuntimeEngine(cfg={"grind": {"mode": "patrol"}})
         eng.command("start", {"seconds": "", "dry_run": False})
@@ -98,6 +105,7 @@ def group_b():
         check("B4 Web dry_run 默认 False → 不带 --dry-run", "--dry-run" not in cmd, cmd[-80:])
     finally:
         RE.subprocess.Popen = orig_popen
+        RE.load_config, RE.save_config = _orig_load, _orig_save
 
 
 # ---------------------------------------------------------------- C

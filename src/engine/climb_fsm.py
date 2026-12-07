@@ -439,6 +439,35 @@ class ClimbSession:
     # 就是这么来的。绳是否存在这一秒内不会变，缓存 0.45s 完全够用。
     ROPE_ABOVE_TTL = 0.45
 
+    SCREEN_CENTER_X = 683.0       # C-293：视口中心（角色在屏幕上的近似 x）
+
+    def _expect_rope_screen_x(self, anchor, wp):
+        """C-293：`anchor` 丢失时，估算"目标绳"的预期屏幕 X。
+
+        `_rope_above()` 一旦收到 `expect_x=None` 就会**完全跳过** `RopeSensor.cols`
+        （没法比较），HOLD 于是在铭牌被绳/UI 遮挡的几秒里拿不到任何视觉证据 ——
+        实机表现为 `rope_above=None` 一路到底、最后按世界坐标超时判死。
+
+        角色在屏幕上近似固定在视口中心，绳与角色的屏幕差 ≈ 世界 x 差，所以：
+            expect_x ≈ screen_center_x + (rope_world_x - wx)
+        连世界坐标都没有时退回视口中心（至少让绳列信息还能被匹配到）。
+        """
+        try:
+            if anchor is not None:
+                return float(anchor[0])
+        except (TypeError, ValueError, IndexError):
+            pass
+        cx = float(getattr(self.rc, "screen_center_x", self.SCREEN_CENTER_X)
+                   or self.SCREEN_CENTER_X)
+        try:
+            rx = getattr(self.st, "rope_world_x", None)
+            wx = None if wp is None else float(wp[0])
+            if rx is not None and wx is not None:
+                return cx + (float(rx) - wx)
+        except (TypeError, ValueError):
+            pass
+        return cx
+
     def _rope_above(self, now: float, expect_x) -> Optional[bool]:
         hit = getattr(self, "_ra_cache", None)
         if hit is not None and (now - hit[0]) < self.ROPE_ABOVE_TTL:
@@ -482,11 +511,71 @@ class ClimbSession:
                      f"控制环被同步抓帧阻塞；phase={self.st.phase}）")
         return val
 
+    def _seam_surface_dy(self, a, b) -> Optional[float]:
+        """C-293：两个平台在"接缝处"的表面高差（px）；算不出来返回 `None`。
+
+        取重叠段中点为参考 x；端点相接（不重叠）时取双方靠近对方的端点。
+        `surface_y_at` 在链的空隙会回落到最近端点，正好覆盖端点相接的情形。
+        """
+        try:
+            _alo, _ahi = float(a.x_min), float(a.x_max)
+            _blo, _bhi = float(b.x_min), float(b.x_max)
+            lo, hi = max(_alo, _blo), min(_ahi, _bhi)
+            if hi >= lo:
+                x = (lo + hi) / 2.0
+            elif _bhi < _alo:                 # b 在 a 左侧
+                x = (_bhi + _alo) / 2.0
+            else:                             # b 在 a 右侧
+                x = (_ahi + _blo) / 2.0
+            return abs(float(a.surface_y_at(x)) - float(b.surface_y_at(x)))
+        except Exception:                                  # noqa: BLE001
+            return None
+
+    def _merged_bounds(self, node, graph) -> tuple:
+        """C-293：把"可一脚踩过去"的斜坡接缝段合并成联合 `[lo, hi]`。
+
+        只取单个 `node` 的 `[x_min, x_max]` 会把斜坡的接缝当成台沿：
+        走过 dx≈0 的接缝就换了 id，随后 `WALK_EDGE_SOFT_PX` / `SCAN_EDGE_KEEP_PX`
+        以为"快掉下去了"→ 提前松键停步 / 反向扫绳，实机表现为斜坡上反复原地打转。
+
+        合并条件：`graph.seam_peers()` 命中（端点相接、高差 ≤60px）**且**
+        本方法复核的接缝表面高差 ≤`SEAM_MERGE_DY`（56px，真台阶 92px 不会进来）。
+        """
+        try:
+            lo, hi = float(node.x_min), float(node.x_max)
+        except (TypeError, ValueError, AttributeError):
+            return (None, None)
+        try:
+            peers = graph.seam_peers(int(node.id))
+        except Exception:                                  # noqa: BLE001
+            peers = ()
+        for _pid in list(peers or ()):
+            try:
+                if int(_pid) == int(node.id):
+                    continue
+            except (TypeError, ValueError):
+                continue
+            nb = (getattr(graph, "nodes", None) or {}).get(_pid)
+            if nb is None:
+                continue
+            _dy = self._seam_surface_dy(node, nb)
+            if _dy is None or float(_dy) > float(self.SEAM_MERGE_DY):
+                continue
+            try:
+                lo = min(lo, float(nb.x_min))
+                hi = max(hi, float(nb.x_max))
+            except (TypeError, ValueError):
+                continue
+        return (lo, hi)
+
+    SEAM_MERGE_DY = 56.0        # C-293：接缝合并的表面高差上限（与 WALK_SIBLING_DY 同量级）
+
     def _plat_bounds(self, wp):
         """C-292：当前位置所属平台的左右边界 `(x_min, x_max)`；取不到 → `(None, None)`。
 
         扫绳/走位的"往台外走会掉层"判据都靠它。优先用 `platform_of` 现算
         （HOLD/RECEDE 里 `_plat_lo/_hi` 是 WALK 阶段的缓存，可能已经过期）。
+        C-293：边界改为**合并斜坡接缝段**后的联合区间（见 `_merged_bounds`）。
         """
         try:
             pid = self.rc.platform_of(wp) if hasattr(self.rc, "platform_of") else None
@@ -494,7 +583,7 @@ class ClimbSession:
             node = graph.nodes.get(pid) if (pid is not None and graph is not None) else None
             if node is None:
                 return (None, None)
-            return (float(node.x_min), float(node.x_max))
+            return self._merged_bounds(node, graph)
         except Exception:                                  # noqa: BLE001
             return (None, None)
 
@@ -1055,12 +1144,90 @@ class ClimbSession:
         if rng is not None and world is not None:
             wx = float(world[0])
             x_min, x_max = float(rng[0]), float(rng[1])
-            key = "right" if (x_max - wx) >= (wx - x_min) else "left"
+            _room_r = x_max - wx
+            _room_l = wx - x_min
+            key = "right" if _room_r >= _room_l else "left"
+            # C-293：**斜坡上优先从较高一侧起跳**。低坡侧起跳时脚面更低，
+            # 同一段按住 ↑ 的吸附余量更少（实机斜坡上"从下坡侧外跳"几乎必抓空）。
+            # 只在较高一只内侧余量够放偏置（≥ parabola_offset_px）时才改。
+            _high = self._higher_side(world)
+            if _high == "right" and _room_r >= off:
+                key = "right"
+            elif _high == "left" and _room_l >= off:
+                key = "left"
         # 起跳偏置：先退到 `off` 之外，再朝绳扫 `off + sweep`
         return key, max(sweep, off + 10.0), "offset"
 
+    SLOPE_DY_PX = 8.0          # C-293：绳左右各 20px 的表面高差 > 此值 → 判"在斜坡上"
+
+    def _platform_node(self, wp):
+        """当前位置所属平台节点（拿不到返回 None）。"""
+        try:
+            graph = getattr(self.rc, "graph", None)
+            if graph is None or wp is None:
+                return None
+            pid = self.rc.platform_of(wp)
+            return (getattr(graph, "nodes", None) or {}).get(pid)
+        except Exception:                                  # noqa: BLE001
+            return None
+
+    def _is_slope(self, node, x) -> bool:
+        """C-293：该平台在 `x` 处左右各 20px 的表面高差是否超过 `SLOPE_DY_PX`。"""
+        if node is None:
+            return False
+        try:
+            x = float(x)
+            yl = float(node.surface_y_at(x - 20.0))
+            yr = float(node.surface_y_at(x + 20.0))
+            return abs(yl - yr) > float(self.SLOPE_DY_PX)
+        except Exception:                                  # noqa: BLE001
+            return False
+
+    def _higher_side(self, world) -> Optional[str]:
+        """C-293：斜坡上"表面更高"（世界 y 更小）的一侧，返回 `"left"`/`"right"`/`None`。"""
+        node = self._platform_node(world)
+        if node is None or world is None:
+            return None
+        try:
+            wx = float(world[0])
+            yl = float(node.surface_y_at(wx - 20.0))
+            yr = float(node.surface_y_at(wx + 20.0))
+            if abs(yl - yr) <= float(self.SLOPE_DY_PX):
+                return None
+            return "left" if yl < yr else "right"        # y 越小越高
+        except Exception:                                  # noqa: BLE001
+            return None
+
+    def _conservative_gap(self, gap, wp):
+        """C-293：斜坡上复核"站立抓"的落差，取**较大**落差（宁跳不站）。
+
+        `_gap_px` 是 PathFSM 用 `src.surface_y_at(rope_x)` 算的（绳所在 x 处）。
+        斜坡上角色实际站位 `wp[0]` 的表面可能更低（y 更大），真实落差更大；
+        站立抓要求脚面与绳底足够近，用偏小的落差就会误判成"能站着抓"，
+        实机表现为按住 ↑ 三秒 `rise=0px`（根本没抓住）。
+        """
+        try:
+            if gap is None or self.st.bottom_y is None or wp is None:
+                return gap
+            node = self._platform_node(wp)
+            if node is None:
+                return gap
+            rx = float(self.st.rope_world_x)
+            if not self._is_slope(node, rx):
+                return gap
+            y_here = float(node.surface_y_at(float(wp[0])))
+            y_rope = float(node.surface_y_at(rx))
+            base = max(y_here, y_rope)     # y 越大 = 越低 → gap 越大 = 更保守
+            return max(float(gap), base - float(self.st.bottom_y))
+        except Exception:                                  # noqa: BLE001
+            return gap
+
     def _plat_x_range(self, world):
-        """当前所在平台的 [x_min, x_max]（拿不到返回 None）。"""
+        """当前所在平台的 [x_min, x_max]（拿不到返回 None）。
+
+        C-293：与 `_plat_bounds` 走同一套**接缝合并**逻辑 —— 否则 `_pre_adj_room`
+        会在斜坡接缝处算出"没空间了"，把本该走过去的横移判成掉层风险。
+        """
         try:
             graph = getattr(getattr(self, "rc", None), "graph", None)
             if graph is None or world is None:
@@ -1069,7 +1236,10 @@ class ClimbSession:
             node = (getattr(graph, "nodes", None) or {}).get(pid)
             if node is None:
                 return None
-            return (float(node.x_min), float(node.x_max))
+            lo, hi = self._merged_bounds(node, graph)
+            if lo is None or hi is None:
+                return None
+            return (lo, hi)
         except Exception:
             return None
 
@@ -1350,6 +1520,9 @@ class ClimbSession:
             # 不跳（所有者提示）。C-202 曾放宽到 45；C-205 收回 18 并加"抓空自动
             # 切起跳抓"—— 34px 站立抓实测 6 次全空，见 `ClimbCfg.stand_grab_gap`。
             gap = getattr(self, "_gap_px", None)
+            # C-293：斜坡上复核落差 —— 角色站位比绳位更低时真实落差更大，
+            # 旧值（按绳位算）会把"必须跳"误判成"站着抓"，实机表现为按住 ↑ 三秒不动。
+            gap = self._conservative_gap(gap, self._world())
             # C-221：绳在台沿外侧（|off_edge_dx| > 15）时**一律禁止站立抓** ——
             # 站立抓要往绳的方向按住 ↑ 不动，人却站在台沿上，直接掉下去
             # （真机 20→30）。强制走斜跳抓。
@@ -1962,7 +2135,7 @@ class ClimbSession:
             if getattr(self, "_no_world_since", None) is None:
                 self._no_world_since = now
             lost = now - self._no_world_since
-            vis = self._rope_above(now, anchor[0] if anchor is not None else None)
+            vis = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
             last_rise = getattr(self, "_last_rise", 0.0)
             best = max(rise, last_rise)
             # C-290：门槛 100→30px。实机 `grind_20261207_134033.log` 13:44:52 是
@@ -2006,13 +2179,13 @@ class ClimbSession:
         # 把角色带离绳位），7s 后才中止。掉层是明确的"这次没戏"，交回 PathFSM
         # 重新走过去比盲扫快得多，也不会把好边记成"爬升失败"。
         if (el > 0.8 and rise_now < -self.HOLD_FALL_PX
-                and self._rope_above(now, anchor[0] if anchor is not None else None) is False):
+                and self._rope_above(now, self._expect_rope_screen_x(anchor, wp)) is False):
             self.abort(f"起跳后掉落 {-rise_now:.0f}px（头顶已无绳）")
             return
         # 诊断：每秒打印一次爬升状态
         if int(el) != int(getattr(self, "_last_log_el", -1)):
             self._last_log_el = el
-            vis = self._rope_above(now, anchor[0] if anchor else None)
+            vis = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
             wx_txt = None if wp is None else round(wp[0] - self.st.rope_world_x, 1)
             self.log(f"[climb] HOLD t={el:.0f}s rise={rise:.0f}px（瞬时 {rise_now:+.0f}）"
                      f" anchor=({None if anchor is None else anchor[0]},"
@@ -2296,7 +2469,7 @@ class ClimbSession:
                 # C-231：**`world_y` 冻结 ≠ 到顶**。小地图纵向匹配在 scrolled 视口里
                 # 会整段不动（真机爬到 60~85% 就"停住"），此时头顶明明还有绳。
                 # 只要 `rope_above=True` 就继续按住 ↑ 爬，别切 TOP_HOLD。
-                _vis_top = self._rope_above(now, anchor[0] if anchor is not None else None)
+                _vis_top = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
                 if _vis_top is True:
                     self.st.last_progress = now
                     self.log(f"[climb] 停滞 {rise:.0f}px/{span:.0f}px 但绳仍在头顶"
@@ -2335,7 +2508,7 @@ class ClimbSession:
                 # 锚点 2.5s 没动 + world_y 3.5s 没新高 + 已上绳
                 if (el > 3.5 and rise >= 50.0
                         and (now - self.st.last_progress) >= 3.5):
-                    _vis_chk = self._rope_above(now, anchor[0] if anchor is not None else None)
+                    _vis_chk = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
                     if _vis_chk is False:
                         if rise >= 120.0:
                             self.log(f"[climb] 冻结停滞（rise={rise:.0f}px，锚点 2.5s 未动）"
@@ -2349,7 +2522,7 @@ class ClimbSession:
         # 返回 False，旧逻辑爬到 30px 就误判"到顶"并松手（正是"爬绳中途误判到顶"）。
         if (self.st.top_y is None and el > self.cfg.warmup and el > 1.0
                 and int(el * 10) % 4 == 0):
-            vis = self._rope_above(now, anchor[0] if anchor else None)
+            vis = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
             if vis is False and rise >= max(30, self.cfg.min_rise // 2):
                 self.log(f"[climb] 绳索消失（上升 {rise:.0f}px）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)
@@ -2404,6 +2577,15 @@ class ClimbSession:
             cur = self._eff_wx(wp)
             if cur is None:
                 return
+            # C-293：**单帧 >32px 量化跳变 → 用中值平滑位置**。扫绳位移本身只有
+            # 30~50px，小地图一抖就是整格（16px）甚至两格，单帧毛刺能把
+            # 实测位移算成 0 或反向 → `_scan_gain` 被异常压低 → 下一轮越扫越短。
+            _prev_gw = getattr(self, "_scan_gain_prev_wx", None)
+            if _prev_gw is not None and abs(float(cur) - float(_prev_gw)) > 32.0:
+                _sm = self._wx_smooth()
+                if _sm is not None:
+                    cur = float(_sm)
+            self._scan_gain_prev_wx = float(cur)
             actual = float(cur) - float(start)
             if abs(actual) < 3.0:               # 几乎没动：观测不可信，不改增益
                 return

@@ -1771,13 +1771,26 @@ class ControlWorker(threading.Thread):
             self._click_game_view("启动")
             self._focus_click_done = True
 
+    def _click_client_humanized(self, clicker, x, y):
+        """C-293：驱动支持拟人化相对移动时把开关传下去，老驱动退回两参调用。
+
+        `InterceptionDriver.click_client(x, y, humanize=...)` 会做分段缓动 + 抖动；
+        Win32 实现的 `click_client(x, y)` 不接受该关键字，`TypeError` 时按原样调用。
+        `config.click_humanize` 可全局关掉（默认 True）。
+        """
+        want = bool(self.cfg.get("click_humanize", True))
+        try:
+            return clicker(int(x), int(y), humanize=want)
+        except TypeError:
+            return clicker(int(x), int(y))
+
     def _click_game_view(self, reason: str):
         clicker = getattr(self.driver, "click_client", None)
         if clicker is None:
             return
         spot = self.cfg.get("focus_click", [700, 300])
         try:
-            ok = clicker(int(spot[0]), int(spot[1]))
+            ok = self._click_client_humanized(clicker, spot[0], spot[1])
             self.log(f"[focus] 点击游戏画面恢复键盘焦点（{reason}）: {ok}")
             time.sleep(0.25)   # 给客户端一点时间切回游戏内输入上下文
         except Exception as exc:
@@ -3847,7 +3860,7 @@ class ControlWorker(threading.Thread):
         clicker = getattr(self.driver, "click_client", None)
         if clicker is not None:
             try:
-                ok = clicker(int(spot[0]), int(spot[1]))
+                ok = self._click_client_humanized(clicker, spot[0], spot[1])
                 self.log(f"[death] 点击确定复活: {ok}")
             except Exception as exc:
                 self.log(f"[death] 点击失败：{exc}")

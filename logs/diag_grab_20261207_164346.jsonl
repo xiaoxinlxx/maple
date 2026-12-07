@@ -1,0 +1,2 @@
+{"t": 25.14, "event": "diag_grab", "i": 1, "ok": false, "world_resid": -1.4, "screen_diff": null, "rise": 0.0, "attach_sec": null, "dx_after": -7.7, "climbed": false, "holds": 20, "sec": 10.78}
+{"t": 44.542, "event": "diag_grab", "i": 2, "ok": false, "world_resid": 5.1, "screen_diff": null, "rise": 0.0, "attach_sec": null, "dx_after": -14.3, "climbed": false, "holds": 4, "sec": 3.76}

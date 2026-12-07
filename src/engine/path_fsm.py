@@ -198,6 +198,13 @@ class PathFSM:
     WALK_STALL_REPLAN_N = 3
     WALK_STALL_REPLAN_PX = 120.0
     WALK_REPLAN_TRIES_MAX = 2
+    # C-293：**`TELEPORT_UP` 连续失败硬惩罚**。`+30s` 只是"绕开 30 秒的路"，
+    # A* 下一次规划又把它选回来（实测 4 次 TELEPORT_UP 只成 1 次）。累计失败到
+    # `TP_FAIL_HARD_COUNT` 次就按"这条垂直瞬移在这个位形上物理不可达"处理：
+    # 冷却窗内重罚 `TP_FAIL_HARD_PEN`，窗口过期回落到 120s（不永久拉黑）。
+    TP_FAIL_HARD_COUNT = 2
+    TP_FAIL_HARD_PEN = 2000.0
+    TP_FAIL_COOLDOWN_SEC = 180.0
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
     JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
                                   # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
@@ -269,6 +276,8 @@ class PathFSM:
         self.prof: Dict[str, float] = {}
         self._blocked = set(blocked_edges or ())     # {(from,to,action)} 或 ladder id
         self._fails: Dict[Tuple, int] = {}
+        # C-293：垂直瞬移最近一次失败的时刻（用于"连续失败冷却窗"判定）
+        self._tp_fail_at: Dict[Tuple, float] = {}
         # C-207：边代价/可达性缓存（寻路热路径，90ms → 个位数 ms）
         self._pen_cache: Dict[Tuple, float] = {}
         self._feasible_cache: Dict[Tuple, bool] = {}
@@ -510,9 +519,20 @@ class PathFSM:
         # 说明这个位形的垂直瞬移物理上到不了 —— 再赌一次只是白等冷却 + settle
         # （~0.5s）。一次失败就 +30s，让同一次规划立刻回退确定性的
         # `JUMP_UP` / `JUMP_CLIMB`；失败越多罚越狠（上限 90）。
+        # C-293：**连续 2 次失败后直接重罚（2000s）+ 冷却窗**。一轮实际跑图里
+        # `+30s` 压不住 —— A* 只是"绕开 30 秒的路"，同一条边过几次规划又选回来
+        # （`grind_20261207_161343.log` 4 次 TELEPORT_UP 只成 1 次，其余原地失败）。
+        # 现在：失败 1 次仍温和（30s，保留"偶发一次"的容错）；≥2 次 → 2000s，
+        # 并且在 `TP_FAIL_COOLDOWN_SEC` 冷却窗内**持续**保持重罚，冷却过期才回落
+        # 到 120s（仍不鼓励，但不至于永久拉黑一条本来可用的边）。
         _act_pen = str(getattr(edge, "action", "") or "")
         if _f > 0 and _act_pen.startswith("TELEPORT") and _act_pen.endswith("_UP"):
-            pen += 30.0 * min(_f, 3)
+            _cool = float(getattr(self, "_tp_fail_at", {}).get(key, 0.0) or 0.0)
+            _cooling = (time.perf_counter() - _cool) <= self.TP_FAIL_COOLDOWN_SEC
+            if _f >= self.TP_FAIL_HARD_COUNT:
+                pen += self.TP_FAIL_HARD_PEN if _cooling else 120.0
+            else:
+                pen += 30.0 * min(_f, 3)
 
         pen += self._layer_switch_penalty(edge)
         self._pen_cache[ck] = pen
@@ -1138,7 +1158,12 @@ class PathFSM:
             lo = float(node.x_min) + _m
             hi = float(node.x_max) - _m
         if hi >= lo:
-            return max(lo, min(hi, tx))
+            _tx_clamped = max(lo, min(hi, tx))
+            # C-293：斜坡复核（测试桩只挂了本方法时跳过，保持老单测可用）
+            _slope_fn = getattr(self, "_slope_raise_takeoff", None)
+            if _slope_fn is None:
+                return _tx_clamped
+            return _slope_fn(node, _tx_clamped, tx)
         # C-209：窄台（宽度 < 2×WALK_EDGE_MARGIN）按比例内缩，**至少保留 10px**，
         # 否则起跳点会贴在台沿（SKILL.md Phase 3：8.5~11.5px 安全边距）。
         try:
@@ -1153,6 +1178,73 @@ class PathFSM:
         if hi2 < lo2:                      # 极窄：取平台中心
             return (float(node.x_min) + float(node.x_max)) / 2.0
         return max(lo2, min(hi2, tx))
+
+    SLOPE_TAKEOFF_DY = 8.0        # C-293：两端表面高差 > 此值 → 认为该平台是斜坡
+
+    def _slope_raise_takeoff(self, node, tx: float, tx_orig: float) -> float:
+        """C-293：斜坡上 `JUMP_UP` 的起跳点复核。
+
+        `WALK_EDGE_MARGIN`(50px) 内缩是为了防"贴边起跳冲出台沿"，但在斜坡上它会把
+        起跳点推到**坡的下方**：脚面更低 → 到目标平台的抬升高度变大，甚至超过
+        `peak_height()`，于是这一跳物理上就到不了（实机表现为 JUMP_UP 反复
+        `Y幅度=0px/16px`、来回重规划）。这里在"抬升高度已接近跳跃顶点"时，
+        改挑一个仍距台沿 ≥12px、但表面更高的有效起跳点。
+        """
+        _act = str(getattr(getattr(self, "edge", None), "action", "") or "")
+        if not _act.startswith("JUMP_UP"):
+            return tx
+        try:
+            _lo_e = float(node.x_min) + 12.0
+            _hi_e = float(node.x_max) - 12.0
+        except (TypeError, ValueError, AttributeError):
+            return tx
+        if _hi_e <= _lo_e:
+            return tx
+        tx = max(_lo_e, min(_hi_e, float(tx)))
+        try:
+            y_lo = float(node.surface_y_at(_lo_e))
+            y_hi = float(node.surface_y_at(_hi_e))
+        except Exception:                                  # noqa: BLE001
+            return tx
+        if abs(y_lo - y_hi) <= self.SLOPE_TAKEOFF_DY:      # 不是斜坡
+            return tx
+        try:
+            y_here = float(node.surface_y_at(tx))
+            y_orig = float(node.surface_y_at(float(tx_orig)))
+        except Exception:                                  # noqa: BLE001
+            return tx
+        # 内缩没把起跳点挪到明显更低的坡段 → 保持原样
+        if y_here - y_orig <= 20.0:
+            return tx
+        nodes = getattr(self.graph, "nodes", None) or {}
+        dst = nodes.get(getattr(getattr(self, "edge", None), "to_id", None))
+        lx = getattr(getattr(self, "edge", None), "landing_x", None)
+        try:
+            from src.engine.jump_model import peak_height
+            peak = float(peak_height())
+            d_y = (float(dst.surface_y_at(float(lx)))
+                   if (dst is not None and lx is not None) else None)
+        except Exception:                                  # noqa: BLE001
+            return tx
+        if d_y is None or peak <= 0.0:
+            return tx
+        if (y_here - d_y) < peak * 0.85:                   # 抬升还宽裕 → 不折腾
+            return tx
+        up_dir = -1.0 if y_lo < y_hi else 1.0              # 朝表面更高（y 更小）一侧
+        for step in (10.0, 20.0, 32.0, 44.0):
+            cand = max(_lo_e, min(_hi_e, tx + up_dir * step))
+            try:
+                y_c = float(node.surface_y_at(cand))
+            except Exception:                              # noqa: BLE001
+                continue
+            if y_c >= y_here - 6.0:                        # 没更高（或已到坡顶）
+                continue
+            self.log(f"[pathfsm] 斜坡内缩把起跳点推到更低处（表面 {y_here:.0f}→"
+                     f"原 {y_orig:.0f}，抬升 {y_here - d_y:.0f}px ≈ 顶点 {peak:.0f}px）"
+                     f"→ 起跳点 x {tx:.0f}→{cand:.0f}（表面 {y_c:.0f}，距台沿 "
+                     f"{min(cand - _lo_e + 12.0, _hi_e - cand + 12.0):.0f}px）")
+            return cand
+        return tx
 
     # ---------------- WALK ----------------
     def _is_narrow_platform(self, pid) -> bool:
@@ -2035,9 +2127,40 @@ class PathFSM:
                     src_y = float(src.surface_y_at(rope_x))
                 except Exception:
                     src_y = float(src.y)
+                # C-293：**斜坡上取较大落差**。`src_y` 是绳所在 x 处的表面；
+                # 角色实际站位 `wp[0]` 可能更低（y 更大），真实落差更大。
+                # 用偏小的落差会把"必须跳"判成"站着抓"，实机就是按住 ↑ 三秒 `rise=0px`。
+                try:
+                    _wp0 = self._world()
+                    if _wp0 is not None:
+                        _src_y_here = float(src.surface_y_at(float(_wp0[0])))
+                        if _src_y_here > src_y:
+                            src_y = _src_y_here
+                except Exception:
+                    pass
                 gap = float(src_y - bottom)
         except Exception:
             gap = None
+        # C-293：把"爬完朝哪边踏出"提前告诉 ClimbSession —— 它才知道踏出后该往哪走。
+        # 依据下一条边（`self.path[1]`）的触发/起跳 x 与绳位的相对方向；
+        # 没有下一条边（本段就是终点）时置 None，让 `_step_off_dir` 回落到平台中心。
+        try:
+            _hint = None
+            if len(self.path) >= 2:
+                _nxt = self.path[1]
+                _tx = getattr(_nxt, "takeoff_x", None)
+                if _tx is None:
+                    _tx = getattr(_nxt, "trigger_x", None)
+                if _tx is not None:
+                    _d = float(_tx) - float(rope_x)
+                    if abs(_d) >= 8.0:            # 8px 以内视为"原地"，不硬给方向
+                        _hint = "right" if _d > 0 else "left"
+            self.rc.hint_dir = _hint
+            if _hint is not None:
+                self.log(f"[pathfsm] 爬绳前注入踏出方向 hint={_hint}"
+                         f"（下一条边触发点 x={float(_tx):.0f}，绳 x={float(rope_x):.0f}）")
+        except Exception:
+            pass
         self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log)
         # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
         self.climb.sensor = getattr(self.rc, "sensor", None)
@@ -2057,6 +2180,10 @@ class PathFSM:
             return
         ok = self.climb.ok
         self.climb = None
+        try:
+            self.rc.hint_dir = None      # C-293：踏出方向提示只对本次爬升有效
+        except Exception:                                  # noqa: BLE001
+            pass
         if ok:
             # 爬升途中的 Y 采样不代表"站在平台上"，核对阶段重新开始
             self._y_hist.clear()
@@ -3097,6 +3224,13 @@ class PathFSM:
             self._handle_loc_freeze(now, why)
             return
         self._fails[key] = self._fails.get(key, 0) + 1
+        # C-293：垂直瞬移失败记时刻 —— `edge_penalty` 据此判断"是否还在冷却窗内"
+        try:
+            _act_f = str(getattr(self.edge, "action", "") or "")
+            if _act_f.startswith("TELEPORT") and _act_f.endswith("_UP"):
+                self._tp_fail_at[key] = float(now)
+        except Exception:                                  # noqa: BLE001
+            pass
         # C-207：失败计数变了 → 该边在所有目标下的缓存都作废
         for _ck in [k for k in self._pen_cache if k[0] == key]:
             self._pen_cache.pop(_ck, None)

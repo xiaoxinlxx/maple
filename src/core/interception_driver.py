@@ -17,11 +17,13 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import math
 import os
+import random
 import threading
 import time
 from ctypes import wintypes
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 # ---- interception.h 常量 ----
 KEY_DOWN = 0x00
@@ -77,8 +79,21 @@ def driver_dll_path() -> Optional[str]:
 class InterceptionDriver:
     """与 InputDriver 同接口的驱动级键盘实现。"""
 
+    # ---- C-293：拟人化相对移动点击参数（全部只影响本地鼠标注入，不碰游戏内存）----
+    CLICK_JITTER_PX = 6.0         # 目标点随机抖动半径（最终夹在客户区内）
+    MOVE_TOTAL_MIN = 0.18         # 整段移动耗时下限（秒）
+    MOVE_TOTAL_MAX = 0.35         # 整段移动耗时上限（拟人化波动区间）
+    MOVE_STEP_MIN = 8             # 分段数下限（太少了像瞬移）
+    MOVE_STEP_MAX = 13            # 分段数上限（太多了单段位移 <1px，无意义）
+    MOVE_ARC_PX = 2.4             # 横向弧线扰动幅度（垂直方向的最大偏移）
+    CLICK_PAUSE_MIN = 0.040       # 到位后停顿再按下左键
+    CLICK_PAUSE_MAX = 0.090
+    CLICK_HOLD_MIN = 0.050        # 左键按住时长
+    CLICK_HOLD_MAX = 0.090
+    FOCUS_LIGHT_SEC = 0.30        # 前台窗口在此窗口内视为"已激活"→ 走轻量分支
+
     def __init__(self, target_hwnd: Optional[int] = None, input_mode: str = "interception",
-                 window_mgr=None):
+                 window_mgr=None, humanize_click: bool = True):
         dll = driver_dll_path()
         if not dll:
             raise RuntimeError("找不到 interception.dll（drivers\\interception.dll 或 System32）")
@@ -120,6 +135,7 @@ class InterceptionDriver:
 
         self.target_hwnd = target_hwnd
         self.window_mgr = window_mgr
+        self.humanize_click = bool(humanize_click)
         self.input_mode = "interception"
         self._last_focus = 0.0
         self.active_keys: Dict[str, int] = {}
@@ -264,25 +280,162 @@ class InterceptionDriver:
                                     rolling=0, x=ax, y=ay, information=0)
         return self._mouse_send([st]) > 0
 
-    def click_client(self, x: int, y: int, window_rect=None) -> bool:
-        """在游戏客户区坐标 (x, y) 点击左键。window_rect 形如 {'left','top',...}。"""
+    @staticmethod
+    def _ease_in_out(t: float) -> float:
+        """平滑缓动 0→1（smoothstep）：起步慢 → 中段快 → 临尾减速。"""
+        try:
+            t = float(t)
+        except (TypeError, ValueError):
+            return 0.0
+        if t <= 0.0:
+            return 0.0
+        if t >= 1.0:
+            return 1.0
+        return t * t * (3.0 - 2.0 * t)
+
+    @classmethod
+    def plan_relative_moves(cls, dx: int, dy: int, rng=None
+                            ) -> List[Tuple[int, int, float]]:
+        """把总位移 `(dx, dy)` 拆成多段相对移动 `[(ddx, ddy, delay), ...]`。
+
+        C-293：旧实现用 `move_to_screen()` 一步绝对瞬移，光标"闪现"到目标点，
+        点弹窗/确定这类动作在行为上完全不像人。这里改为：
+          1. 按 `_ease_in_out` 的累积比例切段（起步慢/中段快/临尾减速）；
+          2. 沿位移法线加一段正弦弧线（端点为 0，中段最大 `MOVE_ARC_PX`）；
+          3. 末段强制等于总位移，保证落点精确、不累积取整误差。
+
+        纯几何计算，**不碰任何系统 API** —— 离线单测可直接调它。
+        """
+        import random as _random
+        r = rng or _random
+        try:
+            dx, dy = int(dx), int(dy)
+        except (TypeError, ValueError):
+            return []
+        dist = math.hypot(dx, dy)
+        if dist < 1.0:
+            return []
+        steps = int(max(cls.MOVE_STEP_MIN, min(cls.MOVE_STEP_MAX, dist / 24.0)))
+        try:
+            total = float(r.uniform(cls.MOVE_TOTAL_MIN, cls.MOVE_TOTAL_MAX))
+        except Exception:
+            total = 0.24
+        delay = total / float(max(1, steps))
+        nx, ny = (-dy / dist, dx / dist)          # 位移法线（弧线方向）
+        try:
+            arc = float(r.uniform(-cls.MOVE_ARC_PX, cls.MOVE_ARC_PX))
+        except Exception:
+            arc = 0.0
+        out: List[Tuple[int, int, float]] = []
+        prev_x = prev_y = 0
+        for i in range(1, steps + 1):
+            t = i / float(steps)
+            e = cls._ease_in_out(t)
+            # 累积目标（含弧线）→ 段内增量（驱动只吃相对位移）
+            sx = int(round(dx * e))
+            sy = int(round(dy * e))
+            off = arc * math.sin(math.pi * t)     # 端点 0、中段最大
+            sx += int(round(nx * off))
+            sy += int(round(ny * off))
+            if i == steps:                        # 末段精确闭合
+                sx, sy = dx, dy
+            out.append((sx - prev_x, sy - prev_y, delay))
+            prev_x, prev_y = sx, sy
+        return out
+
+    def _cursor_screen_pos(self) -> Optional[Tuple[int, int]]:
+        """只读 `GetCursorPos`：拿到当前光标的屏幕坐标（不设置、不注入）。"""
+        try:
+            pt = wintypes.POINT()
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                return (int(pt.x), int(pt.y))
+        except Exception:
+            pass
+        return None
+
+    def _click_relative(self, sx: int, sy: int, humanize: bool = True) -> bool:
+        """从当前光标位置**分段相对移动**到 `(sx, sy)`（屏幕坐标）。
+
+        拿不到光标位置时返回 False，由调用方退回绝对移屏（保持老路径可用）。
+        """
+        cur = self._cursor_screen_pos()
+        if cur is None:
+            return False
+        dx, dy = int(sx) - int(cur[0]), int(sy) - int(cur[1])
+        if humanize:
+            plan = self.plan_relative_moves(dx, dy)
+        else:
+            plan = [(dx, dy, 0.0)] if (dx or dy) else []
+        for ddx, ddy, delay in plan:
+            st = InterceptionMouseStroke(state=0, flags=MOUSE_MOVE_RELATIVE,
+                                         rolling=0, x=int(ddx), y=int(ddy),
+                                         information=0)
+            if self._mouse_send([st]) <= 0:
+                return False
+            if delay > 0.0:
+                time.sleep(delay)
+        return True
+
+    def click_client(self, x: int, y: int, window_rect=None,
+                     humanize: Optional[bool] = None) -> bool:
+        """在游戏客户区坐标 (x, y) 点击左键。window_rect 形如 {'left','top',...}。
+
+        C-293：改为**拟人化相对移动**——目标点带 ±6px 抖动、分段缓动走位、
+        到位后随机停顿 40~90ms 再按下左键（按住 50~90ms）。旧实现用
+        `move_to_screen()` 一步绝对瞬移，光标闪现，点弹窗/确定的动作完全不像人。
+        `humanize=False`（或构造参数 `humanize_click=False`）可退回单段快速移动。
+        """
         if not window_rect and self.window_mgr is not None:
             window_rect = self.window_mgr.get_client_rect()
         if not window_rect:
             return False
-        sx = int(window_rect["left"] + x)
-        sy = int(window_rect["top"] + y)
-        self.ensure_focus(force=True)
-        time.sleep(0.06)
-        if not self.move_to_screen(sx, sy):
-            return False
-        time.sleep(0.05)
+        human = self.humanize_click if humanize is None else bool(humanize)
+        # 目标点 + 抖动，并夹在客户区内（贴边点也不会抖到窗口外）
+        try:
+            cw = int(window_rect.get("width") or 0)
+            ch = int(window_rect.get("height") or 0)
+        except (TypeError, ValueError):
+            cw = ch = 0
+        jx = random.uniform(-self.CLICK_JITTER_PX, self.CLICK_JITTER_PX) if human else 0.0
+        jy = random.uniform(-self.CLICK_JITTER_PX, self.CLICK_JITTER_PX) if human else 0.0
+        cx = float(x) + jx
+        cy = float(y) + jy
+        if cw > 0:
+            cx = max(0.0, min(float(cw - 1), cx))
+        if ch > 0:
+            cy = max(0.0, min(float(ch - 1), cy))
+        sx = int(window_rect["left"] + cx)
+        sy = int(window_rect["top"] + cy)
+
+        # 轻量分支：已经在目标窗口前台且刚激活过 → 不再强制抢焦点（省 60ms + 一次 SetForeground）
+        now = time.perf_counter()
+        try:
+            _fg = bool(self.target_hwnd) and (
+                ctypes.windll.user32.GetForegroundWindow() == self.target_hwnd)
+        except Exception:
+            _fg = False
+        if not (_fg and (now - float(getattr(self, "_last_focus", 0.0))) < self.FOCUS_LIGHT_SEC):
+            self.ensure_focus(force=True)
+            time.sleep(0.06)
+
+        if not self._click_relative(sx, sy, humanize=human):
+            # 拿不到光标位置（远程桌面/权限异常）→ 退回绝对移屏，保证功能不丢
+            if not self.move_to_screen(sx, sy):
+                return False
+            if human:
+                time.sleep(random.uniform(self.CLICK_PAUSE_MIN, self.CLICK_PAUSE_MAX))
+        elif human:
+            time.sleep(random.uniform(self.CLICK_PAUSE_MIN, self.CLICK_PAUSE_MAX))
+        else:
+            time.sleep(0.05)
+
         down = InterceptionMouseStroke(state=MOUSE_LEFT_DOWN, flags=MOUSE_MOVE_ABSOLUTE,
                                        rolling=0, x=0, y=0, information=0)
         up = InterceptionMouseStroke(state=MOUSE_LEFT_UP, flags=MOUSE_MOVE_ABSOLUTE,
                                      rolling=0, x=0, y=0, information=0)
         self._mouse_send([down])
-        time.sleep(0.05)
+        time.sleep(random.uniform(self.CLICK_HOLD_MIN, self.CLICK_HOLD_MAX)
+                   if human else 0.05)
         self._mouse_send([up])
         return True
 
