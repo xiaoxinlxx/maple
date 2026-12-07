@@ -337,6 +337,11 @@
   "web_hotkey_enabled": true,
   "capture_source": "local",
   "input_sink": "local",
+  "serial": {
+    "port": "COM3",
+    "baud": 921600,
+    "note": "C-299：input_sink=serial 时，键鼠经串口交给 ESP32-S3 HID 桥（firmware/esp32s3_hid）。板子右侧 UART/COM 接控制机、OTG 接游戏机；固件看门狗 1500ms 未收到任何指令自动全松。"
+  },
   "net": {
     "host": "",
     "port": 8765,

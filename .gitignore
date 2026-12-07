@@ -43,6 +43,17 @@ assets/maps/
 assets/*.bak
 assets/*.bak.*
 
+# ===== ESP32-S3 HID 固件（C-299）：只提交源码，构建产物与组件缓存不入库 =====
+firmware/*/build/
+firmware/*/managed_components/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/*/dependencies.lock
+firmware/**/*.bin
+firmware/**/*.elf
+firmware/**/*.map
+firmware/**/*.a
+
 # ===== 编辑器 / 系统 =====
 .vscode/
 .idea/

@@ -75,9 +75,16 @@ GIT = _find_git()
 SKIP_DIRS = ("drivers/", "_unpacked/", "datasets/", "models/",
              "_probe/", ".venv/", ".secrets/",
              # C-278：分图地图缓存（一图一个 JSON，全量 40~60MB）属本地素材，不入库
-             "assets/maps/")
+             "assets/maps/",
+             # C-299：ESP32-S3 固件的构建产物与组件缓存（build/ 几十 MB、
+             # managed_components/ 是 idf 组件管理器的下载缓存）不入库；
+             # 源码在 firmware/<项目>/{main,*.txt,*.defaults,idf.cmd} 照常上传。
+             "firmware/esp32s3_hid/build/",
+             "firmware/esp32s3_hid/managed_components/")
 SKIP_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".mp4", ".avi", ".exe",
-             ".dll", ".sys", ".onnx", ".pt", ".pth", ".zip", ".rar", ".7z")
+             ".dll", ".sys", ".onnx", ".pt", ".pth", ".zip", ".rar", ".7z",
+             # C-299：固件二进制/中间件（.bin 是烧录镜像，源码可重编）
+             ".bin", ".elf", ".o", ".a", ".map")
 
 
 def is_skipped(path: str) -> bool:
@@ -101,7 +108,8 @@ def is_skipped(path: str) -> bool:
 # ---- C-283：仓库白名单（用户决定：GitHub 只放源码与日志，2026-12-06）----
 # 白名单外的一切（参考包/原型/驱动/地图缓存/项目文档/快照/cmd 启动器…）：
 #   ① 本地照常保留；② 远端存在的一律从树里摘除；③ 之后的新文件也进不了仓库。
-KEEP_DIRS = ("src/", "web/", "tools/", "tests/", "logs/")
+# C-299：新增 `firmware/`（ESP32-S3 HID 桥固件源码，属"源码"范畴）
+KEEP_DIRS = ("src/", "web/", "tools/", "tests/", "logs/", "firmware/")
 KEEP_TOP = {".gitignore", ".gitattributes", "config.json"}
 KEEP_LOG_EXTS = (".log", ".md", ".json", ".jsonl")
 
@@ -112,7 +120,7 @@ def in_keep_set(path: str) -> bool:
     if p.startswith("./"):
         p = p[2:]
     top = p.split("/", 1)[0] if "/" in p else p
-    if top in ("src", "web", "tools", "tests"):
+    if top in ("src", "web", "tools", "tests", "firmware"):
         return True
     if p in KEEP_TOP:
         return True

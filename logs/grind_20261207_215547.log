@@ -1,0 +1,25 @@
+[2026-12-07 21:55:47] ===== 启动 tools\run_grind.py --capture-source tcp --input-sink serial --serial-port COM3 --net-host 127.0.0.1 --net-port 8765 --net-token t --map 104040000 --offline-only --no-yolo --dry-run --seconds 5 --no-preview =====
+[21:55:47] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[21:55:47] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[21:55:47] [按键] 攻击=q 跳跃=alt
+[21:55:47] [双机] 帧源=tcp 127.0.0.1:8765 首帧=320x240 输出=serial
+[21:55:47] [分辨率] config.client_size=[1366, 768] 与实际客户区 320x240 不一致 → 屏蔽区按 [1366, 768] 自动缩放；建议同步改 client_size（模板裁剪仍按实际画面复核）
+[21:55:47] [地图] 104040000
+[21:55:47] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[21:55:47] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[21:55:47] [地图数据] 来源=分图JSON assets\maps\104040000.json
+[21:55:47] [拓扑] 平台=23 梯绳=8
+[21:55:47] [地图数据] 用的是离线缓存（canvas 与 foothold 同源，定位不受影响）；新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>
+[21:55:47] [小地图] 形态=待判定 canvas=140x107 x_offset=-7.8
+[21:55:47] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[21:55:47] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[21:55:47] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[21:55:47] [输入] driver=serial mode=serial-hid dry_run=True
+[21:55:47] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[21:55:47] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[21:55:47] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[21:55:47] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[21:55:47] [vision] 屏蔽区按 320x240 重算（基准 1366x768，防止底栏只盖住最底下一条）
+[21:55:47] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[21:55:47] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[21:55:47] [state] WAIT 快照过期 127405.02s(>0.75)

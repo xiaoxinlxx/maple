@@ -334,8 +334,13 @@ def build_parser() -> argparse.ArgumentParser:
     # ---- 双机（控制机 / 游戏机分离）----
     ap.add_argument("--capture-source", default="", choices=("", "local", "tcp"),
                     help="帧来源：local=本机窗口抓帧；tcp=从游戏机 agent 拉帧（默认取 config.capture_source）")
-    ap.add_argument("--input-sink", default="", choices=("", "local", "tcp"),
-                    help="键鼠输出：local=本机驱动；tcp=发给游戏机 HID 网关（默认取 config.input_sink）")
+    ap.add_argument("--input-sink", default="", choices=("", "local", "tcp", "serial"),
+                    help="键鼠输出：local=本机驱动；tcp=游戏机 HID 网关；serial=串口硬件 HID 桥"
+                         "（ESP32-S3，默认取 config.input_sink）")
+    ap.add_argument("--serial-port", default="",
+                    help="串口 HID 桥所在 COM 口（如 COM3；默认取 config.serial.port）")
+    ap.add_argument("--serial-baud", type=int, default=0,
+                    help="串口波特率（默认取 config.serial.baud，缺省 921600）")
     ap.add_argument("--net-host", default="", help="游戏机 IP（tcp 模式，默认取 config.net.host）")
     ap.add_argument("--net-port", type=int, default=0, help="游戏机 agent 端口（默认 8765）")
     ap.add_argument("--net-token", default="", help="与游戏机 agent --token 一致")
@@ -467,10 +472,17 @@ def main():
     _net_token = args.net_token or str(_net.get("token") or "")
     if _cap_mode not in ("local", "tcp"):
         _cap_mode = "local"
-    if _sink_mode not in ("local", "tcp"):
+    if _sink_mode not in ("local", "tcp", "serial"):
         _sink_mode = "local"
     if _cap_mode == "tcp" and not _net_host:
         log("[失败] capture_source=tcp 但没给游戏机地址（--net-host 或 config.net.host）")
+        return 2
+    # ---- 串口硬件 HID 桥（C-299）：控制机 → ESP32-S3 → 游戏机 ----
+    _ser = dict(cfg.get("serial") or {})
+    _serial_port = (args.serial_port or str(_ser.get("port") or "COM3")).strip()
+    _serial_baud = int(args.serial_baud or _ser.get("baud") or 921600)
+    if _sink_mode == "serial" and not _serial_port:
+        log("[失败] input_sink=serial 但没给串口（--serial-port 或 config.serial.port）")
         return 2
 
     wm = None
@@ -492,7 +504,7 @@ def main():
         rect = {"width": int(frame.shape[1]), "height": int(frame.shape[0])}
         cap = RemoteScreenCapture(remote_src, log=log)
         log(f"[双机] 帧源=tcp {_net_host}:{_net_port} 首帧={rect['width']}x{rect['height']}"
-            f" 输出={'tcp' if _sink_mode == 'tcp' else 'local'}")
+            f" 输出={_sink_mode if _sink_mode in ('tcp', 'serial') else 'local'}")
     else:
         # C-266：窗口绑定 —— 优先 --hwnd，其次 --window-* / config
         _wtitle = args.window_title or str(cfg.get("window_title") or "冒险岛怀旧服")
@@ -749,7 +761,14 @@ def main():
 
     driver = None
     driver_kind = "win32"
-    if _sink_mode == "tcp":
+    if _sink_mode == "serial":
+        # 硬件 HID 桥（C-299）：本机不注入任何键，全部经串口交给 ESP32-S3
+        from src.net.serial_hid import SerialHidSink
+        driver = SerialHidSink(_serial_port, _serial_baud, log=log).start()
+        driver_kind = "serial"
+        log(f"[输入] 串口 HID 桥 → {_serial_port} @ {_serial_baud}"
+            f"（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）")
+    elif _sink_mode == "tcp":
         # 双机：键鼠不发本机，全部转给游戏机 agent（本机不需要 Interception / 不需要游戏窗口）
         from src.net.hid_sink import TcpHidSink
         driver = TcpHidSink(_net_host, _net_port, _net_token,
@@ -781,7 +800,7 @@ def main():
 
     # 客户端若以管理员运行，非提升进程的模拟按键会被 UIPI 全部拦掉
     # （tcp 输出由游戏机本地 agent 注入，本机不涉及 UIPI，跳过该检查）
-    if not args.dry_run and driver_kind not in ("interception", "tcp"):
+    if not args.dry_run and driver_kind not in ("interception", "tcp", "serial"):
         try:
             ok, why = driver.check_input_readiness()
         except Exception as exc:

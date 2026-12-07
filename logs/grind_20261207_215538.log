@@ -1,0 +1,5 @@
+[2026-12-07 21:55:38] ===== 启动 tools\run_grind.py --map 104040000 --seconds 6 --no-yolo --no-preview --input-sink serial --serial-port COM3 --dry-run =====
+[21:55:38] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[21:55:38] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[21:55:38] [按键] 攻击=q 跳跃=alt
+[21:55:38] [失败] 没找到游戏窗口（title='冒险岛怀旧服' process='Maplestory.exe'）
