@@ -373,6 +373,8 @@ class RuntimeEngine:
             }
             # C-265：统一键位 + 瞬移参数
             st["jump_key"] = str(_g.get("jump_key") or "alt")
+            # C-290：瞬移统一开关（false → 无论键位如何都不生成/不执行瞬移边）
+            st["teleport_enabled"] = bool(_g.get("teleport_enabled", True))
             st["teleport_key"] = str(_g.get("teleport_key") or "")
             st["teleport_trigger_dist"] = float(_g.get("teleport_trigger_dist", 260) or 260)
             st["teleport_cooldown_sec"] = float(_g.get("teleport_cooldown_sec", 0.55) or 0.55)
@@ -1345,6 +1347,40 @@ class RuntimeEngine:
                 if jv in ("ice_lightning", "archer"):
                     cfg.setdefault("grind", {})["job"] = jv
                     changed.append("job")
+            elif k == "teleport":         # C-290：瞬移统一开关 + 键位/距离联动
+                if isinstance(v, dict):
+                    for tk, tv in v.items():
+                        if tk == "teleport_enabled":
+                            grind["teleport_enabled"] = bool(tv)
+                            changed.append("teleport_enabled")
+                        elif tk == "teleport_key":
+                            # 空串 = 不配置（PathFSM 会过滤全部瞬移边）
+                            tkv = str(tv or "").strip().lower()
+                            if len(tkv) > 12:      # 明显不是键名 → 拒绝
+                                continue
+                            grind["teleport_key"] = tkv
+                            changed.append("teleport_key")
+                        elif tk == "teleport_distance":
+                            try:
+                                fv = float(tv)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv):
+                                continue
+                            # 与 PathFSM `_teleport_geom_ok` 的合理区间一致（60~600px）
+                            fv = max(60.0, min(600.0, fv))
+                            cfg.setdefault("physics", {})["teleport_distance"] = fv
+                            changed.append("teleport_distance")
+                        elif tk in ("teleport_cooldown_sec", "teleport_settle_sec"):
+                            try:
+                                fv = float(tv)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv):
+                                continue
+                            lo, hi = (0.1, 3.0) if tk == "teleport_cooldown_sec" else (0.0, 1.5)
+                            grind[tk] = max(lo, min(hi, fv))
+                            changed.append(tk)
             elif k == "compute_device":       # C-259：顶层推理设备（白名单过滤）
                 dev = str(v).strip().lower()
                 if dev in ("auto", "dml", "directml", "cuda", "cpu"):

@@ -107,6 +107,10 @@ body{
 /* ---------------- 控件 ---------------- */
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim)}
+/* C-290：复选框型字段（启用瞬移等）——横向排列、与输入框同高 */
+label.f.chk{flex-direction:row;align-items:center;gap:8px;padding-top:20px}
+label.f.chk input{width:16px;height:16px;accent-color:var(--accent, #4a9eff)}
+label.f.chk span{font-size:12px;color:var(--fg, #e6e6e6)}
 input,select{
   font:inherit;color:var(--text);
   padding:10px 14px;border-radius:var(--r-xs);

@@ -296,8 +296,15 @@ def group_f():
     check("F4 横跳停稳 ≈0.06s（而非 0.22）", settle_lat <= 0.10, f"settle={settle_lat*1000:.0f}ms")
     check("F5 同向充足台面 → 预压 ≈0.14s", pre_lat >= 0.12, f"pre={pre_lat*1000:.0f}ms")
 
+    # C-290：横速已稳且不贴崖沿 → 停稳缩到 JUMP_SETTLE_FAST（0.08s），
+    # 不再每条连跳都硬等 0.22s（实机看起来"机械一顿一顿"）
     settle_up, _pre_up, _fu = run("JUMP_UP", wx=200.0)
-    check("F6 JUMP_UP 停稳 ≈0.22s", settle_up >= 0.18, f"settle={settle_up*1000:.0f}ms")
+    check("F6 JUMP_UP 横速稳+不贴沿 → 停稳 0.08s（短停稳）",
+          abs(settle_up - 0.08) < 0.01, f"settle={settle_up*1000:.0f}ms")
+    # 贴崖沿（wx=390，右侧余量 10px < JUMP_TAP_EDGE_SAFE_PX 25）→ 仍走完整 0.22s
+    settle_edge, _pre_edge, _fe = run("JUMP_UP", wx=390.0)
+    check("F6b JUMP_UP 贴崖沿 → 停稳 0.22s", settle_edge >= 0.18,
+          f"settle={settle_edge*1000:.0f}ms")
 
 
 

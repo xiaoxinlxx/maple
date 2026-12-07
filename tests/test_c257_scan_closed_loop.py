@@ -158,17 +158,20 @@ def group_a():
     check("A2 残差 +78 → 首轮往 left", getattr(s, "_recede_key", None) == "left",
           f"{getattr(s, '_recede_key', None)}")
 
-    # 第 2 轮：把上一个方向设成 left，且残差仍指向 left → 必须强制翻成 right
+    # 第 2 轮：上一个方向仍是 left、残差仍指向 left。
+    # C-290 起语义变了：残差 >=12px 时**朝绳单向不硬换向**（旧行为强制翻成 right，
+    # 等于把刚走近的位移再走回去，实机 41→48 的越扫越远就是这么来的）。
     s._scan_prev_dir = "left"
     force_stuck(s, hold_sec=2.0)
     ok2 = drive_until_recede(s, t0=time.perf_counter() + 10)
-    check("A3 同向重复被强制翻向 → right",
-          getattr(s, "_recede_key", None) == "right",
+    check("A3 朝绳时同向重复不翻向 → 仍 left",
+          getattr(s, "_recede_key", None) == "left",
           f"{getattr(s, '_recede_key', None)}")
-    check("A4 日志标注强制换向",
-          any("强制换向" in m for m in s.logs), f"{[m for m in s.logs if '强制换向' in m][:1]}")
+    check("A4 日志标注「朝绳」（不再标强制换向）",
+          any("朝绳" in m for m in s.logs) and not any("强制换向" in m for m in s.logs),
+          f"{[m for m in s.logs if '朝绳' in m][:1]}")
 
-    # 连续多轮：方向必须交替
+    # 连续多轮：残差始终在同一侧 → 每轮都朝绳（不再交替）
     s2 = make_session(world=(738.0, -216.0), rope_world_x=660.0, anchor_x=738.0, rope_x=660.0)
     seq = []
     for i in range(3):
@@ -176,8 +179,21 @@ def group_a():
         force_stuck(s2, hold_sec=2.0)
         if drive_until_recede(s2, t0=time.perf_counter() + 1.2 * i):
             seq.append(getattr(s2, "_recede_key", None))
-    check("A5 连续 3 轮方向交替", all(seq[i] != seq[i - 1] for i in range(1, len(seq)))
-          and len(seq) >= 2, f"seq={seq}")
+    check("A5 残差同侧时连续 3 轮都朝绳", all(k == "left" for k in seq) and len(seq) >= 2,
+          f"seq={seq}")
+
+    # 小残差（<12px）才走"交替微扫 + 强制换向"
+    s3 = make_session(world=(666.0, -216.0), rope_world_x=660.0, anchor_x=666.0, rope_x=660.0)
+    s3._scan_prev_dir = None
+    seq3 = []
+    for i in range(3):
+        s3._grab_retry = 0
+        force_stuck(s3, hold_sec=2.0)
+        if drive_until_recede(s3, t0=time.perf_counter() + 1.2 * i):
+            seq3.append(getattr(s3, "_recede_key", None))
+    check("A6 小残差交替微扫且相邻轮不同向",
+          len(seq3) >= 2 and all(seq3[i] != seq3[i - 1] for i in range(1, len(seq3))),
+          f"seq={seq3}")
 
 
 # ---------------------------------------------------------------- B

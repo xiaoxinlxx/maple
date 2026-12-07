@@ -1424,7 +1424,11 @@ class ControlWorker(threading.Thread):
     WORLD_LOST_ESCAPE_SEC = 4.0      # 丢坐标超过这么久才动手（正常丢帧不打扰）
     WORLD_ESCAPE_PULSE_SEC = 0.15    # 脱困位移脉冲时长
     WORLD_ESCAPE_SETTLE_SEC = 0.4    # 脉冲后停稳（等定位收敛）
-    WORLD_ESCAPE_MAX_TRIES = 3       # 最多 3 轮，仍失败 → 长冷却 + 告警
+    WORLD_ESCAPE_MAX_TRIES = 5       # 最多 5 轮（C-290：3 轮不够，挂绳时横向脉冲完全无效）
+    # C-290：脱困动作**按轮次升级**。实机 `grind_20261207_134033.log` 连发 15 次
+    # `脱困脉冲 right 150ms` 一次都没把坐标救回来 —— 因为角色挂在绳/梯上时
+    # 纯横向键被吸附吃掉，画面根本不动。必须能"跳一下"或"上下绳"。
+    WORLD_ESCAPE_PLAN = ("move", "move_jump", "up", "move_jump", "down_jump")
 
     def __init__(self, vision: VisionWorker, driver: Any, graph: Any, cfg: Dict[str, Any],
                  dry_run: bool = False, stop_hotkey: int = 0x7B, log=print):
@@ -1619,6 +1623,7 @@ class ControlWorker(threading.Thread):
         self._world_escape_release_at = 0.0
         self._world_escape_until = 0.0
         self._world_escape_warned = False
+        self._world_escape_keys: List[str] = []   # C-290：本轮脱困按住中的键
         # C-168：平台身份的"上一帧"记忆。重叠平台（本图 #6/#7 层高差 64px、接受阈值 60px）
         # 上必须靠它做滞回，否则 y 抖 5px 就会在两层之间来回翻，误触 RECOVER。
         self._pid_prev = None
@@ -3159,7 +3164,13 @@ class ControlWorker(threading.Thread):
         # --- 世界坐标暂时丢失：先等，超过 4s 走受控脱困（C-289） ---
         world = self._world_fn() if self._world_fn is not None else None
         if world is None:
-            self._release_moves()
+            # C-290：**脱困脉冲期间不能每 tick 都释放方向键**。
+            # 旧代码在这里无条件 `_release_moves()`，于是日志写着"按住 150ms"，
+            # 实际脉冲只存在 1 个 tick（≈20ms）就被松开 —— 数量（15 次）看着
+            # 很多、位移却等于零，实机 `grind_20261207_134033.log` 正是如此。
+            _escaping = float(getattr(self, "_world_escape_release_at", 0.0) or 0.0) > 0.0
+            if not _escaping:
+                self._release_moves()
             if not self._recover_world_escape(now):
                 _lost = now - float(self._world_lost_since or now)
                 self._set_state("RECOVER",
@@ -3171,6 +3182,8 @@ class ControlWorker(threading.Thread):
         self._world_escape_release_at = 0.0
         self._world_escape_until = 0.0
         self._world_escape_warned = False
+        if getattr(self, "_world_escape_keys", None):
+            self._release_escape_keys()
 
         # --- 冷却期：原地不动，不消耗失败次数 ---
         if now < self._recover_cooldown_until:
@@ -3234,8 +3247,10 @@ class ControlWorker(threading.Thread):
         对策分三段，都**不改变战斗/巡逻语义**，只打破静止：
           ① 丢坐标超过 `WORLD_LOST_ESCAPE_SEC` 且是第 1 轮 → 清 locator 快路径
              缓存（`_last_offset/_last_scale/_vy_pending_seq`），强制全图重匹配；
-          ② 仍无坐标 → 朝"地图中心/原平台"方向轻点 `WORLD_ESCAPE_PULSE_SEC`（150ms）
-             + 停稳 `WORLD_ESCAPE_SETTLE_SEC`（0.4s）让画面重新产生位移；
+          ② 仍无坐标 → 按 `WORLD_ESCAPE_PLAN` 逐轮升级动作：
+             横向轻点 `WORLD_ESCAPE_PULSE_SEC`（150ms）→ **方向+跳 90ms** →
+             `up 250ms`（下绳/上绳脱挂）→ 再 方向+跳 → `down+跳`；
+             每轮后停稳 `WORLD_ESCAPE_SETTLE_SEC`（0.4s）并重置快路径缓存；
           ③ 最多 `WORLD_ESCAPE_MAX_TRIES` 轮，仍失败 → 5s 长冷却 + 告警一次。
         """
         if getattr(self, "_world_lost_since", None) is None:
@@ -3255,44 +3270,110 @@ class ControlWorker(threading.Thread):
             return False
         # ① 第一轮先清定位快路径缓存（零风险，不动角色）
         if tries == 0 and not getattr(self, "_world_escape_warned", False):
-            loc = getattr(getattr(self, "vision", None), "locator", None)
-            fn = (getattr(loc, "reset_fast_path", None)
-                  or getattr(loc, "invalidate_offset_cache", None))
-            if callable(fn):
-                try:
-                    fn()
-                    self._world_escape_warned = True
-                    self.log("[recover] 无世界坐标 → 清小地图快路径缓存，强制全图重匹配")
-                except Exception:
-                    pass
+            self._reset_locator_fast_path("无世界坐标")
         # ② 脉冲进行中：让它按住到点
         _rel = float(self._world_escape_release_at or 0.0)
         if _rel > 0.0:
             if now < _rel:
                 self._set_state("RECOVER", f"脱困移动 {_rel - now:.2f}s")
                 return True
-            self._release_moves()
+            self._release_escape_keys()
             self._world_escape_release_at = 0.0
             self._world_escape_until = now + self.WORLD_ESCAPE_SETTLE_SEC
+            # C-290：每轮结束都重清一次（挂绳挪动后旧 offset 更不能信）
+            self._reset_locator_fast_path("脱困脉冲结束", quiet=True)
             self._set_state("RECOVER", f"脱困停稳 {self.WORLD_ESCAPE_SETTLE_SEC:.1f}s")
             return True
         # 停稳期：不动，等定位收敛
         if now < float(self._world_escape_until or 0.0):
             self._set_state("RECOVER", f"脱困停稳 {self._world_escape_until - now:.1f}s")
             return True
-        # ③ 发下一轮位移脉冲（方向 = 朝原平台/地图中心）
+        # ③ 发下一轮脱困动作（按 PLAN 升级）
         _dir = self._escape_dir()
         self._world_escape_tries = tries + 1
+        _kind = self._escape_kind(tries)
+        _hold, _label = self._do_escape_kind(_kind, _dir)
+        self._world_escape_release_at = now + _hold
+        self.log(f"[recover] 世界坐标丢失 {lost:.1f}s → 脱困 {_label} "
+                 f"{_hold * 1000:.0f}ms"
+                 f"（第 {self._world_escape_tries}/{self.WORLD_ESCAPE_MAX_TRIES} 轮）")
+        self._set_state("RECOVER", f"脱困 {_label}")
+        return True
+
+    def _reset_locator_fast_path(self, why: str, quiet: bool = False) -> None:
+        """清小地图快路径缓存 → 下一次匹配强制全图多倍率搜索。"""
+        loc = getattr(getattr(self, "vision", None), "locator", None)
+        fn = (getattr(loc, "reset_fast_path", None)
+              or getattr(loc, "invalidate_offset_cache", None))
+        if not callable(fn):
+            return
         try:
-            self._hold_dir(_dir)
+            fn()
+            if not quiet:
+                self._world_escape_warned = True
+                self.log(f"[recover] {why} → 清小地图快路径缓存，强制全图重匹配")
         except Exception:
             pass
-        self._world_escape_release_at = now + self.WORLD_ESCAPE_PULSE_SEC
-        self.log(f"[recover] 世界坐标丢失 {lost:.1f}s → 脱困脉冲 {_dir} "
-                 f"{self.WORLD_ESCAPE_PULSE_SEC * 1000:.0f}ms"
-                 f"（第 {self._world_escape_tries}/{self.WORLD_ESCAPE_MAX_TRIES} 轮）")
-        self._set_state("RECOVER", f"脱困脉冲 {_dir}")
-        return True
+
+    def _escape_kind(self, idx: int) -> str:
+        plan = self.WORLD_ESCAPE_PLAN or ("move",)
+        return str(plan[min(max(0, int(idx)), len(plan) - 1)])
+
+    def _do_escape_kind(self, kind: str, direction: str):
+        """执行一轮脱困动作，返回 `(按住时长, 日志标签)`。**非阻塞**，到点由
+        `_release_escape_keys()` 统一松开（复用 `_world_escape_release_at`）。"""
+        _dir = direction if direction in ("left", "right") else "right"
+        self._release_escape_keys()
+        # 测试桩（`ControlWorker.__new__`）没有 cfg → 防御，缺省 space
+        _cfg = getattr(self, "cfg", None) or {}
+        jump = str(_cfg.get("jump_key", "space") or "space")
+        if kind == "move_jump":
+            # 挂绳/挂梯时纯横向无效 → 必须"方向+跳"（同 `_unstuck` 的老经验）
+            self._press_escape_keys([_dir])
+            self._escape_tap(jump)
+            return max(self.WORLD_ESCAPE_PULSE_SEC, 0.24), f"{_dir}+跳"
+        if kind == "up":
+            self._press_escape_keys(["up"])
+            return 0.25, "up（脱挂）"
+        if kind == "down_jump":
+            self._press_escape_keys(["down"])
+            self._escape_tap(jump)
+            return max(self.WORLD_ESCAPE_PULSE_SEC, 0.24), "down+跳"
+        self._press_escape_keys([_dir])
+        return self.WORLD_ESCAPE_PULSE_SEC, _dir
+
+    def _escape_tap(self, key: str) -> None:
+        """点一次跳键（90ms）。遥测/计数器缺失也不能让脱困崩（测试桩常见）。"""
+        try:
+            self._tap_nb(key, 90)
+        except Exception:
+            pass
+
+    def _press_escape_keys(self, keys) -> None:
+        """按下脱困键并记账（`_release_escape_keys` 负责松开）。
+
+        横向键走 `_hold_dir()`（沿用换向间隙与 `_publish_cmd_dir` 遥测），
+        `up`/`down` 这类纵向键直接 `_key_down` 记账 —— `_release_moves()`
+        只管 left/right，纵向键必须自己松。
+        """
+        for k in keys:
+            try:
+                if k in ("left", "right"):
+                    self._hold_dir(k)
+                else:
+                    self._key_down(k)
+                    self._world_escape_keys.append(k)
+            except Exception:
+                pass
+
+    def _release_escape_keys(self) -> None:
+        for k in list(getattr(self, "_world_escape_keys", []) or []):
+            try:
+                self._key_up(k)
+            except Exception:
+                pass
+        self._world_escape_keys = []
+        self._release_moves()
 
     def _escape_dir(self) -> str:
         """脱困方向：朝原平台（home）中心；拿不到就退回巡逻方向。"""
@@ -3865,9 +3946,11 @@ class ControlWorker(threading.Thread):
             return False
         # C-287：瞬移边（TELEPORT_*）执行配置 —— 从 grind/physics 聚合给 PathFSM。
         # teleport_key 为空时 PathFSM 自动过滤全部瞬移边（A* 不会规划出来）。
-        _g_cfg = (self.cfg.get("grind") or {}) if isinstance(self.cfg, dict) else {}
-        _ph_cfg = (self.cfg.get("physics") or {}) if isinstance(self.cfg, dict) else {}
+        # C-290：改用 `_cfg_section()` 兼容扁平 cfg，并带上统一开关 `enabled`。
+        _g_cfg = self._cfg_section("grind")
+        _ph_cfg = self._cfg_section("physics")
         _tp_cfg = {
+            "enabled": bool(_g_cfg.get("teleport_enabled", True)),
             "key": str(_g_cfg.get("teleport_key") or ""),
             "settle_sec": float(_g_cfg.get("teleport_settle_sec", 0.39) or 0.39),
             "cooldown_sec": float(_g_cfg.get("teleport_cooldown_sec", 0.55) or 0.55),
@@ -3888,9 +3971,12 @@ class ControlWorker(threading.Thread):
         if not getattr(self, "_tp_cfg_logged", False):
             self._tp_cfg_logged = True
             try:
-                _tk = str(_tp_cfg.get("key") or "")
+                _tk = str(_tp_cfg.get("key") or "") if _tp_cfg.get("enabled") else ""
+                _why = ("" if _tk else
+                        "（开关=关 → 全部瞬移边过滤）" if not _tp_cfg.get("enabled")
+                        else "（未配置 grind.teleport_key → 全部瞬移边过滤）")
                 self.log("[pathfsm] 瞬移执行：" +
-                         ("启用" if _tk else "未配置 grind.teleport_key → 全部瞬移边过滤") +
+                         ("启用" if _tk else "关闭") + _why +
                          f"（键 {_tk or '-'}，距离 {_tp_cfg['distance_px']:.0f}px，"
                          f"冷却 {_tp_cfg['cooldown_sec']:.2f}s，"
                          f"settle {_tp_cfg['settle_sec']:.2f}s）")
@@ -4591,14 +4677,37 @@ class ControlWorker(threading.Thread):
                 _ck.note_attack(now)
 
     # ---- C-265：冰雷瞬移逼近 ----
+    def _cfg_section(self, name: str) -> dict:
+        """C-290：**兼容两种 cfg 口径**。
+
+        `ControlWorker` 由 `run_grind` 构造时收到的是**扁平的 `grind` 子字典**
+        （`grind = dict(cfg["grind"])`），而网页/单测里也可能直接给完整 config。
+        旧代码一律 `self.cfg.get("grind")` → 扁平口径下永远拿到 `{}`，
+        于是 `teleport_key`/`teleport_distance` 全读空：
+        日志里"拓扑开启瞬移（键 x）"和"PathFSM 未配置 grind.teleport_key"同时出现，
+        就是这里造成的（C-265 的瞬移逼近从上线起其实一直没生效）。
+        """
+        cfg = getattr(self, "cfg", None)
+        if not isinstance(cfg, dict):
+            return {}
+        sub = cfg.get(name)
+        if isinstance(sub, dict):
+            return sub
+        return cfg if name == "grind" else {}
+
     def _teleport_cfg(self):
-        """返回 `(key, dist, trigger, cooldown, settle)`；不满足启用条件返回 None。"""
-        if str(getattr(self, "job", "ice_lightning") or "ice_lightning") != "ice_lightning":
+        """返回 `(key, dist, trigger, cooldown, settle)`；不满足启用条件返回 None。
+
+        C-290：① 加统一开关 `teleport_enabled`（关 → 彻底不用）；
+               ② 去掉 `job == "ice_lightning"` 硬依赖 —— 任何职业只要开关开且配了
+                  `teleport_key` 就能用，关掉则彻底不用（尊重配置而不是职业名字）。
+        """
+        g = self._cfg_section("grind")
+        if not bool(g.get("teleport_enabled", True)):
             return None
-        g = self.cfg.get("grind") or {}
         key = str(g.get("teleport_key") or "").strip().lower()
         try:
-            dist = float((self.cfg.get("physics") or {}).get("teleport_distance", 0) or 0)
+            dist = float((self._cfg_section("physics")).get("teleport_distance", 0) or 0)
         except (TypeError, ValueError):
             return None
         if not key or dist <= 0:

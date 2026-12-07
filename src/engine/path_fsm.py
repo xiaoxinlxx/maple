@@ -100,6 +100,9 @@ class PathFSM:
     CLIMB_ALT_SLACK = 40.0        # 允许落点比期望低这么多（surface 内插误差）
     # 跳跃
     JUMP_SETTLE = 0.22            # 起跳前停稳（C-209：0.16 实测仍带 30~48px 惯性过冲）
+    # C-290：同向连跳且横速已稳时的短停稳。连跳链（JUMP_UP→JUMP_UP…）里每条边
+    # 都等满 0.22s 就是原地抖一下再跳，实机看起来"机械卡顿"。
+    JUMP_SETTLE_FAST = 0.08
     # ---- DOWN_JUMP 专用（参考 motion_controller.down_jump: down≈109ms / jump≈124ms）----
     DJ_DOWN_PRE = 0.115           # down 预压（确保进入趴下姿态）
     DJ_JUMP_HOLD = 0.105          # 跳键按住
@@ -173,6 +176,7 @@ class PathFSM:
     WALK_TOL_NARROW = 9.0         # C-235：窄台→窄台的高精度到位容差
     WALK_TOL_WIDE = 15.0          # C-235：其它组合放宽到 1 个量化像素
     NARROW_DEPART_SETTLE = 0.18   # C-234：窄台落地后的泄速静置
+    NARROW_LAND_WIDE_PX = 160.0   # C-290：落点宽台阈值（≥此宽不再泄速静置）
     NARROW_LATERAL_SETTLE = 0.12  # C-234：窄台起跳的最短停稳
     JUMP_TAP_EDGE_SAFE_PX = 25.0  # C-234：贴边安全距（不足则禁止向外点按）
     # C-289：**崖边安全距硬门控**（对齐 `SKILL.md` Phase 3 的 8.5~11.5px）。
@@ -219,7 +223,10 @@ class PathFSM:
         # 结构：{"key": "x", "settle_sec": 0.39, "cooldown_sec": 0.55, "distance_px": 180}
         tp = dict(teleport or {})
         self.tp_cfg = tp
-        self.tp_key = str(tp.get("key") or "").strip().lower()
+        # C-290：**统一开关**。`enabled=False` 时无论键位配没配，TELEPORT_* 一律
+        # 过滤（无瞬移职业 / 想手动关掉时不用去删 config 里的键位）。
+        self.tp_enabled = bool(tp.get("enabled", True))
+        self.tp_key = str(tp.get("key") or "").strip().lower() if self.tp_enabled else ""
         self.tp_settle_sec = float(tp.get("settle_sec", 0.39) or 0.39)
         self.tp_cooldown_sec = float(tp.get("cooldown_sec", 0.55) or 0.55)
         self.tp_distance_px = float(tp.get("distance_px", 180.0) or 180.0)
@@ -666,7 +673,7 @@ class PathFSM:
 
     def _teleport_ready(self) -> bool:
         """C-287：瞬移通道是否可用（有键位 + 有距离）。未配置时 TELEPORT_* 全过滤。"""
-        return bool(self.tp_key) and self.tp_distance_px > 0.0
+        return bool(getattr(self, "tp_enabled", True)) and bool(self.tp_key) and self.tp_distance_px > 0.0
 
     def _teleport_geom_ok(self, edge) -> bool:
         """瞬移边的几何可行性：施法距离 ≤ teleport_distance_px（含冷却计价交给罚函数）。"""
@@ -980,17 +987,29 @@ class PathFSM:
             _done_act = str(getattr(_done_edge, "action", "") or "")
             _done_from = getattr(_done_edge, "from_id", None)
             _narrow_dep = False
+            _land_wide = False
             if _done_act.startswith("JUMP") and not _done_act.startswith("JUMP_CLIMB") and _done_from is not None:
-                _nd = (getattr(self.graph, "nodes", None) or {}).get(int(_done_from))
+                _nodes = getattr(self.graph, "nodes", None) or {}
+                _nd = _nodes.get(int(_done_from))
                 _w = None if _nd is None else float(_nd.x_max) - float(_nd.x_min)
                 _narrow_dep = bool(self._is_narrow_platform(_done_from)
                                    or (_w is not None and _w < 120.0))
-            if _narrow_dep:
+                # C-290：**落点是宽台（≥160px）就不用"泄速静置"** —— 宽台有足够
+                # 台面吸收残余横速，硬静置 0.18s 只是让连跳看起来一顿一顿的。
+                # 只有「窄台 → 窄台」才保留完整 `NARROW_DEPART_SETTLE`。
+                _to = getattr(_done_edge, "to_id", None)
+                _td = _nodes.get(int(_to)) if _to is not None else None
+                _tw = None if _td is None else float(_td.x_max) - float(_td.x_min)
+                _land_wide = bool(_tw is not None and _tw >= self.NARROW_LAND_WIDE_PX)
+            if _narrow_dep and not _land_wide:
                 self._settle_until = now + self.NARROW_DEPART_SETTLE
                 self._release_jump_keys()
                 self.log(f"[pathfsm] 刚在窄台 #{_done_from} 落地 → 松键静置 "
                          f"{self.NARROW_DEPART_SETTLE*1000:.0f}ms 泄速后再走位")
             else:
+                if _narrow_dep and _land_wide:
+                    self.log(f"[pathfsm] 落点是宽台（#{getattr(_done_edge, 'to_id', '?')} "
+                             f"宽 {_tw:.0f}px）→ 跳过泄速静置，直接走位")
                 self._settle_until = 0.0
         except Exception:
             self._settle_until = 0.0
@@ -2033,7 +2052,31 @@ class PathFSM:
                 self._jump_at = now + (max(self.JUMP_LATERAL_SETTLE, self.NARROW_LATERAL_SETTLE)
                                        if _narrow_dep2 else self.JUMP_LATERAL_SETTLE)
             else:
-                self._jump_at = now + self.JUMP_SETTLE
+                # C-290：**同向连跳且横速已稳 → 不必等满 0.22s**。
+                # 只有"转身跳"（还需建立朝目标方向的初速）或"临近台沿 ≤25px"
+                # （要走完刹车+退回安全区）才保留完整停稳。
+                _fast_settle = False
+                try:
+                    _stable_vx = (_vx is not None and abs(float(_vx)) <= self.JUMP_BRAKE_VX)
+                    _near_edge = False
+                    _wp3 = self._world()
+                    _node3 = (getattr(self.graph, "nodes", None) or {}).get(
+                        getattr(self.edge, "from_id", None))
+                    if _wp3 is not None and _node3 is not None:
+                        _room_l = float(_wp3[0]) - float(_node3.x_min)
+                        _room_r = float(_node3.x_max) - float(_wp3[0])
+                        _near_edge = min(_room_l, _room_r) <= self.JUMP_TAP_EDGE_SAFE_PX
+                    _fast_settle = bool(_stable_vx and not _near_edge
+                                        and not getattr(self, "_jump_brake_done", False))
+                except Exception:
+                    _fast_settle = False
+                if _fast_settle:
+                    self._jump_at = now + self.JUMP_SETTLE_FAST
+                    self.log(f"[pathfsm] 同向连跳且横速已稳"
+                             f"（{(float(_vx) if _vx is not None else 0.0):+.0f}px/s）"
+                             f" → 停稳缩到 {self.JUMP_SETTLE_FAST * 1000:.0f}ms")
+                else:
+                    self._jump_at = now + self.JUMP_SETTLE
             self._jump_stage = 1
             return
         if stage == 1:

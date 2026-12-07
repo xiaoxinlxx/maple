@@ -431,6 +431,7 @@ class MinimapLocator:
     def invalidate_offset_cache(self) -> None:
         """清掉滚动偏移缓存 → 下一次匹配强制走全局多倍率搜索（慢路径）。"""
         self._last_offset = None
+        self._fast_warm = False
 
     def reset_fast_path(self) -> None:
         """C-289：**彻底重置快路径状态**（丢坐标脱困专用）。
@@ -444,6 +445,8 @@ class MinimapLocator:
         self._last_scale = None
         self._vy_pending_seq = None
         self._fast_chain = 0
+        self._fast_warm = False     # C-290：慢路径刚成功 → 首帧即可用放宽阈值
+        self._fast_warm = False      # C-290：清缓存后不许沿用放宽阈值
         self.fast_path_resets = int(getattr(self, "fast_path_resets", 0) or 0) + 1
 
     # ---------- 形态判定 / 按图标定（C-187） ----------
@@ -1206,7 +1209,13 @@ class MinimapLocator:
         if str(getattr(self, "minimap_mode", "")) != MODE_SCROLLED:
             return thr, False
         chain = int(getattr(self, "_fast_chain", 0) or 0)
-        if chain < int(self.fast_chain_need):
+        # C-290：打破"鸡生蛋"死锁。旧逻辑要求 `_fast_chain >= 1` 才放低阈值，
+        # 而慢路径一成功就把 `_fast_chain` 归零 —— 于是 scrolled 图上永远先用
+        # 0.62 严格值试快路径，试不过又掉回慢路径再归零（实机 `fast=0 slow=1220`
+        # 100% 慢路径、loop P95 165ms）。慢路径的 offset 是全局搜索出来的，
+        # 本来就比"连续 fast 轨迹"更可信，所以只要"刚从慢路径成功回来"
+        # （`_fast_warm`）且位移没超半个搜索窗，首帧就该用放宽阈值。
+        if chain < int(self.fast_chain_need) and not bool(getattr(self, "_fast_warm", False)):
             return thr, False
         if dx_px is not None and float(dx_px) > float(self.MATCH_WINDOW) * 0.5:
             return thr, False
@@ -1283,6 +1292,7 @@ class MinimapLocator:
                         self._last_scale_used = scale_guess
                         self.fast_hits = getattr(self, "fast_hits", 0) + 1
                         self._fast_chain = int(getattr(self, "_fast_chain", 0) or 0) + 1
+                        self._fast_warm = True     # C-290：轨迹连续，低阈值继续可用
                         return off, float(score), ""
 
         # ---- 慢路径：全局多倍率搜索（角色瞬移/切图后首次）----
@@ -1306,6 +1316,9 @@ class MinimapLocator:
         offset, score, scale = best
         self.slow_hits = getattr(self, "slow_hits", 0) + 1
         self._fast_chain = 0        # C-289：慢路径 = 轨迹中断，下一帧低阈值不生效
+        # C-290：但慢路径的 offset 是**全局搜索**出来的，比连续轨迹更可信 →
+        # 标记"热"，让下一帧首帧起就能用放宽阈值（否则永远先试 0.62 再掉回慢路径）
+        self._fast_warm = True
         if offset is not None:
             self._last_offset = offset
         if offset is None:

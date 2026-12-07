@@ -207,9 +207,10 @@ def group_b():
             break
     keys2 = [e[1] for e in rc2.drv.log if e[0] == "down" and e[1] in ("left", "right")][:4]
     # C-257：**每轮强制换向**（单向连按会累积初速冲过头）
-    check("B6 残差 +78px → 首轮 left，之后强制换向（不单向连扫）",
-          keys2 and keys2[0] == "left"
-          and all(keys2[i] != keys2[i - 1] for i in range(1, len(keys2))),
+    # C-290：残差 >=12px 时**朝绳单向不硬换向**（旧行为强制翻向把刚走近的位移
+    # 再走回去，实机 41→48 越扫越远就是这么来的）
+    check("B6 残差 +78px → 三轮都朝绳 left（不再强制换向）",
+          keys2 and all(k == "left" for k in keys2),
           f"keys={keys2}")
 
     # 步长随残差缩放：178px → 夹到上限 0.28s

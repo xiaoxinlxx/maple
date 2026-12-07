@@ -36,6 +36,7 @@ const APP = {
   skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
   lastState: null,       // C-278：最近一次 /api/state 快照（角色下拉联动用）
   mapTouched: false,     // C-288：用户正在搜索/刚改过地图 → pullState 不覆盖
+  tpTouched: false,      // C-290：用户正在改瞬移设置 → pullState 不覆盖
   mapsLoaded: false,     // C-288：/api/maps 是否已拉取
 };
 
@@ -834,6 +835,15 @@ function fillCombat(st) {
     set('#inAoeKey', keyOf('aoe') || '');
     set('#inPushKey', keyOf('melee_push') || '');
   }
+  // C-290：瞬移统一开关（用户正在编辑时不被覆盖）
+  if (!APP.tpTouched) {
+    if ($('#inTpEnabled')) $('#inTpEnabled').checked = st.teleport_enabled !== false;
+    set('#inTpKey2', st.teleport_key || '');
+    set('#inTpDist', st.teleport_distance != null ? st.teleport_distance : 180);
+    set('#inTpCd', st.teleport_cooldown_sec != null ? st.teleport_cooldown_sec : 0.55);
+    set('#inTpSettle', st.teleport_settle_sec != null ? st.teleport_settle_sec : 0.39);
+    renderTpHint(st);
+  }
   // C-266：窗口 / 人物 / 输入 / 药水
   if (!APP.winTouched) {
     set('#inWinTitle', st.window_title || '冒险岛怀旧服');
@@ -1013,6 +1023,57 @@ if ($('#btnKeys')) {
     APP.keysTouched = false;
     APP.skillTouched = false;      // 让技能表单按新 key 重新回显
     await pullState();
+  });
+}
+
+/* ---------------- 瞬移统一开关（C-290） ---------------- */
+function renderTpHint(st) {
+  const el = $('#tpHint');
+  if (!el) return;
+  const on = st.teleport_enabled !== false;
+  const key = (st.teleport_key || '').trim();
+  const dist = Number(st.teleport_distance || 0);
+  let msg;
+  if (!on) msg = '当前：已关闭 —— 拓扑不生成瞬移边，PathFSM 全部过滤。';
+  else if (!key) msg = '当前：开启但未配键位 —— 等同于关闭（PathFSM 会过滤全部瞬移边）。';
+  else if (!(dist > 0)) msg = '当前：开启但距离 ≤ 0 —— 拓扑不会生成瞬移边。';
+  else msg = '当前：生效中（键 ' + key + ' · ' + dist + 'px · 冷却 '
+    + (st.teleport_cooldown_sec != null ? st.teleport_cooldown_sec : 0.55) + 's）。';
+  el.textContent = msg;
+}
+
+['#inTpEnabled', '#inTpKey2', '#inTpDist', '#inTpCd', '#inTpSettle'].forEach((sel) => {
+  const el = $(sel);
+  if (!el) return;
+  ['input', 'change'].forEach((ev) => el.addEventListener(ev, () => { APP.tpTouched = true; }));
+});
+if ($('#inTpEnabled')) {
+  // 开关与键位/距离联动：关闭时输入框置灰（值仍保留，方便临时再开）
+  $('#inTpEnabled').addEventListener('change', () => {
+    const on = $('#inTpEnabled').checked;
+    ['#inTpKey2', '#inTpDist', '#inTpCd', '#inTpSettle'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.disabled = !on;
+    });
+    APP.tpTouched = true;
+  });
+}
+if ($('#btnTpSave')) {
+  $('#btnTpSave').addEventListener('click', async () => {
+    const payload = { teleport_enabled: $('#inTpEnabled') ? !!$('#inTpEnabled').checked : true };
+    const key = ($('#inTpKey2').value || '').trim().toLowerCase();
+    payload.teleport_key = key;
+    const dist = Number($('#inTpDist').value);
+    if (Number.isFinite(dist) && dist > 0) payload.teleport_distance = dist;
+    const cd = Number($('#inTpCd').value);
+    if (Number.isFinite(cd)) payload.teleport_cooldown_sec = cd;
+    const settle = Number($('#inTpSettle').value);
+    if (Number.isFinite(settle)) payload.teleport_settle_sec = settle;
+    await cmd('update_params', { teleport: payload });
+    APP.tpTouched = false;
+    await pullState();
+    // 距离/开关会改变拓扑边集合 → 立刻重载当前地图
+    if (typeof loadTopology === 'function') await loadTopology();
   });
 }
 

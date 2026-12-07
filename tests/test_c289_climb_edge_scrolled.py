@@ -438,18 +438,19 @@ class RecoverEscapeTest(unittest.TestCase):
         self.assertTrue(w.releases, "脉冲到点必须松键")
         self.assertGreater(w._world_escape_until, rel)
 
-    def test_f4_gives_up_after_three_rounds(self):
+    def test_f4_gives_up_after_plan_exhausted(self):
+        # C-290：轮数上限 3 → 5（挂绳时横向脉冲无效，需要方向+跳/up/down+跳）
         w = self._worker()
         t = 1000.0
         w._recover_world_escape(t)
-        for i in range(4):
+        for i in range(ControlWorker.WORLD_ESCAPE_MAX_TRIES + 1):
             t += 5.0
             w._recover_world_escape(t)
             t = max(t, w._world_escape_release_at + 0.01)
             w._recover_world_escape(t)
             t = max(t, w._world_escape_until + 0.01)
-        self.assertLessEqual(len(w.holds), ControlWorker.WORLD_ESCAPE_MAX_TRIES,
-                             "最多 3 轮脉冲")
+        self.assertLessEqual(w._world_escape_tries, ControlWorker.WORLD_ESCAPE_MAX_TRIES,
+                             "轮数不超过上限")
         self.assertTrue(any("仍失败" in m for m in w.logs), w.logs[-3:])
         self.assertGreater(w._recover_cooldown_until, 0.0, "应进 5s 冷却")
 

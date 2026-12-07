@@ -246,8 +246,9 @@ def group_c():
         check("C2 返回五元组", len(cfg) == 5, f"{len(cfg)}")
         check("C3 触发距离来自配置", float(cfg[2]) == 260.0, f"{cfg[2]}")
 
-    w2 = make_bot(job="archer")
-    check("C4 弓手不启用", w2._teleport_cfg() is None)
+    # C-290：job 不再是开关；改用显式 teleport_enabled=false 表达"这个角色不用瞬移"
+    w2 = make_bot(job="archer", cfg_extra={"teleport_enabled": False})
+    check("C4 显式关闭开关不启用", w2._teleport_cfg() is None)
     w3 = make_bot(cfg_extra={"teleport_key": ""})
     check("C5 空键位不启用", w3._teleport_cfg() is None)
     w4 = make_bot(cfg_extra={"physics": {"teleport_distance": 0}})
@@ -326,10 +327,15 @@ def group_g():
 # ---------------------------------------------------------------- H
 def group_h():
     print("\n--- H. 弓手 / 清理 ---")
-    w = make_bot(job="archer")
-    check("H1 弓手不触发瞬移",
+    # C-290：不再靠 job 判定 —— 弓手**关闭开关**才彻底不用瞬移；
+    # 开关开着且配了键位，任何职业都尊重配置（用户明确要求的语义）。
+    w = make_bot(job="archer", cfg_extra={"teleport_enabled": False})
+    check("H1 弓手关闭开关 → 不触发瞬移",
           w._maybe_teleport(400.0, Snap(world_x=700.0), "right") is False)
-    check("H2 弓手没按瞬移键", w.taps == [])
+    check("H2 弓手关闭开关 → 没按瞬移键", w.taps == [])
+    w1 = make_bot(job="archer", cfg_extra={"teleport_enabled": True})
+    check("H1b 弓手开启开关 → 尊重配置（不再硬依赖 job）",
+          w1._teleport_cfg() is not None, f"{w1._teleport_cfg()}")
 
     w2 = make_bot()
     w2._tp_cd_until = time.perf_counter() + 5.0

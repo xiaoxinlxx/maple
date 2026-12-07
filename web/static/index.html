@@ -279,9 +279,29 @@
         <button class="act" id="btnKeys">保存键位</button>
       </div>
       <p style="color:var(--dim);font-size:12px;margin:8px 0 0">
-        单攻键会同时写入 <b>grind.attack_key</b> 与 <b>skills.single.key</b>；瞬移仅在冰雷职业且
-        <b>teleport_distance &gt; 0</b> 时生效。
+        单攻键会同时写入 <b>grind.attack_key</b> 与 <b>skills.single.key</b>。
       </p>
+    </div>
+
+    <div class="card">
+      <h2>瞬移 <small>统一开关（C-290）</small></h2>
+      <div class="row">
+        <label class="f chk">
+          <input type="checkbox" id="inTpEnabled"/>
+          <span>启用瞬移（<b>teleport_enabled</b>）</span>
+        </label>
+        <label class="f">瞬移键<input id="inTpKey2" placeholder="x" size="6"/></label>
+        <label class="f">单次距离（px）<input id="inTpDist" placeholder="180" size="6"/></label>
+        <label class="f">冷却（秒）<input id="inTpCd" placeholder="0.55" size="6"/></label>
+        <label class="f">落点静置（秒）<input id="inTpSettle" placeholder="0.39" size="6"/></label>
+        <button class="act" id="btnTpSave">保存瞬移</button>
+      </div>
+      <p style="color:var(--dim);font-size:12px;margin:8px 0 0;line-height:1.6">
+        关闭后：拓扑<b>不生成</b> TELEPORT_* 边、PathFSM 过滤全部瞬移边、战斗逼近也不用瞬移
+        （无瞬移职业直接关掉即可，不必删键位）。距离与 <b>physics.teleport_distance</b> 联动，
+        保存后会自动刷新当前地图拓扑。
+      </p>
+      <div class="hint" id="tpHint">-</div>
     </div>
 
     <div class="card">

@@ -297,6 +297,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--model", default="")
     ap.add_argument("--grind-mode", dest="grind_mode", choices=["patrol", "map"], default="",
                     help="patrol=单平台巡逻（默认）；map=全图寻怪（无怪时自动切层）")
+    # C-290：瞬移三态覆盖（不传 = 跟随 config.json 的 grind.teleport_enabled）
+    _tpg = ap.add_mutually_exclusive_group()
+    _tpg.add_argument("--teleport", dest="teleport", action="store_true", default=None,
+                      help="强制启用瞬移（覆盖 config: grind.teleport_enabled=true）")
+    _tpg.add_argument("--no-teleport", dest="teleport", action="store_false", default=None,
+                      help="强制关闭瞬移（覆盖 config: grind.teleport_enabled=false，无瞬移职业用）")
     # C-237：攻击盒范围支持命令行覆盖（不写死进代码，config.json 仍是默认值）
     for _k, _d, _h in (("attack-front", None, "攻击盒前向像素（默认取 config.json）"),
                        ("attack-back", None, "攻击盒身后像素"),
@@ -394,6 +400,11 @@ def main():
     log(f"[预览] 实时双窗预览={'开' if preview_enabled else '关'}（来源：{preview_src}）")
     log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
     grind = dict(cfg.get("grind") or {})
+    # C-290：ControlWorker 收到的 cfg 是**扁平的 grind 子字典**（不是完整 config），
+    # 而 `_teleport_cfg()` 要读 `physics.teleport_distance` —— 这里把 physics 挂进去，
+    # 否则瞬移距离恒为 0（实机日志"拓扑开了瞬移、PathFSM 说未配置键位"就是这个）。
+    if isinstance(cfg.get("physics"), dict):
+        grind.setdefault("physics", cfg.get("physics"))
     if getattr(args, "grind_mode", ""):
         grind["mode"] = args.grind_mode
         cfg["mode"] = args.grind_mode
@@ -582,17 +593,30 @@ def main():
     # 施法距离取 `physics.teleport_distance`。没配键位时保持旧行为（不生成瞬移边），
     # 因为"生成了却按不出键"会规划出执行不了的路线（C-287 起 PathFSM 有自动过滤，
     # 但图上不留边更干净）。
+    # C-290：再加一层**统一开关** `grind.teleport_enabled`（bool，默认 true），
+    # CLI `--teleport / --no-teleport` 三态覆盖（不传就跟随 config）。
     _tp_key = str((cfg.get("grind") or {}).get("teleport_key") or "").strip().lower()
     _tp_dist = float((cfg.get("physics") or {}).get("teleport_distance", 0) or 0)
-    _tp_on = bool(_tp_key) and _tp_dist > 0
+    _tp_cfg_on = bool((cfg.get("grind") or {}).get("teleport_enabled", True))
+    _tp_sw = getattr(args, "teleport", None)
+    _tp_enabled = _tp_cfg_on if _tp_sw is None else bool(_tp_sw)
+    _tp_on = bool(_tp_enabled and _tp_key and _tp_dist > 0)
+    _tp_src = ("CLI --teleport" if _tp_sw is True
+               else "CLI --no-teleport" if _tp_sw is False
+               else "config grind.teleport_enabled")
     graph = PlatformGraphBuilder.build_from_map_dict(
         map_dict, merge_short_platforms=True,
         enable_teleport=_tp_on,
         teleport_distance_px=(_tp_dist if _tp_on else 150.0),
         movement_speed_percent=float(cfg.get("movement_speed_percent", 100) or 100))
+    _tp_why = ""
+    if not _tp_on:
+        _tp_why = ("；开关=关（来源：" + _tp_src + "）" if not _tp_enabled
+                   else "；未配置 grind.teleport_key" if not _tp_key
+                   else "；physics.teleport_distance ≤ 0")
     log(f"[拓扑] 瞬移边生成={'开' if _tp_on else '关'}"
-        f"（键 {_tp_key or '-'}，距离 {_tp_dist:.0f}px"
-        f"{'' if _tp_on else '；配置 grind.teleport_key 后才启用'}）")
+        f"（键 {_tp_key or '-'}，距离 {_tp_dist:.0f}px，开关={_tp_src}"
+        f"={_tp_enabled}{_tp_why}）")
     _kind = ("分图JSON" if map_source.startswith("single:")
              else "离线JSON" if map_source.startswith("offline:")
              else "怀旧服WZJS" if map_source.startswith("unity:") else "WZ img")

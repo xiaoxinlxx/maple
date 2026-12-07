@@ -485,6 +485,50 @@ class ClimbSession:
         self.st.phase = phase
         self.st.t_phase = now
 
+    def _detach_rope(self, now: float):
+        """C-290：主动脱离绳/梯（方向 + 跳）。
+
+        挂在绳上时**纯横向键是无效的**（游戏里吸附状态吃掉位移），这也是
+        `_recover_world_escape()` 在 RECOVER 里连发 15 次 `right 150ms` 完全
+        没用的原因。这里复用 `_unstuck` 的老经验：先按住方向，再点一次跳。
+        非阻塞：按键状态记在 `st.held_dir`，下次 tick 的 `_release_all()` 会松。
+        """
+        try:
+            d = str(getattr(self.st, "step_dir", "") or "right")
+            if d not in ("left", "right"):
+                d = "right"
+            self._hold(d)
+            self.rc.drv.key_down(self.rc.jump_key)
+            self.rc.drv.key_up(self.rc.jump_key)
+        except Exception:
+            pass
+
+    def _step_off_dir(self, wp) -> str:
+        """C-290：爬绳落地后的踏出方向 —— 朝平台内侧/下一条边，而不是固定 right。
+
+        旧实现 `self.step_dir`（不是 `self.st.step_dir`）写在了会话对象上，
+        数据类字段永远是默认 "right" → 不管角色在哪都往右盲走 0.22s，
+        窄台上直接踏空掉层。
+        """
+        # ① PathFSM 知道下一条边朝哪走 → 优先听它的（它才掌握全局路线）
+        try:
+            hint = str(getattr(self.rc, "hint_dir", "") or "").lower()
+            if hint in ("left", "right"):
+                return hint
+        except Exception:
+            pass
+        # ② 其次朝当前平台中心（一定不会踏空）
+        try:
+            pid = self.rc.platform_of(wp) if (wp and hasattr(self.rc, "platform_of")) else None
+            g = getattr(self.rc, "graph", None)
+            node = (getattr(g, "nodes", {}) or {}).get(int(pid)) if pid is not None else None
+            if node is not None and wp is not None:
+                cx = (float(node.x_min) + float(node.x_max)) / 2.0
+                return "right" if cx >= float(wp[0]) else "left"
+        except Exception:
+            pass
+        return "right"
+
     # ---------------- 感知缓存（每 tick 只读缓存，不重复算） ----------------
     _sense_ttl = 0.08          # 80ms 更新一次感知，50Hz tick 只读缓存
     # C-201：sensor 单周期要做"抓帧 + 铭牌定位 + 绳列扫描"，实测 150~300ms，
@@ -1726,7 +1770,10 @@ class ClimbSession:
             vis = self._rope_above(now, anchor[0] if anchor is not None else None)
             last_rise = getattr(self, "_last_rise", 0.0)
             best = max(rise, last_rise)
-            keep = bool(vis) or best >= 100.0
+            # C-290：门槛 100→30px。实机 `grind_20261207_134033.log` 13:44:52 是
+            # "已上升 32px、rope_above=None"就被判死 abort —— 32px 说明人确实在绳上
+            # 爬过，只是黄点丢了；交回上层会让角色**仍挂在绳上**，下一段起跳直接撞绳。
+            keep = bool(vis) or best >= 30.0
             if lost > self.HOLD_NOWORLD_GRACE and not getattr(self, "_noworld_logged", False):
                 self._noworld_logged = True
                 self.log(f"[climb] HOLD 丢帧 {lost:.1f}s（已上升 {best:.0f}px，"
@@ -1737,6 +1784,15 @@ class ClimbSession:
                     self.log(f"[climb] 世界坐标缺失 {lost:.1f}s 但视觉仍有绳在上方 → 盲收尾")
                     self._blind_top = True
                     self._goto("TOP_HOLD", now)
+                elif not getattr(self, "_detach_tried", False):
+                    # C-290：**先脱绳再中止**。挂着绳交回上层，角色会停在绳上：
+                    # 下一次起跳撞绳、小地图画面也不动（坐标更难回来）。
+                    # 挂绳时纯横向键无效，必须"方向+跳"（同 `_unstuck` 的老经验）。
+                    self._detach_tried = True
+                    self.log(f"[climb] 世界坐标缺失 {lost:.1f}s（已上升 {best:.0f}px，"
+                             f"rope_above={vis}）→ 先脱绳（方向+跳）再中止")
+                    self._detach_rope(now)
+                    self._no_world_since = now          # 再给一个观察窗
                 else:
                     self.abort(f"HOLD 期间世界坐标缺失（{lost:.1f}s，"
                                f"已上升 {best:.0f}px，rope_above={vis}）")
@@ -1872,11 +1928,17 @@ class ClimbSession:
             # +31 → -114 → -139，三次全往同一边扫走）。
             _v = max(60.0, self._walk_speed())
             _gain = max(0.4, min(2.5, float(getattr(self, "_scan_gain", 1.0) or 1.0)))
-            if resid is not None and abs(resid) > 40.0:
-                back = "right" if resid < 0 else "left"
+            # C-290：残差 >=12px 就**朝绳单向走**。旧阈值 40px 让 12~40px 的偏差
+            # 退化成 `n % 2` 奇偶盲扫 —— 明明知道绳在哪一边，却要往另一边"碰运气"，
+            # 实机 `grind_20261207_134033.log` 的爬绳失败率就是这么来的。
+            _toward_side = None
+            if resid is not None and abs(float(resid)) >= 12.0:
+                _toward_side = "right" if float(resid) < 0 else "left"
+            if _toward_side is not None:
+                back = _toward_side
                 # 目标位移 = 残差 + 一点余量（越过绳轴），受 scan_max_px 约束
                 want = min(float(self.cfg.scan_max_px), abs(float(resid)) + 10.0)
-                mode = f"单向（残差 {resid:+.0f}px{_src}）"
+                mode = f"朝绳（残差 {resid:+.0f}px{_src}）"
             else:
                 back = "right" if (n % 2 == 1) else "left"
                 want = min(float(self.cfg.scan_max_px), 30.0)
@@ -1884,13 +1946,15 @@ class ClimbSession:
             # 闭环：按实测增益修正目标位移 → hold
             want = max(12.0, want / _gain)
             hold = max(float(self.cfg.scan_step_sec), min(0.22, want / _v))
-            # 每轮必须换向：单向重复会累积初速冲过头
+            # 每轮必须换向：单向重复会累积初速冲过头。
+            # C-290：但"朝绳单向"例外 —— 残差还在同侧就继续朝绳，硬换向等于
+            # 把刚走近的位移再走回去（正是"走近后反跳走"的另一半成因）。
             _pd = getattr(self, "_scan_prev_dir", None)
-            if _pd in ("left", "right") and back == _pd:
+            if _toward_side is None and _pd in ("left", "right") and back == _pd:
                 back = "left" if _pd == "right" else "right"
                 mode += f"［强制换向，上次 {_pd}］"
             if (flipped and prev_resid is not None and resid is not None
-                    and abs(resid) > 40.0):
+                    and abs(resid) >= 12.0):
                 back = "left" if back == "right" else "right"
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
             elif flipped and prev_resid is not None and resid is not None:
@@ -1902,8 +1966,9 @@ class ClimbSession:
             # `_scan_toward_rope=True` = 因为残差大而"朝绳单向走近"；
             # False = 小残差交替微扫（或翻转后反向），这时才允许
             # `_tick_jump` 用"反向抛物线横穿绳轴"的老策略。
+            # C-290：门槛 40→12px，和上面的方向决策保持同一口径。
             _toward_side = None
-            if resid is not None and abs(float(resid)) > 40.0:
+            if resid is not None and abs(float(resid)) >= 12.0:
                 _toward_side = "right" if float(resid) < 0 else "left"
             self._scan_toward_rope = bool(_toward_side is not None
                                           and back == _toward_side)
@@ -2143,6 +2208,21 @@ class ClimbSession:
             if getattr(self, "_th_last_y", None) is None or abs(wp[1] - self._th_last_y) > 6.0:
                 self._th_last_y = wp[1]
                 self._th_stable_at = now
+        # C-290：scrolled 视口里"一直按住 ↑ 但世界 y 不动、头顶也没绳"= 已经在平台上
+        # （或根本没挂上）。再空按满 3.83s 只是僵直，1.2s 不动就提前核对平台。
+        if wp is not None:
+            _same_y = getattr(self, "_th_same_y", None)
+            if _same_y is None or abs(float(wp[1]) - float(_same_y)) > 3.0:
+                self._th_same_y = float(wp[1])
+                self._th_same_at = now
+            elif now - float(getattr(self, "_th_same_at", now) or now) >= 1.2:
+                if self._rope_above(now, None) is False:
+                    self.rc.drv.key_up("up")
+                    self.log(f"[climb] TOP_HOLD 按住 ↑ 但 y 已 "
+                             f"{now - self._th_same_at:.1f}s 不动（wy={float(wp[1]):.0f}，"
+                             f"rope_above=False）→ 提前 VERIFY")
+                    self._goto("VERIFY", now)
+                    return
         if el >= self._th_need:
             pid_now = None
             try:
@@ -2187,7 +2267,8 @@ class ClimbSession:
             # "没站上平台"，白耗一次补跳。
             _sd = getattr(self.st, "step_dir", None) or "right"
             self._release_all()
-            self._so_step_until = now + 0.22
+            # C-290：轻踏 0.22 → 0.12s（爬绳后没必要走满 0.22，窄台上还容易踏空）
+            self._so_step_until = now + 0.12
             try:
                 drv.key_down(_sd)
                 self._so_dir = _sd
@@ -2195,6 +2276,7 @@ class ClimbSession:
                 self._so_dir = None
             self._so_stage = 0.5
             self._so_at = now
+            self._so_ok_frames = 0
             return
         if self._so_stage == 0.5:
             # 轻踏阶段：到期松键 → 进静置观察
@@ -2211,9 +2293,8 @@ class ClimbSession:
             self._so_at = now
             return
         if self._so_stage == 1:
-            # 静置 0.45s 观察是否已站在平台上
-            if now - self._so_at < 0.45:
-                return
+            # C-290：静置观察窗 0.45 → 0.25s；并允许"连续 2 帧已判到更高平台"
+            # 提前收工 —— 爬完绳后那半秒机械僵直在连跳链上很显眼。
             wp = self._world()
             pid_now = self.rc.platform_of(wp) if (wp and hasattr(self.rc, "platform_of")) else None
             g = getattr(self.rc, "graph", None)
@@ -2221,6 +2302,17 @@ class ClimbSession:
             if g is not None and pid_now is not None and self.st.start_platform is not None:
                 n0, n1 = g.nodes.get(self.st.start_platform), g.nodes.get(pid_now)
                 ok = bool(n0 and n1 and n1.y < n0.y - 20)
+            if ok:
+                self._so_ok_frames = int(getattr(self, "_so_ok_frames", 0) or 0) + 1
+                if self._so_ok_frames >= 2:
+                    self.log(f"[climb] 连续 2 帧已在平台 #{pid_now}（"
+                             f"{now - self._so_at:.2f}s）→ 提前结束观察")
+                    self._finish_step(ok=True)
+                    return
+            else:
+                self._so_ok_frames = 0
+            if now - self._so_at < 0.25:
+                return
             self.log(f"[climb] 静置检查：平台 {self.st.start_platform}→{pid_now} ok={ok}")
             if ok:
                 self._finish_step(ok=True)
@@ -2301,8 +2393,10 @@ class ClimbSession:
         self.ok = bool(moved_up)
         if moved_up:
             # 站在绳上时横向键无效 → 必须先踏出
-            self.step_dir = "right" if (wp[0] < 1000) else "left"
-            self.log(f"[climb] 到平台后踏出：按住 {self.step_dir} 0.22s")
+            # C-290：① 写 `st.step_dir`（旧代码写的是 `self.step_dir`，数据类字段
+            #        永远是默认 right → 一直在向右盲走）；② 方向朝平台内侧/下一条边。
+            self.st.step_dir = self._step_off_dir(wp)
+            self.log(f"[climb] 到平台后踏出：按住 {self.st.step_dir} 0.12s")
             self._step_jump_down = False
             self._so_stage = 0
             self._so_at = now
