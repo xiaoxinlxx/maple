@@ -550,9 +550,15 @@ class InterceptionDriver:
         else:
             time.sleep(0.05)
 
-        down = InterceptionMouseStroke(state=MOUSE_LEFT_DOWN, flags=MOUSE_MOVE_ABSOLUTE,
+        # C-295 修复（实机 Bug）：这里原来是 `flags=MOUSE_MOVE_ABSOLUTE` + `x=y=0`，
+        # 而 `MOUSE_MOVE_ABSOLUTE` 不带 `MOUSE_VIRTUAL_DESKTOP` 时 x/y 是 0~65535 的
+        # **归一化全屏坐标** —— `(0, 0)` 就等于屏幕左上角。驱动在按下左键的同一包里
+        # 先把光标绝对瞬移到 `(0, 0)`，点击于是落到窗口外的桌面角落（表现为"鼠标
+        # 飞走了、点了个寂寞"）。按键包必须用**相对**标志 + 零位移：只按左键，
+        # 不移动光标。
+        down = InterceptionMouseStroke(state=MOUSE_LEFT_DOWN, flags=MOUSE_MOVE_RELATIVE,
                                        rolling=0, x=0, y=0, information=0)
-        up = InterceptionMouseStroke(state=MOUSE_LEFT_UP, flags=MOUSE_MOVE_ABSOLUTE,
+        up = InterceptionMouseStroke(state=MOUSE_LEFT_UP, flags=MOUSE_MOVE_RELATIVE,
                                      rolling=0, x=0, y=0, information=0)
         self._mouse_send([down])
         time.sleep(random.uniform(self.CLICK_HOLD_MIN, self.CLICK_HOLD_MAX)

@@ -1,0 +1,50 @@
+[2026-12-07 19:09:24] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 浙CB88888 =====
+[19:09:24] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[19:09:24] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:09:24] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[19:09:24] [按键] 攻击=q 跳跃=alt
+[19:09:24] [窗口] 按 --hwnd 绑定：131460
+[19:09:24] [窗口] hwnd=131460 客户区=1366x768
+[19:09:24] [地图] 101000000
+[19:09:24] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[19:09:25] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[19:09:25] [地图数据] 来源=WZ img 101000000.img
+[19:09:25] [拓扑] 平台=87 梯绳=37
+[19:09:25] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[19:09:25] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[19:09:25] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[19:09:25] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[19:09:25] [输入] driver=interception mode=interception dry_run=False
+[19:09:25] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[19:09:25] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[19:09:25] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[19:09:25] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[19:09:25] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[19:09:25] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[19:09:25] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[19:09:25] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[19:09:25] [state] WAIT 快照过期 117423.00s(>0.75)
+[19:09:25] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[19:09:25] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[19:09:25] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[19:09:25] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:09:25] [state] PATROL dir=right
+[19:09:25] [recover] 巡逻平台锁定 = #1（pid_now=1 vision=None world=(1224,276) locate_ok=True）
+[19:09:26] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1380，平台 #1，安全区 [-982,1300]）
+[19:09:26] [wfence] world x=1380 越过平台 #1 硬边界 [-1222,1540] → 朝中心 159 走
+[19:09:26] [state] FENCE 世界围栏 #1 1380→159
+[19:09:27] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[19:09:33] [control] tick 均值=3.40ms P95=4.50ms 最大=286.57ms >30ms=2/300  sensor=0.4ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=287ms[无可分段]
+[19:09:40] [control] tick 均值=2.56ms P95=5.29ms 最大=7.77ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:09:42] [vision] 均值/P95 capture=4.3/6.0ms  tracker=19.3/24.3ms  bars=0.4/0.7ms  anchor=149.8/172.4ms  loop=51.7/173.2ms  fast=0 slow=70 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[19:09:44] [wfence] 已退回安全区（x=1264，需 ≤-982 或 ≥1300，或距中心 ≤70px）→ 解除围栏
+[19:09:44] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:09:44] [state] PATROL dir=right
+[19:09:44] [human] 换向 right（间隙 41ms）
+[19:09:46] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1373，平台 #1，安全区 [-982,1300]）
+[19:09:46] [wfence] world x=1373 越过平台 #1 硬边界 [-1222,1540] → 朝中心 159 走
+[19:09:46] [state] FENCE 世界围栏 #1 1373→159
+[19:09:47] [wfence] 已退回安全区（x=1280，需 ≤-982 或 ≥1300，或距中心 ≤70px）→ 解除围栏
+[19:09:47] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:09:47] [state] PATROL dir=right
+[19:09:47] [human] 换向 right（间隙 37ms）

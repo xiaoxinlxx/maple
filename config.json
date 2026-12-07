@@ -113,6 +113,7 @@
     "stuck_check_sec": 1.2,
     "stuck_min_dx": 12,
     "stuck_min_norm": 0.004,
+    "focus_click_mode": "off",
     "potions": {
       "enabled": true,
       "note": "C-280 启用（C-277 已按实际端标定 status_bars hp=(465,747,167,16)/mp=(633,747,167,16)）。读数为 None/低于 2%/单次下跌>0.75/快照过期/死亡/接管 → 一律不按键；连续 5 次异常悬挂该通道，连续 3 次正常恢复。C-284：血条白色数字遮挡列已按前沿口径计入（旧口径系统性偏低 ~0.08 的根因），纯黑/无效切图帧返回 None 不再冒充 0%。",
@@ -200,8 +201,8 @@
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
-    "job": "ice_lightning",
-    "teleport_enabled": true,
+    "job": "archer",
+    "teleport_enabled": false,
     "teleport_key": "x",
     "teleport_trigger_dist": 260.0,
     "teleport_cooldown_sec": 0.55,

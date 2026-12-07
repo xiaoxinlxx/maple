@@ -168,7 +168,16 @@ def group_d():
     try:
         app = G.GrindConsole()
         app.update_idletasks()
-        check("D4 界面默认显示冰雷", app.var_job.get() == "冰雷", f"{app.var_job.get()}")
+        # D4：界面显示必须跟随仓库配置，不能写死"冰雷"。所有者会手改 config.json
+        # （C-295 实测 `grind.job` 已切成 `archer`），写死会让门禁假红。
+        try:
+            with open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig") as fp:
+                _job = str(((json.load(fp).get("grind") or {}).get("job")) or "").lower()
+        except (OSError, ValueError):
+            _job = "ice_lightning"
+        _want = "弓手" if _job == "archer" else "冰雷"
+        check("D4 界面默认显示配置职业", app.var_job.get() == _want,
+              f"{app.var_job.get()} / 配置={_job}")
         check("D5 _ui_values 输出配置值",
               app._ui_values()["job"] in ("ice_lightning", "archer"),
               f"{app._ui_values()['job']}")

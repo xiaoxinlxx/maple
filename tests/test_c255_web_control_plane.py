@@ -259,9 +259,13 @@ def group_e():
     # C-291：地图选择记忆允许落 localStorage（纯 UI 偏好，键 `maple_last_map_id`）。
     # 原约束"控制状态一律以后端为准"仍然成立：只允许这 3~4 行读写，
     # 且键名固定 —— 不许把 running/override/技能参数缓存到浏览器。
-    _ls_lines = [ln for ln in js.splitlines() if "localStorage" in ln]
+    # C-295：只数真实调用行 —— 注释里提到 localStorage（C-292 的经验注释）不算使用
+    _ls_lines = [ln for ln in js.splitlines()
+                 if "localStorage" in ln
+                 and not ln.strip().startswith(("//", "*", "/*"))]
     check("E10 localStorage 仅用于地图记忆",
-          len(_ls_lines) <= 4 and "maple_last_map_id" in js)
+          len(_ls_lines) <= 4 and "maple_last_map_id" in js,
+          f"{len(_ls_lines)} 行")
 
     check("E11 接管卡片元素", 'id="overrideMask"' in html and 'id="ovType"' in html)
     check("E12 接管时暂停帧/小地图/live 轮询",

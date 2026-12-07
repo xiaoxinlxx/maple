@@ -224,8 +224,17 @@ class HumanizedClickTest(unittest.TestCase):
                         abs(moves[len(moves) // 2].x) + abs(moves[len(moves) // 2].y),
                         "临尾必须减速（末段增量小于中段）")
         # 左键 down → up 顺序与停留时长
-        btn = [s.state for s in d.strokes if not isinstance(s, tuple) and s.state != 0]
+        btns = [s for s in d.strokes if not isinstance(s, tuple)
+                and s.state in (ID.MOUSE_LEFT_DOWN, ID.MOUSE_LEFT_UP)]
+        btn = [s.state for s in btns]
+        self.assertEqual(len(btns), 2, "一次点击只该有一个 down + 一个 up")
         self.assertEqual(btn[-2:], [ID.MOUSE_LEFT_DOWN, ID.MOUSE_LEFT_UP])
+        # C-295：按键包必须是相对标志 + 零位移。绝对标志 + (0,0) 会让驱动在按下
+        # 左键的同一包里把光标瞬移到屏幕左上角（实机"鼠标飞走"Bug）。
+        for s in btns:
+            self.assertEqual(s.flags, ID.MOUSE_MOVE_RELATIVE,
+                             "左键按下/松开必须用相对包")
+            self.assertEqual((s.x, s.y), (0, 0), "原地点击：按键包位移必须为 0")
         delays = [c.args[0] for c in sleep.call_args_list if c.args]
         self.assertTrue(any(0.03 <= v <= 0.10 for v in delays), delays)
 
@@ -267,6 +276,39 @@ class HumanizedClickTest(unittest.TestCase):
             self.assertNotIn(bad, src, f"生产模块不得新增 {bad}")
         self.assertIn("GetCursorPos", src, "只允许只读查询光标位置")
         self.assertIn("MOUSE_MOVE_RELATIVE", src, "相对移动包")
+
+    def test_a10_click_packets_never_absolute(self):
+        """C-295 回归：按下/松开左键的包严禁 `MOUSE_MOVE_ABSOLUTE`。
+
+        实机 Bug：旧实现是
+        `InterceptionMouseStroke(state=MOUSE_LEFT_DOWN, flags=MOUSE_MOVE_ABSOLUTE,
+         x=0, y=0)`。绝对标志且不带 `MOUSE_VIRTUAL_DESKTOP` 时 x/y 是 0~65535 归一化
+        全屏坐标 → `(0,0)` 就是屏幕左上角，驱动在按下左键的同一包里先把光标瞬移过去，
+        点击落到窗口外。修法：按键包用相对标志 + 零位移。
+        """
+        d = self._driver(cursor=(500, 400))
+        rect = {"left": 100, "top": 50, "width": 1366, "height": 768}
+        for humanize in (True, False):
+            d.strokes = []
+            with mock.patch.object(ID.random, "uniform", return_value=0.0), \
+                    mock.patch.object(ID.time, "sleep"):
+                self.assertTrue(d.click_client(700, 300, window_rect=rect,
+                                               humanize=humanize))
+            pkts = [s for s in d.strokes if not isinstance(s, tuple)]
+            self.assertTrue(pkts, f"应当发出鼠标包（humanize={humanize}）")
+            for s in pkts:
+                self.assertNotEqual(
+                    s.flags, ID.MOUSE_MOVE_ABSOLUTE,
+                    f"点击路径出现绝对坐标包（humanize={humanize}），"
+                    f"会把光标瞬移到 (0,0)")
+                if s.state in (ID.MOUSE_LEFT_DOWN, ID.MOUSE_LEFT_UP):
+                    self.assertEqual(s.flags, ID.MOUSE_MOVE_RELATIVE,
+                                     "左键包必须是相对标志")
+                    self.assertEqual((s.x, s.y), (0, 0),
+                                     "按键包不许带位移，否则驱动会顺带移动光标")
+            states = [s.state for s in pkts
+                      if s.state in (ID.MOUSE_LEFT_DOWN, ID.MOUSE_LEFT_UP)]
+            self.assertEqual(states, [ID.MOUSE_LEFT_DOWN, ID.MOUSE_LEFT_UP])
 
 
 class _Rng:
@@ -710,7 +752,7 @@ class FocusClickAsyncTest(unittest.TestCase):
     峰值 813/840ms（40Hz 主环预算 25ms）。
     """
 
-    def _worker(self, drv, cfg=None):
+    def _worker(self, drv, cfg=None, mode=None):
         cw = GB.ControlWorker.__new__(GB.ControlWorker)
         cw.cfg = dict(cfg or {})
         cw.driver = drv
@@ -728,11 +770,36 @@ class FocusClickAsyncTest(unittest.TestCase):
         cw._focus_click_thread = None
         cw._focus_click_dispatch = None
         cw._focus_click_done = True
+        # C-295：模式默认取 cfg，显式 `mode=` 优先
+        raw = mode if mode is not None else cw.cfg.get("focus_click_mode")
+        cw.focus_click_mode = GB.ControlWorker._norm_focus_click_mode(raw)
+        cw._focus_click_boot_done = False
+        return cw
+
+    def _stuck_puppet(self, cw, drv):
+        """把 `_check_stuck` 的自救动作全部打桩：用例只关心"点没点画面"。"""
+        cw._focus_click_dispatch = (lambda r: drv.click_client(700, 300))
+        cw._release_moves = (lambda: None)
+        cw._key_down = (lambda k: None)
+        cw._at = (lambda t, fn: None)
+        cw._hold_dir = (lambda d: None)
+        cw._tap_async = (lambda k, ms=70: None)
+        cw._maybe_switch_input_mode = (lambda: None)
+        cw._held_dir = "right"
+        cw.patrol_dir = "right"
+        cw._stuck_mark = None
+        cw._stuck_hits = 0
+        cw.no_move_events = 0
+        cw._last_attack = 0.0
+        cw._tp_settle_until = 0.0
+        cw._fence_released_at = 0.0
+        cw._chase = None
+        cw._mode_switched = True
         return cw
 
     def test_g1_click_game_view_returns_immediately(self):
         drv = _FocusDriver(wait=0.30)                 # 拟人长距离移动的典型耗时
-        cw = self._worker(drv)
+        cw = self._worker(drv, mode="auto")
         t0 = time.perf_counter()
         ok = cw._click_game_view("测试")
         dt = time.perf_counter() - t0
@@ -756,25 +823,8 @@ class FocusClickAsyncTest(unittest.TestCase):
         drv = _FocusDriver()
         cw = self._worker(drv, {"focus_click_cooldown_sec": 9.0,
                                 "stuck_check_sec": 1.2,
-                                "stuck_min_norm": 0.004})
-        cw._focus_click_dispatch = (lambda r: drv.click_client(700, 300))
-        # 自救动作全部打桩（本用例只关心"点了没点"）
-        cw._release_moves = (lambda: None)
-        cw._key_down = (lambda k: None)
-        cw._at = (lambda t, fn: None)
-        cw._hold_dir = (lambda d: None)
-        cw._tap_async = (lambda k, ms=70: None)
-        cw._maybe_switch_input_mode = (lambda: None)
-        cw._held_dir = "right"
-        cw.patrol_dir = "right"
-        cw._stuck_mark = None
-        cw._stuck_hits = 0
-        cw.no_move_events = 0
-        cw._last_attack = 0.0
-        cw._tp_settle_until = 0.0
-        cw._fence_released_at = 0.0
-        cw._chase = None
-        cw._mode_switched = True
+                                "stuck_min_norm": 0.004}, mode="auto")
+        self._stuck_puppet(cw, drv)
         snap = SimpleNamespace(dot_norm=(0.405, 0.5))
         clock = {"t": 1000.0}
         with mock.patch.object(GB.time, "perf_counter", lambda: clock["t"]):
@@ -804,13 +854,16 @@ class FocusClickAsyncTest(unittest.TestCase):
         self.assertEqual(drv.downs, ["right"], "窗口过去后必须能正常按下")
 
     def test_g4_no_cfg_uses_defaults(self):
+        """冷却默认 9s 仍生效（模式显式 auto）；未配置模式时默认 off 见 g8。"""
         drv = _FocusDriver()
-        cw = self._worker(drv)
+        cw = self._worker(drv, mode="auto")
         self.assertEqual(cw.cfg.get("focus_click_cooldown_sec",
                                     GB.ControlWorker.FOCUS_CLICK_COOLDOWN_SEC), 9.0)
-        cw._click_game_view("启动")
+        cw._focus_click_dispatch = (lambda r: drv.click_client(700, 300))
+        self.assertTrue(cw._click_game_view("启动"))
         self.assertFalse(cw._click_game_view("检测到无位移"),
                          "默认 9s 冷却内第二次必须被挡")
+        self.assertEqual(len(drv.calls), 1)
         cw._stopped.set()
 
     def test_g5_pending_turn_gated_too(self):
@@ -828,6 +881,82 @@ class FocusClickAsyncTest(unittest.TestCase):
         cw._focus_settle_until = 0.0
         cw._flush_pending_dir(time.perf_counter())
         self.assertEqual(drv.downs, ["left"], "窗口过去后补上")
+
+    # ---- C-295：自动鼠标点击可关闭 ----
+    def test_g6_off_mode_never_touches_mouse(self):
+        """`off`：不点、不起后台线程、不推 settle（方向键照常发）。"""
+        drv = _KeyDriver()
+        cw = self._worker(drv, mode="off")
+        cw.human = _NoGapHuman()
+        cw._turn_pending_dir = None
+        cw._turn_pending_at = 0.0
+        cw._chase = None
+        cw._turn_blocked = 0
+        cw._turn_block_log_at = 0.0
+        cw._held_dir = None
+        self.assertFalse(cw._click_game_view("检测到无位移"))
+        self.assertEqual(drv.calls, [], "off 模式绝不调用 click_client")
+        self.assertIsNone(cw._focus_click_q, "不该启动后台点击线程")
+        self.assertIsNone(cw._focus_click_thread)
+        self.assertEqual(cw._focus_settle_until, 0.0, "不该推 settle 窗口")
+        self.assertFalse(cw._focus_settle_active())
+        self.assertGreaterEqual(cw._focus_click_skip, 1, "被模式挡下的请求要计数")
+        cw._hold_dir("right")
+        self.assertEqual(drv.downs, ["right"], "off 模式不许拦住方向键")
+
+    def test_g7_startup_mode_clicks_once(self):
+        """`startup`：启动点一次；之后 `_check_stuck` 反复请求也不再点。"""
+        drv = _FocusDriver()
+        cw = self._worker(drv, {"stuck_check_sec": 1.2,
+                                "stuck_min_norm": 0.004}, mode="startup")
+        self._stuck_puppet(cw, drv)
+        self.assertTrue(cw._click_game_view("启动"), "启动那次必须允许")
+        self.assertEqual(len(drv.calls), 1)
+        self.assertTrue(cw._focus_click_boot_done)
+        snap = SimpleNamespace(dot_norm=(0.405, 0.5))
+        clock = {"t": 1000.0}
+        with mock.patch.object(GB.time, "perf_counter", lambda: clock["t"]):
+            for _ in range(12):                       # ≈15.6s，远超 9s 冷却
+                clock["t"] += 1.3
+                cw._check_stuck(snap)
+        self.assertEqual(len(drv.calls), 1,
+                         f"startup 模式启动外不许再点，实际 {len(drv.calls)} 次")
+        cw._stopped.set()
+
+    def test_g8_mode_normalization_and_default_off(self):
+        """非法值一律回落 `off`；默认值就是 `off`，且 `config.json` 落盘一致。"""
+        norm = GB.ControlWorker._norm_focus_click_mode
+        self.assertEqual(GB.ControlWorker.FOCUS_CLICK_MODE, "off", "默认必须关")
+        self.assertEqual(norm(None), "off")
+        self.assertEqual(norm(""), "off")
+        self.assertEqual(norm("OFF "), "off")
+        self.assertEqual(norm("Startup"), "startup")
+        self.assertEqual(norm("auto"), "auto")
+        for bad in ("yes", "1", "true", "always", "on"):
+            self.assertEqual(norm(bad), "off", f"非法值 {bad!r} 必须回落 off")
+        import json
+        with open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig") as fp:
+            cfg = json.load(fp)
+        self.assertEqual(cfg["grind"].get("focus_click_mode"), "off",
+                         "config.json 的 grind.focus_click_mode 必须默认 off")
+        # 未配置该键的旧配置：默认 off
+        cw = self._worker(_FocusDriver())
+        self.assertEqual(cw.focus_click_mode, "off")
+
+    def test_g9_focus_if_needed_logs_once_when_off(self):
+        """`off` 下 `_focus_if_needed` 只打一条提示，且从不点击。"""
+        drv = _FocusDriver()
+        logs = []
+        cw = self._worker(drv, mode="off")
+        cw.log = logs.append
+        cw._focus_click_done = False
+        cw._focus_if_needed()
+        cw._focus_if_needed()
+        cw._focus_if_needed()
+        self.assertEqual(drv.calls, [], "off 模式从不点画面")
+        self.assertEqual(len(logs), 1, f"启动提示只该打一条，实际 {logs}")
+        self.assertIn("已关闭", logs[0])
+        self.assertTrue(cw._focus_click_done)
 
 
 if __name__ == "__main__":

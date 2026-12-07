@@ -1,0 +1,66 @@
+[2026-12-07 19:09:10] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --home-pid 85 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 浙CB88888 =====
+[19:09:10] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[19:09:10] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:09:10] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[19:09:10] [按键] 攻击=q 跳跃=alt
+[19:09:10] [窗口] 按 --hwnd 绑定：131460
+[19:09:10] [窗口] hwnd=131460 客户区=1366x768
+[19:09:10] [地图] 101000000
+[19:09:10] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[19:09:10] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[19:09:10] [地图数据] 来源=WZ img 101000000.img
+[19:09:10] [拓扑] 平台=87 梯绳=37
+[19:09:10] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[19:09:10] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[19:09:10] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[19:09:10] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[19:09:10] [输入] driver=interception mode=interception dry_run=False
+[19:09:10] [输入] 使用驱动级注入：不受 UIPI 限制，可向管理员窗口发键
+[19:09:10] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[19:09:10] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[19:09:10] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[19:09:10] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[19:09:10] [巡逻] 平台固定为 #85（y=-3985 x=[232,458] len=226）；走不到就先 PathFSM 过去
+[19:09:10] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[19:09:10] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[19:09:10] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[19:09:10] [state] WAIT 快照过期 117408.68s(>0.75)
+[19:09:10] [locate] 小地图形态=scrolled inner=179x112 canvas=179x322 x_offset=0.0
+[19:09:11] [path] climber 补绑采集器（__init__ 时 cap 为空）
+[19:09:11] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[19:09:11] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:09:11] [state] PATROL dir=right
+[19:09:11] [recover] 平台 #1 ≠ #85 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=85 world=(1208,276) path=True cands=[#1(y=328,r=14) #2(y=286,r=28) #3(y=221,r=93) #22(y=-800,r=1114)]
+[19:09:11] [recover] 开始回位 #1→#85 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[19:09:11] [state] RECOVER PathFSM 回 #85
+[19:09:11] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[19:09:11] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[19:09:11] [pathfsm] 启动 → 目标平台 #85
+[19:09:11] [pathfsm] 寻路耗时 20.2ms（1→85，18 步；40Hz 预算 25ms）
+[19:09:11] [pathfsm] 规划 #1→#85：18 步 JUMP_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_CLIMB_ROPE_UP | JUMP_UP | JUMP_CLIMB_LADDER_UP | JUMP_RIGHT | JUMP_CLIMB_ROPE_UP | JUMP_LEFT | JUMP_LEFT
+[19:09:11] [focus] 点击游戏画面恢复键盘焦点（启动）: True
+[19:09:14] [pathfsm] 走位停滞第 1 次（x=1211 目标=1100）→ 松键短停重对齐（不盲跳）
+[19:09:15] [pathfsm] 走位停滞第 2 次（x=1211 目标=1100）→ 松键短停重对齐，随后小跳
+[19:09:15] [pathfsm] 连续停滞 2 次（x=1211 目标=1100）→ 方向+小跳脱困
+[19:09:16] [pathfsm] 走位停滞第 3 次（x=1211 目标=1100）→ 松键短停重对齐，随后小跳
+[19:09:17] [pathfsm] 连续停滞 3 次（x=1211 目标=1100）→ 方向+小跳脱困
+[19:09:18] [pathfsm] 走位停滞第 4 次（x=1211 目标=1100）→ 松键短停重对齐，随后小跳
+[19:09:18] [pathfsm] 连续停滞 4 次（x=1211 目标=1100）→ 方向+小跳脱困
+[19:09:18] [control] tick 均值=2.46ms P95=2.60ms 最大=145.73ms >30ms=2/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0  最慢tick=146ms[pathfsm=1ms pf/total=1ms pf/WALK=1ms]
+[19:09:18] [vision] 均值/P95 capture=5.0/6.0ms  tracker=20.2/25.9ms  bars=0.4/0.8ms  anchor=32.7/41.4ms  loop=18.3/58.2ms  fast=0 slow=36 慢路径占比=100%  锚点源=none:75 小地图=scrolled
+[19:09:19] [stop] 检测到 F12，急停
+[19:09:19] [control] tick 均值=1.47ms P95=2.24ms 最大=2.24ms >30ms=0/17  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[19:09:19] [teleport] 急停/退出 → 已清零瞬移冷却/settle
+[19:09:19] [轨迹] 黄点 nx 采样 140 次  min=0.8687 max=0.8799 跨度=0.0112
+[19:09:19]    t= 0.1s nx=0.8687 目标=0 状态=WAIT
+[19:09:19]    t= 1.1s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 2.3s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 3.3s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 4.3s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 5.3s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 6.3s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 7.2s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19]    t= 8.2s nx=0.8743 目标=0 状态=RECOVER
+[19:09:19] [结束] 视觉帧=315 定位失败=0 动作=1 最后状态=RECOVER
+[19:09:19] [结束] 位置=(1211,276) 平台=1 目标=0 推理=0.0ms
+[19:09:19] [结束] 日志: C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\logs\grind_20261207_190910.log

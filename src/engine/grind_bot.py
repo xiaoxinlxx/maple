@@ -1435,6 +1435,14 @@ class ControlWorker(threading.Thread):
     # `[control] tick` 峰值 813/840ms，而 40Hz 主环的预算是 25ms。
     FOCUS_CLICK_COOLDOWN_SEC = 9.0   # 同一次自救里不重复点画面（cfg: focus_click_cooldown_sec）
     FOCUS_CLICK_SETTLE_SEC = 0.25    # 点完再等客户端切回游戏内输入上下文（cfg: focus_click_settle_sec）
+    # C-295：自动鼠标点击总开关（cfg: grind.focus_click_mode）。默认 **off**：
+    # 驱动级注入是全局的，点击会把用户正在操作的鼠标抢走（刷网页/聊 QQ 时尤其烦），
+    # 且旧实现点完光标还留在 `(0,0)`（见 `interception_driver.click_client` C-295）。
+    #   off     —— 从不点。主环一行不碰鼠标，窗口焦点交给人工（推荐）
+    #   startup —— 只在启动首次恢复键盘焦点时点一次，`_check_stuck` 不再点
+    #   auto    —— 保留 C-294 的冷却 + 后台线程节流（老行为）
+    FOCUS_CLICK_MODE = "off"
+    FOCUS_CLICK_MODES = ("off", "startup", "auto")
 
     def __init__(self, vision: VisionWorker, driver: Any, graph: Any, cfg: Dict[str, Any],
                  dry_run: bool = False, stop_hotkey: int = 0x7B, log=print):
@@ -1457,6 +1465,9 @@ class ControlWorker(threading.Thread):
         self.no_move_events = 0
         self._mode_switched = False
         self._focus_click_done = False
+        # C-295：自动鼠标点击模式（off/startup/auto），默认 off —— 不抢用户鼠标
+        self.focus_click_mode = self._norm_focus_click_mode(cfg.get("focus_click_mode"))
+        self._focus_click_boot_done = False   # startup 模式：启动那次是否已用掉
         # C-294：`_click_game_view` 非阻塞化 —— 主环只做时间戳记账，点击交后台线程
         self._focus_click_at = 0.0        # 上次真正排入点击的时刻（冷却基准）
         self._focus_click_busy = False    # 后台正在点：这段时间内不发移动键
@@ -1783,8 +1794,35 @@ class ControlWorker(threading.Thread):
             except Exception:
                 pass
         if not self._focus_click_done:
-            self._click_game_view("启动")
             self._focus_click_done = True
+            mode = getattr(self, "focus_click_mode", self.FOCUS_CLICK_MODE)
+            if mode == "off":
+                # C-295：只打一条提示，之后全程不再碰鼠标
+                self.log("[focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）"
+                         "→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标")
+                return
+            if mode == "startup":
+                self.log("[focus] 自动鼠标点击=startup：仅本次启动点一次画面，"
+                         "卡死自救不再点")
+            self._click_game_view("启动")
+
+    @classmethod
+    def _norm_focus_click_mode(cls, raw) -> str:
+        """把配置值归一化成 `off`/`startup`/`auto`；任何非法值一律当 `off`（更安全）。"""
+        try:
+            m = str(raw if raw is not None else cls.FOCUS_CLICK_MODE).strip().lower()
+        except Exception:
+            return cls.FOCUS_CLICK_MODE
+        return m if m in cls.FOCUS_CLICK_MODES else cls.FOCUS_CLICK_MODE
+
+    def _focus_click_allowed(self) -> bool:
+        """C-295：当前模式是否允许再点一次画面（`off` 永远 False）。"""
+        mode = getattr(self, "focus_click_mode", self.FOCUS_CLICK_MODE)
+        if mode == "auto":
+            return True
+        if mode == "startup":
+            return not bool(getattr(self, "_focus_click_boot_done", False))
+        return False
 
     def _click_client_humanized(self, clicker, x, y):
         """C-293：驱动支持拟人化相对移动时把开关传下去，老驱动退回两参调用。
@@ -1869,8 +1907,15 @@ class ControlWorker(threading.Thread):
              `[control] tick` 出现 813/840ms 尖刺。现在点击交后台线程，主环只把
              `focus_settle_until` 往后推，期间 `_hold_dir` 不发移动键。
 
-        返回 True = 本次排入（或已在后台执行中）；False = 被冷却/占用挡掉。
+        返回 True = 本次排入（或已在后台执行中）；False = 被模式/冷却/占用挡掉。
         """
+        # C-295：模式闸门放在最前面 —— `off` 时**连 driver 都不看**，立即返回，
+        # 不起后台线程、不推 `_focus_settle_until`（那会白阻 0.25s 的方向键）。
+        if not self._focus_click_allowed():
+            self._focus_click_skip = int(getattr(self, "_focus_click_skip", 0)) + 1
+            return False
+        if getattr(self, "focus_click_mode", self.FOCUS_CLICK_MODE) == "startup":
+            self._focus_click_boot_done = True    # 启动那次用掉了，后面不再点
         clicker = getattr(self.driver, "click_client", None)
         if clicker is None:
             return False
