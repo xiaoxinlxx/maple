@@ -578,10 +578,21 @@ def main():
         for line in str(exc).splitlines():
             log("   " + line.strip())
         return 2
+    # C-289：瞬移边（TELEPORT_*）按配置启用 —— 键位取 `grind.teleport_key`，
+    # 施法距离取 `physics.teleport_distance`。没配键位时保持旧行为（不生成瞬移边），
+    # 因为"生成了却按不出键"会规划出执行不了的路线（C-287 起 PathFSM 有自动过滤，
+    # 但图上不留边更干净）。
+    _tp_key = str((cfg.get("grind") or {}).get("teleport_key") or "").strip().lower()
+    _tp_dist = float((cfg.get("physics") or {}).get("teleport_distance", 0) or 0)
+    _tp_on = bool(_tp_key) and _tp_dist > 0
     graph = PlatformGraphBuilder.build_from_map_dict(
         map_dict, merge_short_platforms=True,
-        enable_teleport=False, teleport_distance_px=150,
+        enable_teleport=_tp_on,
+        teleport_distance_px=(_tp_dist if _tp_on else 150.0),
         movement_speed_percent=float(cfg.get("movement_speed_percent", 100) or 100))
+    log(f"[拓扑] 瞬移边生成={'开' if _tp_on else '关'}"
+        f"（键 {_tp_key or '-'}，距离 {_tp_dist:.0f}px"
+        f"{'' if _tp_on else '；配置 grind.teleport_key 后才启用'}）")
     _kind = ("分图JSON" if map_source.startswith("single:")
              else "离线JSON" if map_source.startswith("offline:")
              else "怀旧服WZJS" if map_source.startswith("unity:") else "WZ img")

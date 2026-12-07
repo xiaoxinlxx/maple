@@ -1418,6 +1418,14 @@ class VisionWorker(threading.Thread):
 
 # ---------------- 控制线程 ----------------
 class ControlWorker(threading.Thread):
+    # C-289：RECOVER 期间**世界坐标长时间丢失**的受控脱困（`SKILL.md` Phase 8 死锁兜底）。
+    # 实机 `grind_20261207_125002.log` 12:53:05 起：贴边掉出平台 → 黄点匹配分低于阈值
+    # → `world_fn` 恒 None → RECOVER 原地罚站；画面静止又让匹配分永远上不去（死锁）。
+    WORLD_LOST_ESCAPE_SEC = 4.0      # 丢坐标超过这么久才动手（正常丢帧不打扰）
+    WORLD_ESCAPE_PULSE_SEC = 0.15    # 脱困位移脉冲时长
+    WORLD_ESCAPE_SETTLE_SEC = 0.4    # 脉冲后停稳（等定位收敛）
+    WORLD_ESCAPE_MAX_TRIES = 3       # 最多 3 轮，仍失败 → 长冷却 + 告警
+
     def __init__(self, vision: VisionWorker, driver: Any, graph: Any, cfg: Dict[str, Any],
                  dry_run: bool = False, stop_hotkey: int = 0x7B, log=print):
         super().__init__(daemon=True, name="control")
@@ -1605,6 +1613,12 @@ class ControlWorker(threading.Thread):
         self._recover_since = None
         self._recover_cooldown_until = 0.0
         self._recover_fail = 0
+        # C-289：RECOVER 期间"世界坐标长时间丢失"的受控脱困状态
+        self._world_lost_since: Optional[float] = None
+        self._world_escape_tries = 0
+        self._world_escape_release_at = 0.0
+        self._world_escape_until = 0.0
+        self._world_escape_warned = False
         # C-168：平台身份的"上一帧"记忆。重叠平台（本图 #6/#7 层高差 64px、接受阈值 60px）
         # 上必须靠它做滞回，否则 y 抖 5px 就会在两层之间来回翻，误触 RECOVER。
         self._pid_prev = None
@@ -3142,12 +3156,21 @@ class ControlWorker(threading.Thread):
                 self.log(f"[recover] PathFSM 回位失败（第 {self._recover_fail} 次），冷却 2s")
             return True
 
-        # --- 世界坐标暂时丢失：原地等，不消耗失败次数 ---
+        # --- 世界坐标暂时丢失：先等，超过 4s 走受控脱困（C-289） ---
         world = self._world_fn() if self._world_fn is not None else None
         if world is None:
             self._release_moves()
-            self._set_state("RECOVER", "世界坐标丢失，等待恢复（不计失败）")
+            if not self._recover_world_escape(now):
+                _lost = now - float(self._world_lost_since or now)
+                self._set_state("RECOVER",
+                                f"世界坐标丢失 {_lost:.1f}s，等待恢复（不计失败）")
             return True
+        # 拿到坐标 → 脱困计时归零
+        self._world_lost_since = None
+        self._world_escape_tries = 0
+        self._world_escape_release_at = 0.0
+        self._world_escape_until = 0.0
+        self._world_escape_warned = False
 
         # --- 冷却期：原地不动，不消耗失败次数 ---
         if now < self._recover_cooldown_until:
@@ -3199,6 +3222,94 @@ class ControlWorker(threading.Thread):
             self._set_state("RECOVER", "起跳尝试")
             return True
         return True
+
+    # ---------------- C-289：无世界坐标自愈脱困 ----------------
+    def _recover_world_escape(self, now: float) -> bool:
+        """RECOVER 期间世界坐标持续丢失 → 受控脱困（返回 True 表示本 tick 已接管）。
+
+        死锁成因（实机 `grind_20261207_125002.log`）：贴边掉出平台后小地图匹配分
+        低于阈值，`world_fn` 恒返回 None → RECOVER 原地罚站；画面完全静止又让
+        匹配分永远上不去，形成"越等越丢"的死锁（日志里连等 6s→中止→再等）。
+
+        对策分三段，都**不改变战斗/巡逻语义**，只打破静止：
+          ① 丢坐标超过 `WORLD_LOST_ESCAPE_SEC` 且是第 1 轮 → 清 locator 快路径
+             缓存（`_last_offset/_last_scale/_vy_pending_seq`），强制全图重匹配；
+          ② 仍无坐标 → 朝"地图中心/原平台"方向轻点 `WORLD_ESCAPE_PULSE_SEC`（150ms）
+             + 停稳 `WORLD_ESCAPE_SETTLE_SEC`（0.4s）让画面重新产生位移；
+          ③ 最多 `WORLD_ESCAPE_MAX_TRIES` 轮，仍失败 → 5s 长冷却 + 告警一次。
+        """
+        if getattr(self, "_world_lost_since", None) is None:
+            self._world_lost_since = now
+        lost = now - float(getattr(self, "_world_lost_since", None) or now)
+        if lost < self.WORLD_LOST_ESCAPE_SEC:
+            return False
+        tries = int(getattr(self, "_world_escape_tries", 0) or 0)
+        if tries >= self.WORLD_ESCAPE_MAX_TRIES:
+            if not getattr(self, "_world_escape_warned", False):
+                self._world_escape_warned = True
+                self.log(f"[recover] 无世界坐标 {lost:.1f}s，脱困 {tries} 轮仍失败"
+                         f" → 冷却 5s（之后继续重试，不计失败次数）")
+            self._recover_cooldown_until = now + 5.0
+            self._world_lost_since = now
+            self._world_escape_tries = 0
+            return False
+        # ① 第一轮先清定位快路径缓存（零风险，不动角色）
+        if tries == 0 and not getattr(self, "_world_escape_warned", False):
+            loc = getattr(getattr(self, "vision", None), "locator", None)
+            fn = (getattr(loc, "reset_fast_path", None)
+                  or getattr(loc, "invalidate_offset_cache", None))
+            if callable(fn):
+                try:
+                    fn()
+                    self._world_escape_warned = True
+                    self.log("[recover] 无世界坐标 → 清小地图快路径缓存，强制全图重匹配")
+                except Exception:
+                    pass
+        # ② 脉冲进行中：让它按住到点
+        _rel = float(self._world_escape_release_at or 0.0)
+        if _rel > 0.0:
+            if now < _rel:
+                self._set_state("RECOVER", f"脱困移动 {_rel - now:.2f}s")
+                return True
+            self._release_moves()
+            self._world_escape_release_at = 0.0
+            self._world_escape_until = now + self.WORLD_ESCAPE_SETTLE_SEC
+            self._set_state("RECOVER", f"脱困停稳 {self.WORLD_ESCAPE_SETTLE_SEC:.1f}s")
+            return True
+        # 停稳期：不动，等定位收敛
+        if now < float(self._world_escape_until or 0.0):
+            self._set_state("RECOVER", f"脱困停稳 {self._world_escape_until - now:.1f}s")
+            return True
+        # ③ 发下一轮位移脉冲（方向 = 朝原平台/地图中心）
+        _dir = self._escape_dir()
+        self._world_escape_tries = tries + 1
+        try:
+            self._hold_dir(_dir)
+        except Exception:
+            pass
+        self._world_escape_release_at = now + self.WORLD_ESCAPE_PULSE_SEC
+        self.log(f"[recover] 世界坐标丢失 {lost:.1f}s → 脱困脉冲 {_dir} "
+                 f"{self.WORLD_ESCAPE_PULSE_SEC * 1000:.0f}ms"
+                 f"（第 {self._world_escape_tries}/{self.WORLD_ESCAPE_MAX_TRIES} 轮）")
+        self._set_state("RECOVER", f"脱困脉冲 {_dir}")
+        return True
+
+    def _escape_dir(self) -> str:
+        """脱困方向：朝原平台（home）中心；拿不到就退回巡逻方向。"""
+        try:
+            g = getattr(self, "_last_matched_world", None)
+            home: Optional[float] = None
+            if getattr(self, "_home_bounds", None):
+                home = (float(self._home_bounds[0]) + float(self._home_bounds[1])) / 2.0
+            elif getattr(self, "graph", None) is not None and self.home_pid is not None:
+                nd = self.graph.get_node(int(self.home_pid))
+                if nd is not None:
+                    home = float(getattr(nd, "center_x", 0.0) or 0.0)
+            if g is not None and home is not None:
+                return "right" if float(home) > float(g[0][0]) else "left"
+        except Exception:
+            pass
+        return str(getattr(self, "patrol_dir", "right") or "right")
 
 
     def _world_bounds_ok(self, snap: Snapshot) -> bool:
@@ -3773,6 +3884,18 @@ class ControlWorker(threading.Thread):
                                 on_loc_freeze=self._on_path_loc_freeze,
                                 teleport=_tp_cfg)
         # C-245：patrol 模式**锁直达路线** —— 回位绳失败几次也不要换横跨全图的绕路
+        # C-289：把瞬移执行配置打进日志一次（避免"以为开了其实全过滤"）
+        if not getattr(self, "_tp_cfg_logged", False):
+            self._tp_cfg_logged = True
+            try:
+                _tk = str(_tp_cfg.get("key") or "")
+                self.log("[pathfsm] 瞬移执行：" +
+                         ("启用" if _tk else "未配置 grind.teleport_key → 全部瞬移边过滤") +
+                         f"（键 {_tk or '-'}，距离 {_tp_cfg['distance_px']:.0f}px，"
+                         f"冷却 {_tp_cfg['cooldown_sec']:.2f}s，"
+                         f"settle {_tp_cfg['settle_sec']:.2f}s）")
+            except Exception:
+                pass
         try:
             if str(self.cfg.get("mode", "")).lower() == "patrol":
                 self.path_fsm.lock_direct_route = True

@@ -175,6 +175,12 @@ class PathFSM:
     NARROW_DEPART_SETTLE = 0.18   # C-234：窄台落地后的泄速静置
     NARROW_LATERAL_SETTLE = 0.12  # C-234：窄台起跳的最短停稳
     JUMP_TAP_EDGE_SAFE_PX = 25.0  # C-234：贴边安全距（不足则禁止向外点按）
+    # C-289：**崖边安全距硬门控**（对齐 `SKILL.md` Phase 3 的 8.5~11.5px）。
+    # 实机 `grind_20261207_125002.log`：`离left沿仅 -117px` 还按 left 50ms 预压，
+    # 把角色从台沿推出去 → #32→#33 落空 → 世界坐标丢失 → 回位死锁。
+    # 余量 ≤ 8.5px 一律**不按同向方向键**；余量 ≤ 0（已在沿外）先向台内退回。
+    JUMP_EDGE_CRIT_PX = 8.5
+    JUMP_EDGE_FIX_SEC = 0.08      # 已在沿外时向台内退回的时长
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
     JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
                                   # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
@@ -282,6 +288,7 @@ class PathFSM:
         self._jump_brake_at = 0.0
         self._jump_brake_key: Optional[str] = None
         self._jump_brake_done = False
+        self._edge_fix_tries = 0        # C-289：崖边退回尝试计数
         self._walk_sib_logged = False
         self._verify_sib_logged = False
         self._wx_last: Optional[float] = None
@@ -1005,6 +1012,7 @@ class PathFSM:
         self._walk_sib_logged = False
         self._verify_sib_logged = False
         self._jump_retry = 0
+        self._edge_fix_tries = 0        # C-289：崖边退回安全区的尝试次数
         self._jump_y0 = None
         self._jump_y_lo = None
         self._jump_y_hi = None
@@ -2072,12 +2080,51 @@ class PathFSM:
                              f"{pre*1000:.0f}ms")
                 else:
                     pre = max(pre, self.JUMP_RUNUP_PRE)     # 0.14s
-            if aim and _edge_room is not None and _edge_room < 20.0:
+            if aim and _edge_room is not None and float(_edge_room) <= self.JUMP_EDGE_CRIT_PX:
+                # C-289：**崖边硬门控**（`SKILL.md` Phase 3：8.5~11.5px 安全距）。
+                # 余量 ≤ 8.5px 时一律不按同向方向键 —— 预压 50ms 也能把人推出台沿
+                # （实机 `离left沿仅 -117px` 还按 left，直接掉空）。
+                _inward = "left" if aim == "right" else "right"
+                _in_room = None
+                try:
+                    _nd_in = (getattr(self.graph, "nodes", None) or {}).get(
+                        getattr(self.edge, "from_id", None))
+                    if _nd_in is not None and _wp is not None:
+                        _wx_in = float(_wp[0])
+                        _in_room = ((_wx_in - float(_nd_in.x_min)) if _inward == "left"
+                                    else (float(_nd_in.x_max) - _wx_in))
+                except (TypeError, ValueError):
+                    _in_room = None
+                if float(_edge_room) <= 0.0:
+                    # 已在台沿外：绝不向外按方向键
+                    if (_in_room is not None and float(_in_room) >= 12.0
+                            and int(getattr(self, "_edge_fix_tries", 0)) < 1):
+                        self._edge_fix_tries = int(getattr(self, "_edge_fix_tries", 0)) + 1
+                        self._release_jump_keys()
+                        self._jump_brake_done = True
+                        self._jump_brake_key = _inward
+                        self._jump_brake_at = now + self.JUMP_EDGE_FIX_SEC
+                        self._jump_stage = 0
+                        self.rc.drv.key_down(_inward)      # 真按下去，到点由 stage0 松
+                        self.log(f"[pathfsm] 已在{aim}台沿外（余量 {_edge_room:.0f}px）→ "
+                                 f"禁止向外预压，先向台内 {_inward} "
+                                 f"{self.JUMP_EDGE_FIX_SEC * 1000:.0f}ms 退回安全区再起跳")
+                        return
+                    self._release_jump_keys()
+                    self._fail_edge(now, f"起跳点已在{aim}台沿外（余量 {_edge_room:.0f}px，"
+                                         f"内侧 {0 if _in_room is None else float(_in_room):.0f}px）"
+                                         f"→ 站位无法起跳，重规划")
+                    return
+                # 0 < 余量 ≤ 8.5：跳过同向预压，纯垂直起跳（不向外挪半步）
+                pre = 0.0
+                self.log(f"[pathfsm] 离{aim}沿仅 {float(_edge_room):.1f}px"
+                         f" ≤ {self.JUMP_EDGE_CRIT_PX:.1f}px → 跳过同向预压，纯垂直起跳")
+            elif aim and _edge_room is not None and _edge_room < 20.0:
                 # 离台沿不足 20px：预压压到 ≤0.05s（转身够用、不产生可见位移）
                 pre = min(pre, 0.05)
                 self.log(f"[pathfsm] 离{aim}沿仅 {_edge_room:.0f}px → 预压夹紧到 "
                          f"{pre*1000:.0f}ms（防转身走下台）")
-            if aim:
+            if aim and pre > 0.0:
                 self.rc.drv.key_down(aim)
                 self._jump_aim = aim
                 if _turn:
@@ -2102,6 +2149,11 @@ class PathFSM:
             if aim:
                 # C-217：起跳后记下这次的方向，供下一次"转身跳跃"判定
                 self._last_walk_dir = aim
+                # C-289：崖边起跳**没有地面预压**（pre=0 时 stage1 不按方向键），
+                # 方向键改在离地同时按下 —— 否则 JUMP_LEFT/RIGHT 退化成纯垂直跳。
+                if getattr(self, "_jump_aim", None) != aim:
+                    self.rc.drv.key_down(aim)
+                    self._jump_aim = aim
             self._jump_at = now + self.JUMP_HOLD
             self._jump_stage = 3
             return
@@ -2190,6 +2242,12 @@ class PathFSM:
                              else (_wx_now - float(_nd.x_min)))
                 except (TypeError, ValueError):
                     _room = None
+                if _room is not None and float(_room) <= 0.0:
+                    # C-289：站位已在台沿外（世界 x 越界）→ 再怎么微调都跳不出去，
+                    # 直接判这条边在当前站位失败，交回重规划（别再空烧重按预算）。
+                    self._fail_edge(now, f"站位已在{tap}台沿外（余量 {float(_room):.0f}px，"
+                                         f"世界 x={float(_wx_now):.0f}）→ 重规划")
+                    return
                 if _room is not None and float(_room) < self.JUMP_TAP_EDGE_SAFE_PX:
                     _inward = "left" if _tap == "right" else "right"
                     _in_room = ((_wx_now - float(_nd.x_min)) if _inward == "left"

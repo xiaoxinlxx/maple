@@ -432,6 +432,20 @@ class MinimapLocator:
         """清掉滚动偏移缓存 → 下一次匹配强制走全局多倍率搜索（慢路径）。"""
         self._last_offset = None
 
+    def reset_fast_path(self) -> None:
+        """C-289：**彻底重置快路径状态**（丢坐标脱困专用）。
+
+        与 `invalidate_offset_cache()` 的差别：这里连 `_last_scale` 与纵向跳变
+        共识链一起清掉。贴边掉出平台时快路径会用"上一帧的倍率 + 偏移 ±20px"
+        反复搜同一片（已经没有角色了），必须连倍率一起放开才能让慢路径重新
+        给出正确落点（实机 `grind_20261207_125002.log` 的 100% 慢路径/丢坐标）。
+        """
+        self._last_offset = None
+        self._last_scale = None
+        self._vy_pending_seq = None
+        self._fast_chain = 0
+        self.fast_path_resets = int(getattr(self, "fast_path_resets", 0) or 0) + 1
+
     # ---------- 形态判定 / 按图标定（C-187） ----------
     def calibration_entry(self) -> Dict[str, Any]:
         """当前地图的标定条目（`minimap_calibration[map_id]`，缺省回落 `_default`）。"""
@@ -1167,6 +1181,49 @@ class MinimapLocator:
     VY_JUMP_TOL = 2.0          # C-228：连续帧一致容差
     VY_JUMP_CONFIRM = 3        # C-285：跳变采纳的连续共识帧数（SKILL Phase 2）
     fast_min_score = 0.62      # 快路径命中阈值，低于它就退回全局搜索
+    # C-289：**scrolled 地图的快路径阈值**。0.62 在 101000000（魔法密林）上
+    # 实测 `fast=0 slow=847`（100% 全图慢匹配，anchor 60~190ms / P95 205ms）：
+    # scrolled 视口只有画布的一小块，周期纹理会把 NCC 拉到 0.57~0.61 —— 明明
+    # 是对的落点却判"不可信"。降到 0.57，但**必须有连续 fast 轨迹**（首帧/
+    # 刚丢失时仍用 0.62），配合已有的 3 帧纵向共识防误锁。
+    fast_min_score_scrolled = 0.57
+    fast_min_score_edge = 0.52      # 贴左右尽头（BORDER_REPLICATE 填充失真）再放宽
+    fast_chain_need = 1             # 低阈值生效所需的最小连续 fast 命中数
+
+    def _fast_threshold(self, px: int, py: int, view, padded,
+                        dx_px: Optional[float] = None) -> Tuple[float, bool]:
+        """C-289：本次快路径命中的阈值，以及"是否放宽"标记。
+
+        分级（只在 `scrolled` 上放宽，`full_thumb` 永远用严格值）：
+          · 无连续轨迹（首帧 / 刚从慢路径回来 / 清缓存后）→ `fast_min_score` 0.62；
+          · scrolled + 已有连续 fast 轨迹 + **相机位移小**（≤ MATCH_WINDOW/2）→ 0.57；
+          · 再叠"观测框顶到画布左右尽头"（`BORDER_REPLICATE` 填充把边缘内容复制，
+            NCC 天然被拉低）→ 0.52。
+        横向跳变超过半个搜索窗时不放宽 —— 那正是"锁到别处"的典型形态，
+        宁可多跑一次慢路径也不能把坐标锁歪。
+        """
+        thr = float(self.fast_min_score)
+        if str(getattr(self, "minimap_mode", "")) != MODE_SCROLLED:
+            return thr, False
+        chain = int(getattr(self, "_fast_chain", 0) or 0)
+        if chain < int(self.fast_chain_need):
+            return thr, False
+        if dx_px is not None and float(dx_px) > float(self.MATCH_WINDOW) * 0.5:
+            return thr, False
+        thr = float(self.fast_min_score_scrolled)
+        loose = False
+        try:
+            p = int(self.pad_px)
+            cw = int(padded.shape[1]) - 2 * p
+            left = int(px) - p
+            right = left + int(view.shape[1])
+            m = max(8, int(self.MATCH_WINDOW))
+            if cw > 0 and (left <= m or right >= cw - m):
+                thr = float(self.fast_min_score_edge)
+                loose = True
+        except Exception:
+            pass
+        return thr, loose
 
     def _match_offset(self, frame, bx, by, bw, bh) -> Tuple[Optional[Tuple[float, float]], float, str]:
         if self._canvas_gray is None:
@@ -1190,7 +1247,12 @@ class MinimapLocator:
                 if sub.shape[0] >= view.shape[0] and sub.shape[1] >= view.shape[1]:
                     res = cv2.matchTemplate(sub, view, cv2.TM_CCOEFF_NORMED)
                     _, score, _, loc = cv2.minMaxLoc(res)
-                    if score >= self.fast_min_score:
+                    # C-289：按形态/边缘/位移决定本次快路径阈值
+                    _dx_px = abs(float(loc[0] + x1 - self.pad_px) - float(prev_off[0]))
+                    _thr, _loose = self._fast_threshold(px, py, view, padded, _dx_px)
+                    if score >= _thr:
+                        if _loose:
+                            self.edge_loose_hits = getattr(self, "edge_loose_hits", 0) + 1
                         off = (float(loc[0] + x1 - self.pad_px), float(loc[1] + y1 - self.pad_px))
                         # C-228/C-285：**纵向跳变抑制（3 帧连续共识）**。scrolled
                         # 地图的周期纹理会让人在平走时 offset_y 单帧跳几百世界像素
@@ -1220,6 +1282,7 @@ class MinimapLocator:
                         self._last_offset = off
                         self._last_scale_used = scale_guess
                         self.fast_hits = getattr(self, "fast_hits", 0) + 1
+                        self._fast_chain = int(getattr(self, "_fast_chain", 0) or 0) + 1
                         return off, float(score), ""
 
         # ---- 慢路径：全局多倍率搜索（角色瞬移/切图后首次）----
@@ -1242,6 +1305,7 @@ class MinimapLocator:
                 break
         offset, score, scale = best
         self.slow_hits = getattr(self, "slow_hits", 0) + 1
+        self._fast_chain = 0        # C-289：慢路径 = 轨迹中断，下一帧低阈值不生效
         if offset is not None:
             self._last_offset = offset
         if offset is None:

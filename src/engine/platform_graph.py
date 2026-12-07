@@ -991,6 +991,58 @@ class PlatformGraph:
 
         return []  # 无法连通
 
+    # C-289：**边缘窄台连跳风险代价**。魔法密林这类纵向多层图，主绳失败一次后
+    # Dijkstra 很容易选出"连续 5~6 次向地图极左/极右横跳"的长链 —— 一步踩空就掉
+    # 到底层，贴边还容易走进定位死角（实机 `grind_20261207_125002.log` 的
+    # 23→27→30→32→33 就是这样把角色送到左沿外的）。静态风险 = 目标窄台 + 贴地图
+    # X 极值；只有"连续水平跳 ≥ EDGE_CHAIN_MIN 步"才计入，避免抑制正常的单步横跳。
+    NARROW_PLATFORM_PX = 70.0       # 窄台宽度上限
+    EDGE_BAND_RATIO = 0.08          # 距地图左右极值的"边缘带"占全宽比例（下限 40px）
+    # 单次风险链的罚值（秒）。实测 101000000 的 #32→#85：0.55/2.0 都改不了路线
+    # （仍 17 步"右→左→右"横跳），3.0 起改成 14 步（先 DOWN_JUMP 落到宽台再上升），
+    # 40Hz 预算内寻路耗时仍 5ms 级。
+    EDGE_RISK_EXTRA = 3.0
+    EDGE_CHAIN_MIN = 3              # 连续水平跳达到此步数才算风险链
+
+    def _map_x_span(self):
+        """整张图所有平台的 X 极值 `(min, max)`；算不出返回 None（缓存）。"""
+        if "_map_x_span_cache" in self.__dict__:
+            return self._map_x_span_cache
+        span = None
+        try:
+            xs = [(float(n.x_min), float(n.x_max))
+                  for n in (getattr(self, "nodes", None) or {}).values()]
+            if xs:
+                span = (min(a for a, _ in xs), max(b for _, b in xs))
+        except Exception:
+            span = None
+        self.__dict__["_map_x_span_cache"] = span
+        return span
+
+    def _risky_narrow_edge(self, edge) -> bool:
+        """这条边的目标是否是"贴地图极值的窄台"（静态属性，缓存）。"""
+        cache = self.__dict__.setdefault("_risky_edge_cache", {})
+        key = (getattr(edge, "from_id", None), getattr(edge, "to_id", None),
+               str(getattr(edge, "action", "")))
+        if key in cache:
+            return cache[key]
+        val = False
+        try:
+            dst = self.get_node(edge.to_id)
+            span = self._map_x_span()
+            if dst is not None and span is not None:
+                w = float(dst.x_max) - float(dst.x_min)
+                lo, hi = float(span[0]), float(span[1])
+                band = max(40.0, self.EDGE_BAND_RATIO * (hi - lo))
+                if (w < self.NARROW_PLATFORM_PX
+                        and (float(dst.x_max) <= lo + band
+                             or float(dst.x_min) >= hi - band)):
+                    val = True
+        except Exception:
+            val = False
+        cache[key] = val
+        return val
+
     def _h_cost(self, node_id: int, cur_x: float, to_id: int, to_x: float,
                 speed: float) -> float:
         """C-287：A* 启发式（**可采纳下界**，单位与 metric 相同 = 0.01s）。
@@ -1048,7 +1100,11 @@ class PlatformGraph:
         # 落点 X：显式 to_x 优先，并夹进目标平台范围内（防手填越界）
         to_xf = (target_node.center_x if to_x is None else float(to_x))
         to_xf = max(float(target_node.x_min), min(float(target_node.x_max), to_xf))
-        speed = 250.0 if getattr(self, "enable_teleport", False) else 125.0
+        # C-289：**行走速度只与角色移速有关，与是否启用瞬移无关**。
+        # 旧实现写 `250 if enable_teleport else 125`，等于"开了瞬移就把所有走路
+        # 段时间砍半"，导致规划偏向长距离走动并低估路线耗时（瞬移的收益本来
+        # 已经由 `TELEPORT_*` 边的 cost + 冷却罚体现，不能再重复计入）。
+        speed = 125.0
         try:
             pct = float(speed_pct) if speed_pct is not None \
                 else float(getattr(self, "character_speed_pct", 1.0) or 1.0)
@@ -1060,11 +1116,11 @@ class PlatformGraph:
         origin_x = float(from_x)
         start = (0, 0, 0)
         h0 = self._h_cost(int(from_id), origin_x, to_id, to_xf, speed)
-        queue = [((h0, 0, 0), sequence, int(from_id), origin_x, [], start)]
+        queue = [((h0, 0, 0), sequence, int(from_id), origin_x, [], start, 0)]
         best = {(int(from_id), round(origin_x / 5.0)): start}
 
         while queue:
-            _f, _sequence, node_id, current_x, route, metric = heapq.heappop(queue)
+            _f, _sequence, node_id, current_x, route, metric, _run = heapq.heappop(queue)
             state = (node_id, round(current_x / 5.0))
             if metric != best.get(state):
                 continue
@@ -1107,6 +1163,13 @@ class PlatformGraph:
                         pass
                 if not math.isfinite(extra):
                     continue
+                # C-289：边缘窄台的连跳风险 —— 只有连续水平跳 ≥ 3 步才加罚
+                _act_s = str(edge.action)
+                _lateral_jump = _act_s.startswith(("JUMP_LEFT", "JUMP_RIGHT",
+                                                   "RUN_JUMP_LEFT", "RUN_JUMP_RIGHT"))
+                _nrun = min(self.EDGE_CHAIN_MIN, int(_run) + 1) if _lateral_jump else 0
+                if _nrun >= self.EDGE_CHAIN_MIN and self._risky_narrow_edge(edge):
+                    extra += float(self.EDGE_RISK_EXTRA)
                 # 两个平台间动作成本之外，还要计入从实际落点到下一
                 # 起跳线的行走，以及边自身的横向位移。
                 travel = (abs(current_x - departure_x) + abs(arrival_x - departure_x)) / speed
@@ -1127,7 +1190,7 @@ class PlatformGraph:
                          new_metric[1], new_metric[2])
                     heapq.heappush(
                         queue, (f, sequence, int(edge.to_id), arrival_x,
-                                route + [edge], new_metric)
+                                route + [edge], new_metric, _nrun)
                     )
         return ([], None) if return_metric else []
 

@@ -135,6 +135,10 @@ class ClimbSession:
         self._scan_gain_used = 1.0
         self._scan_prev_resid = None
         self._scan_prev_dir = None
+        # C-289：本轮扫绳语义（是否"朝绳单向走近"）与世界残差快照 ——
+        # 供 `_tick_jump` 的重抓斜跳判断方向，必须在 start 归零。
+        self._scan_toward_rope = False
+        self._scan_world_resid = None
         self._last_wx = None
         self._last_progress_wx = time.perf_counter()
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
@@ -1295,11 +1299,34 @@ class ClimbSession:
                                          abs(float(_vis_dx)) + 12.0)
                             _psrc = f"视野差 {float(_vis_dx):+.0f}px"
                         else:
-                            # 视野不可信：按上一次退开方向**反向**扫回绳轴
+                            # C-289：视野不可信时**分语义**决定方向。
+                            # 旧实现一律按 `_scan_prev_dir` 反向扫，但 `RECEDE`
+                            # 有时是**朝绳单向走近**（残差 > 40px 的大偏差），
+                            # 起跳再反着扫回去等于把刚走近的位移原地抵消 ——
+                            # 实机 `grind_20261207_125002.log` 的 41→48 就是这样
+                            # 把 Δx 从 -51px 拉到 -138px（越扫越远）。
                             _prev = str(getattr(self, "_scan_prev_dir", "") or "")
-                            if _prev in ("left", "right"):
+                            _toward = bool(getattr(self, "_scan_toward_rope", False))
+                            _sres = getattr(self, "_scan_world_resid", None)
+                            if _toward and _sres is not None:
+                                if abs(float(_sres)) <= 20.0:
+                                    # 已基本对上绳轴：纯垂直 ↑+跳（不再横移）
+                                    self._pending_air_key = None
+                                    self._air_hold_sec = 0.0
+                                    self.log(f"[climb] 扫绳后残差 {float(_sres):+.0f}px 已近"
+                                             f"（上轮朝 {_prev or '绳'} 走近）→ 纯垂直 ↑+跳")
+                                    self._jump_at = now + prehold
+                                    self._up_pressed = True
+                                    return
+                                # 继续朝绳轴方向做**受限**斜跳（不比残差更远）
+                                _pkey = "right" if float(_sres) < 0 else "left"
+                                _pwant = min(float(self.cfg.parabola_sweep_px),
+                                             max(12.0, abs(float(_sres)) - 8.0))
+                                _psrc = (f"继续朝绳（世界残差 {float(_sres):+.0f}px，"
+                                         f"上轮已朝 {_prev or '绳'} 走近）")
+                            elif _prev in ("left", "right"):
                                 _pkey = "left" if _prev == "right" else "right"
-                                _psrc = f"反向扫（上次退开 {_prev}）"
+                                _psrc = f"反向扫（上次退开 {_prev}，小残差交替微扫）"
                             else:
                                 _a2, _r2, _w2 = self._sense(now)
                                 _resid2 = None
@@ -1830,6 +1857,15 @@ class ClimbSession:
                        and (float(prev_resid) * float(resid)) > 0.0
                        and abs(resid) > abs(prev_resid) + 8.0)
             _src = "" if resid_src == "world" else "/视野"
+            # C-289：**越扫越远止损**。连续两轮扫绳后 |残差| 仍单调增大且已
+            # 超过 90px，说明方向判断/地形把人往外带 —— 再扫只会耗光预算并
+            # 把角色带离平台（实机 41→48 的 Δx 一路 -51→-138px）。提前 abort
+            # 交回 PathFSM 重新规划（它知道当前真实平台，能换边/换绳）。
+            if flipped and n >= 2 and abs(float(resid)) > 90.0:
+                self.log(f"[climb] 扫绳连续增大（{prev_resid:+.0f}→{resid:+.0f}px"
+                         f" > 90px 阈值）→ 提前止损，交回 PathFSM 重规划")
+                self.abort(f"扫绳越扫越远（{prev_resid:+.0f}→{resid:+.0f}px）")
+                return
             # C-257：**扫绳闭环 + 每轮必须换向**。
             # 旧实现按固定毫秒/固定像素预算单向扫，连按同一方向会累积初速，
             # 实际位移大于预算 → 越扫越偏（`_run_wolf_c256_climb.log`：残差
@@ -1862,6 +1898,16 @@ class ClimbSession:
             self._scan_prev_resid = resid
             self._scan_prev_src = resid_src
             self._scan_prev_dir = back
+            # C-289：记录本轮扫绳的**语义**（不是只看方向）。
+            # `_scan_toward_rope=True` = 因为残差大而"朝绳单向走近"；
+            # False = 小残差交替微扫（或翻转后反向），这时才允许
+            # `_tick_jump` 用"反向抛物线横穿绳轴"的老策略。
+            _toward_side = None
+            if resid is not None and abs(float(resid)) > 40.0:
+                _toward_side = "right" if float(resid) < 0 else "left"
+            self._scan_toward_rope = bool(_toward_side is not None
+                                          and back == _toward_side)
+            self._scan_world_resid = resid
             # 闭环测量：记下起点世界 x 与本轮期望位移（带符号）
             try:
                 _w0 = self._eff_wx(wp)
