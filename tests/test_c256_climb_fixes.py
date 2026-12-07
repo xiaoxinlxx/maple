@@ -178,12 +178,14 @@ def group_b():
     import inspect
     from src.engine.climb_fsm import ClimbSession
     src = inspect.getsource(ClimbSession._tick_jump)
-    check("B1 首跳分支夹紧 [0.14, 0.20]",
-          "max(0.14, min(0.20, _fhold2))" in src, "未找到")
+    # C-298 起：0.14/0.20 的带宽搬进 `_air_hold_for()`（短距 ≤24px 允许 0.08~0.13s），
+    # 两个分支都改成调用它 → 源码断言跟着改为"必须经过唯一出口 `_air_hold_for`"。
+    check("B1 首跳分支走 _air_hold_for",
+          "self._air_hold_for(" in src and "_pw3, _fhold2, _psrc3" in src, "未找到")
     check("B2 不再有 0.28 的首跳上限",
           "max(0.12, min(0.28, _fhold2))" not in src)
-    check("B3 扫绳分支仍是 [0.14, 0.20]",
-          "max(0.14, min(0.20, _fhold))" in src)
+    check("B3 扫绳分支走 _air_hold_for",
+          "self._air_hold_for(_pwant, _fhold, _pkind)" in src)
 
     # 行为验证：首跳（_grab_retry=0、视觉偏大）→ hold ≤ 0.20
     s = make_session()

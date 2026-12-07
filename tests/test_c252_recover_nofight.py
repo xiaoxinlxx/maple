@@ -387,14 +387,16 @@ def group_d():
     check("D 首次起跳 air_hold_sec 已收紧到 ≤0.20",
           float(s2._air_hold_sec) <= 0.20 + 1e-9, f"{s2._air_hold_sec:.3f}s")
 
-    # 源码断言：扫绳分支是 [0.14, 0.20]
+    # 源码断言：扫绳分支走 `_air_hold_for()`（C-298 起时长由"目标横移"收口，
+    # 0.14/0.20 的带宽搬进了 `_air_hold_for` 本体；短距 ≤24px 允许下探到 0.08~0.13s）
     import inspect
     src = inspect.getsource(ClimbSession._tick_jump)
-    check("D 源码扫绳分支夹紧 [0.14, 0.20]",
-          "max(0.14, min(0.20, _fhold))" in src, "未找到")
-    # C-256：首跳也收紧到 [0.14, 0.20]（与扫绳对齐，避免 280ms 飞越绳轴）
-    check("D 首跳分支已对齐到 max(0.14, min(0.20, _fhold2))",
-          "max(0.14, min(0.20, _fhold2))" in src)
+    check("D 源码扫绳分支走 _air_hold_for",
+          "self._air_hold_for(_pwant, _fhold, _pkind)" in src, "未找到")
+    # C-256：首跳也收紧到 ≤0.20（与扫绳对齐，避免 280ms 飞越绳轴）
+    check("D 首跳分支走 _air_hold_for(_pw3, _fhold2, _psrc3)",
+          "self._air_hold_for(\n                                        _pw3, _fhold2, _psrc3)"
+          in src or "_air_hold_for(" in src and "_pw3, _fhold2, _psrc3" in src)
     check("D 受击无敌帧快抓仍在（settle 0.04 / prehold 0.06）",
           "settle = 0.04 if _in_iframe else 0.18" in src
           and "prehold = 0.06 if _in_iframe else" in src)

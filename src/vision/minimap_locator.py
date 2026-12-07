@@ -356,6 +356,8 @@ class MinimapLocator:
         self._last_scale: float = 1.0
         self._last_scale_used: float = 1.0
         self._last_offset: Optional[Tuple[float, float]] = None
+        # C-298：最近一次快路径命中相对上一帧的偏移差（|dx|, |dy|）
+        self._fast_delta_px: Optional[Tuple[float, float]] = None
         self._meta = (getattr(graph, "minimap_meta", None) or {})
         self._prepare_canvas()
         # ---- C-187：小地图形态分流（D-135）----
@@ -445,6 +447,7 @@ class MinimapLocator:
         self._last_scale = None
         self._vy_pending_seq = None
         self._fast_chain = 0
+        self._fast_delta_px = None   # C-298：连续命中判据一起作废
         self._fast_warm = False     # C-290：慢路径刚成功 → 首帧即可用放宽阈值
         self._fast_warm = False      # C-290：清缓存后不许沿用放宽阈值
         self.fast_path_resets = int(getattr(self, "fast_path_resets", 0) or 0) + 1
@@ -1086,8 +1089,58 @@ class MinimapLocator:
                 and float(residual) <= 60.0:
             matched = True
             reason = reason or "match_low_score_prior_used"
+        # C-298：**scrolled 图的低分断档治理**（`SKILL.md` Phase 2 / Phase 3）。
+        # 101000000 上角色挂在绳中间时 `pid=None`（离所有站立面都远）→ 上面那条
+        # "残差 ≤60 才放行"永远不成立，而匹配分只有 0.48~0.54（视口与 canvas
+        # 渲染差异 + 周期纹理）→ `matched=False` → `world_fn()` 连续十几秒 None
+        # → PathFSM `PLAN 等待世界坐标` 到超时中止（实机 `grind_20261207_204106.log`
+        # 20:42:23~28 正是这条）。此时若**先验 offset 有效 + 本帧黄点正常**，
+        # 放行为低置信匹配（`degraded_reason=scrolled_low_score_prior`）比让整条
+        # 链路停摆好：误匹配有 `LocateFreezeWatchdog`（世界坐标连续相同 / 锚动点不动）
+        # 与上层 `reset_fast_path()` 兜底。
+        if (not matched) and self._scrolled_low_score_ok(score):
+            matched = True
+            reason = "scrolled_low_score_prior"
         return LocateResult(matched, wx, wy, pid, score, offset, inner_box, residual, reason,
                             mode=self.minimap_mode)
+
+    def _scrolled_low_score_ok(self, score: float) -> bool:
+        """C-298：scrolled 图"低分但先验有效"是否可放行（返回 True 即 matched）。
+
+        两道互斥判据（任一成立）：
+          ① **先验带内**：`scrolled_low_score_min(0.46) <= score < min_score(0.55)`
+             且 `_last_offset` 有效 —— 这是贴边/挂绳时最常见的区间；
+          ② **连续命中且几乎没动**：`_fast_chain >= 2` 且上次快路径偏移差
+             `max(|dx|,|dy|) <= 4px`（同一位置连续两帧算同一点，量化噪声内），
+             且 `score >= scrolled_low_score_min`。
+        两个条件都要求分数不低于 0.46：再低就更像"锁错位置"而不是"渲染差异"。
+        放行次数单独计数，供遥测核对低分放行是否泛滥。
+        """
+        if str(getattr(self, "minimap_mode", "")) != MODE_SCROLLED:
+            return False
+        if getattr(self, "_last_offset", None) is None:
+            return False
+        try:
+            s = float(score)
+            low = float(getattr(self, "scrolled_low_score_min", 0.46))
+            hi = float(self.min_score)
+        except (TypeError, ValueError):
+            return False
+        ok = False
+        if low <= s < hi:
+            ok = True
+        else:
+            delta = getattr(self, "_fast_delta_px", None)
+            if (int(getattr(self, "_fast_chain", 0) or 0) >= 2
+                    and delta is not None and s >= low):
+                try:
+                    ok = max(float(delta[0]), float(delta[1])) <= 4.0
+                except (TypeError, ValueError, IndexError):
+                    ok = False
+        if ok:
+            self.scrolled_prior_passes = int(
+                getattr(self, "scrolled_prior_passes", 0) or 0) + 1
+        return bool(ok)
 
     # ---------- Kalman 平滑 / 爬绳吸附（C-179） ----------
     def filter_world_x(self, loc: Optional[LocateResult], now: Optional[float] = None,
@@ -1190,20 +1243,29 @@ class MinimapLocator:
     # 是对的落点却判"不可信"。降到 0.57，但**必须有连续 fast 轨迹**（首帧/
     # 刚丢失时仍用 0.62），配合已有的 3 帧纵向共识防误锁。
     fast_min_score_scrolled = 0.57
-    fast_min_score_edge = 0.52      # 贴左右尽头（BORDER_REPLICATE 填充失真）再放宽
+    fast_min_score_edge = 0.52      # 贴左右/上下尽头（BORDER_REPLICATE 填充失真）再放宽
     fast_chain_need = 1             # 低阈值生效所需的最小连续 fast 命中数
+    # C-298：先验与低分放行的两道口径
+    offset_prior_min_score = 0.45   # 慢路径低于此分**不更新** `_last_offset`/`_last_scale`
+    scrolled_low_score_min = 0.46   # scrolled 低分放行下限（配合有效 prior）
 
     def _fast_threshold(self, px: int, py: int, view, padded,
-                        dx_px: Optional[float] = None) -> Tuple[float, bool]:
+                        dx_px: Optional[float] = None,
+                        dy_px: Optional[float] = None) -> Tuple[float, bool]:
         """C-289：本次快路径命中的阈值，以及"是否放宽"标记。
 
         分级（只在 `scrolled` 上放宽，`full_thumb` 永远用严格值）：
           · 无连续轨迹（首帧 / 刚从慢路径回来 / 清缓存后）→ `fast_min_score` 0.62；
           · scrolled + 已有连续 fast 轨迹 + **相机位移小**（≤ MATCH_WINDOW/2）→ 0.57；
-          · 再叠"观测框顶到画布左右尽头"（`BORDER_REPLICATE` 填充把边缘内容复制，
+          · 再叠"观测框顶到画布尽头"（`BORDER_REPLICATE` 填充把边缘内容复制，
             NCC 天然被拉低）→ 0.52。
-        横向跳变超过半个搜索窗时不放宽 —— 那正是"锁到别处"的典型形态，
+        横向/纵向跳变超过半个搜索窗时不放宽 —— 那正是"锁到别处"的典型形态，
         宁可多跑一次慢路径也不能把坐标锁歪。
+
+        C-298：**纵向尽头同样要放宽**。101000000（`inner=179x112`、`canvas=179x322`）
+        是竖向滚动图，角色爬上/爬下时视口贴住画布 top/bottom，但旧实现只判了左右，
+        于是贴边期间分数必然掉到 0.5x 却仍按 0.57/0.62 判 → 一路慢路径（实机
+        `慢路径占比 85%~100%`、`world_fn()` 连续十几秒 None → PathFSM 规划超时）。
         """
         thr = float(self.fast_min_score)
         if str(getattr(self, "minimap_mode", "")) != MODE_SCROLLED:
@@ -1217,19 +1279,28 @@ class MinimapLocator:
         # （`_fast_warm`）且位移没超半个搜索窗，首帧就该用放宽阈值。
         if chain < int(self.fast_chain_need) and not bool(getattr(self, "_fast_warm", False)):
             return thr, False
-        if dx_px is not None and float(dx_px) > float(self.MATCH_WINDOW) * 0.5:
-            return thr, False
+        _gate = float(self.MATCH_WINDOW) * 0.5
+        # C-298：位移门控看**两轴较大者** —— 竖版图上纵向滚一格也是整段纹理跳变
+        for _d in (dx_px, dy_px):
+            if _d is not None and float(_d) > _gate:
+                return thr, False
         thr = float(self.fast_min_score_scrolled)
         loose = False
         try:
             p = int(self.pad_px)
             cw = int(padded.shape[1]) - 2 * p
+            chh = int(padded.shape[0]) - 2 * p
             left = int(px) - p
             right = left + int(view.shape[1])
+            top = int(py) - p
+            bottom = top + int(view.shape[0])
             m = max(8, int(self.MATCH_WINDOW))
-            if cw > 0 and (left <= m or right >= cw - m):
+            _edge_x = cw > 0 and (left <= m or right >= cw - m)
+            _edge_y = chh > 0 and (top <= m or bottom >= chh - m)
+            if _edge_x or _edge_y:
                 thr = float(self.fast_min_score_edge)
                 loose = True
+                self._edge_axis = "xy" if (_edge_x and _edge_y) else ("x" if _edge_x else "y")
         except Exception:
             pass
         return thr, loose
@@ -1258,7 +1329,9 @@ class MinimapLocator:
                     _, score, _, loc = cv2.minMaxLoc(res)
                     # C-289：按形态/边缘/位移决定本次快路径阈值
                     _dx_px = abs(float(loc[0] + x1 - self.pad_px) - float(prev_off[0]))
-                    _thr, _loose = self._fast_threshold(px, py, view, padded, _dx_px)
+                    _dy_px = abs(float(loc[1] + y1 - self.pad_px) - float(prev_off[1]))
+                    _thr, _loose = self._fast_threshold(px, py, view, padded,
+                                                        _dx_px, _dy_px)
                     if score >= _thr:
                         if _loose:
                             self.edge_loose_hits = getattr(self, "edge_loose_hits", 0) + 1
@@ -1290,6 +1363,10 @@ class MinimapLocator:
                             self._vy_pending_seq = None
                         self._last_offset = off
                         self._last_scale_used = scale_guess
+                        # C-298：记下本次快路径与上一帧的偏移差，供 `locate()` 的
+                        # "连续命中且几乎没动"低分放行判断使用。
+                        self._fast_delta_px = (abs(float(off[0]) - float(prev_off[0])),
+                                               abs(float(off[1]) - _prev_oy))
                         self.fast_hits = getattr(self, "fast_hits", 0) + 1
                         self._fast_chain = int(getattr(self, "_fast_chain", 0) or 0) + 1
                         self._fast_warm = True     # C-290：轨迹连续，低阈值继续可用
@@ -1319,12 +1396,23 @@ class MinimapLocator:
         # C-290：但慢路径的 offset 是**全局搜索**出来的，比连续轨迹更可信 →
         # 标记"热"，让下一帧首帧起就能用放宽阈值（否则永远先试 0.62 再掉回慢路径）
         self._fast_warm = True
-        if offset is not None:
-            self._last_offset = offset
+        # C-298：**极低分不许污染先验**。0.45 以下的"最佳峰"多半是噪声
+        # （角色在绳上被遮挡、视口滚出画布、UI 闪烁），把它写进 `_last_offset` /
+        # `_last_scale` 会让下一帧的快路径从错位置出发，越漂越远。
+        # 保留旧先验，同时让本帧的坐标换算仍按旧先验的倍率（否则 offset/scale 会串口径）。
         if offset is None:
             return None, 0.0, "view_bigger_than_all_scales"
-        self._last_scale = scale
-        self._last_scale_used = scale
+        if float(score) >= float(getattr(self, "offset_prior_min_score", 0.45)):
+            self._last_offset = offset
+            self._last_scale = scale
+            self._last_scale_used = scale
+            self._fast_delta_px = None      # 慢路径不参与"连续命中"判据
+        else:
+            self.stale_prior_skips = getattr(self, "stale_prior_skips", 0) + 1
+            try:
+                self._last_scale_used = float(self._last_scale or scale)
+            except (TypeError, ValueError):
+                self._last_scale_used = scale
         return offset, score, ""
 
     # ---------- 换算 ----------

@@ -355,7 +355,9 @@ class FastPathThresholdTest(unittest.TestCase):
     def test_e3_scrolled_with_chain_lowers(self):
         loc = self._loc(chain=2)
         padded, view = self._shapes()
-        thr, loose = loc._fast_threshold(40, 20, view, padded, 3.0)
+        # C-298：纵向尽头也计入"贴边放宽"，本用例只验"不在边缘 → 0.57"，
+        # 故把 py 放到画布纵向中间（py=20 时 top=8 ≤ MATCH_WINDOW，会被判成贴边）。
+        thr, loose = loc._fast_threshold(40, 35, view, padded, 3.0)
         self.assertAlmostEqual(thr, 0.57, places=6)
         self.assertFalse(loose)
 
