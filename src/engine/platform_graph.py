@@ -1744,6 +1744,13 @@ class PlatformGraphBuilder:
     从 Map.wz 碰撞物理数据 (footholds + ladderRopes) 中自适应构建平台与连接边
     """
 
+    # C-292：垂直瞬移可用的物理跨度上限（怀旧服法师向上瞬移 ~100~145px）。
+    # 配置里的 teleport_distance 再大也只按这个封顶生成边，避免 A* 选到
+    # "按了等于没按"（`Y幅度=0px`）的垂直瞬移。
+    TELEPORT_RISE_CAP_PX = 145.0
+    # C-292：瞬移起跳点/落点距平台两端的硬余量（投影必须落在安全边界内）
+    TELEPORT_EDGE_MARGIN_PX = 15.0
+
     @staticmethod
     def _jump_model_landing_x(launch_x: float, target_y: float, source_y: float, direction: str,
                               horizontal_speed: float = 125.0) -> float:
@@ -1807,7 +1814,14 @@ class PlatformGraphBuilder:
         到目标之前不会先碰到另一条更低的平台。平台平均 Y 不参与判断。
         """
         max_rise = (555.0 * 555.0) / (2.0 * 2000.0)
-        effective_max_rise = max(max_rise, float(teleport_distance_px)) if enable_teleport else max_rise
+        # C-292：**垂直瞬移的物理上限**。怀旧服法师向上瞬移的有效位移约
+        # 100~145px，再高就是"按了等于没按"——实机 `grind_20261207_151428.log`
+        # 里 `TELEPORT_UP` 的 `25→35`、`49→52`、`53→60`、`55→60` 全部
+        # `Y幅度=0px` 原地失败。之前按配置的 180px 生成边，A* 于是选
+        # 一堆物理上到不了的边。跨度收口到 `min(配置, 145px)`。
+        tp_rise_cap = min(float(teleport_distance_px),
+                          PlatformGraphBuilder.TELEPORT_RISE_CAP_PX)
+        effective_max_rise = max(max_rise, tp_rise_cap) if enable_teleport else max_rise
         candidates: List[Tuple[float, PlatformEdge]] = []
 
         for source_line in source.raw_lines:
@@ -1873,6 +1887,26 @@ class PlatformGraphBuilder:
                 if is_teleport and (safe_hi - safe_lo) < 24.0:
                     continue
                 takeoff_x = (safe_lo + safe_hi) * 0.5
+                # C-292：**瞬移落点必须投影在目标平台安全边界内（距两端 ≥15px）**。
+                # 垂直瞬移的落点就是起跳点本身（点对点平移），落点贴边 = 半个
+                # 身子悬空，实机一律"落点不符"。起跳平台同理（起跳点贴边时
+                # 施法前后的站位判定都不可信）。
+                if is_teleport:
+                    _ok_bounds = True
+                    for _pl in (source, target):
+                        try:
+                            _lo_p = float(_pl.x_min)
+                            _hi_p = float(_pl.x_max)
+                        except (TypeError, ValueError):
+                            _ok_bounds = False
+                            break
+                        if (takeoff_x - _lo_p < PlatformGraphBuilder.TELEPORT_EDGE_MARGIN_PX
+                                or _hi_p - takeoff_x
+                                < PlatformGraphBuilder.TELEPORT_EDGE_MARGIN_PX):
+                            _ok_bounds = False
+                            break
+                    if not _ok_bounds:
+                        continue
                 source_y = PlatformGraphBuilder._line_y_at(source_line, takeoff_x)
                 target_y = PlatformGraphBuilder._line_y_at(target_line, takeoff_x)
                 if source_y is None or target_y is None:
@@ -2911,6 +2945,9 @@ class PlatformGraphBuilder:
                 center_dx = p2.center_x - p1.center_x
                 overlap_min = max(p1.x_min, p2.x_min)
                 overlap_max = min(p1.x_max, p2.x_max)
+                # C-292：垂直瞬移物理跨度上限（见 TELEPORT_RISE_CAP_PX）
+                _tp_cap = min(float(teleport_distance_px),
+                              PlatformGraphBuilder.TELEPORT_RISE_CAP_PX)
 
                 # 3.1 水平平跳与助跑跳 (-70 <= dy <= 90)
                 if -70 <= dy <= 90:
@@ -3013,22 +3050,25 @@ class PlatformGraphBuilder:
                             target_y=int(round(target_step_y)),
                             description=f"从平台 {p1.id} 向上起跳至台阶 {p2.id}"
                         ))
-                    elif (enable_teleport and -teleport_distance_px <= dy < -75
+                    elif (enable_teleport and -_tp_cap <= dy < -75
                           and (overlap_max - overlap_min) >= 40.0):
                         # 低平台往垂直方向的高平台：普通上跳跳不到但瞬移可以到达时，使用上+瞬移替代普通上跳。
                         # C-291：**收紧到重叠 ≥40px 且在 trigger_x 处双向留 12px 安全区**。
                         # 原来是 `|center_dx|≤35 或 重叠≥20`，20px 重叠的边等于"贴着台沿
                         # 起跳、贴着台沿落点"，垂直瞬移一旦有 1 格水平漂移就落空。
+                        # C-292：12 → **15px**，并要求投影同时落在两个平台各自的边界内；
+                        # 垂直跨度改为 `_tp_cap`（≤145px），超过就是物理到不了。
                         step_x = (overlap_min + overlap_max) // 2
-                        _tp_lo = overlap_min + 12
-                        _tp_hi = overlap_max - 12
+                        _m = PlatformGraphBuilder.TELEPORT_EDGE_MARGIN_PX
+                        _tp_lo = max(overlap_min + _m, p1.x_min + _m, p2.x_min + _m)
+                        _tp_hi = min(overlap_max - _m, p1.x_max - _m, p2.x_max - _m)
                         if _tp_hi < _tp_lo:
                             continue
                         step_x = max(_tp_lo, min(_tp_hi, step_x))
                         source_step_y = p1.surface_y_at(step_x)
                         target_step_y = p2.surface_y_at(step_x)
                         rise = source_step_y - target_step_y
-                        if 75.0 < rise <= teleport_distance_px:
+                        if 75.0 < rise <= _tp_cap:
                             graph.add_edge(PlatformEdge(
                                 from_id=p1.id,
                                 to_id=p2.id,

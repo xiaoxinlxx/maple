@@ -206,7 +206,8 @@ def group_b():
     hold = float(getattr(s, "_recede_hold", 0.0))
     v = s._walk_speed()
     want = float(getattr(s, "_scan_expect_px", 0.0))
-    check("B1 hold ≤ 0.22s", hold <= 0.22 + 1e-6, f"{hold:.3f}s")
+    check("B1 hold ≤ SCAN_HOLD_MAX（C-292：0.22→0.15s）",
+          hold <= float(getattr(s, "SCAN_HOLD_MAX", 0.22)) + 1e-6, f"{hold:.3f}s")
     check("B2 hold ≥ scan_step_sec", hold >= ClimbCfg().scan_step_sec - 1e-9,
           f"{hold:.3f}s")
     check("B3 期望位移 = min(scan_max_px, |resid|+10)",
@@ -215,7 +216,8 @@ def group_b():
     check("B4 期望位移按增益换算（gain=1 时等于目标）",
           abs(abs(want) / 1.0 - abs(want)) < 1e-9)
     check("B5 hold 与 目标/walk_speed 一致（夹紧后）",
-          abs(hold - max(ClimbCfg().scan_step_sec, min(0.22, abs(want) / v))) < 1e-6,
+          abs(hold - max(ClimbCfg().scan_step_sec,
+                        min(getattr(s, "SCAN_HOLD_MAX", 0.22), abs(want) / v))) < 1e-6,
           f"hold={hold:.3f} want/v={abs(want)/v:.3f}")
 
     # 目标位移带符号，方向正确

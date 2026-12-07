@@ -505,6 +505,15 @@ class PathFSM:
         else:
             pen += self.FAIL_PENALTY_MAX        # 5000：拉黑
 
+        # C-292：**垂直瞬移失败记忆**。实机 `grind_20261207_151428.log` 里
+        # `TELEPORT_UP` 反复 `落点不符 … Y幅度=0px`（25→35 / 53→60 / 55→60），
+        # 说明这个位形的垂直瞬移物理上到不了 —— 再赌一次只是白等冷却 + settle
+        # （~0.5s）。一次失败就 +30s，让同一次规划立刻回退确定性的
+        # `JUMP_UP` / `JUMP_CLIMB`；失败越多罚越狠（上限 90）。
+        _act_pen = str(getattr(edge, "action", "") or "")
+        if _f > 0 and _act_pen.startswith("TELEPORT") and _act_pen.endswith("_UP"):
+            pen += 30.0 * min(_f, 3)
+
         pen += self._layer_switch_penalty(edge)
         self._pen_cache[ck] = pen
         return pen
@@ -1046,6 +1055,7 @@ class PathFSM:
         self._jump_retry = 0
         self._edge_fix_tries = 0        # C-289：崖边退回安全区的尝试次数
         self._edge_walkback_tries = 0   # C-291：崖边越界 → 回 WALK 重走次数
+        self._rev_walkback = 0          # C-292：临跳点越界 → 台内退回次数
         self._jump_y0 = None
         self._jump_y_lo = None
         self._jump_y_hi = None
@@ -1413,6 +1423,15 @@ class PathFSM:
             self._goto("PLAN", now)
             return
         # ---- C-198：分级脱困（先松键短停 / 反向轻退，连续停滞才小跳）----
+        # C-292：临跳点越界后向台内的短步收尾（`_walk_reversal_commit` 触发）
+        if self._walk_mode == "edgeback":
+            if now < self._recover_until:
+                return
+            self._release_walk_key()
+            self._walk_mode = "drive"
+            self._walk_last_x = None       # 停滞计时重新起算（退回本身就动了 x）
+            self._walk_progress_at = now
+            return
         if self._walk_mode == "pause":
             if now < self._recover_until:
                 return
@@ -1510,6 +1529,53 @@ class PathFSM:
         _node = (getattr(self.graph, "nodes", None) or {}).get(int(from_id))
         if _node is None:
             return False
+        # ---- C-292：**按起跳方向的越界拦截** ----
+        # 下面的 `_room` 取的是"离最近台沿"的距离，不区分方向：站在台子左端、
+        # 要往右跳时 `_room` 很大（因为右侧还有整条平台），可实际站位可能已经
+        # 被惯性带出**左**台沿。实机 `grind_20261207_151428.log` 里
+        # `临跳点过冲反转 1 次 → 停止修正，直接提交` 之后紧接着
+        # `起跳点已在…台沿外（余量 -25px ~ -127px）` 就是这么来的：
+        # 无条件 commit 等于"在台外起跳"，必然落空。
+        # 注意必须放在 `_room >= 10` 之前 —— 越界时 `_room` 是负的，先返回 False
+        # 就永远走不到这里（那才是"越界还提交"的真实路径）。
+        try:
+            _wxv = float(wp[0])
+        except (TypeError, ValueError):
+            _wxv = None
+        if _wxv is not None:
+            _act_v = str(getattr(getattr(self, "edge", None), "action", "") or "")
+            _jdir = ("left" if _act_v.endswith("_LEFT")
+                     else "right" if _act_v.endswith("_RIGHT") else "")
+            if _jdir:
+                try:
+                    _out = ((float(_node.x_min) - _wxv) if _jdir == "left"
+                            else (_wxv - float(_node.x_max)))
+                    # 台内空间 = 从"最内侧台沿"到当前位置的跨度（能走回去多少）
+                    _inward_room = ((float(_node.x_max) - _wxv) if _jdir == "left"
+                                    else (_wxv - float(_node.x_min)))
+                except (TypeError, ValueError):
+                    _out, _inward_room = 0.0, 0.0
+                if _out > 0.0 and _inward_room >= self.EDGE_WALKBACK_MIN_ROOM:
+                    _tries = int(getattr(self, "_rev_walkback", 0))
+                    if _tries < self.WALK_BACK_TRIES_MAX:
+                        self._rev_walkback = _tries + 1
+                        _in = "right" if _jdir == "left" else "left"
+                        self._release_walk_key()
+                        self._walk_mode = "edgeback"
+                        self._recover_until = now + self.WALK_BACK_SEC
+                        self.rc.drv.key_down(_in)
+                        self._walk_dir = _in
+                        self._last_walk_dir = _in
+                        self.log(f"[pathfsm] 临跳点已越出{_jdir}台沿 {_out:.0f}px"
+                                 f"（台内 {_inward_room:.0f}px）→ 禁止提交 {_act_v}，"
+                                 f"先向台内 {_in} {self.WALK_BACK_SEC * 1000:.0f}ms 退回"
+                                 f"（第 {self._rev_walkback}/{self.WALK_BACK_TRIES_MAX} 次）")
+                        return True
+                    # 退回上限用尽：不再拦，交回常规 WALK（防死锁在台沿外）
+                    if not getattr(self, "_rev_walkback_gave_up", False):
+                        self._rev_walkback_gave_up = True
+                        self.log(f"[pathfsm] 临跳点已越出{_jdir}台沿 {_out:.0f}px 且退回 "
+                                 f"{self.WALK_BACK_TRIES_MAX} 次无效 → 交回 WALK 继续走位")
         try:
             _wx = float(wp[0])
             _room = min(_wx - float(_node.x_min), float(_node.x_max) - _wx)
@@ -1567,6 +1633,15 @@ class PathFSM:
     TP_DIR_SETTLE = 0.15          # 到位后先松键停稳的静置时长
     TP_KEY_HOLD_SEC = 0.08        # 瞬移键按下时长（点按）
     TP_MIN_INTERVAL = 40.0        # 有效瞬移的最小层距（再小就该用 JUMP_UP）
+    # C-292：**方向键必须先预压再按瞬移键**。C-291 已经把 `up`/`down` 按上了，
+    # 但实机 `grind_20261207_151428.log` 里 25→35 / 49→52 / 53→60 / 55→60 仍是
+    # `Y幅度=0px`：同一 tick 内连续下发「up↓ + x↓」时，客户端把技能方向和按键
+    # 一起处理，取到的仍是按下瞬间的旧方向状态 → 垂直位移为 0。先按住方向
+    # `TP_DIR_PREHOLD_SEC` 让状态落地，再按瞬移键。
+    TP_DIR_PREHOLD_SEC = 0.04
+    # C-292：临跳点越界后退回安全区的短步（`_walk_mode="edgeback"`）
+    WALK_BACK_SEC = 0.08
+    WALK_BACK_TRIES_MAX = 2       # 单边"越界退回"次数上限（防死循环）
 
     def _tick_teleport(self, now: float):
         """TELEPORT_UP/LEFT/RIGHT/DOWN 的非阻塞施法时序。
@@ -1574,6 +1649,7 @@ class PathFSM:
         走位（WALK 相位）已把角色带到 trigger_x 停稳；这里：
           stage 0  松方向键静置 0.15s（泄掉走位残余横速，瞬移落点不带偏移）；
           stage 1  横向瞬移按住方向键 + 按下瞬移键（0.08s）；
+          stage 4  C-292：垂直瞬移专用——方向键已按住，预压 40ms 再按瞬移键；
           stage 2  松瞬移键与方向键，进入 `teleport_settle_sec` 护栏（等客户端
                    完成位移渲染，避免 VERIFY 用旧位置误判）；
           stage 3  settle 到点 → VERIFY 核对落点平台。
@@ -1613,12 +1689,31 @@ class PathFSM:
                 self._tp_dir_key = None
             if self._tp_dir_key:
                 drv.key_down(self._tp_dir_key)
+            self._tp_act = _act
+            # C-292：垂直瞬移先预压方向 40ms，再按瞬移键（详见 TP_DIR_PREHOLD_SEC）
+            if self._tp_dir_key in ("up", "down"):
+                self._tp_stage = 4
+                self._tp_stage_at = now + self.TP_DIR_PREHOLD_SEC
+                self.log(f"[pathfsm] 瞬移预压方向 {self._tp_dir_key} "
+                         f"{self.TP_DIR_PREHOLD_SEC * 1000:.0f}ms 后再按 {self.tp_key}"
+                         f"（{_act}）")
+                return
             drv.key_down(self.tp_key)
             self._tp_stage = 2
             self._tp_stage_at = now + self.TP_KEY_HOLD_SEC
-            if self._tp_dir_key in ("up", "down"):
-                self.log(f"[pathfsm] 瞬移施法：按住 {self._tp_dir_key} + {self.tp_key}"
-                         f" {self.TP_KEY_HOLD_SEC * 1000:.0f}ms（{_act}）")
+            self.log(f"[pathfsm] 瞬移施法：按住 {self._tp_dir_key} + {self.tp_key}"
+                     f" {self.TP_KEY_HOLD_SEC * 1000:.0f}ms（{_act}）")
+            return
+        if stage == 4:
+            # C-292：方向已预压到点 → 按瞬移键（方向键保持按住）
+            if now < float(self._tp_stage_at):
+                return
+            drv.key_down(self.tp_key)
+            self._tp_stage = 2
+            self._tp_stage_at = now + self.TP_KEY_HOLD_SEC
+            self.log(f"[pathfsm] 瞬移施法：按住 {self._tp_dir_key} + {self.tp_key}"
+                     f" {self.TP_KEY_HOLD_SEC * 1000:.0f}ms"
+                     f"（{getattr(self, '_tp_act', '')}）")
             return
         if stage == 2:
             if now < float(self._tp_stage_at):

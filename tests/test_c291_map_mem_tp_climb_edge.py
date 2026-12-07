@@ -248,9 +248,13 @@ class TeleportDirKeyTest(unittest.TestCase):
 
     def test_b1_up_holds_up_key(self):
         fsm = self._fsm("TELEPORT_UP")
-        fsm._tick_teleport(time.perf_counter())
+        now = time.perf_counter()
+        fsm._tick_teleport(now)                    # 先预压方向（C-292）
         downs = fsm.rc.drv.downs()
-        self.assertIn("up", downs, "TELEPORT_UP 必须按住 up，否则垂直位移为 0")
+        self.assertEqual(downs, ["up"], "TELEPORT_UP 必须按住 up，否则垂直位移为 0")
+        fsm._tick_teleport(now + fsm.TP_DIR_PREHOLD_SEC + 0.005)
+        downs = fsm.rc.drv.downs()
+        self.assertIn("up", downs)
         self.assertIn("x", downs)
         self.assertEqual(downs.index("up"), 0, "先按方向键再按瞬移键（组合原子性）")
         self.assertTrue(any("按住 up" in m for m in fsm.logs), fsm.logs[-2:])
@@ -270,12 +274,16 @@ class TeleportDirKeyTest(unittest.TestCase):
 
     def test_b4_stage2_releases_dir_and_key(self):
         fsm = self._fsm("TELEPORT_UP")
-        fsm._tick_teleport(time.perf_counter())
+        now = time.perf_counter()
+        fsm._tick_teleport(now)                    # stage1 → 4（预压方向）
+        fsm._tick_teleport(now + fsm.TP_DIR_PREHOLD_SEC + 0.005)   # → 2（按瞬移键）
         fsm._tp_stage_at = 0.0
-        fsm._tick_teleport(time.perf_counter())
+        fsm._tick_teleport(now + 1.0)              # stage2 → 3（松键）
         ups = fsm.rc.drv.ups()
         self.assertIn("x", ups)
         self.assertIn("up", ups, "stage 2 必须把方向键与瞬移键一起放开")
+        self.assertLess(ups.index("x"), ups.index("up"),
+                        "C-292：先松瞬移键再松方向键")
         self.assertEqual(fsm._tp_stage, 3)
 
     def test_b5_skill_md_combo(self):

@@ -36,6 +36,8 @@ const APP = {
   skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
   lastState: null,       // C-278：最近一次 /api/state 快照（角色下拉联动用）
   mapTouched: false,     // C-288：用户正在搜索/刚改过地图 → pullState 不覆盖
+  mapPending: '',        // C-292：已提交 set_map、后端还没回显的地图（别被旧快照盖回）
+  mapRestored: false,    // C-291：浏览器记忆值是否已处理过（只在首帧做一次）
   tpTouched: false,      // C-290：用户正在改瞬移设置 → pullState 不覆盖
   mapsLoaded: false,     // C-288：/api/maps 是否已拉取
 };
@@ -196,18 +198,75 @@ function recallMapId() {
 }
 
 /** 初始化回填：输入框为空、且用户没在上面输入时，才把记忆值填进去。 */
-function restoreRememberedMap() {
+function restoreRememberedMap(force) {
   const id = recallMapId();
-  if (!id) return;
+  if (!id) return false;
+  let hit = false;
   [['#inMap', '#inMapName'], ['#topoMap', '#topoMapName']].forEach((pair) => {
     const el = $(pair[0]);
     if (!el) return;
-    if (String(el.value || '').trim()) return;        // 已有内容：绝不覆盖
-    if (document.activeElement === el) return;        // 正在搜索：不打断
+    if (!force) {
+      if (String(el.value || '').trim()) return;        // 已有内容：绝不覆盖
+      if (document.activeElement === el) return;        // 正在搜索：不打断
+    }
     el.value = id;
+    hit = true;
     const meta = MAPS.byId[id] || {id: id, name: '', street: '', street_src: '',
                                    has_model: false};
     renderMapName(pair[1], meta);
+  });
+  return hit;
+}
+
+/** 地图输入框是否正被用户编辑（首帧记忆值不该抢用户的手）。 */
+function mapInputBusy() {
+  const a = $('#inMap'), b = $('#topoMap');
+  return !!((a && document.activeElement === a) || (b && document.activeElement === b));
+}
+
+/**
+ * C-292：首帧**让浏览器记忆值优先于后端默认值**。
+ *
+ * 现象：`config.last_map_id=211040000`、浏览器记的是 101000000，刷新后页面
+ * 仍被切回 211040000 —— 因为 `syncMapInputs()` 先跑并填入了后端值，随后
+ * `restoreRememberedMap()` 看到"输入框非空"就跳过，记忆形同虚设。
+ *
+ * 规则：记忆值存在、与后端不同、后端**没在跑**、用户没在输入框里打字
+ *      → 用记忆值覆盖并 `set_map` 同步给后端（顺带落盘 config.last_map_id）。
+ *      运行中以实测为准（`st.running`），绝不改动正在跑的地图。
+ */
+function maybeRestoreMapMemory(st) {
+  const id = recallMapId();
+  if (!id) return;
+  const backId = String((st && st.map_id) || '').trim();
+  if (id === backId) return;                 // 后端已经是记忆值，无需动作
+  if (st && st.running) return;              // 运行中以实测为准
+  if (mapInputBusy()) return;                // 用户正在输入：不抢
+  APP.mapPending = id;                       // 后端追平前，别被旧快照盖回
+  restoreRememberedMap(true);
+  const meta = MAPS.byId[id] || {id: id, name: '', street: '', street_src: '',
+                                 has_model: false};
+  const pill = $('#pillMap');
+  if (pill) {
+    pill.textContent = '地图：' + (meta.name || id);
+    pill.title = mapText(meta);
+  }
+  APP.mapTouched = true;                     // 本帧 syncMapInputs 用旧快照别盖回来
+  cmd('set_map', {map_id: id}).then((res) => {
+    APP.mapTouched = false;
+    if (res && res.ok) {
+      APP.mapPending = '';
+      if (res.map_name) {
+        renderMapName('#inMapName', Object.assign({}, meta, {name: res.map_name}));
+        renderMapName('#topoMapName', Object.assign({}, meta, {name: res.map_name}));
+        if (pill) pill.textContent = '地图：' + res.map_name;
+      }
+    } else {
+      APP.mapPending = '';                   // 失败 → 下一帧按后端值回显
+    }
+  }).catch(() => {
+    APP.mapTouched = false;
+    APP.mapPending = '';
   });
 }
 
@@ -372,14 +431,23 @@ function syncMapInputs(st, prevMapId) {
                                  street: (st && st.map_street) || '',
                                  street_src: (st && st.map_street_src) || '',
                                  has_model: false};
+  // C-292：**只在"输入框空 / 后端确实换图 / 正在运行"时覆写**。
+  // 旧实现无条件写 id —— 首帧把浏览器记忆值盖成后端默认值（记忆失效的主因），
+  // 轮询期间还会把用户手输、尚未提交的编号冲掉。`prevMapId` 为空表示这是
+  // 第一份快照，"后端换图"无从谈起，按"没换"处理。
+  const changedBackend = !!String(prevMapId || '') && id !== String(prevMapId || '');
+  const running = !!(st && st.running);
   const pairs = [['#inMap', '#inMapName'], ['#topoMap', '#topoMapName']];
   pairs.forEach((pair) => {
     const el = $(pair[0]);
     if (!el) return;
     if (APP.mapTouched || document.activeElement === el) return;  // 搜索中不打断
+    // C-292：已提交 set_map、后端还是旧值 → 等它追平，别中途盖回去
+    if (APP.mapPending && APP.mapPending !== id) return;
     const cur = String(el.value || '').trim();
     // 拓扑页允许用户载入别的图：只有「空」或「原本跟着后端」才跟随
     if (pair[0] === '#topoMap' && cur && cur !== prevMapId && cur !== id) return;
+    if (cur && !changedBackend && !running) return;   // 保留用户输入，不强行覆盖
     el.value = id;
     renderMapName(pair[1], meta);
   });
@@ -467,11 +535,13 @@ async function pullState() {
   $('#pillConn').textContent = '连接：正常';
   $('#pillConn').className = 'pill ok';
   // C-288：pillMap 由 syncMapInputs 统一写（地图中文名 + 编号一致）
-  syncMapInputs(st, prevMapId);
-  if (!APP.mapRestored) {              // C-291：首帧回填浏览器记忆值
+  // C-292：**首帧先处理浏览器记忆值，再同步后端快照** —— 反过来就会被
+  // 后端 `config.last_map_id` 默认值抢走（记忆值形同虚设）。
+  if (!APP.mapRestored) {
     APP.mapRestored = true;
-    restoreRememberedMap();
+    maybeRestoreMapMemory(st);
   }
+  syncMapInputs(st, prevMapId);
   $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
   $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
 

@@ -149,6 +149,18 @@ class ClimbSession:
         self._scan_prev_vertical = None
         self._last_wx = None
         self._last_progress_wx = time.perf_counter()
+        # C-292：HOLD 期 world_y / 锚点 y 独立停滞计时（每条绳重新起算）
+        self._hold_wy_ref = None
+        self._hold_wy_since = time.perf_counter()
+        self._hold_ay_ref = None
+        self._hold_ay_since = time.perf_counter()
+        # C-292：WALK 台沿防掉层状态
+        self._plat_lo = None
+        self._plat_hi = None
+        self._walk_soft_done = False
+        self._walk_back_key = None
+        self._walk_back_until = 0.0
+        self._walk_back_tries = 0
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
         self._grab_mode = "jump"
         self._force_jump_grab = False
@@ -449,7 +461,10 @@ class ClimbSession:
                         ex = None
                     val = None
                     if ex is not None:
-                        val = any(abs(float(getattr(c, "x", ex)) - ex) <= 12.0 for c in cols)
+                        # C-292：容差 12 → **28px**。小地图一档就是 16px，斜跳后
+                        # 角色与绳列本来就会差半档到一档；12px 让"绳明明还在头上"
+                        # 被判成 `rope_above=None`，HOLD 于是空等到超时。
+                        val = any(abs(float(getattr(c, "x", ex)) - ex) <= 28.0 for c in cols)
                     self._ra_cache = (now, val)
                     return val
             # sensor 存在但数据过期：宁可用缓存/None，也不再同步抓帧
@@ -466,6 +481,22 @@ class ClimbSession:
             self.log(f"[climb] rope_above 检测 {cost:.0f}ms（无后台 sensor，"
                      f"控制环被同步抓帧阻塞；phase={self.st.phase}）")
         return val
+
+    def _plat_bounds(self, wp):
+        """C-292：当前位置所属平台的左右边界 `(x_min, x_max)`；取不到 → `(None, None)`。
+
+        扫绳/走位的"往台外走会掉层"判据都靠它。优先用 `platform_of` 现算
+        （HOLD/RECEDE 里 `_plat_lo/_hi` 是 WALK 阶段的缓存，可能已经过期）。
+        """
+        try:
+            pid = self.rc.platform_of(wp) if hasattr(self.rc, "platform_of") else None
+            graph = getattr(self.rc, "graph", None)
+            node = graph.nodes.get(pid) if (pid is not None and graph is not None) else None
+            if node is None:
+                return (None, None)
+            return (float(node.x_min), float(node.x_max))
+        except Exception:                                  # noqa: BLE001
+            return (None, None)
 
     def abort(self, why: str = ""):
         self._release_all()
@@ -660,6 +691,19 @@ class ClimbSession:
         _a, _r, wp = self._sense(now)
         if wp is None:
             return
+        # C-292：台沿退回短步的收尾（按住 0.08s → 松键，下一帧再继续走位）
+        _bk = getattr(self, "_walk_back_key", None)
+        if _bk is not None:
+            if now < float(getattr(self, "_walk_back_until", 0.0)):
+                return
+            try:
+                self.rc.drv.key_up(_bk)
+            except Exception:
+                pass
+            self._walk_back_key = None
+            if self.st.held_dir == _bk:
+                self.st.held_dir = None
+            return
         self._detect_knock(now, wp, _a)      # C-243：受击无敌帧检测
         # 补偿黄点→世界坐标的系统性偏差（实测残差均值 +6.2px，见 D-096 的 50 次统计）
         target_x = self.st.rope_world_x - float(getattr(self, "rope_x_bias", 6.5))
@@ -671,6 +715,12 @@ class ClimbSession:
             pid = self.rc.platform_of(wp) if hasattr(self.rc, "platform_of") else None
             node = self.rc.graph.nodes.get(pid) if (pid is not None and getattr(self.rc, "graph", None)) else None
             if node is not None:
+                # C-292：记下平台原始边界，供下面的台沿安全门使用
+                try:
+                    self._plat_lo = float(node.x_min)
+                    self._plat_hi = float(node.x_max)
+                except (TypeError, ValueError):
+                    self._plat_lo = self._plat_hi = None
                 # C-213：窄台边距 25 → **10**（`SKILL.md` Phase 3 的 8.5~11.5px 安全边距）。
                 # 25px 会把"绳在台沿外侧"的目标点夹得离绳更远，WALK/ALIGN 来回拉扯。
                 try:
@@ -697,6 +747,7 @@ class ClimbSession:
         except Exception:
             self._clamped_target_x = float(clamped)
             self._off_edge_dx = 0.0
+            self._plat_lo = self._plat_hi = None
         if getattr(self, "_clamped_target_x", None) is None:
             self._clamped_target_x = float(clamped)
             self._off_edge_dx = float(raw_target_x) - float(clamped)
@@ -714,6 +765,58 @@ class ClimbSession:
             self.log(f"[climb] 横移到位 残差={d:.0f} → ALIGN")
             self._goto("ALIGN", now)
             return
+        # ---- C-292：台沿安全门 ----
+        # 用**滞后补偿位置** `_eff_wx` 判而不是观测 `wx`：按住方向键时真实位置
+        # 比小地图超前 ≈ v×0.115s（≈14px），用 wx 判永远差半格 —— 等看到"已经
+        # 出界"时人已经掉下去了（实机 `抓空/WALK → 掉层复核` 反复出现）。
+        #   · 已经越界（余量 ≤0）且台内还有 ≥20px → 先向台内短步退回；
+        #   · 余量 <18px 且残差已 ≤24px（就差最后一格）→ 提前松键停稳，
+        #     靠惯性收尾，别继续推着人往台外走（一次性，避免变成永久松键）。
+        _lo_p = getattr(self, "_plat_lo", None)
+        _hi_p = getattr(self, "_plat_hi", None)
+        if _lo_p is not None and _hi_p is not None:
+            _ex = self._eff_wx(wp)
+            if _ex is None:
+                _ex = float(_wx)
+            _ex = float(_ex)
+            # 越界判定与目标方向无关：只要预测位置已经出界、且台内还有空间，
+            # 就先走回来 —— 这时候无论目标在哪边，往外再走一步都是掉层。
+            _out_r = _ex - _hi_p
+            _out_l = _lo_p - _ex
+            _out_dir = "right" if _out_r > 0.0 else ("left" if _out_l > 0.0 else "")
+            _out_px = max(_out_r, _out_l, 0.0)
+            _in_room = (_ex - _lo_p) if _out_dir == "right" else (_hi_p - _ex)
+            if _out_dir and _in_room >= 20.0:
+                _tries = int(getattr(self, "_walk_back_tries", 0))
+                if _tries < self.WALK_BACK_TRIES_MAX:
+                    self._walk_back_tries = _tries + 1
+                    _in = "left" if _out_dir == "right" else "right"
+                    self._release_all()
+                    try:
+                        self.rc.drv.key_down(_in)
+                    except Exception:
+                        pass
+                    self.st.held_dir = _in
+                    self._walk_back_key = _in
+                    self._walk_back_until = now + self.WALK_BACK_SEC
+                    self.log(f"[climb] WALK 已越出{_out_dir}台沿 {_out_px:.0f}px"
+                             f"（台内 {_in_room:.0f}px）→ 向台内 {_in} "
+                             f"{self.WALK_BACK_SEC * 1000:.0f}ms 退回"
+                             f"（第 {self._walk_back_tries}/{self.WALK_BACK_TRIES_MAX} 次）")
+                    return
+            else:
+                _want = "right" if d > 0 else "left"
+                _room_dir = ((_hi_p - _ex) if _want == "right" else (_ex - _lo_p))
+                if (0.0 < _room_dir < self.WALK_EDGE_SOFT_PX
+                        and abs(d) <= 24.0
+                        and not getattr(self, "_walk_soft_done", False)):
+                    self._walk_soft_done = True
+                    self._release_all()
+                    self.log(f"[climb] WALK 接近{_want}台沿（余量 {_room_dir:.0f}px < "
+                             f"{self.WALK_EDGE_SOFT_PX:.0f}px）→ 提前松键停稳，靠惯性收尾")
+                    return
+                if _room_dir >= self.WALK_EDGE_SOFT_PX and abs(d) > 40.0:
+                    self._walk_soft_done = False   # 走远了 → 允许下次再来一次轻停
         # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
         # 连续长按在 16px 量化下必然过冲，来回震荡永远进不了 tol。
         if abs(d) <= 24.0 and getattr(self, "_narrow_walk", False):
@@ -1729,6 +1832,25 @@ class ClimbSession:
     DROP_BASE_MIN_SAMPLES = 3     # 起跳后攒几帧再取中位数当基准
     DROP_JITTER_PX = 40.0         # 单帧向上跳变超过这个就视为观测抖动
     DROP_JITTER_CONFIRM = 0.20    # 疑似掉层的复核时长（秒）
+    # ---- C-292：HOLD 期 world_y 独立停滞计时 ----
+    # 实机 `grind_20261207_151428.log`：`rise=352px (76% < 80%)`、`wy` 连续
+    # 17~18s 一格不动，但 60% 分支里那句 `self.st.last_progress = now`
+    # 每帧给停滞计时"续命"，于是一直干等到 24s 总超时（每段白烧 20s+）。
+    # 这里用**独立**的 wy 计时（不被 last_progress 刷新）：
+    #   · 已爬过绳长 65% → 大概率是 16px 量化/基线误差没够到 80% → TOP_HOLD 自查；
+    #   · 不足 65%（或无 span 且 rise<80）→ 当场 abort 交回 PathFSM 重规划。
+    HOLD_STAG_SEC = 3.0           # wy 连续停滞多久算"人没在动"
+    HOLD_STAG_WY_PX = 2.0         # wy 变化 ≤ 此值视为没动
+    HOLD_STAG_TOP_FRAC = 0.65     # 停滞时按"已爬 ≥65% 绳长"切 TOP_HOLD
+    HOLD_STAG_NO_SPAN_RISE = 80.0  # 无绳长时：rise ≥ 此值才当"可能到顶"
+    # ---- C-292：WALK 台沿防掉层 ----
+    WALK_EDGE_SOFT_PX = 18.0      # 朝目标方向的剩余台面 < 此值 → 提前松键停稳
+    WALK_BACK_SEC = 0.08          # 越界后向台内退回的短按时长
+    WALK_BACK_TRIES_MAX = 2       # 单次 WALK 内"退回"次数上限（防死循环）
+    # ---- C-292：扫绳步长收紧 ----
+    # 0.22s 在地面约 27px（45~85px 过冲的成因之一），收紧到 0.15s ≈ 19px。
+    SCAN_HOLD_MAX = 0.15
+    SCAN_EDGE_KEEP_PX = 20.0      # 距台沿不足此值 → 禁止朝台外扫绳
 
     def _tick_hold(self, now: float):
         anchor, _r, wp = self._sense(now)
@@ -2023,7 +2145,10 @@ class ClimbSession:
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
             # 闭环：按实测增益修正目标位移 → hold
             want = max(12.0, want / _gain)
-            hold = max(float(self.cfg.scan_step_sec), min(0.22, want / _v))
+            hold = max(float(self.cfg.scan_step_sec), min(self.SCAN_HOLD_MAX, want / _v))
+            # C-292：单次扫绳 0.22 → **0.15s**。0.22s 在 125px/s 下就是 27px，
+            # 加上起步加速与 16px 量化，实测过冲 45~85px → 左右来回震荡。0.15s
+            # ≈ 19px，正好压在一格多一点。
             # 每轮必须换向：单向重复会累积初速冲过头。
             # C-290：但"朝绳单向"例外 —— 残差还在同侧就继续朝绳，硬换向等于
             # 把刚走近的位移再走回去（正是"走近后反跳走"的另一半成因）。
@@ -2037,6 +2162,22 @@ class ClimbSession:
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 越扫越远→反向］"
             elif flipped and prev_resid is not None and resid is not None:
                 mode += f"［上次 {prev_resid:+.0f}→{resid:+.0f} 已换向，按当前残差走向］"
+            # C-292：**距台沿 <20px 禁止朝台外扫绳**。抓空扫绳是在地面横移，
+            # 朝台外扫一步就是掉层（实机 `抓空 → 扫绳 → 掉层复核` 连着出现）。
+            _slo, _shi = self._plat_bounds(wp)
+            if _slo is not None and _shi is not None:
+                _wxs_e = self._wx_smooth(wp[0])
+                if _wxs_e is None:
+                    _wxs_e = float(wp[0])
+                _wxs_e = float(_wxs_e)
+                if back == "right" and (_shi - _wxs_e) < self.SCAN_EDGE_KEEP_PX:
+                    back = "left"
+                    mode += (f"［右侧距台沿 {_shi - _wxs_e:.0f}px < "
+                             f"{self.SCAN_EDGE_KEEP_PX:.0f}px→改向左，防掉层］")
+                elif back == "left" and (_wxs_e - _slo) < self.SCAN_EDGE_KEEP_PX:
+                    back = "right"
+                    mode += (f"［左侧距台沿 {_wxs_e - _slo:.0f}px < "
+                             f"{self.SCAN_EDGE_KEEP_PX:.0f}px→改向右，防掉层］")
             self._scan_prev_resid = resid
             self._scan_prev_src = resid_src
             self._scan_prev_dir = back
@@ -2093,6 +2234,50 @@ class ClimbSession:
                        f"（本段最高上升 {rise:.0f}px）")
             return
 
+        # ---- C-292：world_y 独立停滞计时（不被 last_progress 续命）----
+        # 必须放在"60% 停滞认到顶"之前：那条分支在 `rope_above=None` 时每帧都会
+        # `last_progress = now`，把停滞计时一直续命 —— 实机就是靠这个干等到
+        # 24s 总超时的（`HOLD t=17s rise=352px 76% < 80%`，wy 17~18s 不动）。
+        _wy_stag = 0.0
+        try:
+            _wy_v = float(wp[1])
+        except (TypeError, ValueError, IndexError):
+            _wy_v = None
+        if _wy_v is not None:
+            _wy_ref = getattr(self, "_hold_wy_ref", None)
+            if _wy_ref is None or abs(_wy_v - float(_wy_ref)) > self.HOLD_STAG_WY_PX:
+                self._hold_wy_ref = _wy_v
+                self._hold_wy_since = now
+            _wy_stag = now - float(getattr(self, "_hold_wy_since", now))
+        # 锚点 y 也要一起停住（能拿到时才要求）：锚点还在动 = 人确实在上升，
+        # 只是 world_y 被 scrolled 视口粘住了，这时别急着收尾。
+        _ay_stag = _wy_stag
+        if anchor is not None:
+            try:
+                _ay_v = float(anchor[1])
+            except (TypeError, ValueError, IndexError):
+                _ay_v = None
+            if _ay_v is not None:
+                _ay_ref = getattr(self, "_hold_ay_ref", None)
+                if _ay_ref is None or abs(_ay_v - float(_ay_ref)) > 2.0:
+                    self._hold_ay_ref = _ay_v
+                    self._hold_ay_since = now
+                _ay_stag = now - float(getattr(self, "_hold_ay_since", now))
+        if _wy_stag >= self.HOLD_STAG_SEC and _ay_stag >= self.HOLD_STAG_SEC:
+            _known_span = bool(span and float(span) > 40.0)
+            _frac_txt = f"{rise / float(span):.0%}" if _known_span else "?"
+            if _known_span and rise >= float(span) * self.HOLD_STAG_TOP_FRAC:
+                self.log(f"[climb] 爬升停滞 {_wy_stag:.1f}s（rise={rise:.0f}px ≈ 绳长 "
+                         f"{float(span):.0f} 的 {_frac_txt}，wy 与锚点都不动）"
+                         f"→ 切 TOP_HOLD 核对是否已站上平台")
+                self._goto("TOP_HOLD", now)
+                return
+            if ((not _known_span and rise < self.HOLD_STAG_NO_SPAN_RISE)
+                    or (_known_span
+                        and rise < float(span) * self.HOLD_STAG_TOP_FRAC)):
+                self.abort(f"爬升长期停滞（wy 连续 {_wy_stag:.1f}s 未变，"
+                           f"rise={rise:.0f}px≈绳长 {_frac_txt}，不干等总超时）")
+                return
         # 绳顶已知时，**禁止**用"停滞"判到顶：实测绳 2（长 194px）只爬 56px 就因为
         # 定位量化（16px/格）+"无新高 1.3s"被判成"爬到顶"，松手直接掉回原地。
         # 有 top_y 就只认上面的世界 y 判定，超时由 timeout 兜底。

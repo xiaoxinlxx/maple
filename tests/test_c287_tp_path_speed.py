@@ -158,8 +158,11 @@ class TeleportPhaseTest(unittest.TestCase):
     def test_11_UP不按方向键(self):
         fsm, now = self._drive("TELEPORT_UP")
         fsm._tick_teleport(now)
-        fsm._tick_teleport(now + 0.2)
+        fsm._tick_teleport(now + 0.2)            # stage1：先预压方向
+        # C-292：垂直瞬移要预压 up 40ms 才按瞬移键，所以再走一帧到 stage4 到点
+        fsm._tick_teleport(now + 0.2 + fsm.TP_DIR_PREHOLD_SEC + 0.005)
         ev = fsm.rc.drv.events
+        self.assertIn(("down", "up"), ev, "C-291/C-292：UP 必须按住 up")
         self.assertIn(("down", "x"), ev)
         self.assertNotIn(("down", "left"), ev)
         self.assertNotIn(("down", "right"), ev)
@@ -171,7 +174,8 @@ class TeleportPhaseTest(unittest.TestCase):
         fsm._tick_teleport(now + 0.2)            # stage1：冷却未到 → 不按键
         self.assertEqual(fsm._tp_stage, 1, "冷却期内必须原地等待")
         self.assertNotIn(("down", "x"), fsm.rc.drv.events)
-        fsm._tick_teleport(now + 1.2)            # 冷却过 → 正常施法
+        fsm._tick_teleport(now + 1.2)            # 冷却过 → 按方向（预压）
+        fsm._tick_teleport(now + 1.2 + fsm.TP_DIR_PREHOLD_SEC + 0.005)   # → 按瞬移键
         self.assertIn(("down", "x"), fsm.rc.drv.events)
 
 
