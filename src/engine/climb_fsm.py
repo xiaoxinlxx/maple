@@ -161,6 +161,9 @@ class ClimbSession:
         self._walk_back_key = None
         self._walk_back_until = 0.0
         self._walk_back_tries = 0
+        # C-298：高速到位的短停稳窗口与过冲历史清理计数（每条绳重新起算）
+        self._walk_settle_until = 0.0
+        self._walk_overshoot_clears = 0
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
         self._grab_mode = "jump"
         self._force_jump_grab = False
