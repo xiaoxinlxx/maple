@@ -288,9 +288,31 @@ class EngineMapStateTest(unittest.TestCase):
     ]
 
     def setUp(self) -> None:
+        # C-291：`set_map` 现在会把所选图写回 `config.json: last_map_id`，
+        # 单测必须换成临时配置，绝不碰仓库里的真 config。
+        self._cfg_dir = tempfile.mkdtemp(prefix="c288_cfg_")
+        self._cfg_path = os.path.join(self._cfg_dir, "config.json")
+        with open(self._cfg_path, "w", encoding="utf-8") as fp:
+            json.dump({"last_map_id": "211040000"}, fp)
+        self._p_load = mock.patch.object(RE, "load_config", self._load_cfg)
+        self._p_save = mock.patch.object(RE, "save_config", self._save_cfg)
+        self._p_load.start()
+        self._p_save.start()
         self.eng = RE.RuntimeEngine({"web_hotkey_enabled": False,
                                      "last_map_id": "211040000",
                                      "monster_models": {"211040000": "x"}})
+
+    def tearDown(self) -> None:
+        self._p_load.stop()
+        self._p_save.stop()
+
+    def _load_cfg(self):
+        with open(self._cfg_path, encoding="utf-8") as fp:
+            return json.load(fp)
+
+    def _save_cfg(self, cfg):
+        with open(self._cfg_path, "w", encoding="utf-8") as fp:
+            json.dump(cfg, fp)
 
     def test_map_list_cached_and_refresh(self):
         with mock.patch.object(OM, "list_offline_maps",

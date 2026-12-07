@@ -177,6 +177,40 @@ function mapIdFromInput(sel) {
   return hit ? String(hit.id) : '';
 }
 
+/* ---------------- C-291：地图选择记忆 ---------------- */
+const MAP_MEM_KEY = 'maple_last_map_id';
+
+/** 记住这次选中的地图（localStorage；后端另有 config.json: last_map_id）。 */
+function rememberMapId(id) {
+  id = String(id || '').trim();
+  if (!/^\d+$/.test(id)) return;
+  try { localStorage.setItem(MAP_MEM_KEY, id); } catch (e) { /* 隐私模式忽略 */ }
+}
+
+/** 读取上次记忆的地图编号（没有/非法 → 空串）。 */
+function recallMapId() {
+  try {
+    const v = String(localStorage.getItem(MAP_MEM_KEY) || '').trim();
+    return /^\d+$/.test(v) ? v : '';
+  } catch (e) { return ''; }
+}
+
+/** 初始化回填：输入框为空、且用户没在上面输入时，才把记忆值填进去。 */
+function restoreRememberedMap() {
+  const id = recallMapId();
+  if (!id) return;
+  [['#inMap', '#inMapName'], ['#topoMap', '#topoMapName']].forEach((pair) => {
+    const el = $(pair[0]);
+    if (!el) return;
+    if (String(el.value || '').trim()) return;        // 已有内容：绝不覆盖
+    if (document.activeElement === el) return;        // 正在搜索：不打断
+    el.value = id;
+    const meta = MAPS.byId[id] || {id: id, name: '', street: '', street_src: '',
+                                   has_model: false};
+    renderMapName(pair[1], meta);
+  });
+}
+
 /** 输入框下方的小字：完整地图名（含地区与推定标记）。 */
 function renderMapName(hintSel, m) {
   const el = $(hintSel);
@@ -207,6 +241,7 @@ async function applyMapPick(id, from) {
     pill.textContent = '地图：' + (meta.name || id);
     pill.title = mapText(meta);
   }
+  rememberMapId(id);                         // C-291：浏览器侧记忆（后端另有 config）
   APP.mapTouched = true;                     // 防这一轮 pullState 覆盖
   const res = await cmd('set_map', {map_id: id});
   if (res && res.ok) {
@@ -326,6 +361,7 @@ async function loadMapList(force) {
     if (id) renderMapName(pair[1], MAPS.byId[id]
       || {id: id, name: '', street: '', street_src: '', has_model: false});
   });
+  restoreRememberedMap();        // C-291：清单到手后，用记忆值补齐空输入框的名字
 }
 
 /** pullState 回显：map_id 变了就把编号同步进输入框，但绝不动用户正在编辑的内容。 */
@@ -432,6 +468,10 @@ async function pullState() {
   $('#pillConn').className = 'pill ok';
   // C-288：pillMap 由 syncMapInputs 统一写（地图中文名 + 编号一致）
   syncMapInputs(st, prevMapId);
+  if (!APP.mapRestored) {              // C-291：首帧回填浏览器记忆值
+    APP.mapRestored = true;
+    restoreRememberedMap();
+  }
   $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
   $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
 
@@ -1357,6 +1397,8 @@ bindMapCombo('#topoMap', '#topoMapList', '#topoMapName', 'topo');
 
 $('#btnTopoLoad').addEventListener('click', async () => {
   APP.mapTouched = false;          // 明确按下载入 → 以输入框为准
+  const _tid = mapIdFromInput('#topoMap');
+  if (_tid) rememberMapId(_tid);   // C-291：载入即记忆（下次打开自动回填）
   await loadTopology();
 });
 $('#btnTopoReset').addEventListener('click', () => { TOPOVIEW.reset(); drawTopo(); });
@@ -1465,6 +1507,7 @@ $('#btnKeyTest').addEventListener('click', async () => {
 /* ---------------- 启动 ---------------- */
 function boot() {
   loadMapList();                    // C-288：先拉地图清单（下拉框数据源）
+  restoreRememberedMap();           // C-291：打开页面先把记忆的地图填回空输入框
   pullState().then(pullLogs);
   APP.stateTimer = setInterval(pullState, 700);
   APP.logTimer = setInterval(pullLogs, 2000);

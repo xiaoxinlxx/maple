@@ -185,6 +185,19 @@ class PathFSM:
     # 余量 ≤ 8.5px 一律**不按同向方向键**；余量 ≤ 0（已在沿外）先向台内退回。
     JUMP_EDGE_CRIT_PX = 8.5
     JUMP_EDGE_FIX_SEC = 0.08      # 已在沿外时向台内退回的时长
+    # C-291：**已在台沿外不再直接判死**。退回 0.08s 仍回不到台内时，旧实现
+    # `_fail_edge` 把整条边记黑（实机 `grind_20261207_142749.log` 里
+    # `边失败 (5, 11, 'TELEPORT_UP') 起跳点已在…台沿外` 这类同时出现多次），
+    # 其实人还在平台判定带内、只要走回安全起跳点就能重来。改成回退 WALK 重走，
+    # 单边最多 `EDGE_WALKBACK_TRIES_MAX` 次防死循环。
+    EDGE_WALKBACK_MIN_ROOM = 20.0   # 台内侧至少这么多空间才值得走回去
+    EDGE_WALKBACK_TRIES_MAX = 2     # 单边"回 WALK 重走"次数上限
+    # C-291：WALK 停滞提前止损。连续停滞 3 次且距目标仍 >120px 时，硬耗满
+    # `WALK_TIMEOUT=12s` 毫无意义（实机一条边走过去要 12s，整段链路就卡死），
+    # 提前交回 PLAN 换路；单边最多 `WALK_REPLAN_TRIES_MAX` 次。
+    WALK_STALL_REPLAN_N = 3
+    WALK_STALL_REPLAN_PX = 120.0
+    WALK_REPLAN_TRIES_MAX = 2
     JUMP_BRAKE_VX = 40.0          # 起跳前残余横速超过此值 → 先反点刹车（消掉跑跳惯性）
     JUMP_TURN_PRE = 0.055         # C-223：0.12 → 0.055（0.12s 反向预压会先走 120ms，
                                   # 直接跨出起跳台边缘掉层：45→46、24→23、32→33）
@@ -1032,6 +1045,7 @@ class PathFSM:
         self._verify_sib_logged = False
         self._jump_retry = 0
         self._edge_fix_tries = 0        # C-289：崖边退回安全区的尝试次数
+        self._edge_walkback_tries = 0   # C-291：崖边越界 → 回 WALK 重走次数
         self._jump_y0 = None
         self._jump_y_lo = None
         self._jump_y_hi = None
@@ -1582,17 +1596,29 @@ class PathFSM:
             if _cd_left > 0.0:
                 return
             _act = str(getattr(self.edge, "action", "") or "")
+            # C-291：**UP/DOWN 也必须按住方向键**（`SKILL.md` Phase 1 的
+            # `dir + teleport` 原子组合）。旧实现给 `*_UP` 设 `None`，法师瞬移
+            # 就变成"原地/水平瞬移"—— 实机 `grind_20261207_142749.log` 的
+            # `边失败 (25, 35, 'TELEPORT_UP') 落点不符 … Y幅度=0px` 全是这个原因：
+            # 垂直方向一次都没上去，只是白按了一下瞬移键。
             if _act.endswith("_LEFT"):
                 self._tp_dir_key = "left"
             elif _act.endswith("_RIGHT"):
                 self._tp_dir_key = "right"
+            elif _act.endswith("_UP"):
+                self._tp_dir_key = "up"
+            elif _act.endswith("_DOWN"):
+                self._tp_dir_key = "down"
             else:
-                self._tp_dir_key = None          # UP/DOWN 不按方向
+                self._tp_dir_key = None
             if self._tp_dir_key:
                 drv.key_down(self._tp_dir_key)
             drv.key_down(self.tp_key)
             self._tp_stage = 2
             self._tp_stage_at = now + self.TP_KEY_HOLD_SEC
+            if self._tp_dir_key in ("up", "down"):
+                self.log(f"[pathfsm] 瞬移施法：按住 {self._tp_dir_key} + {self.tp_key}"
+                         f" {self.TP_KEY_HOLD_SEC * 1000:.0f}ms（{_act}）")
             return
         if stage == 2:
             if now < float(self._tp_stage_at):
@@ -1696,6 +1722,27 @@ class PathFSM:
             tail = "，随后小跳" if self._walk_stalls >= 2 else "（不盲跳）"
             self.log(f"[pathfsm] 走位停滞第 {self._walk_stalls} 次（x={wp[0]:.0f} "
                      f"目标={self._walk_target:.0f}）→ 松键短停重对齐{tail}")
+            # C-291：**连续停滞 3 次 + 距目标仍 >120px → 提前重规划**。
+            # 这时人根本没在朝起跳点移动（被地形/判定挡在外侧），再耗下去只能等
+            # `WALK_TIMEOUT=12s` 判死整条边。交回 PLAN 按真实平台换路更划算；
+            # 计数按"边"记（`_edge_key`），同一条件下单边最多重规划 2 次。
+            _ek = self._edge_key(self.edge)
+            if getattr(self, "_stall_replan_key", None) != _ek:
+                self._stall_replan_key = _ek
+                self._stall_replans = 0
+            _ad = abs(float(d))
+            if (self._walk_stalls >= self.WALK_STALL_REPLAN_N
+                    and _ad > self.WALK_STALL_REPLAN_PX
+                    and int(getattr(self, "_stall_replans", 0)) < self.WALK_REPLAN_TRIES_MAX):
+                self._stall_replans = int(getattr(self, "_stall_replans", 0)) + 1
+                self._walk_stalls = 0
+                self._walk_mode = "drive"
+                self.log(f"[pathfsm] 连续停滞 {self.WALK_STALL_REPLAN_N} 次且距起跳点仍 "
+                         f"{_ad:.0f}px > {self.WALK_STALL_REPLAN_PX:.0f}px → 提前止损，"
+                         f"交回 PLAN 重规划（第 {self._stall_replans}/"
+                         f"{self.WALK_REPLAN_TRIES_MAX} 次）")
+                self._goto("PLAN", now)
+                return True
             return True
         return False
 
@@ -2140,7 +2187,8 @@ class PathFSM:
                     _in_room = None
                 if float(_edge_room) <= 0.0:
                     # 已在台沿外：绝不向外按方向键
-                    if (_in_room is not None and float(_in_room) >= 12.0
+                    if (_in_room is not None
+                            and float(_in_room) >= self.EDGE_WALKBACK_MIN_ROOM
                             and int(getattr(self, "_edge_fix_tries", 0)) < 1):
                         self._edge_fix_tries = int(getattr(self, "_edge_fix_tries", 0)) + 1
                         self._release_jump_keys()
@@ -2152,6 +2200,29 @@ class PathFSM:
                         self.log(f"[pathfsm] 已在{aim}台沿外（余量 {_edge_room:.0f}px）→ "
                                  f"禁止向外预压，先向台内 {_inward} "
                                  f"{self.JUMP_EDGE_FIX_SEC * 1000:.0f}ms 退回安全区再起跳")
+                        return
+                    # C-291：退回 0.08s 也没回到台内 → **回 WALK 走回安全起跳点**，
+                    # 不把整条边记黑（拓扑没错，只是站位被惯性带出去了）。
+                    if (_in_room is not None
+                            and float(_in_room) >= self.EDGE_WALKBACK_MIN_ROOM
+                            and int(getattr(self, "_edge_walkback_tries", 0))
+                            < self.EDGE_WALKBACK_TRIES_MAX):
+                        self._edge_walkback_tries = int(
+                            getattr(self, "_edge_walkback_tries", 0)) + 1
+                        self._release_jump_keys()
+                        self._jump_stage = 0
+                        self._jump_brake_at = 0.0
+                        self._jump_brake_done = False
+                        self._walk_mode = "drive"
+                        self._walk_stalls = 0
+                        self._walk_best_d = None
+                        self._walk_last_x = None
+                        self._walk_progress_at = now
+                        self.log(f"[pathfsm] 已在{aim}台沿外（余量 {_edge_room:.0f}px，"
+                                 f"内侧 {float(_in_room):.0f}px）→ 退回 WALK 走回安全起跳点"
+                                 f"（第 {self._edge_walkback_tries}/"
+                                 f"{self.EDGE_WALKBACK_TRIES_MAX} 次，不拉黑此边）")
+                        self._goto("WALK", now)
                         return
                     self._release_jump_keys()
                     self._fail_edge(now, f"起跳点已在{aim}台沿外（余量 {_edge_room:.0f}px，"

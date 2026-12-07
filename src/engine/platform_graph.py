@@ -1865,6 +1865,13 @@ class PlatformGraphBuilder:
                 safe_hi = overlap_hi - margin
                 if safe_hi - safe_lo < 8.0:
                     continue
+                is_teleport = (rise > max_rise)
+                # C-291：**垂直瞬移要求重叠安全区充足**。瞬移是"点对点"位移，
+                # 起跳点会整体平移 `teleport_distance` —— 触发点只要贴着任一台沿，
+                # 落点就会半个身子悬空（实机 TELEPORT_UP 落点不符多半是这种位形）。
+                # 起止平台在 trigger_x 处至少留 24px 双向余量才允许生成瞬移边。
+                if is_teleport and (safe_hi - safe_lo) < 24.0:
+                    continue
                 takeoff_x = (safe_lo + safe_hi) * 0.5
                 source_y = PlatformGraphBuilder._line_y_at(source_line, takeoff_x)
                 target_y = PlatformGraphBuilder._line_y_at(target_line, takeoff_x)
@@ -1887,14 +1894,16 @@ class PlatformGraphBuilder:
                 )
                 confidence = max(0.05, min(0.99, confidence))
                 score = confidence + min(0.12, overlap_width / 300.0)
-                is_teleport = (rise > max_rise)
                 action_name = "TELEPORT_UP" if is_teleport else "JUMP_UP"
                 act_text = "向上瞬移" if is_teleport else "原地上跳"
                 edge = PlatformEdge(
                     from_id=source.id,
                     to_id=target.id,
                     action=action_name,
-                    cost=round((0.55 if is_teleport else 0.68) - confidence * 0.20, 2),
+                    # C-291：**瞬移基础 cost 略高于确定性 JUMP_UP**（0.55）。瞬移额外
+                    # 带冷却、落点比跳跃更"硬"（点对点、不吃助跑），有 JUMP_UP 可选时
+                    # 不该抢：原 0.55 与 JUMP_UP 同价，A* 在等价时会随意切瞬移。
+                    cost=round((0.78 if is_teleport else 0.68) - confidence * 0.20, 2),
                     trigger_x=int(round(takeoff_x)),
                     trigger_x_range=(int(math.ceil(safe_lo)), int(math.floor(safe_hi))),
                     landing_x=float(takeoff_x),
@@ -3005,13 +3014,17 @@ class PlatformGraphBuilder:
                             description=f"从平台 {p1.id} 向上起跳至台阶 {p2.id}"
                         ))
                     elif (enable_teleport and -teleport_distance_px <= dy < -75
-                          and (abs(center_dx) <= 35 or (overlap_max - overlap_min) >= 20)):
-                        # 低平台往垂直方向的高平台：普通上跳跳不到但瞬移可以到达时，使用上+瞬移替代普通上跳
-                        step_x = (
-                            (overlap_min + overlap_max) // 2
-                            if (overlap_max - overlap_min) >= 20
-                            else p1.center_x
-                        )
+                          and (overlap_max - overlap_min) >= 40.0):
+                        # 低平台往垂直方向的高平台：普通上跳跳不到但瞬移可以到达时，使用上+瞬移替代普通上跳。
+                        # C-291：**收紧到重叠 ≥40px 且在 trigger_x 处双向留 12px 安全区**。
+                        # 原来是 `|center_dx|≤35 或 重叠≥20`，20px 重叠的边等于"贴着台沿
+                        # 起跳、贴着台沿落点"，垂直瞬移一旦有 1 格水平漂移就落空。
+                        step_x = (overlap_min + overlap_max) // 2
+                        _tp_lo = overlap_min + 12
+                        _tp_hi = overlap_max - 12
+                        if _tp_hi < _tp_lo:
+                            continue
+                        step_x = max(_tp_lo, min(_tp_hi, step_x))
                         source_step_y = p1.surface_y_at(step_x)
                         target_step_y = p2.surface_y_at(step_x)
                         rise = source_step_y - target_step_y
@@ -3020,7 +3033,8 @@ class PlatformGraphBuilder:
                                 from_id=p1.id,
                                 to_id=p2.id,
                                 action="TELEPORT_UP",
-                                cost=0.55,
+                                # C-291：略高于确定性 JUMP_UP(0.55)，只在"跳不到"时才用瞬移
+                                cost=0.72,
                                 trigger_x=step_x,
                                 landing_x=float(step_x),
                                 target_y=int(round(target_step_y)),

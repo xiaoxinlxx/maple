@@ -903,10 +903,41 @@ class RuntimeEngine:
                 self.state["map_name"] = str(meta.get("name") or "")
                 self.state["map_street"] = str(meta.get("street") or "")
                 self._map_name_id = mid
+            # C-291：**把所选的图持久化**（`config.json: last_map_id`）——
+            # 重启服务端 / 重开浏览器后仍能回到上次选的图。
+            self._remember_map(mid)
             return {"ok": True, "map_id": mid,
                     "map_name": self.state["map_name"],
                     "map_street": self.state["map_street"]}
         return {"ok": False, "error": f"未知动作：{action}"}
+
+    def _remember_map(self, mid: Any, cfg: Optional[Dict[str, Any]] = None) -> bool:
+        """C-291：把 `mid` 写入 `config.json: last_map_id`，并同步 `self.cfg`。
+
+        只认纯数字编号（下拉/手输的编号一律是数字），避免把中文名/空串写进去。
+        `cfg` 传了就用它（`_start` 已经 load 过一次，不必重复读盘）；否则现读整份
+        配置再写 —— **绝不能拿 `self.cfg` 直接落盘**，那可能只是构造时传进来的
+        几个字段（会把 config.json 写残）。读/写失败都不影响本次操作，但要同步
+        内存值，否则同一进程里 `_start()` 还会用旧图。
+        """
+        mid = str(mid or "").strip()
+        if not mid or not mid.isdigit():
+            return False
+        # 内存口径先对齐（`snapshot()` 的 map_id 就是读 `self.cfg`），
+        # 但**不把 self.cfg 换成整份新配置** —— 构造时传进来的可能只是几个字段。
+        try:
+            if isinstance(self.cfg, dict):
+                self.cfg["last_map_id"] = mid
+        except Exception:
+            pass
+        try:
+            conf = cfg if isinstance(cfg, dict) else load_config()
+            if str(conf.get("last_map_id") or "") != mid:
+                conf["last_map_id"] = mid
+                save_config(conf)
+            return True
+        except Exception:                                  # noqa: BLE001
+            return False
 
     def _set_paused(self, action: str) -> dict:
         """C-258：暂停/恢复。主程序在跑时优先写"暂停请求"文件给它读；
@@ -951,6 +982,8 @@ class RuntimeEngine:
                                         or cfg.get("input_mode") or "foreground")}
                 G.apply_ui_config(cfg, ui)
                 args = G.build_run_args(cfg, ui)
+                # C-291：启动即记住目标图（重启服务端后自动恢复上一次所选地图）
+                self._remember_map(ui.get("map_id"), cfg)
             except Exception as e:                          # noqa: BLE001
                 return {"ok": False, "error": f"参数错误：{e}"}
             py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")

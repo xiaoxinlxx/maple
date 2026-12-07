@@ -69,6 +69,12 @@ class ClimbCfg:
     parabola_climb: bool = True     # 仅对非 stand_grab 的起跳抓生效
     parabola_offset_px: float = 28.0   # 相对绳 X 的安全侧起跳偏置
     parabola_sweep_px: float = 38.0    # 空中横向扫掠目标位移（换算 air_hold_sec）
+    # ---- C-291：同一姿势不许连赌 ----
+    # `grind_20261207_142749.log` 14:34:57~14:35:05：残差 -62 → 扫绳走近 → 纯垂直跳
+    # → 抓空，残差变 -87 → 再扫 → 又纯垂直跳。纯垂直跳只覆盖一个 X 点，残差没变
+    # 就说明"人根本没换位置"，此时必须换成交替抛物线横穿绳轴。
+    scan_vertical_stuck_px: float = 4.0   # 残差变化 ≤ 此值视为"原地没动"
+    scan_alt_wide_px: float = 30.0        # 交替扫绳的最小横向跨度
 
 
 @dataclass
@@ -139,6 +145,8 @@ class ClimbSession:
         # 供 `_tick_jump` 的重抓斜跳判断方向，必须在 start 归零。
         self._scan_toward_rope = False
         self._scan_world_resid = None
+        # C-291：上一轮重抓是不是"纯垂直 ↑+跳"（禁止连续赌纯垂直，见 `_tick_jump`）
+        self._scan_prev_vertical = None
         self._last_wx = None
         self._last_progress_wx = time.perf_counter()
         # C-205：本轮用的是什么抓法（stand / jump），以及"下一轮强制起跳抓"开关。
@@ -387,6 +395,30 @@ class ClimbSession:
             return float(wp[0]) - float(getattr(self, "_world_bias", 0.0) or 0.0)
         except (TypeError, ValueError):
             return None
+
+    WX_MED_N = 3                  # C-291：world_x 中值滑窗样本数
+
+    def _wx_smooth(self, wx=None) -> Optional[float]:
+        """C-291：world_x 中值平滑（取世界 x 短历史最近 N 个样本的中值）。
+
+        scrolled 小地图的 world_x 以 16px 为一格量化，滚屏匹配一抖就是整格（甚至
+        两格）。扫绳方向与残差直接吃这种跳变就会"明明偏左却往右扫"，实机
+        `grind_20261207_142749.log` 的 `Δx=-13 → -52.9 → -87.1 → +143.3` 这种
+        锯齿有一半是量化本身。3 帧中值把单帧跳变压掉，代价 ≈1 帧（25ms）延迟，
+        相对 0.22s 级的扫绳动作可以忽略。历史由 `_world()` 每 tick 写入。
+        """
+        try:
+            hist = list(getattr(self, "_wx_hist", []) or [])
+        except TypeError:
+            hist = []
+        vals = [float(x) for _, x in hist[-int(self.WX_MED_N):]]
+        if not vals:
+            try:
+                return None if wx is None else float(wx)
+            except (TypeError, ValueError):
+                return None
+        vals.sort()
+        return vals[len(vals) // 2]
 
     # ---- C-208：`rope_above` 必须带缓存 ----
     # `RopeClimber._rope_above_head()` 在没有后台 sensor 时会**同步**走
@@ -1354,9 +1386,40 @@ class ClimbSession:
                             _sres = getattr(self, "_scan_world_resid", None)
                             if _toward and _sres is not None:
                                 if abs(float(_sres)) <= 20.0:
+                                    # C-291：**禁止连续赌纯垂直跳**。
+                                    # 上一轮也是"残差已近 → 纯垂直 ↑+跳"，这一轮又抓空、
+                                    # 而且残差几乎没有变化（|Δ| ≤ 4px = 一个量化格都没走）
+                                    # → 说明纯垂直根本进不了吸附框，再来一次还是原地空跳
+                                    # （实机 `grind_20261207_142749.log` 就是连打 2 次斜跳后又
+                                    # 原地垂直跳，Δx 在 -62/-87 之间反复）。改左右交替的
+                                    # 小幅抛物线扫绳，主动越过绳轴，把"点"变成"段"。
+                                    _pv = getattr(self, "_scan_prev_vertical", None)
+                                    _pres = getattr(self, "_scan_prev_resid", None)
+                                    if (_pv is True and _pres is not None
+                                            and abs(float(_sres) - float(_pres))
+                                            <= float(self.cfg.scan_vertical_stuck_px)):
+                                        _alt_pd = str(getattr(self, "_scan_prev_dir", "") or "")
+                                        _alt = "left" if _alt_pd == "right" else "right"
+                                        _alt_want = max(float(self.cfg.parabola_offset_px) + 10.0,
+                                                        float(self.cfg.scan_alt_wide_px))
+                                        _fk4, _fhold4, _fok4 = self._parabola_plan(
+                                            now, _alt_want, _alt)
+                                        self._pending_air_key = _fk4
+                                        self._air_hold_sec = max(0.14, min(0.20, _fhold4))
+                                        self._scan_prev_vertical = False
+                                        self.log(f"[climb] 纯垂直跳连续抓空（残差 "
+                                                 f"{float(_pres):+.0f}→{float(_sres):+.0f}px，"
+                                                 f"变化 ≤{float(self.cfg.scan_vertical_stuck_px):.0f}px）"
+                                                 f"→ 改用交替抛物线 {_fk4} 越过绳轴"
+                                                 f"（{_alt_want:.0f}px，保持 "
+                                                 f"{self._air_hold_sec * 1000:.0f}ms）")
+                                        self._jump_at = now + prehold
+                                        self._up_pressed = True
+                                        return
                                     # 已基本对上绳轴：纯垂直 ↑+跳（不再横移）
                                     self._pending_air_key = None
                                     self._air_hold_sec = 0.0
+                                    self._scan_prev_vertical = True
                                     self.log(f"[climb] 扫绳后残差 {float(_sres):+.0f}px 已近"
                                              f"（上轮朝 {_prev or '绳'} 走近）→ 纯垂直 ↑+跳")
                                     self._jump_at = now + prehold
@@ -1383,6 +1446,7 @@ class ClimbSession:
                             _pwant = max(_pwant, float(self.cfg.parabola_offset_px) + 10.0)
                         _fk, _fhold, _fok = self._parabola_plan(now, _pwant, _pkey)
                         self._pending_air_key = _fk
+                        self._scan_prev_vertical = False     # C-291：本轮不是纯垂直
                         # C-252：扫绳重抓收紧到 [0.14, 0.20]。空中无横向阻尼，
                         # 0.28s 会飞过头 → 越扫越远（`_run_wolf_c251_parabola.log`
                         # 残差 +25→+159 就是长保持造成的）。
@@ -1436,6 +1500,7 @@ class ClimbSession:
                             _fk2, _fhold2, _fok2 = self._parabola_plan(now, _pw3, _pk2)
                             if _fhold2 > 0.0:
                                 self._pending_air_key = _fk2
+                                self._scan_prev_vertical = False   # C-291
                                 # C-256：首跳保持与扫绳对齐到 [0.14, 0.20]。
                                 # 实机 280ms 长斜跳 `Δx` 冲到 +176~201px（理论仅 35px），
                                 # 直接飞越绳轴 → 必抓空。
@@ -1652,6 +1717,14 @@ class ClimbSession:
         return getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)
 
     HOLD_MISS_DX = 45.0        # C-225：HOLD 首帧 |Δx| 超过此值 → 判"根本没抓住"
+    # ---- C-291：踏出（STEP_OFF）防掉层 ----
+    # 刚爬完绳人已经在台沿上，`step_dir` 再往外踏 0.12s 就是"爬上去又掉下来"
+    # （实机 `grind_20261207_142749.log` 14:34:57 之后连续 "HOLD 丢帧 → 掉层复核"）。
+    # 踏出前量一下沿 `step_dir` 方向还剩多少台面：<25px 缩到 0.05s，<8px 直接不踏。
+    STEP_OFF_SEC = 0.12           # 正常踏出时长
+    STEP_OFF_EDGE_PX = 25.0       # 距台沿不足此值 → 只轻踏 0.05s
+    STEP_OFF_SKIP_PX = 8.0        # 距台沿不足此值 → 跳过踏出
+    STEP_OFF_EDGE_TAP_SEC = 0.05
     # C-256：掉层基准采样与抖动过滤
     DROP_BASE_MIN_SAMPLES = 3     # 起跳后攒几帧再取中位数当基准
     DROP_JITTER_PX = 40.0         # 单帧向上跳变超过这个就视为观测抖动
@@ -1898,7 +1971,12 @@ class ClimbSession:
                     resid = -float(_vd)          # 与"世界残差"统一符号：正 = 角色偏右
                     resid_src = "视野"
             if resid is None and wp is not None and self.st.rope_world_x is not None:
-                resid = float(self._wx(wp) or wp[0]) - float(self.st.rope_world_x)
+                # C-291：扫绳残差走中值平滑后的世界 x（抑制 16px 量化单帧跳变）
+                _wxs = self._wx_smooth(wp[0])
+                if _wxs is None:
+                    _wxs = wp[0]
+                resid = (float(_wxs) - float(getattr(self, "_world_bias", 0.0) or 0.0)
+                         - float(self.st.rope_world_x))
             # C-205：上一次扫描后残差反而变大 → 方向判反了（世界 x 抖动 / 视角
             # 遮挡都会这样），这一次直接反向，避免"越扫越远"。
             # C-208：只有"同一个来源"的两次残差才可比 —— 视野残差与世界残差
@@ -2039,8 +2117,20 @@ class ClimbSession:
                     self.log(f"[climb] 停滞 {rise:.0f}px/{span:.0f}px 但绳仍在头顶"
                              f"（rope_above=True，疑似 world_y 冻结）→ 继续按住 ↑ 爬升")
                     return
+                # C-291：**`rope_above=None` 时 60% 不够**。跳跃本身就让 rise 抬到
+                # ~80px：短绳（130px）跳到顶点就"刚好 62%"，旧逻辑据此切 TOP_HOLD，
+                # 于是人在地面被按住 ↑ 罚站 4s（实机 `grind_20261207_142749.log`
+                # `HOLD t=0s rise=29px` 之后就误判）。没拿到视觉绳列时，至少要到
+                # 绳长的 80% 才允许按"停滞"认到顶。
+                if _vis_top is None and rise < span * 0.80:
+                    if abs(rise - float(getattr(self, "_stall60_rise", -999.0))) > 8.0:
+                        self._stall60_rise = rise
+                        self.log(f"[climb] 停滞在 {rise:.0f}px（{rise / span:.0%} < 80%）"
+                                 f"且 rope_above=None（无视觉绳列）→ 不认到顶，继续按住 ↑")
+                    self.st.last_progress = now       # 别每帧重复判定
+                    return
                 self.log(f"[climb] 爬到顶（停滞在 {rise:.0f}px ≈ 绳长 {span:.0f} 的 "
-                         f"{rise / span:.0%}）→ TOP_HOLD")
+                         f"{rise / span:.0%}，rope_above={_vis_top}）→ TOP_HOLD")
                 self._goto("TOP_HOLD", now)
                 return
         # C-232：**冻结/停滞止损**。`world_y` 在 scrolled 视口会整段不动，旧逻辑只能
@@ -2268,7 +2358,15 @@ class ClimbSession:
             _sd = getattr(self.st, "step_dir", None) or "right"
             self._release_all()
             # C-290：轻踏 0.22 → 0.12s（爬绳后没必要走满 0.22，窄台上还容易踏空）
-            self._so_step_until = now + 0.12
+            # C-291：时长由 VERIFY 按"距台沿余量"预先算好（贴沿 0.05s / 太贴沿 0）
+            _step_sec = float(getattr(self, "_so_step_sec", self.STEP_OFF_SEC))
+            self._so_step_until = now + _step_sec
+            if _step_sec <= 0.0:
+                # 已经在台沿上：横向键只会踩空，直接进静置观察
+                self._so_dir = None
+                self._so_stage = 1
+                self._so_at = now
+                return
             try:
                 drv.key_down(_sd)
                 self._so_dir = _sd
@@ -2396,7 +2494,32 @@ class ClimbSession:
             # C-290：① 写 `st.step_dir`（旧代码写的是 `self.step_dir`，数据类字段
             #        永远是默认 right → 一直在向右盲走）；② 方向朝平台内侧/下一条边。
             self.st.step_dir = self._step_off_dir(wp)
-            self.log(f"[climb] 到平台后踏出：按住 {self.st.step_dir} 0.12s")
+            # C-291：**踏出前量台沿余量**。刚爬到顶时人往往就在台沿上，
+            # 按着 step_dir 走 0.12s 直接踩空（然后小地图丢帧 → 掉层复核）。
+            # 余量 <25px → 只轻踏 0.05s；<8px → 不踏，直接静置核对。
+            self._so_step_sec = self.STEP_OFF_SEC
+            _room = None
+            try:
+                _node = (getattr(getattr(self.rc, "graph", None), "nodes", None) or {}).get(pid)
+                if _node is not None:
+                    _wx_now = float(wp[0])
+                    _sd = str(self.st.step_dir)
+                    _room = ((float(_node.x_max) - _wx_now) if _sd == "right"
+                             else (_wx_now - float(_node.x_min)))
+                    if _room < self.STEP_OFF_SKIP_PX:
+                        self._so_step_sec = 0.0
+                    elif _room < self.STEP_OFF_EDGE_PX:
+                        self._so_step_sec = self.STEP_OFF_EDGE_TAP_SEC
+            except (TypeError, ValueError, AttributeError):
+                _room = None
+            self.log(f"[climb] 到平台后踏出：按住 {self.st.step_dir} "
+                     f"{self._so_step_sec:.2f}s"
+                     + ("" if _room is None else
+                        f"（距台沿 {float(_room):.0f}px"
+                        + ("，太贴沿 → 跳过踏出" if self._so_step_sec <= 0.0
+                           else ("，贴沿 → 轻踏" if self._so_step_sec < self.STEP_OFF_SEC
+                                 else ""))
+                        + "）"))
             self._step_jump_down = False
             self._so_stage = 0
             self._so_at = now

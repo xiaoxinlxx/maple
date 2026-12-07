@@ -40,6 +40,10 @@ def make_engine(**cfg):
     import runtime_engine as RE
     base = {"web_hotkey_enabled": False, "grind": {}, "window_hwnd": 0}
     base.update(cfg)
+    # C-291：`set_map` / `_start` 会把所选图写回 config.json。单测一律换成
+    # 内存桩（读 = 当前 base，写 = 丢弃），绝不让测试碰仓库里的真配置。
+    RE.load_config = lambda: dict(base)
+    RE.save_config = lambda _cfg: None
     return RE, RE.RuntimeEngine(cfg=base)
 
 
