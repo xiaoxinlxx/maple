@@ -192,11 +192,16 @@ class RuntimeEngine:
         self._logs: Deque[dict] = deque(maxlen=400)
         self._map_id = str(self.cfg.get("last_map_id") or "211040000")
         self._topology_cache: Dict[str, dict] = {}
+        # C-288：地图清单缓存（Web 地图选择器 /api/maps）——30s TTL，按需重建
+        self._maps_cache: Optional[List[dict]] = None
+        self._maps_cache_at = 0.0
+        self._maps_index: Dict[str, dict] = {}
+        self._map_name_id = ""          # 当前 map_name 对应的 map_id（换图作废旧名）
 
         # 角色/地图状态（由外层采集线程更新；无采集时保持默认值）
         self.state = {
             "running": False, "hunt_enabled": False, "kvm_connected": False,
-            "map_id": self._map_id, "map_name": "", "platform_id": None,
+            "map_id": self._map_id, "map_name": "", "map_street": "", "platform_id": None,
             "world_x": None, "world_y": None, "facing": "right",
             "hp": 1.0, "mp": 1.0, "exp": 0.0, "exp_per_hour": 0.0,
             # C-280：经验三指标 + OCR/遥测健康度（由 live_telemetry 合并进来）
@@ -308,6 +313,30 @@ class RuntimeEngine:
             st["uptime"] = round(time.time() - self.started_at, 1)
             # C-280：把主程序遥测合并进快照（文件读 + mtime 判活，不做任何 IPC）
             self._merge_telemetry(st)
+            # C-288：map_name/map_street 为空时按离线元数据（退而拓扑缓存）回填，
+            # 让顶部 pill 不再只显示一串编号；查不到就保持空（前端显示编号）。
+            mid_now = str(st.get("map_id") or self._map_id or "")
+            if mid_now != self._map_name_id:
+                self._map_name_id = mid_now       # 换图 → 上一张的名字/地区作废
+                st["map_name"] = ""
+                st["map_street"] = ""
+            if not st.get("map_name") or not st.get("map_street"):
+                meta = self.map_meta(mid_now)
+                if not meta:
+                    topo_cached = self._topology_cache.get(mid_now) or {}
+                    if topo_cached:
+                        meta = {"name": topo_cached.get("name") or "",
+                                "street": topo_cached.get("street") or "",
+                                "street_src": "street"}
+                if meta:
+                    if not st.get("map_name"):
+                        st["map_name"] = str(meta.get("name") or "")
+                    if not st.get("map_street"):
+                        st["map_street"] = str(meta.get("street") or "")
+                        st["map_street_src"] = str(meta.get("street_src") or "")
+                    # 回写 state，下一次快照直接命中，不必再查（同一把 RLock）
+                    self.state["map_name"] = str(st.get("map_name") or "")
+                    self.state["map_street"] = str(st.get("map_street") or "")
             # C-259：YOLO 推理设备（顶层 compute_device）
             st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
             # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
@@ -559,6 +588,64 @@ class RuntimeEngine:
             self._topology_cache[mid] = topo
         return {"ok": True, **topo}
 
+    # ---------------- C-288：地图清单（Web 选择器） ----------------
+    MAP_LIST_TTL_SEC = 30.0
+
+    def _model_ids(self) -> List[str]:
+        """`config.monster_models` 的 map_id 集合（决定 `has_model` 标记）。"""
+        mm = self.cfg.get("monster_models") or {}
+        if not isinstance(mm, dict):
+            return []
+        return [str(k) for k in mm if str(k).strip()]
+
+    def map_list(self, refresh: bool = False) -> dict:
+        """离线地图清单（轻量）：`{"ok", "maps", "count", "cached"}`。
+
+        C-288：给网页下拉框用。走 `offline_maps.list_offline_maps()`——只读
+        `assets/maps/*.json` 的文件名 / `name` / `streetName` 与聚合 JSON 的键，
+        **不构造 UnityMapReader、不解码 canvas**（首载 640MB bundle 会卡死页面）。
+        缓存 30s（`refresh=True` 强制重建），失败也不抛给 HTTP 层。
+        """
+        now = time.time()
+        with self._lock:
+            cached, at = self._maps_cache, self._maps_cache_at
+        if (not refresh and cached is not None
+                and now - at < max(1.0, self.MAP_LIST_TTL_SEC)):
+            return {"ok": True, "maps": [dict(m) for m in cached],
+                    "count": len(cached), "cached": True}
+        try:
+            from src.vision.offline_maps import list_offline_maps  # noqa: PLC0415
+            maps = list_offline_maps(OFFLINE_PATH, model_ids=self._model_ids(),
+                                     refresh=refresh)
+        except Exception as exc:                     # noqa: BLE001 - 清单失败不拖垮控制台
+            self.push_log(f"[地图] 清单扫描失败：{exc}", "warn")
+            return {"ok": False, "error": f"地图清单扫描失败：{exc}",
+                    "maps": [], "count": 0, "cached": False}
+        index = {str(m.get("id")): m for m in maps}
+        with self._lock:
+            self._maps_cache, self._maps_cache_at, self._maps_index = maps, now, index
+        return {"ok": True, "maps": [dict(m) for m in maps],
+                "count": len(maps), "cached": False}
+
+    def map_meta(self, map_id: Any) -> dict:
+        """单张地图元数据（id → `{id,name,street,street_src,has_model}`；查不到 `{}`）。"""
+        mid = str(map_id or "").strip()
+        if not mid:
+            return {}
+        with self._lock:
+            hit = self._maps_index.get(mid)
+        if hit:
+            return dict(hit)
+        try:
+            from src.vision.offline_maps import map_meta as _offline_meta  # noqa: PLC0415
+            info = _offline_meta(mid, OFFLINE_PATH, model_ids=self._model_ids())
+        except Exception:                            # noqa: BLE001 - 元数据缺失不影响运行
+            info = {}
+        if info:
+            with self._lock:
+                self._maps_index[str(info.get("id") or mid)] = dict(info)
+        return dict(info) if info else {}
+
     def live(self) -> dict:
         """高频轻量负载：只回角色坐标/朝向/路径/接管，不做任何编码。
 
@@ -805,10 +892,18 @@ class RuntimeEngine:
         if action in ("pause", "resume", "toggle_pause"):
             return self._set_paused(action)
         if action == "set_map":
-            self._map_id = str(params.get("map_id") or self._map_id)
+            # C-288：切换地图时同步 map_name / map_street（顶部 pill 与下拉框回显）
+            mid = str(params.get("map_id") or self._map_id).strip()
+            self._map_id = mid
+            meta = self.map_meta(mid)
             with self._lock:
-                self.state["map_id"] = self._map_id
-            return {"ok": True, "map_id": self._map_id}
+                self.state["map_id"] = mid
+                self.state["map_name"] = str(meta.get("name") or "")
+                self.state["map_street"] = str(meta.get("street") or "")
+                self._map_name_id = mid
+            return {"ok": True, "map_id": mid,
+                    "map_name": self.state["map_name"],
+                    "map_street": self.state["map_street"]}
         return {"ok": False, "error": f"未知动作：{action}"}
 
     def _set_paused(self, action: str) -> dict:
@@ -887,6 +982,15 @@ class RuntimeEngine:
                 return {"ok": False, "error": f"启动失败：{e}"}
             threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
             self.push_log("已启动打怪主程序：" + " ".join(args))
+            # C-288：启动即把目标图写进状态（顶部 pill 与下拉框立刻一致）
+            _mid = str(params.get("map_id") or self._map_id).strip()
+            if _mid:
+                _meta = self.map_meta(_mid)
+                self._map_id = _mid
+                self.state["map_id"] = _mid
+                self.state["map_name"] = str(_meta.get("name") or "")
+                self.state["map_street"] = str(_meta.get("street") or "")
+                self._map_name_id = _mid
             return {"ok": True}
 
     # ---------------- C-269：快速退出原因归类 ----------------

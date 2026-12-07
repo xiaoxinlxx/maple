@@ -35,6 +35,8 @@ const APP = {
   skills: null,          // C-260：后端技能槽快照
   skillTouched: false,   // C-260：用户改过技能表单就不再被回显覆盖
   lastState: null,       // C-278：最近一次 /api/state 快照（角色下拉联动用）
+  mapTouched: false,     // C-288：用户正在搜索/刚改过地图 → pullState 不覆盖
+  mapsLoaded: false,     // C-288：/api/maps 是否已拉取
 };
 
 /* ---------------- 基础请求 ---------------- */
@@ -95,6 +97,263 @@ function renderProfileHint(st) {
   if (m.template_dir_exists === false) bits.push('⚠ 目录不存在');
   el.textContent = bits.join(' ｜ ');
 }
+
+/* ---------------- C-288：地图选择（可搜索下拉组合框） ----------------
+ * 两条输入（#inMap 总览 / #topoMap 拓扑）共用一套逻辑：
+ *  - 输入编号（21104）或地图名/地区名（雪域、蚂蚁洞）实时过滤；
+ *  - 选中项 → 把**纯 map_id** 写回输入框（btnStart / 载入地图 / custom_fence_bounds
+ *    仍然拿标准 id），并在输入框下方回显完整中文名；
+ *  - 允许直接输入尚未导出的新 map_id（纯数字原样保留，不强制命中清单）；
+ *  - 轮询回显（pullState）遇到「用户正在聚焦 / mapTouched」时绝不覆盖输入内容。
+ */
+const MAPS = {
+  list: [],        // [{id,name,street,street_src,has_model}]
+  byId: {},
+  loading: false,
+};
+
+/** 搜索归一化：全角数字 → 半角、罗马数字 Ⅰ~Ⅴ → 1~5、去空白、小写。 */
+function normMapText(s) {
+  return String(s == null ? '' : s).toLowerCase()
+    .replace(/[ⅠⅡⅢⅣⅤ]/g, (c) => String('ⅠⅡⅢⅣⅤ'.indexOf(c) + 1))
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/\s+/g, '');
+}
+
+/** 一行的显示文本：`211040000 · 结冰的平原Ⅱ（冰峰雪域·推定）`。 */
+function mapText(m) {
+  if (!m) return '';
+  const bits = [String(m.id)];
+  if (m.name) bits.push(m.name);
+  if (m.street) bits.push('（' + m.street + (m.street_src === 'town' ? '·推定' : '') + '）');
+  if (m.has_model) bits.push('有模型');
+  return bits.join(' · ').replace(' · （', '（');
+}
+
+/** 模糊过滤：编号 > 名精确 > 名前缀 > 名包含 > 地区包含；同分有模型优先。 */
+function filterMaps(query, limit) {
+  const key = normMapText(query);
+  const max = limit || 80;
+  if (!key) return MAPS.list.slice(0, max);
+  const scored = [];
+  MAPS.list.forEach((m) => {
+    const id = String(m.id);
+    const name = normMapText(m.name);
+    const street = normMapText(m.street);
+    let score = -1;
+    if (id === key) score = 0;
+    else if (id.startsWith(key)) score = 1;
+    else if (id.indexOf(key) >= 0) score = 2;
+    else if (name && name === key) score = 3;
+    else if (name && name.indexOf(key) === 0) score = 4;
+    else if (name && name.indexOf(key) >= 0) score = 5;
+    else if (street && street.indexOf(key) >= 0) score = 6;
+    if (score >= 0) scored.push({score: score, m: m});
+  });
+  scored.sort((a, b) => a.score - b.score
+    || (b.m.has_model ? 1 : 0) - (a.m.has_model ? 1 : 0)
+    || String(a.m.id).localeCompare(String(b.m.id)));
+  return scored.slice(0, max).map((s) => s.m);
+}
+
+/** 输入内容的精确解析：纯数字 → 直接当 map_id（允许未缓存）；名字 → 精确命中项。 */
+function resolveMapInput(text) {
+  const raw = String(text == null ? '' : text).trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) {
+    return MAPS.byId[raw] || {id: raw, name: '', street: '', street_src: '', has_model: false};
+  }
+  const key = normMapText(raw);
+  const hit = MAPS.list.filter((m) => normMapText(m.name) === key)[0];
+  return hit || null;
+}
+
+/** 从输入框取标准 map_id（空串 = 没填或名字没匹配）。 */
+function mapIdFromInput(sel) {
+  const el = $(sel);
+  if (!el) return '';
+  const hit = resolveMapInput(el.value);
+  return hit ? String(hit.id) : '';
+}
+
+/** 输入框下方的小字：完整地图名（含地区与推定标记）。 */
+function renderMapName(hintSel, m) {
+  const el = $(hintSel);
+  if (!el) return;
+  if (!m) {
+    el.textContent = '可直接输入未缓存编号';
+    return;
+  }
+  const bits = [String(m.id)];
+  bits.push(m.name || '（未命名）');
+  if (m.street) bits.push(m.street + (m.street_src === 'town' ? '（推定）' : ''));
+  el.textContent = bits.join(' · ');
+}
+
+/** 选中地图：两个输入框 + 顶部 pill + 后端 state 一次同步。 */
+async function applyMapPick(id, from) {
+  id = String(id || '').trim();
+  if (!/^\d+$/.test(id)) return;
+  const meta = MAPS.byId[id] || {id: id, name: '', street: '', street_src: '',
+                                has_model: false};
+  const inEl = $('#inMap'), topoEl = $('#topoMap');
+  if (inEl) inEl.value = id;                 // 总览与拓扑保持一致
+  if (topoEl) topoEl.value = id;
+  renderMapName('#inMapName', meta);
+  renderMapName('#topoMapName', meta);
+  const pill = $('#pillMap');
+  if (pill) {
+    pill.textContent = '地图：' + (meta.name || id);
+    pill.title = mapText(meta);
+  }
+  APP.mapTouched = true;                     // 防这一轮 pullState 覆盖
+  const res = await cmd('set_map', {map_id: id});
+  if (res && res.ok) {
+    if (res.map_name) renderMapName('#inMapName', Object.assign({}, meta, {name: res.map_name}));
+    if (res.map_name) renderMapName('#topoMapName', Object.assign({}, meta, {name: res.map_name}));
+    if (res.map_name && pill) pill.textContent = '地图：' + res.map_name;
+  }
+  APP.mapTouched = false;                    // 后端已同步，后续轮询可正常回显
+  if (from === 'topo') await loadTopology();
+  await pullState();
+}
+
+/** 绑定一个组合框（输入 + 下拉面板 + 小字回显）。 */
+function bindMapCombo(inputSel, panelSel, hintSel, from) {
+  const input = $(inputSel), panel = $(panelSel);
+  if (!input || !panel) return;
+  let items = [], idx = -1;
+
+  function close() {
+    panel.classList.add('hide');
+    panel.innerHTML = '';
+    items = [];
+    idx = -1;
+  }
+  function render(list) {
+    items = list;
+    idx = list.length ? 0 : -1;
+    if (!list.length) {
+      panel.innerHTML = '<div class="combo-empty">无匹配地图；可直接输入编号后回车</div>';
+    } else {
+      panel.innerHTML = list.map((m, i) => (
+        '<div class="combo-item' + (i === idx ? ' on' : '') + '" data-i="' + i + '" role="option">'
+        + '<b class="cid">' + escapeAttr(m.id) + '</b>'
+        + '<span class="cname">' + escapeAttr(m.name || '（未命名）') + '</span>'
+        + (m.street ? '<span class="cstreet">' + escapeAttr(m.street)
+            + (m.street_src === 'town' ? '·推定' : '') + '</span>' : '')
+        + (m.has_model ? '<span class="cbadge">有模型</span>' : '')
+        + '</div>')).join('');
+    }
+    panel.classList.remove('hide');
+  }
+  function paintActive() {
+    Array.prototype.forEach.call(panel.querySelectorAll('.combo-item'), (el, i) => {
+      el.classList.toggle('on', i === idx);
+    });
+    const cur = panel.querySelector('.combo-item.on');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({block: 'nearest'});
+  }
+  function pick(m) {
+    if (!m) return;
+    close();
+    applyMapPick(m.id, from);
+  }
+
+  input.addEventListener('focus', () => {
+    if (!MAPS.list.length) return;            // 清单没拉到就不弹空面板
+    render(filterMaps(input.value, 80));
+  });
+  input.addEventListener('input', () => {
+    APP.mapTouched = true;
+    render(filterMaps(input.value, 80));
+    const exact = resolveMapInput(input.value);
+    if (exact) renderMapName(hintSel, exact);
+  });
+  input.addEventListener('change', () => { APP.mapTouched = true; });
+  input.addEventListener('keydown', (e) => {
+    const open = !panel.classList.contains('hide');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) { render(filterMaps(input.value, 80)); return; }
+      if (!items.length) return;
+      idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      paintActive();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const hit = (open && items.length) ? items[Math.max(0, idx)]
+        : (filterMaps(input.value, 1)[0] || resolveMapInput(input.value));
+      if (hit) pick(hit);
+    } else if (e.key === 'Escape') {
+      close();
+    }
+  });
+  input.addEventListener('blur', () => { setTimeout(close, 140); });
+  panel.addEventListener('mousedown', (e) => {
+    const row = e.target.closest ? e.target.closest('.combo-item') : null;
+    if (!row) return;
+    e.preventDefault();                       // 别让 input 先 blur 掉面板
+    pick(items[Number(row.dataset.i)]);
+  });
+}
+
+/** 拉取 /api/maps（只读，轻量）；force=true 让后端重建索引（刷新清单按钮）。 */
+async function loadMapList(force) {
+  if (MAPS.loading) return;
+  MAPS.loading = true;
+  const life = APP.life;
+  let res;
+  try {
+    res = await api('/api/maps' + (force ? '?refresh=1' : ''));
+  } catch (e) {
+    MAPS.loading = false;
+    return;
+  }
+  if (!res || !res.ok) { MAPS.loading = false; return; }
+  const data = await res.json().catch(() => null);
+  MAPS.loading = false;
+  if (!data || !data.ok || life !== APP.life) return;   // await 后再查生命周期
+  MAPS.list = data.maps || [];
+  MAPS.byId = {};
+  MAPS.list.forEach((m) => { MAPS.byId[String(m.id)] = m; });
+  APP.mapsLoaded = true;
+  // 回显：先补已有输入（纯数字）的中文名，不覆盖用户搜索内容
+  [['#inMap', '#inMapName'], ['#topoMap', '#topoMapName']].forEach((pair) => {
+    const el = $(pair[0]);
+    if (!el) return;
+    const id = mapIdFromInput(pair[0]);
+    if (id) renderMapName(pair[1], MAPS.byId[id]
+      || {id: id, name: '', street: '', street_src: '', has_model: false});
+  });
+}
+
+/** pullState 回显：map_id 变了就把编号同步进输入框，但绝不动用户正在编辑的内容。 */
+function syncMapInputs(st, prevMapId) {
+  const id = String((st && st.map_id) || '').trim();
+  if (!id) return;
+  const meta = MAPS.byId[id] || {id: id, name: (st && st.map_name) || '',
+                                 street: (st && st.map_street) || '',
+                                 street_src: (st && st.map_street_src) || '',
+                                 has_model: false};
+  const pairs = [['#inMap', '#inMapName'], ['#topoMap', '#topoMapName']];
+  pairs.forEach((pair) => {
+    const el = $(pair[0]);
+    if (!el) return;
+    if (APP.mapTouched || document.activeElement === el) return;  // 搜索中不打断
+    const cur = String(el.value || '').trim();
+    // 拓扑页允许用户载入别的图：只有「空」或「原本跟着后端」才跟随
+    if (pair[0] === '#topoMap' && cur && cur !== prevMapId && cur !== id) return;
+    el.value = id;
+    renderMapName(pair[1], meta);
+  });
+  const pill = $('#pillMap');
+  if (pill) {
+    const label = (st && st.map_name) || meta.name || '';
+    pill.textContent = '地图：' + (label || id);
+    pill.title = mapText(meta.id ? meta : {id: id, name: label});
+  }
+}
+
 
 /* ---------------- 视图切换 ---------------- */
 document.querySelectorAll('.tab').forEach((btn) => {
@@ -164,12 +423,14 @@ async function pullState() {
   const st = await res.json();
   if (seq !== APP.stateSeq) return;    // C-264：晚到的旧响应直接丢弃
   if (!st || APP.override) return;
+  const prevMapId = String((APP.lastState && APP.lastState.map_id) || '');
   APP.lastState = st;                  // C-278：下拉联动用最近一次快照
   applyOverride(!!st.override_active, st);
 
   $('#pillConn').textContent = '连接：正常';
   $('#pillConn').className = 'pill ok';
-  $('#pillMap').textContent = '地图：' + (st.map_name || st.map_id || '-');
+  // C-288：pillMap 由 syncMapInputs 统一写（地图中文名 + 编号一致）
+  syncMapInputs(st, prevMapId);
   $('#pillFps').textContent = '帧率：' + (st.fps ? Number(st.fps).toFixed(1) : '-');
   $('#pillUp').textContent = '已运行：' + fmtTime(st.elapsed || 0);
 
@@ -236,7 +497,7 @@ async function pullState() {
       devSel.value = st.compute_device;
     }
   }
-  if (st.map_id && !$('#inMap').value) $('#inMap').value = st.map_id;
+  // C-288：地图编号/中文名同步统一走 syncMapInputs（已在函数开头调用），此处不再直接写值
 }
 
 // C-280：EXP 来源与 OCR 健康度（读不到就说读不到，绝不显示 0% 冒充）
@@ -334,7 +595,13 @@ function escapeHtml(s) {
 
 /* ---------------- 拓扑 ---------------- */
 async function loadTopology() {
-  const mapId = ($('#topoMap').value || '').trim();
+  // C-288：输入框可能是关键字（"雪域"）→ 先解析成标准 map_id；解析不了就用当前运行图
+  const mapId = mapIdFromInput('#topoMap')
+    || String((APP.lastState && APP.lastState.map_id) || '').trim();
+  if (!mapId) {
+    toast('请先从下拉选一张地图，或直接输入地图编号');
+    return;
+  }
   const life = APP.life;
   let res;
   try {
@@ -344,9 +611,18 @@ async function loadTopology() {
   const data = await res.json();
   if (life !== APP.life || APP.override) return;
   APP.topo = data.ok ? data : null;
+  // 拓扑返回的名字比名表更权威（读的是这张图的真实元数据）
+  const name = data.name && data.name.indexOf('Map_') !== 0 ? data.name : '';
   $('#topoInfo').textContent = data.ok
-    ? (data.name || '未命名') + ' · 平台 ' + data.platforms.length + ' 个 · 绳索 ' + data.ropes.length + ' 条'
+    ? (name || mapId) + ' · 平台 ' + data.platforms.length + ' 个 · 绳索 ' + data.ropes.length + ' 条'
     : '该地图暂无数据';
+  if (data.ok && name) {
+    const meta = MAPS.byId[mapId] || {id: mapId, name: name, street: data.street || '',
+                                      street_src: '', has_model: false};
+    if (!meta.name) meta.name = name;
+    if (data.street && !meta.street) meta.street = data.street;
+    renderMapName('#topoMapName', meta);
+  }
   TOPOVIEW.reset();
   drawTopo();
 }
@@ -678,7 +954,8 @@ if ($('#btnFenceSave')) {
     }});
     // ② 当前图 + 平台 的自定义区间（留空 = 恢复默认）
     const pid = ($('#inFencePid').value || '').trim();
-    const mapId = ($('#inMap').value || (APP.lastState && APP.lastState.map_id) || '').trim();
+    const mapId = mapIdFromInput('#inMap')
+      || String((APP.lastState && APP.lastState.map_id) || '').trim();
     if (pid !== '') {
       if (!mapId) { alert('请先填地图 ID（或等主程序回显）'); return; }
       const raw = ($('#inFenceBounds').value || '').trim();
@@ -698,7 +975,8 @@ if ($('#btnFenceSave')) {
 
 if ($('#btnFenceClear')) {
   $('#btnFenceClear').addEventListener('click', async () => {
-    const mapId = ($('#inMap').value || (APP.lastState && APP.lastState.map_id) || '').trim();
+    const mapId = mapIdFromInput('#inMap')
+      || String((APP.lastState && APP.lastState.map_id) || '').trim();
     if (!mapId) { alert('请先填地图 ID（或等主程序回显）'); return; }
     await cmd('update_params', {custom_fence_bounds: {[mapId]: null}});  // 整图恢复默认
     APP.fenceTouched = false;
@@ -930,13 +1208,21 @@ function drawReach() {
 $('#btnStart').addEventListener('click', async () => {
   // C-261：时长留空 = 一直运行（传 "0"），不要对空串做意外回退
   const secRaw = ($('#inSeconds').value || '').trim();
+  // C-288：输入框里允许是关键字 → 先解析成标准 map_id（保证 btnStart 拿到编号）
+  const rawMap = ($('#inMap').value || '').trim();
+  const pickMap = mapIdFromInput('#inMap');
+  if (rawMap && !pickMap) {
+    toast('地图名未匹配：请从下拉选一项，或直接输入地图编号');
+    return;
+  }
   const params = {
     seconds: secRaw === '' ? '0' : Number(secRaw),
-    map_id: ($('#inMap').value || '').trim(),
+    map_id: pickMap,
     home_pid: ($('#inHome').value || '').trim(),
     dry_run: $('#inDry').checked,
   };
   await cmd('start', params);
+  APP.mapTouched = false;       // C-288：已按当前选择启动 → 允许轮询回显
   await pullState();
   await pullLogs();
 });
@@ -1004,8 +1290,21 @@ window.addEventListener('keydown', async (ev) => {
   }
 });
 
-$('#btnTopoLoad').addEventListener('click', loadTopology);
+/* ---------------- C-288：地图组合框绑定 ---------------- */
+bindMapCombo('#inMap', '#inMapList', '#inMapName', 'overview');
+bindMapCombo('#topoMap', '#topoMapList', '#topoMapName', 'topo');
+
+$('#btnTopoLoad').addEventListener('click', async () => {
+  APP.mapTouched = false;          // 明确按下载入 → 以输入框为准
+  await loadTopology();
+});
 $('#btnTopoReset').addEventListener('click', () => { TOPOVIEW.reset(); drawTopo(); });
+if ($('#btnMapsRefresh')) {
+  $('#btnMapsRefresh').addEventListener('click', async () => {
+    await loadMapList(true);       // 后端 refresh=1 强制重建清单
+    await loadTopology();
+  });
+}
 
 $('#btnMini').addEventListener('click', async () => {
   const dlg = $('#dlgMini');
@@ -1104,6 +1403,7 @@ $('#btnKeyTest').addEventListener('click', async () => {
 
 /* ---------------- 启动 ---------------- */
 function boot() {
+  loadMapList();                    // C-288：先拉地图清单（下拉框数据源）
   pullState().then(pullLogs);
   APP.stateTimer = setInterval(pullState, 700);
   APP.logTimer = setInterval(pullLogs, 2000);

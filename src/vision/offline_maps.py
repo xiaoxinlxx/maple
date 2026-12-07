@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -37,6 +38,8 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 DEFAULT_OFFLINE_PATH = os.path.join(PROJECT_ROOT, "assets", "maps_offline.json")
 # C-278：分图缓存目录。全量提取时一张图一个 JSON，避免单文件几十 MB 拖慢启动。
 DEFAULT_SINGLE_DIR = os.path.join(PROJECT_ROOT, "assets", "maps")
+# C-288：中文地图名索引（`{地图名: map_id}`，OCR 反查表复用同一份资产）。
+NAME_INDEX_PATH = os.path.join(PROJECT_ROOT, "assets", "map_name_index.json")
 WZ_IV_HEX = "4D23C72B"
 
 META_KEY = "_meta"
@@ -308,6 +311,245 @@ def offline_map_ids(
         except OSError:
             pass
     return sorted(ids)
+
+
+# ------------------------------------------- C-288：Web 地图选择器用的轻量清单
+# 目的：给网页下拉框提供 `id / name / street / has_model`，**不碰** WZ ·
+# 不构造 `UnityMapReader`（首载 640MB bundle ~10s）· 不解码 `miniMap.canvas`。
+#
+# 取名字的顺序（宁缺毋滥，绝不编造）：
+#   1. `assets/map_name_index.json`（`{中文名: map_id}`，反向索引一次得到 id→名）；
+#   2. 单图 JSON 里导出器写的 `name`（`Map_211040000` 这种占位名视为没有）；
+#   3. `street`（地区名）：优先导出器的 `streetName`（`UNITY` 这类占位跳过）→
+#      「区域城镇名」启发式（`211040000 // 10^6 * 10^6 = 211000000` → 冰峰雪域，
+#      要求该城镇 id 在名表里且不是自己）→ 空串。
+#
+# 为什么单图不整体 `json.load`：一张图含上万 foothold + base64 canvas（单文件
+# 50~100KB，367 张共 21MB），全解析会白等几百毫秒；这里只从文本里正则挖
+# `name` / `streetName` 两个字段，且**只对名表查不到的图**做（占少数）。
+_LIST_TTL_SEC = 30.0
+_REGION_MOD = 1_000_000
+_MAP_NAME_RX = re.compile(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_MAP_STREET_RX = re.compile(r'"streetName"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_PLACEHOLDER_NAMES = re.compile(r"^Map_\d+$")
+_PLACEHOLDER_STREETS = {"", "unity", "none", "null", "mapleworld", "maple world", "local"}
+_LIST_CACHE: Dict[str, Any] = {"key": None, "at": 0.0, "data": None}
+
+
+def _read_name_index(path: Optional[str] = None) -> Dict[int, str]:
+    """读 `map_name_index.json` 并反转为 `{map_id: 中文名}`；损坏/缺失返回空表。"""
+    target = path or NAME_INDEX_PATH
+    data, broken = _read_json(target)
+    if broken or not isinstance(data, dict):
+        return {}
+    out: Dict[int, str] = {}
+    for name, mid in data.items():
+        text = str(name or "").strip()
+        if not text:
+            continue
+        try:
+            key = int(mid)
+        except (TypeError, ValueError):
+            continue
+        # 同 id 多名时取最短的（"彩虹村" 优于 "彩虹村杂货店" 这类误配）
+        if key not in out or len(text) < len(out[key]):
+            out[key] = text
+    return out
+
+
+def _json_unescape(raw: str) -> str:
+    """把正则挖出来的 JSON 字符串片段反转义（`\\uXXXX` / 引号）。"""
+    try:
+        return json.loads('"' + raw + '"')
+    except Exception:                       # noqa: BLE001 - 宁可原样返回也不抛
+        return raw
+
+
+def _peek_map_meta(path: str) -> Tuple[str, str]:
+    """从单图 JSON 文本里挖 `(name, streetName)`，不整体解析。"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fp:
+            text = fp.read()
+    except OSError:
+        return "", ""
+    # 当前导出器每张图恰好各出现一次；万一将来 mobs/npcs 也带 `name`，
+    # 正则就分不清层级了 —— 只有这种事发生时退回完整解析（少数文件，慢一点也无所谓）。
+    if text.count('"name"') != 1 or text.count('"streetName"') != 1:
+        try:
+            payload = json.loads(text)
+        except Exception:                   # noqa: BLE001 - 半截文件当没有元数据
+            return "", ""
+        if not isinstance(payload, dict):
+            return "", ""
+        return str(payload.get("name") or ""), str(payload.get("streetName") or "")
+    m_name = _MAP_NAME_RX.search(text)
+    m_street = _MAP_STREET_RX.search(text)
+    return (_json_unescape(m_name.group(1)) if m_name else "",
+            _json_unescape(m_street.group(1)) if m_street else "")
+
+
+def _clean_map_name(name: Any, map_id: int) -> str:
+    """过滤占位名（`Map_211040000` / 与 id 同字串），其余原样返回。"""
+    text = str(name or "").strip()
+    if not text or text == str(map_id) or _PLACEHOLDER_NAMES.match(text):
+        return ""
+    return text
+
+
+def _clean_street(street: Any, name: str) -> str:
+    """过滤占位街道名（`UNITY` 等），其余原样返回。"""
+    text = str(street or "").strip()
+    if not text or text.lower() in _PLACEHOLDER_STREETS or _PLACEHOLDER_NAMES.match(text):
+        return ""
+    return "" if text == name else text
+
+
+def _region_town_name(map_id: int, names: Dict[int, str]) -> str:
+    """区域城镇名启发式：`211040000 → 211000000`（冰峰雪域）。查不到就空串。"""
+    town = (int(map_id) // _REGION_MOD) * _REGION_MOD
+    if town <= 0 or town == int(map_id):
+        return ""
+    return names.get(town, "")
+
+
+def _single_files(folder: Optional[str]) -> Dict[int, str]:
+    """`assets/maps/*.json` → `{map_id: 绝对路径}`（文件名即 id，不读内容）。"""
+    out: Dict[int, str] = {}
+    if not folder or not os.path.isdir(folder):
+        return out
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        if ext.lower() != ".json" or not stem.isdigit():
+            continue
+        mid = int(stem)
+        if mid > 0:
+            out[mid] = os.path.join(os.path.abspath(folder), name)
+    return out
+
+
+def _cache_signature(path: str, single_dir: Optional[str],
+                     index_path: str, model_ids: Sequence[str]) -> Tuple:
+    """清单缓存指纹：目录 mtime + 文件数 + 聚合/名表 mtime&大小 + 模型集合。"""
+    def _stat(p: str) -> Tuple[float, int]:
+        try:
+            st = os.stat(p)
+            return round(st.st_mtime, 3), int(st.st_size)
+        except OSError:
+            return 0.0, 0
+
+    dir_mtime, dir_count = 0.0, 0
+    if single_dir and os.path.isdir(single_dir):
+        dir_mtime, _sz = _stat(single_dir)
+        try:
+            dir_count = sum(1 for n in os.listdir(single_dir) if n.endswith(".json"))
+        except OSError:
+            dir_count = 0
+    return (os.path.abspath(path), _stat(path), dir_mtime, dir_count,
+            index_path, _stat(index_path), tuple(sorted(str(m) for m in model_ids)))
+
+
+def list_offline_maps(
+    path: str = DEFAULT_OFFLINE_PATH,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
+    name_index: Optional[str] = None,
+    model_ids: Optional[Iterable[str]] = None,
+    refresh: bool = False,
+    ttl: float = _LIST_TTL_SEC,
+) -> List[Dict[str, Any]]:
+    """离线地图清单（轻量、可缓存）：`[{id, name, street, has_model}, …]`。
+
+    与 `offline_map_ids()` 同源（分图目录 ∪ 聚合 JSON），额外补中文名/地区名。
+    * 绝不构造 `UnityMapReader`、绝不读 WZ、绝不解码 canvas；
+    * 缓存默认 30s（按目录 mtime + 文件数 + 名表指纹失效），`refresh=True` 强制重建；
+    * 排序：有怪物模型的排前面（常用挂机图），其余按 id 升序。
+
+    `name_index` / `model_ids` 显式传入便于单测与调用方（Web 侧读 config）。
+    """
+    ids_models = tuple(sorted(str(m) for m in (model_ids or [])))
+    index_path = os.path.abspath(name_index or NAME_INDEX_PATH)
+    key = _cache_signature(path, single_dir, index_path, ids_models)
+    now = time.time()
+    if not refresh:
+        cached = _LIST_CACHE.get("data")
+        if (cached is not None and _LIST_CACHE.get("key") == key
+                and now - float(_LIST_CACHE.get("at") or 0.0) < max(1.0, float(ttl))):
+            return [dict(item) for item in cached]
+
+    names = _read_name_index(index_path)
+    ids: set = set()
+    agg_meta: Dict[int, Tuple[str, str]] = {}
+    data, _broken = _read_json(path)
+    for key_text, entry in data.items():
+        text = str(key_text)
+        if text.startswith("_") or not text.isdigit():
+            continue
+        mid = int(text)
+        ids.add(mid)
+        if isinstance(entry, dict):
+            agg_meta[mid] = (str(entry.get("name") or ""),
+                             str(entry.get("streetName") or ""))
+    singles = _single_files(single_dir)
+    ids.update(singles)
+
+    model_set = {str(m) for m in ids_models}
+    out: List[Dict[str, Any]] = []
+    for mid in sorted(ids):
+        name = names.get(mid, "")
+        raw_street = agg_meta.get(mid, ("", ""))[1]
+        if not name:
+            # 名表查不到才去翻单图（只挖 name/streetName，不解析 foothold/canvas）
+            fname, fstreet = _peek_map_meta(singles[mid]) if mid in singles else ("", "")
+            name = _clean_map_name(fname or agg_meta.get(mid, ("", ""))[0], mid)
+            if not raw_street:
+                raw_street = fstreet
+        street = _clean_street(raw_street, name)
+        street_src = "street" if street else ""
+        if not street:
+            town = _region_town_name(mid, names)
+            if town:
+                # 按 id 前缀推的城镇名只是**推定**（个别训练场 id 段与城镇不同名），
+                # 用 street_src 标出来，前端显示「推定」，不当事实用。
+                street, street_src = town, "town"
+        out.append({"id": str(mid), "name": name, "street": street,
+                    "street_src": street_src,
+                    "has_model": str(mid) in model_set})
+    out.sort(key=lambda item: (0 if item["has_model"] else 1, int(item["id"])))
+
+    _LIST_CACHE.update({"key": key, "at": now, "data": out})
+    return [dict(item) for item in out]
+
+
+def map_meta(
+    map_id: Any,
+    path: str = DEFAULT_OFFLINE_PATH,
+    single_dir: Optional[str] = DEFAULT_SINGLE_DIR,
+    name_index: Optional[str] = None,
+    model_ids: Optional[Iterable[str]] = None,
+) -> Dict[str, Any]:
+    """单张地图的轻量元数据（清单里没有也能给名表命中的未缓存 id 取名）。
+
+    离线清单 + 名表都拿不到时返回 `{}` —— 调用方据此显示纯编号，绝不编造名字。
+    """
+    try:
+        mid = int(str(map_id).strip())
+    except (TypeError, ValueError):
+        return {}
+    ids_models = tuple(sorted(str(m) for m in (model_ids or [])))
+    for item in list_offline_maps(path, single_dir, name_index, ids_models):
+        if item.get("id") == str(mid):
+            return dict(item)
+    names = _read_name_index(name_index or NAME_INDEX_PATH)
+    name = names.get(mid, "")
+    if not name:
+        return {}
+    town = _region_town_name(mid, names)
+    return {"id": str(mid), "name": name, "street": town,
+            "street_src": "town" if town else "",
+            "has_model": str(mid) in {str(m) for m in ids_models}}
 
 
 def write_single_entry(

@@ -160,9 +160,14 @@ def group_d():
     check("D11 输入框内不抢键",
           "INPUT" in js and "SELECT" in js and "TEXTAREA" in js and "isContentEditable" in js)
     check("D12 接管中不响应快捷键", "if (APP.override) return;" in js)
-    # C-260：F9 暂停/恢复、F10 停止；Escape 分支已删
-    check("D13 F9 暂停、F10 停止（无 Escape）",
-          "'F9'" in js and "'F10'" in js and "'Escape'" not in js)
+    # C-260：F9 暂停/恢复、F10 停止；全局快捷键里 Escape 分支已删
+    # C-288：地图下拉框内部允许 Escape 关面板（只关列表、不 preventDefault），
+    #        所以这里只看 window 的 keydown 处理器，不再全文件搜 'Escape'
+    _kb = js[js.index("window.addEventListener('keydown'"):]
+    if "$('#btnTopoLoad')" in _kb:
+        _kb = _kb[:_kb.index("$('#btnTopoLoad')")]
+    check("D13 F9 暂停、F10 停止（全局快捷键无 Escape）",
+          "'F9'" in _kb and "'F10'" in _kb and "'Escape'" not in _kb)
     check("D14 按钮文案随状态切换", "恢复运行（F9）" in js)
 
 

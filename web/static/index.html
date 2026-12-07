@@ -52,7 +52,14 @@
       <h3>控制</h3>
       <div class="row">
         <label class="f">运行时长（秒）<input id="inSeconds" placeholder="空=一直运行" size="10"/></label>
-        <label class="f">地图编号<input id="inMap" placeholder="例如 211040000"/></label>
+        <label class="f">地图
+          <span class="combo">
+            <input id="inMap" placeholder="编号或地图名（如 21104 / 雪域）"
+                   autocomplete="off" spellcheck="false"/>
+            <div class="combo-list hide" id="inMapList" role="listbox"></div>
+          </span>
+          <small class="combo-hint" id="inMapName">可直接输入未缓存编号</small>
+        </label>
         <label class="f">回位平台<input id="inHome" placeholder="例如 6"/></label>
         <label class="f">职业
           <select id="inJob">
@@ -91,10 +98,18 @@
     <div class="card">
       <h2>平台拓扑 <small>静态图层 + 高频角色锚点</small></h2>
       <div class="row" style="margin-bottom:12px">
-        <label class="f">地图编号<input id="topoMap" value="211040000" size="10"/></label>
+        <label class="f">地图
+          <span class="combo">
+            <input id="topoMap" value="211040000" size="10" placeholder="编号或地图名"
+                   autocomplete="off" spellcheck="false"/>
+            <div class="combo-list hide" id="topoMapList" role="listbox"></div>
+          </span>
+          <small class="combo-hint" id="topoMapName">-</small>
+        </label>
         <button class="act" id="btnTopoLoad">载入地图</button>
         <button class="act ghost" id="btnTopoReset">复位视图</button>
         <button class="act ghost" id="btnMini">放大版小地图</button>
+        <button class="act ghost" id="btnMapsRefresh" title="重新扫描 assets/maps 与名表">刷新地图清单</button>
         <span class="pill" id="topoInfo">-</span>
       </div>
       <div id="topoWrap"><svg id="topoSvg" xmlns="http://www.w3.org/2000/svg"></svg></div>

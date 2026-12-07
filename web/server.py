@@ -199,6 +199,10 @@ class Handler(BaseHTTPRequestHandler):
                                "tail": eng.tail_run_log(n)})
         if p == "/api/topology":
             return self._json(eng.topology((q.get("map") or [None])[0]))
+        if p == "/api/maps":
+            # C-288：只读地图清单（离线轻量索引；refresh=1 强制重建）
+            flag = str((q.get("refresh") or ["0"])[0]).strip().lower()
+            return self._json(eng.map_list(refresh=flag in ("1", "true", "yes")))
         if p == "/api/topology/live":
             return self._json(eng.live())
         if p in ("/api/frame", "/api/minimap_frame"):

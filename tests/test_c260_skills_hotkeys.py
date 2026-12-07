@@ -295,7 +295,12 @@ def group_e():
           "min_targets: Number($('#inMinTargets')" in js and "cooldown: Number($('#inCooldown')" in js)
     _f12_seg = js[js.index("ev.key === 'F12'"):][:200]
     check("E10 F12 → stop", "cmd('stop')" in _f12_seg, _f12_seg[:80].replace("\n", " "))
-    check("E11 已移除 Escape 分支", "'Escape'" not in js)
+    # C-288：地图下拉框内部允许 Escape 关列表（不抢全局键），
+    #        所以只检查 window 的 keydown 处理器
+    _kb = js[js.index("window.addEventListener('keydown'"):]
+    if "$('#btnTopoLoad')" in _kb:
+        _kb = _kb[:_kb.index("$('#btnTopoLoad')")]
+    check("E11 全局快捷键已移除 Escape 分支", "'Escape'" not in _kb)
     check("E12 用户改过不被回显覆盖", "skillTouched" in js)
 
     gui = open(os.path.join(ROOT, "tools", "grind_ui.py"), encoding="utf-8").read()
