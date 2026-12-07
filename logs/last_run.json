@@ -1,14 +1,14 @@
 {
- "frames": 677,
+ "frames": 993,
  "locate_fail": 0,
- "actions": 459,
- "state": "APPROACH",
+ "actions": 57,
+ "state": "PATROL",
  "dot_norm": [
-  0.4649532710280374,
-  0.24019607843137256
+  0.40502793296089384,
+  0.8348214285714286
  ],
- "targets": 7,
- "infer_ms": 19.783699997788062,
- "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261206_163957.log",
+ "targets": 0,
+ "infer_ms": 0.0,
+ "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261207_172043.log",
  "exp": {}
 }
