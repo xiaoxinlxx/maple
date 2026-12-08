@@ -591,12 +591,15 @@ class VisionWorker(threading.Thread):
         else:
             self._paused_evt.clear()
             self._resume_evt.set()
-        fn = getattr(self.cap, "set_paused", None)
-        if callable(fn):
-            try:
-                fn(bool(paused))
-            except Exception:
-                pass
+        # C-309：采集端若正在向共享内存（LocalKVM_Frame_v1）供图，接管休眠只停 YOLO/识别，
+        # 保留底层采集继续推帧给测谎消费端（避免消费端报 SHM_STALL）。
+        if not (paused and getattr(self.cap, "keeps_capture_alive_on_pause", False)):
+            fn = getattr(self.cap, "set_paused", None)
+            if callable(fn):
+                try:
+                    fn(bool(paused))
+                except Exception:
+                    pass
 
     def is_paused(self) -> bool:
         return bool(self._paused_evt.is_set())

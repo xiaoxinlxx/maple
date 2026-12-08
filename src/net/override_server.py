@@ -7,7 +7,9 @@
      ``{"ok": true/false, ...}\\n``。
   3. **操作集**：``ping`` / ``start``（``ttl_ms`` 夹 ``500..30000`` 默认 ``2000``、
      ``mouse_mode`` / ``release_all`` / ``game_type`` / ``phase``）/ ``heartbeat`` /
-     ``move_px`` / ``mouse_down`` / ``mouse_up`` / ``click`` / ``release_all`` / ``end``。
+     ``move_rel``（相对位移 ``dx/dy`` → ``KeySink.mouse_move`` / ``MM``）/ ``move_px`` /
+     ``mouse_button``（``button`` + ``down`` → ``KeySink.mouse_button`` / ``MB``·``MU``）/
+     ``mouse_down`` / ``mouse_up`` / ``click`` / ``release_all`` / ``end``。
   4. **所有权与断线重连抢占**：未激活返回 ``code="not_active"``，非持有 socket 返回
      ``code="not_owner"``；新客户端发 ``start`` 允许干净抢占（``session_seq`` 递增、
      释放旧持有者按键）。
@@ -268,6 +270,14 @@ class OverrideServer:
         with self._stats_lock:
             self._stats[key] = self._stats.get(key, 0) + int(delta)
 
+    def _execute_move_rel(self, dx: int, dy: int) -> None:
+        """C-309：相对鼠标转发，直接调 ``KeySink.mouse_move(dx, dy)``（对应串口 ``MM``）。"""
+        with self.hid_lock:
+            fn_rel = getattr(self.hid_sink, "mouse_move", None)
+            if callable(fn_rel):
+                fn_rel(int(dx), int(dy))
+        self._inc_stat("moves")
+
     def _execute_move_px(self, x: float, y: float, width: float, height: float) -> None:
         hx = px_to_hid16(x, width)
         hy = px_to_hid16(y, height)
@@ -508,6 +518,21 @@ class OverrideServer:
                     self._phase = str(req.get("phase") or "").strip()[:64]
             return reply({"ok": True, "ttl_ms": self._ttl_ms})
 
+        if op == "move_rel":
+            try:
+                raw_dx = float(req["dx"])
+                raw_dy = float(req["dy"])
+                if not (math.isfinite(raw_dx) and math.isfinite(raw_dy)):
+                    raise ValueError(f"dx/dy 必须为有限数（收到 {raw_dx!r}, {raw_dy!r}）")
+                dx = int(round(raw_dx))
+                dy = int(round(raw_dy))
+            except (KeyError, TypeError, ValueError) as exc:
+                self._inc_stat("rejected")
+                return reply({"ok": False, "code": "bad_params", "error": str(exc)})
+            self._mover.clear()
+            self._execute_move_rel(dx, dy)
+            return reply({"ok": True, "dx": dx, "dy": dy})
+
         if op == "move_px":
             try:
                 x = float(req["x"])
@@ -526,12 +551,20 @@ class OverrideServer:
             self._execute_move_px(x, y, w, h)
             return reply({"ok": True, "hid_x": hx, "hid_y": hy})
 
-        if op in ("mouse_down", "mouse_up"):
+        if op in ("mouse_button", "mouse_down", "mouse_up"):
             btn = str(req.get("button") or "left").strip().lower()
             if btn not in VALID_BUTTONS:
                 self._inc_stat("rejected")
                 return reply({"ok": False, "code": "bad_params", "error": f"invalid button {btn!r}"})
-            down = op == "mouse_down"
+            if op == "mouse_button":
+                raw_down = req.get("down")
+                if not isinstance(raw_down, bool):
+                    self._inc_stat("rejected")
+                    return reply({"ok": False, "code": "bad_params",
+                                  "error": "mouse_button requires boolean 'down'"})
+                down = raw_down
+            else:
+                down = op == "mouse_down"
             self._mover.flush()
             with self._state_lock:
                 if down:
@@ -549,8 +582,28 @@ class OverrideServer:
             if btn not in VALID_BUTTONS:
                 self._inc_stat("rejected")
                 return reply({"ok": False, "code": "bad_params", "error": f"invalid button {btn!r}"})
+            hold_ms = 0
+            if "hold_ms" in req or "duration_ms" in req:
+                try:
+                    raw_hold = float(req.get("hold_ms", req.get("duration_ms", 0)))
+                    if not math.isfinite(raw_hold):
+                        raise ValueError("hold_ms must be finite")
+                    hold_ms = max(0, min(500, int(round(raw_hold))))
+                except (TypeError, ValueError) as exc:
+                    self._inc_stat("rejected")
+                    return reply({"ok": False, "code": "bad_params", "error": str(exc)})
             self._mover.flush()
-            if "x" in req and "y" in req and "width" in req and "height" in req:
+            if "dx" in req or "dy" in req:
+                try:
+                    raw_dx = float(req.get("dx", 0))
+                    raw_dy = float(req.get("dy", 0))
+                    if not (math.isfinite(raw_dx) and math.isfinite(raw_dy)):
+                        raise ValueError("dx/dy must be finite")
+                    self._execute_move_rel(int(round(raw_dx)), int(round(raw_dy)))
+                except (TypeError, ValueError) as exc:
+                    self._inc_stat("rejected")
+                    return reply({"ok": False, "code": "bad_params", "error": str(exc)})
+            elif "x" in req and "y" in req and "width" in req and "height" in req:
                 try:
                     self._execute_move_px(float(req["x"]), float(req["y"]),
                                           float(req["width"]), float(req["height"]))
@@ -561,6 +614,8 @@ class OverrideServer:
                 mb = getattr(self.hid_sink, "mouse_button", None)
                 if callable(mb):
                     mb(btn, True)
+                    if hold_ms > 0:
+                        time.sleep(hold_ms / 1000.0)
                     mb(btn, False)
                 else:
                     cc = getattr(self.hid_sink, "click_client", None)

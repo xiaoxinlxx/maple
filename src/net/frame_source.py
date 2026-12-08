@@ -63,6 +63,15 @@ class FrameSource:
     def close(self) -> None:
         pass
 
+    @property
+    def shm_active(self) -> bool:
+        return False
+
+    @property
+    def keeps_capture_alive_on_pause(self) -> bool:
+        """C-309：挂有共享内存供图（如 LocalKVM_Frame_v1）时，接管期间需继续供帧防 SHM_STALL。"""
+        return bool(self.shm_active)
+
     def set_paused(self, paused: bool) -> None:
         """SKILL.md Phase 1/6：小游戏高优接管时暂停拉帧/解码（不关闭底层设备）。"""
         pass
@@ -95,7 +104,8 @@ class TcpFrameSource(FrameSource):
     def __init__(self, host: str, port: int, token: str = "",
                  connect_timeout: float = 2.0, reconnect_sec: float = 1.0,
                  decode: Optional[Callable[[Dict[str, Any]], Optional[np.ndarray]]] = None,
-                 log: Callable[[str], None] = print, stale_sec: float = 1.0):
+                 log: Callable[[str], None] = print, stale_sec: float = 1.0,
+                 shm_writer: Any = None):
         self.host = str(host)
         self.port = int(port)
         self.token = str(token or "")
@@ -104,6 +114,7 @@ class TcpFrameSource(FrameSource):
         self.stale_sec = float(stale_sec)
         self.log = log
         self._decode = decode or _default_decode
+        self._shm_writer = shm_writer
         self._buf = LatestFrame()
         self._stop = threading.Event()
         self._paused_evt = threading.Event()
@@ -133,6 +144,11 @@ class TcpFrameSource(FrameSource):
         else:
             self._paused_evt.clear()
             self._resume_evt.set()
+
+    @property
+    def shm_active(self) -> bool:
+        w = self._shm_writer
+        return w is not None and bool(getattr(w, "is_open", True))
 
     def is_paused(self) -> bool:
         return bool(self._paused_evt.is_set())
@@ -242,6 +258,11 @@ class TcpFrameSource(FrameSource):
                     self.frames += 1
                     self._frame_ts.append(now_ts)
                     self._buf.put(img, now_ts)
+                    if self._shm_writer is not None:
+                        try:
+                            self._shm_writer.publish_bgr(img)
+                        except Exception as exc:      # noqa: BLE001
+                            self.last_error = f"shm: {exc}"
             except Exception as exc:      # noqa: BLE001
                 self.last_error = f"read: {exc}"
             finally:
@@ -517,6 +538,7 @@ class UvcFrameSource(FrameSource):
         stale_sec: float = 1.0,
         fail_reconnect_threshold: int = 3,
         open_fn: Optional[Callable[[int, int], Any]] = None,
+        shm_writer: Any = None,
         log: Callable[[str], None] = print,
     ):
         self.device_index = int(device_index)
@@ -536,6 +558,7 @@ class UvcFrameSource(FrameSource):
         self.stale_sec = max(0.05, float(stale_sec))
         self.fail_reconnect_threshold = max(1, int(fail_reconnect_threshold))
         self._open_fn = open_fn
+        self._shm_writer = shm_writer
         self.log = log
 
         self._buf = LatestFrame()
@@ -570,6 +593,11 @@ class UvcFrameSource(FrameSource):
         else:
             self._paused_evt.clear()
             self._resume_evt.set()
+
+    @property
+    def shm_active(self) -> bool:
+        w = self._shm_writer
+        return w is not None and bool(getattr(w, "is_open", True))
 
     def is_paused(self) -> bool:
         return bool(self._paused_evt.is_set())
@@ -750,6 +778,11 @@ class UvcFrameSource(FrameSource):
                     self.frames += 1
                     self._frame_ts.append(now_ts)
                     self._buf.put(img, now_ts)
+                    if self._shm_writer is not None:
+                        try:
+                            self._shm_writer.publish_bgr(img)
+                        except Exception as exc:      # noqa: BLE001
+                            self.last_error = f"shm: {exc}"
             except Exception as exc:      # noqa: BLE001
                 self.last_error = f"read: {exc}"
             finally:
@@ -799,6 +832,15 @@ class RemoteScreenCapture:
 
     def rebind_window(self, hwnd: int) -> bool:
         return True
+
+    @property
+    def shm_active(self) -> bool:
+        return bool(getattr(self.source, "shm_active", False))
+
+    @property
+    def keeps_capture_alive_on_pause(self) -> bool:
+        """C-309：挂有共享内存供图（如 LocalKVM_Frame_v1）时，接管期间需继续供帧防 SHM_STALL。"""
+        return bool(self.shm_active)
 
     def set_paused(self, paused: bool) -> None:
         fn = getattr(self.source, "set_paused", None)

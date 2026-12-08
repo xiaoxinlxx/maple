@@ -34,6 +34,14 @@ class KeySink:
     def click_client(self, x: int, y: int) -> bool:
         return False
 
+    def mouse_move(self, dx: int, dy: int) -> None:
+        """相对鼠标位移（串口 HID 对应 `MM <dx> <dy>`）。"""
+        pass
+
+    def mouse_button(self, button: str, down: bool) -> None:
+        """鼠标按键按下/松开（串口 HID 对应 `MB`/`MU <button>`）。"""
+        pass
+
     def release_tracked_keys(self) -> None:
         self.release_all_keys()
 

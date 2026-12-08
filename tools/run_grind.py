@@ -378,6 +378,54 @@ def assemble_grind_config(cfg: dict) -> dict:
     return grind
 
 
+def resolve_kvm_bridge_options(args, cfg: dict, cap_mode: str, sink_mode: str) -> dict:
+    """C-309：解析双机测谎接管所需的共享内存供图（LocalKVM_Frame_v1）与回环接管服务参数。
+
+    双机模式（`cap_mode in ('uvc', 'tcp')` 或 `sink_mode in ('serial', 'tcp')`）默认开启，
+    便于测谎识别端零配置直连；也支持 CLI 与 `config.shm` / `config.override_server` 显式开关。
+    """
+    shm_cfg = dict((cfg or {}).get("shm") or {})
+    ov_cfg = dict((cfg or {}).get("override_server") or {})
+    is_remote_cap = str(cap_mode).strip().lower() in ("uvc", "tcp")
+    is_dual = is_remote_cap or str(sink_mode).strip().lower() in ("serial", "tcp")
+
+    raw_shm_name = str(getattr(args, "shm_name", "") or "").strip()
+    no_shm = bool(getattr(args, "no_shm", False))
+    if no_shm or raw_shm_name.lower() in ("off", "none", "false", "0"):
+        shm_enabled = False
+        shm_name = ""
+    else:
+        shm_name = raw_shm_name or str(shm_cfg.get("name") or "LocalKVM_Frame_v1").strip()
+        if "enabled" in shm_cfg:
+            shm_enabled = bool(shm_cfg.get("enabled")) and is_remote_cap
+        else:
+            shm_enabled = bool(is_remote_cap)
+        if raw_shm_name:
+            shm_enabled = True
+
+    no_ov = bool(getattr(args, "no_override_server", False))
+    cli_port = getattr(args, "override_port", None)
+    if no_ov or cli_port == 0:
+        ov_enabled = False
+        ov_port = 0
+    else:
+        ov_port = int(cli_port if cli_port is not None else (ov_cfg.get("port") or 24910))
+        if "enabled" in ov_cfg:
+            ov_enabled = bool(ov_cfg.get("enabled"))
+        else:
+            ov_enabled = bool(is_dual)
+        if cli_port is not None and ov_port > 0:
+            ov_enabled = True
+
+    return {
+        "shm_enabled": bool(shm_enabled and shm_name),
+        "shm_name": shm_name,
+        "override_enabled": bool(ov_enabled and ov_port > 0),
+        "override_host": "127.0.0.1",
+        "override_port": int(ov_port),
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     """C-206：把参数表独立出来，方便离线单测直接验证预览三态解析。"""
     ap = argparse.ArgumentParser()
@@ -445,6 +493,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--net-host", default="", help="游戏机 IP（tcp 模式，默认取 config.net.host）")
     ap.add_argument("--net-port", type=int, default=0, help="游戏机 agent 端口（默认 8765）")
     ap.add_argument("--net-token", default="", help="与游戏机 agent --token 一致")
+    ap.add_argument("--shm-name", default="",
+                    help="LKVM v1 共享内存帧名（默认 LocalKVM_Frame_v1；填 off 禁用）")
+    ap.add_argument("--no-shm", action="store_true",
+                    help="禁用共享内存供图（不写 LocalKVM_Frame_v1）")
+    ap.add_argument("--override-port", type=int, default=None,
+                    help="本机回环接管 NDJSON 服务端口（默认 24910；0=禁用）")
+    ap.add_argument("--no-override-server", action="store_true",
+                    help="禁用 127.0.0.1:24910 测谎/小游戏接管服务")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
     ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
     ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
@@ -593,13 +649,39 @@ def main():
     wm = None
     hwnd = 0
     remote_src = None
+    _shm_writer = None
+    _override_srv = None
+    _kvm_opts = resolve_kvm_bridge_options(args, cfg, _cap_mode, _sink_mode)
 
     def _cleanup_early():
+        if _override_srv is not None:
+            try:
+                _override_srv.stop()
+            except Exception:
+                pass
         if remote_src is not None:
             try:
                 remote_src.close()
             except Exception:
                 pass
+        if _shm_writer is not None:
+            try:
+                _shm_writer.close()
+            except Exception:
+                pass
+
+    if _kvm_opts["shm_enabled"] and _cap_mode in ("uvc", "tcp"):
+        try:
+            from src.net.shm_writer import LkvmShmWriter
+            _shm_writer = LkvmShmWriter(
+                name=_kvm_opts["shm_name"],
+                max_width=1920, max_height=1080, max_bpp=3,
+            )
+            log(f"[SHM] LKVM v1 双缓冲供图已启动 name={_shm_writer.name} "
+                f"slot={_shm_writer.slot_size}B pid={_shm_writer.pid}")
+        except Exception as exc:      # noqa: BLE001
+            _shm_writer = None
+            log(f"[SHM] 共享内存供图初始化失败（不影响打怪）：{exc}")
 
     if _cap_mode == "uvc":
         from src.net.frame_source import UvcFrameSource, RemoteScreenCapture
@@ -607,6 +689,7 @@ def main():
             _uvc_opts = resolve_uvc_options(args, cfg)
         except ValueError as exc:
             log(f"[失败] UVC 参数错误：{exc}")
+            _cleanup_early()
             return 2
         remote_src = UvcFrameSource(
             device_index=_uvc_opts["device_index"],
@@ -620,12 +703,13 @@ def main():
             buffersize=_uvc_opts["buffersize"],
             reconnect_sec=_uvc_opts["reconnect_sec"],
             stale_sec=_uvc_opts["stale_sec"],
+            shm_writer=_shm_writer,
             log=log,
         ).start()
         frame = remote_src.read_wait(6.0)
         if frame is None:
             log(f"[失败] 打开采集卡失败 device={_uvc_opts['device_index']}（{remote_src.last_error}）")
-            remote_src.close()
+            _cleanup_early()
             return 2
         rect = {"width": int(frame.shape[1]), "height": int(frame.shape[0])}
         cap = RemoteScreenCapture(remote_src, log=log)
@@ -641,11 +725,12 @@ def main():
             connect_timeout=float(_net.get("connect_timeout_sec", 2.0) or 2.0),
             reconnect_sec=float(_net.get("reconnect_sec", 0.5) or 0.5),
             stale_sec=float(_net.get("stale_sec", 1.0) or 1.0),
+            shm_writer=_shm_writer,
             log=log).start()
         frame = remote_src.read_wait(6.0)
         if frame is None:
             log(f"[失败] 连不上游戏机帧源 {_net_host}:{_net_port}（{remote_src.last_error}）")
-            remote_src.close()
+            _cleanup_early()
             return 2
         rect = {"width": int(frame.shape[1]), "height": int(frame.shape[0])}
         cap = RemoteScreenCapture(remote_src, log=log)
@@ -1089,6 +1174,43 @@ def main():
         _ocr = None
         log(f"[经验] EXP OCR 启动失败（不影响挂机）：{exc}")
 
+    # ---------------- C-309：本机回环 NDJSON 测谎接管服务（127.0.0.1:24910） ----------------
+    if _kvm_opts["override_enabled"]:
+        try:
+            from src.net.override_server import OverrideServer
+
+            def _on_override_change(active: bool, meta: dict) -> None:
+                try:
+                    vision.set_paused(bool(active))
+                except Exception:
+                    pass
+                if _ocr is not None:
+                    try:
+                        _ocr.set_paused(bool(active))
+                    except Exception:
+                        pass
+                log(f"[接管] {'激活' if active else '结束'} {meta}")
+
+            _override_srv = OverrideServer(
+                driver,
+                host=_kvm_opts["override_host"],
+                port=_kvm_opts["override_port"],
+                on_override_change=_on_override_change,
+                log=log,
+            ).start()
+            log(f"[接管] 回环 NDJSON 服务已启动 {_override_srv.host}:{_override_srv.bound_port} "
+                f"（start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）")
+        except Exception as exc:                   # noqa: BLE001
+            _override_srv = None
+            log(f"[接管] 回环接管服务启动失败（不影响挂机）：{exc}")
+
+    # 合并网页租约 override 与回环 NDJSON 接管态，任一激活即冻结打怪与识别
+    if (_lease is not None and _lease.enabled) or _override_srv is not None:
+        control.override_check = lambda: bool(
+            (_lease is not None and _lease.enabled and _lease.state()[1])
+            or (_override_srv is not None and _override_srv.override_active)
+        )
+
     t0 = time.time()
     samples = []
     try:
@@ -1193,6 +1315,7 @@ def main():
         # C-172：每一段都单独兜住异常 —— 以前 _viewer.stop() 抛错会直接截断
         # finally，导致 driver.release_all_keys() 不执行 → 粘键。
         for _step in (
+            (lambda: _override_srv.stop()) if _override_srv is not None else None,
             (lambda: _ocr.stop()) if _ocr is not None else None,
             (lambda: _viewer.stop()) if _viewer is not None else None,
             control.stop,
@@ -1200,6 +1323,7 @@ def main():
             lambda: control.join(timeout=2),
             lambda: vision.join(timeout=2),
             (lambda: remote_src.close()) if remote_src is not None else None,
+            (lambda: _shm_writer.close()) if _shm_writer is not None else None,
             driver.release_all_keys,
         ):
             if _step is None:
