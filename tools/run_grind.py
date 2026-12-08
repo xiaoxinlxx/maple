@@ -304,7 +304,7 @@ def parse_uvc_size(text: str) -> tuple:
 
 def resolve_uvc_options(args, cfg: dict) -> dict:
     """合并 CLI 与 ``config.uvc``（CLI 优先于 config，缺省使用默认值）。"""
-    from src.net.frame_source import parse_crop
+    from src.net.frame_source import parse_crop, parse_output_size
     uvc_cfg = dict(cfg.get("uvc") or {})
     idx = getattr(args, "uvc_index", None)
     device_index = int(uvc_cfg.get("device_index", 0) if idx is None else idx)
@@ -320,6 +320,8 @@ def resolve_uvc_options(args, cfg: dict) -> dict:
     fourcc = (fourcc_arg or str(uvc_cfg.get("fourcc") or "MJPG")).strip().upper()
     crop_arg = str(getattr(args, "capture_crop", "") or "").strip()
     crop = parse_crop(crop_arg) if crop_arg else parse_crop(uvc_cfg.get("crop"))
+    out_arg = str(getattr(args, "uvc_output_size", "") or "").strip()
+    output_size = parse_output_size(out_arg) if out_arg else parse_output_size(uvc_cfg.get("output_size"))
     buffersize = int(uvc_cfg.get("buffersize", 1) if uvc_cfg.get("buffersize") is not None else 1)
     reconnect_sec = float(uvc_cfg.get("reconnect_sec", 1.0) or 1.0)
     stale_sec = float(uvc_cfg.get("stale_sec", 1.0) or 1.0)
@@ -330,6 +332,7 @@ def resolve_uvc_options(args, cfg: dict) -> dict:
         "fps": fps,
         "fourcc": fourcc,
         "crop": crop,
+        "output_size": output_size,
         "buffersize": buffersize,
         "reconnect_sec": reconnect_sec,
         "stale_sec": stale_sec,
@@ -390,7 +393,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--uvc-fourcc", default="",
                     help="UVC 采集卡像素格式 FourCC，如 MJPG（默认取 config.uvc.fourcc，缺省 MJPG）")
     ap.add_argument("--capture-crop", default="",
-                    help="采集画面客户区裁剪 x,y,w,h（如 0,0,1366,768；默认取 config.uvc.crop）")
+                    help="采集画面客户区裁剪 x,y,w,h（如 345,204,1229,691；默认取 config.uvc.crop）")
+    ap.add_argument("--uvc-output-size", default="",
+                    help="UVC 裁后还原输出尺寸 WxH（如 1366x768，用于 16:10 缩放镜像还原；默认取 config.uvc.output_size）")
     ap.add_argument("--input-sink", default="", choices=("", "local", "tcp", "serial"),
                     help="键鼠输出：local=本机驱动；tcp=游戏机 HID 网关；serial=串口硬件 HID 桥"
                          "（ESP32-S3，默认取 config.input_sink）")
@@ -567,6 +572,7 @@ def main():
             fps=_uvc_opts["fps"],
             fourcc=_uvc_opts["fourcc"],
             crop=_uvc_opts["crop"],
+            output_size=_uvc_opts["output_size"],
             buffersize=_uvc_opts["buffersize"],
             reconnect_sec=_uvc_opts["reconnect_sec"],
             stale_sec=_uvc_opts["stale_sec"],
@@ -581,7 +587,7 @@ def main():
         cap = RemoteScreenCapture(remote_src, log=log)
         log(f"[双机] 帧源=uvc dev={_uvc_opts['device_index']} "
             f"请求={_uvc_opts['width']}x{_uvc_opts['height']}@{_uvc_opts['fps']}({_uvc_opts['fourcc']}) "
-            f"crop={_uvc_opts['crop']} 首帧={rect['width']}x{rect['height']} "
+            f"crop={_uvc_opts['crop']} out={_uvc_opts['output_size']} 首帧={rect['width']}x{rect['height']} "
             f"输出={_sink_mode if _sink_mode in ('tcp', 'serial') else 'local'}")
     elif _cap_mode == "tcp":
         from src.net.frame_source import TcpFrameSource, RemoteScreenCapture

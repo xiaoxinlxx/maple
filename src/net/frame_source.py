@@ -313,6 +313,32 @@ def _apply_crop(frame: np.ndarray, crop: Optional[Tuple[int, int, int, int]]) ->
     return np.ascontiguousarray(frame[y0:y1, x0:x1])
 
 
+def parse_output_size(size: Any) -> Optional[Tuple[int, int]]:
+    """解析 UVC 裁后目标输出尺寸 ``(w, h)``（用于 16:10/非 1:1 缩放采集还原到标准客户区 1366x768）。"""
+    if size is None:
+        return None
+    if isinstance(size, str):
+        s = size.strip().lower().replace("×", "x").replace("*", "x").replace("，", ",").replace(",", "x")
+        if not s or s in ("none", "null", "off", "0"):
+            return None
+        parts = [p.strip() for p in s.split("x") if p.strip()]
+    elif isinstance(size, (list, tuple)):
+        if len(size) == 0:
+            return None
+        parts = list(size)
+    else:
+        raise ValueError(f"非法 output_size 类型：{type(size).__name__}")
+    if len(parts) != 2:
+        raise ValueError(f"output_size 必须为 WxH（收到 {size!r}）")
+    try:
+        w, h = int(float(parts[0])), int(float(parts[1]))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"output_size 含非数值项：{size!r}") from exc
+    if w <= 0 or h <= 0:
+        raise ValueError(f"output_size 宽高必须大于 0（收到 {(w, h)}）")
+    return (w, h)
+
+
 class UvcFrameSource(FrameSource):
     """USB HDMI 采集卡帧源（Route 1：``cv2.VideoCapture(device_index, cv2.CAP_DSHOW)``）。
 
@@ -332,6 +358,7 @@ class UvcFrameSource(FrameSource):
         fps: int = 60,
         fourcc: str = "MJPG",
         crop: Any = None,
+        output_size: Any = None,
         buffersize: int = 1,
         backend: Optional[int] = None,
         reconnect_sec: float = 1.0,
@@ -346,6 +373,7 @@ class UvcFrameSource(FrameSource):
         self.fps = int(fps)
         self.fourcc = str(fourcc or "").strip().upper()
         self.crop: Optional[Tuple[int, int, int, int]] = parse_crop(crop)
+        self.output_size: Optional[Tuple[int, int]] = parse_output_size(output_size)
         self.buffersize = max(0, int(buffersize))
         self.backend = backend
         self.reconnect_sec = max(0.05, float(reconnect_sec))
@@ -458,6 +486,7 @@ class UvcFrameSource(FrameSource):
             "last_error": self.last_error,
             "device_index": self.device_index,
             "crop": self.crop,
+            "output_size": self.output_size,
             "size": (int(frame.shape[1]), int(frame.shape[0]))
             if frame is not None else None,
         }
@@ -540,6 +569,11 @@ class UvcFrameSource(FrameSource):
                         if img is None:
                             self.last_error = f"crop {self.crop} out of frame bounds"
                             continue
+                    if self.output_size is not None:
+                        tw, th = self.output_size
+                        if int(img.shape[1]) != tw or int(img.shape[0]) != th:
+                            import cv2
+                            img = cv2.resize(img, (tw, th), interpolation=cv2.INTER_LINEAR)
                     now_ts = time.monotonic()
                     self.frames += 1
                     self._frame_ts.append(now_ts)

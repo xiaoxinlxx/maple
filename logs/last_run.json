@@ -1,14 +1,33 @@
 {
- "frames": 2569,
+ "frames": 613,
  "locate_fail": 0,
- "actions": 1,
- "state": "RECOVER",
+ "actions": 146,
+ "state": "ATTACK",
  "dot_norm": [
-  0.5335195530726257,
-  0.47767857142857145
+  0.7776223776223776,
+  0.7374358974358974
  ],
- "targets": 0,
- "infer_ms": 0.0,
- "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261207_204106.log",
- "exp": {}
+ "targets": 10,
+ "infer_ms": 18.641299999217154,
+ "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261208_181822.log",
+ "exp": {
+  "ok": true,
+  "reason": "",
+  "ts": 1796725124.4322371,
+  "exp_current": 250475,
+  "exp_percent": 23.0,
+  "hp_percent": 0.0,
+  "mp_percent": 0.89937106918239,
+  "ocr_ms": 0.6,
+  "ocr_confidence": 0.812,
+  "total_gain": 0,
+  "avg_exp_per_hour": 0.0,
+  "realtime_exp_per_hour": 0.0,
+  "samples": 20,
+  "rejected": 0,
+  "elapsed_sec": 19.8,
+  "reads": 20,
+  "ocr_runs": 20,
+  "alive": false
+ }
 }

@@ -184,6 +184,24 @@ class UvcFrameSourceTest(unittest.TestCase):
         self.assertEqual(st["size"], (1366, 768))
         self.assertEqual(st["crop"], (100, 80, 1366, 768))
 
+    def test_a3b_crop_and_output_size_resize(self):
+        full = _solid(1080, 1920, 42)
+        cap = _FakeVideoCapture([full], delay_sec=0.002)
+        with mock.patch("cv2.VideoCapture", return_value=cap):
+            src = UvcFrameSource(
+                device_index=0, crop=(345, 204, 1229, 691),
+                output_size=(1366, 768), log=lambda *_: None,
+            ).start()
+            try:
+                f = src.read_wait(2.0)
+                st = src.stats()
+            finally:
+                src.close()
+        self.assertIsNotNone(f)
+        self.assertEqual(f.shape, (768, 1366, 3))
+        self.assertEqual(st["output_size"], (1366, 768))
+        self.assertEqual(st["size"], (1366, 768))
+
     def test_a4_disconnect_returns_none_and_auto_reconnects(self):
         cap1 = _FakeVideoCapture([_solid(32, 48, 7)], delay_sec=0.003, fail_after=3)
         cap2 = _FakeVideoCapture([_solid(32, 48, 99)], delay_sec=0.005)

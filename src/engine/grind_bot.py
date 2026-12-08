@@ -2212,17 +2212,17 @@ class ControlWorker(threading.Thread):
     def _melee_push_cfg(self):
         sk = self._skills_cfg()
         if not sk:
-            return None
+            return None, None
         push = sk.get("melee_push")
         if not isinstance(push, dict) or not push:
-            return None
+            return None, None
         try:
             reach = float(push.get("reach", 80) or 80)
             height = float(push.get("height", 90) or 90)
             params = AttackParams(front=reach, back=reach, up=height, down=height,
                                   two_way=True, min_targets=1)
         except (TypeError, ValueError):
-            return None
+            return None, None
         return params, push
 
     def _maybe_archer_push(self, snap, now: float, feet_y: float, band: int) -> bool:
@@ -3754,6 +3754,15 @@ class ControlWorker(threading.Thread):
         m_r = max(20, m_r) + _j
         lo = float(node.x_min) + m_l
         hi = float(node.x_max) - m_r
+        # C-303：窄台（宽 <= m_l + m_r）防倒置 [lo > hi] 导致双向永久越界死锁
+        if hi <= lo:
+            _span = max(0.0, float(node.x_max) - float(node.x_min))
+            _m_eff = min(float(margin), max(20.0, _span * 0.25))
+            lo = float(node.x_min) + _m_eff
+            hi = float(node.x_max) - _m_eff
+            if hi < lo:
+                _mid = 0.5 * (float(node.x_min) + float(node.x_max))
+                lo = hi = _mid
         src = "asym" if (m_l != m_r) else "default"
 
         # 自定义区间（按 map_id → pid）
@@ -4471,15 +4480,19 @@ class ControlWorker(threading.Thread):
                 _pid0 = self._platform_now(snap)
                 _node0 = (getattr(self.graph, "nodes", None) or {}).get(int(_pid0)) if _pid0 is not None else None
                 if _node0 is not None:
-                    _m0 = max(20, int(self.fence_margin))
+                    _span0 = max(0.0, float(_node0.x_max) - float(_node0.x_min))
+                    _m0 = float(max(20, int(self.fence_margin)))
+                    if _span0 <= 2.0 * _m0:
+                        _m0 = min(_m0, max(20.0, _span0 * 0.25))
                     _l0 = float(_node0.x_min) + _m0
                     _h0 = float(_node0.x_max) - _m0
                     _wx0 = float(snap.world_x)
                     _out_dir = None
-                    if _wx0 < _l0 and str(self.facing) == "left":
-                        _out_dir = "left"
-                    elif _wx0 > _h0 and str(self.facing) == "right":
-                        _out_dir = "right"
+                    if _h0 > _l0:
+                        if _wx0 < _l0 and str(self.facing) == "left":
+                            _out_dir = "left"
+                        elif _wx0 > _h0 and str(self.facing) == "right":
+                            _out_dir = "right"
                     if _out_dir is not None:
                         self.log(f"[fence] 贴崖（x={_wx0:.0f} 越界于 [{_l0:.0f},{_h0:.0f}]）"
                                  f"且朝向崖外 {_out_dir} → 本 tick 不追击")

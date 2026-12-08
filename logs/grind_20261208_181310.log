@@ -1,0 +1,62 @@
+[2026-12-08 18:13:10] ===== 启动 tools\run_grind.py --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 345,204,1229,691 --uvc-output-size 1366x768 --map 104040000 --dry-run --seconds 20 --preview =====
+[18:13:10] [预览] 实时双窗预览=开（来源：CLI --preview）
+[18:13:10] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[18:13:10] [按键] 攻击=q 跳跃=alt
+[18:13:12] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) crop=(345, 204, 1229, 691) out=(1366, 768) 首帧=1366x768 输出=local
+[18:13:12] [地图] 104040000
+[18:13:12] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[18:13:12] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[18:13:12] [地图数据] 来源=WZ img 104040000.img
+[18:13:12] [拓扑] 平台=23 梯绳=8
+[18:13:12] [小地图] 静态 NPC 排斥点=1 个（半径 4.0px，来自地图 life 节点）
+[18:13:12] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[18:13:12] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[18:13:13] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=DmlExecutionProvider
+[18:13:13] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[18:13:13] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[18:13:13] [输入] driver=interception mode=interception dry_run=True
+[18:13:13] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[18:13:13] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[18:13:13] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[18:13:13] [debug] 可视化线程启动 preview=True video=None
+[18:13:13] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[18:13:13] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[18:13:13] [state] WAIT 快照过期 13760.99s(>0.75)
+[18:13:13] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[18:13:13] [locate] 小地图形态=full_thumb inner=143x117 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[18:13:13] [debug] 拓扑底图预渲染 520x368（23 平台 / 8 梯绳，10.1ms）
+[18:13:13] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x368
+[18:13:13] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[18:13:13] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[18:13:13] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[18:13:13] [fence] 贴崖（x=1265 越界于 [1420,1191]）且朝向崖外 right → 本 tick 不追击
+[18:13:14] [fence] 贴崖（x=1265 越界于 [1420,1191]）且朝向崖外 right → 本 tick 不追击
+[18:13:14] [fence] 贴崖（x=1265 越界于 [1420,1191]）且朝向崖外 right → 本 tick 不追击
+[18:13:14] [fence] 贴崖（x=1265 越界于 [1420,1191]）且朝向崖外 right → 本 tick 不追击
+[18:13:14] [fence] 贴崖（x=1265 越界于 [1420,1191]）且朝向崖外 right → 本 tick 不追击
+[18:13:14] [fence] x=892 越过围栏[902,962] -> 撤向 936
+[18:13:14] [state] FENCE 回撤中 892 -> 936
+[18:13:14] [recover] 巡逻平台锁定 = #4（pid_now=4 vision=4 world=(1265,73) locate_ok=True）
+[18:13:21] [control] tick 均值=1.96ms P95=1.72ms 最大=188.91ms >30ms=2/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=144ms[无可分段]
+[18:13:21] [vision] 均值/P95 capture=1.2/2.1ms  tracker=2.6/3.9ms  bars=0.3/0.9ms  anchor=28.8/25.9ms  loop=20.1/42.7ms  yolo=17.3/20.9ms  fill=2.1/3.7ms  platform=6.2/9.1ms  probe=6.8/12.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo_guided:69,yolo:4,hat:2 人物框=98  od锁=0 miss=77 兜底段=1 兜底tick=49 小地图=full_thumb
+[18:13:28] [vision] 均值/P95 yolo=15.9/18.9ms  bars=0.4/0.9ms  probe=6.5/10.1ms  platform=6.2/8.4ms  loop=16.1/39.5ms  capture=0.9/1.6ms  fill=1.8/3.3ms  anchor=19.8/23.1ms  tracker=1.7/2.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo_guided:71,yolo:4 人物框=100  od锁=0 miss=152 兜底段=1 兜底tick=99 小地图=full_thumb
+[18:13:28] [control] tick 均值=0.82ms P95=1.45ms 最大=2.13ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[18:13:33] [停止] 到达时长上限 20s
+[18:13:33] [debug] 可视化线程结束 frames=193 topo_frames=193 dropped=0
+[18:13:33] [teleport] 急停/退出 → 已清零瞬移冷却/settle
+[18:13:33] [control] tick 均值=0.86ms P95=1.52ms 最大=2.80ms >30ms=0/181  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[18:13:33] [轨迹] 黄点 nx 采样 380 次  min=0.7708 max=0.7712 跨度=0.0004
+[18:13:33]    t= 0.6s nx=0.7712 目标=0 状态=WAIT
+[18:13:33]    t= 3.0s nx=0.7712 目标=7 状态=FENCE
+[18:13:33]    t= 5.4s nx=0.7712 目标=6 状态=FENCE
+[18:13:33]    t= 7.8s nx=0.7712 目标=7 状态=FENCE
+[18:13:33]    t=10.2s nx=0.7712 目标=7 状态=FENCE
+[18:13:33]    t=12.7s nx=0.7712 目标=7 状态=FENCE
+[18:13:33]    t=15.1s nx=0.7712 目标=8 状态=FENCE
+[18:13:33]    t=17.5s nx=0.7712 目标=7 状态=FENCE
+[18:13:33]    t=19.9s nx=0.7712 目标=7 状态=FENCE
+[18:13:33] [结束] 视觉帧=826 定位失败=0 动作=765 最后状态=FENCE
+[18:13:33] [结束] 位置=(1265,73) 平台=4 目标=7 推理=15.6ms
+[18:13:33] [结束] 日志: C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\logs\grind_20261208_181310.log
+[18:13:33] [提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：
+[18:13:33]         .venv\Scripts\python.exe tools\run_grind.py --seconds 120

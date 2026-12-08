@@ -289,5 +289,38 @@ class WebDualCardStaticTest(unittest.TestCase):
         self.assertIn("双机采集与硬件输出", html)
 
 
+class LiveFixRegressionTest(unittest.TestCase):
+    """D. C-303 真机联调揪出的两处回归防护（窄台围栏防倒置 + 弓手缺 melee_push 不崩溃）。"""
+
+    def test_d1_narrow_platform_fence_never_inverts(self):
+        from types import SimpleNamespace
+        from src.engine.grind_bot import ControlWorker
+
+        cw = ControlWorker.__new__(ControlWorker)
+        cw.fence_margin = 200
+        cw._fence_jitter = 0
+        cw.fence_left_margin = 0
+        cw.fence_right_margin = 0
+        cw.cfg = {}
+        cw.map_id = "104040000"
+        node = SimpleNamespace(x_min=1220.0, x_max=1391.0, length=171.0)
+        lo, hi, _src = cw._resolve_world_fence_bounds(node, 4)
+        self.assertLess(lo, hi, f"窄台围栏不得倒置: [{lo}, {hi}]")
+        self.assertGreaterEqual(lo, 1220.0 + 20.0)
+        self.assertLessEqual(hi, 1391.0 - 20.0)
+
+    def test_d2_melee_push_cfg_missing_returns_tuple_no_crash(self):
+        from types import SimpleNamespace
+        from src.engine.grind_bot import ControlWorker
+
+        cw = ControlWorker.__new__(ControlWorker)
+        cw.cfg = {"job": "archer"}
+        params, push = cw._melee_push_cfg()
+        self.assertIsNone(params)
+        self.assertIsNone(push)
+        snap = SimpleNamespace(player_anchor=(600.0, 400.0), monsters=[], frame_hw=(768, 1366))
+        self.assertFalse(cw._maybe_archer_push(snap, 1.0, 400.0, 120))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

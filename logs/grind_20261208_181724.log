@@ -1,0 +1,41 @@
+[2026-12-08 18:17:24] ===== 启动 tools\run_grind.py --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 345,204,1229,691 --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --map 104040000 --seconds 20 --preview =====
+[18:17:24] [预览] 实时双窗预览=开（来源：CLI --preview）
+[18:17:24] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[18:17:24] [按键] 攻击=q 跳跃=alt
+[18:17:26] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) crop=(345, 204, 1229, 691) out=(1366, 768) 首帧=1366x768 输出=serial
+[18:17:26] [地图] 104040000
+[18:17:26] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[18:17:26] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[18:17:26] [地图数据] 来源=WZ img 104040000.img
+[18:17:26] [拓扑] 平台=23 梯绳=8
+[18:17:26] [小地图] 静态 NPC 排斥点=1 个（半径 4.0px，来自地图 life 节点）
+[18:17:26] [小地图] 形态=待判定 canvas=144x114 x_offset=-7.8
+[18:17:26] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[18:17:27] [检测] best.onnx classes={'0': '蓝蜗牛', '1': '蘑菇仔', '2': '红蜗牛', '3': '猪猪'} provider=DmlExecutionProvider
+[18:17:27] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[18:17:27] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[18:17:27] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[18:17:27] [输入] driver=serial mode=serial-hid dry_run=False
+[18:17:27] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[18:17:27] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[18:17:27] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[18:17:27] [debug] 可视化线程启动 preview=True video=None
+[18:17:27] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[18:17:27] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[18:17:27] [state] WAIT 快照过期 14015.09s(>0.75)
+[18:17:27] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[18:17:27] [locate] 小地图形态=full_thumb inner=143x117 canvas=144x114 x_offset=-7.8（整图缩略图：跳过滑窗匹配，走线性换算）
+[18:17:27] [debug] 拓扑底图预渲染 520x368（23 平台 / 8 梯绳，6.7ms）
+[18:17:27] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x368
+[18:17:27] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[18:17:27] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[18:17:28] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[18:17:28] [debug] 可视化线程结束 frames=2 topo_frames=2 dropped=0
+[18:17:28] [teleport] 急停/退出 → 已清零瞬移冷却/settle
+[18:17:28] [轨迹] 黄点 nx 采样 3 次  min=0.7878 max=0.7893 跨度=0.0015
+[18:17:28]    t= 0.1s nx=0.7893 目标=0 状态=WAIT
+[18:17:28]    t= 0.5s nx=0.7893 目标=0 状态=WAIT
+[18:17:28]    t= 0.6s nx=0.7878 目标=3 状态=WAIT
+[18:17:28] [结束] 视觉帧=12 定位失败=0 动作=0 最后状态=WAIT
+[18:17:28] [结束] 位置=(1304,70) 平台=4 目标=5 推理=24.6ms
+[18:17:28] [结束] 日志: C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\logs\grind_20261208_181724.log

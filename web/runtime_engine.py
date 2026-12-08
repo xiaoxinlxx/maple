@@ -213,6 +213,11 @@ def build_dual_machine_args(cfg: Dict[str, Any], params: Optional[Dict[str, Any]
             out += ["--capture-crop", ",".join(str(int(v)) for v in ucrop)]
         elif isinstance(ucrop, str) and ucrop.strip():
             out += ["--capture-crop", ucrop.strip()]
+        uout = p.get("uvc_output_size", uvc.get("output_size"))
+        if isinstance(uout, (list, tuple)) and len(uout) == 2:
+            out += ["--uvc-output-size", f"{int(uout[0])}x{int(uout[1])}"]
+        elif isinstance(uout, str) and uout.strip():
+            out += ["--uvc-output-size", uout.strip()]
     sink = str(p.get("input_sink") or cfg.get("input_sink") or "").strip().lower()
     if sink in ("local", "tcp", "serial"):
         out += ["--input-sink", sink]
