@@ -290,6 +290,52 @@ def should_stop_on_arrive(now, arrived_at, pid, target_pid, need_sec=0.5,
     return False, arrived_at
 
 
+def parse_uvc_size(text: str) -> tuple:
+    """解析 ``--uvc-size``（如 ``1920x1080``）→ ``(width, height)``。"""
+    s = str(text or "").strip().lower().replace("×", "x").replace("*", "x").replace(",", "x")
+    parts = [p.strip() for p in s.split("x") if p.strip()]
+    if len(parts) != 2:
+        raise ValueError(f"--uvc-size 格式应为 WxH（如 1920x1080，收到 {text!r}）")
+    w, h = int(parts[0]), int(parts[1])
+    if w <= 0 or h <= 0:
+        raise ValueError(f"--uvc-size 宽高必须大于 0（收到 {w}x{h}）")
+    return (w, h)
+
+
+def resolve_uvc_options(args, cfg: dict) -> dict:
+    """合并 CLI 与 ``config.uvc``（CLI 优先于 config，缺省使用默认值）。"""
+    from src.net.frame_source import parse_crop
+    uvc_cfg = dict(cfg.get("uvc") or {})
+    idx = getattr(args, "uvc_index", None)
+    device_index = int(uvc_cfg.get("device_index", 0) if idx is None else idx)
+    size_arg = str(getattr(args, "uvc_size", "") or "").strip()
+    if size_arg:
+        width, height = parse_uvc_size(size_arg)
+    else:
+        width = int(uvc_cfg.get("width", 1920) or 1920)
+        height = int(uvc_cfg.get("height", 1080) or 1080)
+    fps_arg = int(getattr(args, "uvc_fps", 0) or 0)
+    fps = fps_arg if fps_arg > 0 else int(uvc_cfg.get("fps", 60) or 60)
+    fourcc_arg = str(getattr(args, "uvc_fourcc", "") or "").strip()
+    fourcc = (fourcc_arg or str(uvc_cfg.get("fourcc") or "MJPG")).strip().upper()
+    crop_arg = str(getattr(args, "capture_crop", "") or "").strip()
+    crop = parse_crop(crop_arg) if crop_arg else parse_crop(uvc_cfg.get("crop"))
+    buffersize = int(uvc_cfg.get("buffersize", 1) if uvc_cfg.get("buffersize") is not None else 1)
+    reconnect_sec = float(uvc_cfg.get("reconnect_sec", 1.0) or 1.0)
+    stale_sec = float(uvc_cfg.get("stale_sec", 1.0) or 1.0)
+    return {
+        "device_index": device_index,
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "fourcc": fourcc,
+        "crop": crop,
+        "buffersize": buffersize,
+        "reconnect_sec": reconnect_sec,
+        "stale_sec": stale_sec,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     """C-206：把参数表独立出来，方便离线单测直接验证预览三态解析。"""
     ap = argparse.ArgumentParser()
@@ -332,8 +378,19 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--input-driver", default="auto", choices=("auto", "win32", "interception"),
                     help="auto=有 Interception 驱动就用它（驱动级注入，绕过 UIPI），否则回退 Win32")
     # ---- 双机（控制机 / 游戏机分离）----
-    ap.add_argument("--capture-source", default="", choices=("", "local", "tcp"),
-                    help="帧来源：local=本机窗口抓帧；tcp=从游戏机 agent 拉帧（默认取 config.capture_source）")
+    ap.add_argument("--capture-source", default="", choices=("", "local", "tcp", "uvc"),
+                    help="帧来源：local=本机窗口抓帧；tcp=从游戏机 agent 拉帧；"
+                         "uvc=USB HDMI 采集卡直连（默认取 config.capture_source）")
+    ap.add_argument("--uvc-index", type=int, default=None,
+                    help="UVC 采集卡设备索引（默认取 config.uvc.device_index，缺省 0）")
+    ap.add_argument("--uvc-size", default="",
+                    help="UVC 采集卡分辨率，形如 1920x1080（默认取 config.uvc.width/height）")
+    ap.add_argument("--uvc-fps", type=int, default=0,
+                    help="UVC 采集卡目标帧率（默认取 config.uvc.fps，缺省 60）")
+    ap.add_argument("--uvc-fourcc", default="",
+                    help="UVC 采集卡像素格式 FourCC，如 MJPG（默认取 config.uvc.fourcc，缺省 MJPG）")
+    ap.add_argument("--capture-crop", default="",
+                    help="采集画面客户区裁剪 x,y,w,h（如 0,0,1366,768；默认取 config.uvc.crop）")
     ap.add_argument("--input-sink", default="", choices=("", "local", "tcp", "serial"),
                     help="键鼠输出：local=本机驱动；tcp=游戏机 HID 网关；serial=串口硬件 HID 桥"
                          "（ESP32-S3，默认取 config.input_sink）")
@@ -470,7 +527,7 @@ def main():
     _net_host = args.net_host or str(_net.get("host") or "").strip()
     _net_port = int(args.net_port or _net.get("port") or 8765)
     _net_token = args.net_token or str(_net.get("token") or "")
-    if _cap_mode not in ("local", "tcp"):
+    if _cap_mode not in ("local", "tcp", "uvc"):
         _cap_mode = "local"
     if _sink_mode not in ("local", "tcp", "serial"):
         _sink_mode = "local"
@@ -488,7 +545,45 @@ def main():
     wm = None
     hwnd = 0
     remote_src = None
-    if _cap_mode == "tcp":
+
+    def _cleanup_early():
+        if remote_src is not None:
+            try:
+                remote_src.close()
+            except Exception:
+                pass
+
+    if _cap_mode == "uvc":
+        from src.net.frame_source import UvcFrameSource, RemoteScreenCapture
+        try:
+            _uvc_opts = resolve_uvc_options(args, cfg)
+        except ValueError as exc:
+            log(f"[失败] UVC 参数错误：{exc}")
+            return 2
+        remote_src = UvcFrameSource(
+            device_index=_uvc_opts["device_index"],
+            width=_uvc_opts["width"],
+            height=_uvc_opts["height"],
+            fps=_uvc_opts["fps"],
+            fourcc=_uvc_opts["fourcc"],
+            crop=_uvc_opts["crop"],
+            buffersize=_uvc_opts["buffersize"],
+            reconnect_sec=_uvc_opts["reconnect_sec"],
+            stale_sec=_uvc_opts["stale_sec"],
+            log=log,
+        ).start()
+        frame = remote_src.read_wait(6.0)
+        if frame is None:
+            log(f"[失败] 打开采集卡失败 device={_uvc_opts['device_index']}（{remote_src.last_error}）")
+            remote_src.close()
+            return 2
+        rect = {"width": int(frame.shape[1]), "height": int(frame.shape[0])}
+        cap = RemoteScreenCapture(remote_src, log=log)
+        log(f"[双机] 帧源=uvc dev={_uvc_opts['device_index']} "
+            f"请求={_uvc_opts['width']}x{_uvc_opts['height']}@{_uvc_opts['fps']}({_uvc_opts['fourcc']}) "
+            f"crop={_uvc_opts['crop']} 首帧={rect['width']}x{rect['height']} "
+            f"输出={_sink_mode if _sink_mode in ('tcp', 'serial') else 'local'}")
+    elif _cap_mode == "tcp":
         from src.net.frame_source import TcpFrameSource, RemoteScreenCapture
         remote_src = TcpFrameSource(
             _net_host, _net_port, _net_token,
@@ -565,6 +660,7 @@ def main():
     map_id = args.map or detect_map_id(frame)
     if not map_id:
         log("[失败] 无法识别地图，请用 --map 指定")
+        _cleanup_early()
         return 2
     log(f"[地图] {map_id}")
     # C-287：统一 feet_offset 口径——locator 的 FOOT_OFFSET_PX 改由 config
@@ -600,6 +696,7 @@ def main():
         log("[失败] 地图数据不可用：")
         for line in str(exc).splitlines():
             log("   " + line.strip())
+        _cleanup_early()
         return 2
     # C-289：瞬移边（TELEPORT_*）按配置启用 —— 键位取 `grind.teleport_key`，
     # 施法距离取 `physics.teleport_distance`。没配键位时保持旧行为（不生成瞬移边），
@@ -784,10 +881,12 @@ def main():
                 driver_kind = "interception"
             elif args.input_driver == "interception":
                 log("[失败] 指定了 interception，但驱动/DLL 不可用")
+                _cleanup_early()
                 return 3
         except Exception as exc:
             if args.input_driver == "interception":
                 log(f"[失败] Interception 初始化失败：{exc}")
+                _cleanup_early()
                 return 3
             log(f"[输入] Interception 不可用（{exc}），回退 Win32")
     if driver is None:
@@ -809,6 +908,7 @@ def main():
             log(f"[失败] {why}")
             log("[提示] 装 Interception 驱动（drivers\\install-interception.exe /install）"
                 "或改用管理员运行")
+            _cleanup_early()
             return 3
 
     # C-278：角色预设已在检测器之前解析（`_prof` / `_tpl_dir`），这里不再重复读配置。
@@ -853,6 +953,14 @@ def main():
         if args.home_pid not in graph.nodes:
             log(f"[失败] --home-pid {args.home_pid} 不在地图 {map_id} 的平台表里"
                 f"（可选：{sorted(graph.nodes)[:40]}）")
+            _cleanup_early()
+            try:
+                driver.release_all_keys()
+                _c = getattr(driver, "close", None)
+                if callable(_c):
+                    _c()
+            except Exception:
+                pass
             return 2
         control.home_pid = int(args.home_pid)
         _n = graph.nodes[control.home_pid]
@@ -1034,6 +1142,7 @@ def main():
             vision.stop,
             lambda: control.join(timeout=2),
             lambda: vision.join(timeout=2),
+            (lambda: remote_src.close()) if remote_src is not None else None,
             driver.release_all_keys,
         ):
             if _step is None:

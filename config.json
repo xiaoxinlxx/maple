@@ -337,6 +337,18 @@
   "web_hotkey_enabled": true,
   "capture_source": "local",
   "input_sink": "local",
+  "uvc": {
+    "device_index": 0,
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "fourcc": "MJPG",
+    "crop": null,
+    "buffersize": 1,
+    "reconnect_sec": 1.0,
+    "stale_sec": 1.0,
+    "note": "C-300：capture_source=uvc 时从 USB HDMI 采集卡（DirectShow）拉帧；crop 为 [x,y,w,h] 或 null（不裁剪）。"
+  },
   "serial": {
     "port": "COM3",
     "baud": 921600,

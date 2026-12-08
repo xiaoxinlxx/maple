@@ -180,6 +180,64 @@ def build_topology(entry: dict) -> dict:
                          "canvasWidth", "canvasHeight")}}
 
 
+def build_dual_machine_args(cfg: Dict[str, Any], params: Optional[Dict[str, Any]] = None) -> List[str]:
+    """C-300：提取双机/采集卡/串口 HID 启动参数（供 Web 启动 ``run_grind.py`` 透传）。
+
+    优先级：``params`` > ``cfg``；未配置或本地默认不强行附加多余参数。
+    """
+    p = params or {}
+    out: List[str] = []
+    cap_src = str(p.get("capture_source") or cfg.get("capture_source") or "").strip().lower()
+    if cap_src in ("local", "tcp", "uvc"):
+        out += ["--capture-source", cap_src]
+    if cap_src == "uvc":
+        uvc = dict(cfg.get("uvc") or {})
+        if isinstance(p.get("uvc"), dict):
+            uvc.update(p["uvc"])
+        uidx = p.get("uvc_index", uvc.get("device_index"))
+        if uidx is not None and str(uidx).strip() != "":
+            out += ["--uvc-index", str(int(uidx))]
+        usize = str(p.get("uvc_size") or "").strip()
+        if not usize and uvc.get("width") and uvc.get("height"):
+            usize = f"{int(uvc['width'])}x{int(uvc['height'])}"
+        if usize:
+            out += ["--uvc-size", usize]
+        ufps = p.get("uvc_fps", uvc.get("fps"))
+        if ufps is not None and str(ufps).strip() != "" and int(ufps) > 0:
+            out += ["--uvc-fps", str(int(ufps))]
+        ufcc = str(p.get("uvc_fourcc") or uvc.get("fourcc") or "").strip()
+        if ufcc:
+            out += ["--uvc-fourcc", ufcc]
+        ucrop = p.get("capture_crop", uvc.get("crop"))
+        if isinstance(ucrop, (list, tuple)) and len(ucrop) == 4:
+            out += ["--capture-crop", ",".join(str(int(v)) for v in ucrop)]
+        elif isinstance(ucrop, str) and ucrop.strip():
+            out += ["--capture-crop", ucrop.strip()]
+    sink = str(p.get("input_sink") or cfg.get("input_sink") or "").strip().lower()
+    if sink in ("local", "tcp", "serial"):
+        out += ["--input-sink", sink]
+    if sink == "serial":
+        ser = dict(cfg.get("serial") or {})
+        sport = str(p.get("serial_port") or ser.get("port") or "").strip()
+        sbaud = p.get("serial_baud", ser.get("baud"))
+        if sport:
+            out += ["--serial-port", sport]
+        if sbaud is not None and str(sbaud).strip() != "" and int(sbaud) > 0:
+            out += ["--serial-baud", str(int(sbaud))]
+    if cap_src == "tcp" or sink == "tcp":
+        net = dict(cfg.get("net") or {})
+        nh = str(p.get("net_host") or net.get("host") or "").strip()
+        np_ = p.get("net_port", net.get("port"))
+        nt = str(p.get("net_token") or net.get("token") or "")
+        if nh:
+            out += ["--net-host", nh]
+        if np_ is not None and str(np_).strip() != "" and int(np_) > 0:
+            out += ["--net-port", str(int(np_))]
+        if nt:
+            out += ["--net-token", nt]
+    return out
+
+
 # ================================================================
 #  引擎
 # ================================================================
@@ -424,6 +482,11 @@ class RuntimeEngine:
                                     "hz": _ocr.get("hz", 1.0),
                                     "roi": bool(_ocr.get("roi")),
                                     "window_sec": _ocr.get("window_sec", 300.0)}
+            # C-300：双机帧源/输出配置只读回显（含 UVC 采集卡与串口 HID）
+            st["capture_source"] = str(self.cfg.get("capture_source") or "local")
+            st["input_sink"] = str(self.cfg.get("input_sink") or "local")
+            st["uvc"] = dict(self.cfg.get("uvc") or {})
+            st["serial"] = dict(self.cfg.get("serial") or {})
             return st
 
     # ---------------- C-280：实时遥测 ----------------
@@ -1009,6 +1072,13 @@ class RuntimeEngine:
                 _prof = str((self.cfg or {}).get("player_profile") or "")
                 if _prof:
                     args += ["--player-profile", _prof]
+                # C-300：透传双机参数（capture_source / uvc / input_sink / serial / net）
+                _dual_cfg = dict(cfg)
+                if isinstance(self.cfg, dict):
+                    for _dk in ("capture_source", "input_sink", "uvc", "serial", "net"):
+                        if _dk in self.cfg and self.cfg[_dk] not in (None, ""):
+                            _dual_cfg[_dk] = self.cfg[_dk]
+                args += build_dual_machine_args(_dual_cfg, params)
                 self.proc = subprocess.Popen(
                     [py, RUN_GRIND] + args, cwd=ROOT,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -1033,6 +1103,7 @@ class RuntimeEngine:
         (("没找到游戏窗口", "窗口没找到", "title="), "找不到游戏窗口（标题/进程名对不上，或游戏未启动）"),
         (("取不到游戏客户区", "客户区"), "取不到客户区（窗口最小化/已关闭/权限级不同被 UIPI 拦）"),
         (("抓帧", "capture", "截图失败", "BitBlt", "WGC"), "抓帧失败（窗口不可见或被遮挡/驱动异常）"),
+        (("采集卡", "uvc"), "采集卡打开失败（采集卡被占用/无信号或设备索引不对）"),
         (("小地图", "OCR", "标题"), "小地图标题 OCR 失败（可能未传 --map 且自动识别不出地图）"),
         (("模型", "onnx", "best.onnx", "NoSuchFile"), "模型/地图文件缺失（检查 models/ 与 assets/）"),
         (("地图", "map_id", "map.json", "拓扑"), "地图数据缺失或地图 ID 无法解析"),

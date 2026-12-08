@@ -1,7 +1,7 @@
-"""帧来源抽象：本地窗口抓帧 / 双机 TCP 远程帧。
+"""帧来源抽象：本地窗口抓帧 / 双机 TCP 远程帧 / USB HDMI 采集卡（UVC DirectShow）。
 
 语义（与 AGENTS §5 一致）：
-  - 视觉线程只取"最新一帧"，**永不因为网络慢而阻塞控制线程**；
+  - 视觉线程只取"最新一帧"，**永不因为网络或采集卡慢而阻塞控制线程**；
   - 慢消费者丢旧帧（只保留最新），并在统计里计 ``dropped``；
   - 断线自动重连，重连期间 ``read()`` 返回 ``None``，视觉线程沿用上一帧决策。
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -45,6 +45,12 @@ class LatestFrame:
     def snapshot(self):
         with self._lock:
             return self._frame, self._recv_ts, self._seq, self._dropped
+
+    def clear(self) -> None:
+        """清空当前帧引用（断线/无信号重连期间让 read() 返回 None，不丢累计计数）。"""
+        with self._lock:
+            self._frame = None
+            self._recv_ts = 0.0
 
 
 class FrameSource:
@@ -224,15 +230,265 @@ def _default_decode(info: Dict[str, Any]) -> Optional[np.ndarray]:
     return cv2.imdecode(buf, cv2.IMREAD_COLOR)
 
 
+def parse_crop(crop: Any) -> Optional[Tuple[int, int, int, int]]:
+    """把 ``None`` / ``""`` / ``"x,y,w,h"`` / ``[x,y,w,h]`` 规范成 ``(x, y, w, h)``。"""
+    if crop is None:
+        return None
+    if isinstance(crop, str):
+        s = crop.strip()
+        if not s:
+            return None
+        parts = [p.strip() for p in s.replace("，", ",").split(",") if p.strip()]
+    elif isinstance(crop, (list, tuple)):
+        if len(crop) == 0:
+            return None
+        parts = list(crop)
+    else:
+        raise ValueError(f"非法 crop 类型：{type(crop).__name__}")
+    if len(parts) != 4:
+        raise ValueError(f"crop 必须为 4 个整数 x,y,w,h（收到 {crop!r}）")
+    try:
+        x, y, w, h = (int(float(v)) for v in parts)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"crop 含非数值项：{crop!r}") from exc
+    if x < 0 or y < 0 or w <= 0 or h <= 0:
+        raise ValueError(f"crop 需满足 x>=0, y>=0, w>0, h>0（收到 {(x, y, w, h)}）")
+    return (x, y, w, h)
+
+
+def _apply_crop(frame: np.ndarray, crop: Optional[Tuple[int, int, int, int]]) -> Optional[np.ndarray]:
+    """按 ``(x, y, w, h)`` 裁剪游戏客户区并保证返回连续 BGR 数组。"""
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return None
+    if crop is None:
+        return frame
+    x, y, w, h = crop
+    fh, fw = int(frame.shape[0]), int(frame.shape[1])
+    x0 = max(0, min(fw, int(x)))
+    y0 = max(0, min(fh, int(y)))
+    x1 = max(x0, min(fw, int(x) + int(w)))
+    y1 = max(y0, min(fh, int(y) + int(h)))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return np.ascontiguousarray(frame[y0:y1, x0:x1])
+
+
+class UvcFrameSource(FrameSource):
+    """USB HDMI 采集卡帧源（Route 1：``cv2.VideoCapture(device_index, cv2.CAP_DSHOW)``）。
+
+    设计要点（SKILL.md Step 1 & AGENTS §5）：
+      - 独立守护线程持续拉帧，写入 ``LatestFrame``（慢消费者丢旧留新）；
+      - ``read()`` 永不阻塞视觉/控制线程；
+      - 入口显式调用 ``cv2.setNumThreads(1)`` 防止 OpenCV 线程池与 ONNX Runtime 抢核；
+      - 断线/无信号自动释放设备并重连，重连期间清空最新帧使 ``read()`` 返回 ``None``；
+      - 支持 ``crop=(x, y, w, h)`` 裁剪客户区，严禁任何本地抓屏 API。
+    """
+
+    def __init__(
+        self,
+        device_index: int = 0,
+        width: int = 1920,
+        height: int = 1080,
+        fps: int = 60,
+        fourcc: str = "MJPG",
+        crop: Any = None,
+        buffersize: int = 1,
+        backend: Optional[int] = None,
+        reconnect_sec: float = 1.0,
+        stale_sec: float = 1.0,
+        fail_reconnect_threshold: int = 3,
+        open_fn: Optional[Callable[[int, int], Any]] = None,
+        log: Callable[[str], None] = print,
+    ):
+        self.device_index = int(device_index)
+        self.width = int(width)
+        self.height = int(height)
+        self.fps = int(fps)
+        self.fourcc = str(fourcc or "").strip().upper()
+        self.crop: Optional[Tuple[int, int, int, int]] = parse_crop(crop)
+        self.buffersize = max(0, int(buffersize))
+        self.backend = backend
+        self.reconnect_sec = max(0.05, float(reconnect_sec))
+        self.stale_sec = max(0.05, float(stale_sec))
+        self.fail_reconnect_threshold = max(1, int(fail_reconnect_threshold))
+        self._open_fn = open_fn
+        self.log = log
+
+        self._buf = LatestFrame()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._cap_lock = threading.Lock()
+        self._cap: Any = None
+        self._connected = False
+
+        self.reconnects = 0
+        self.frames = 0
+        self.last_error = ""
+
+    # -------- 生命周期 --------
+    def start(self) -> "UvcFrameSource":
+        if self._thread is None or not self._thread.is_alive():
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, name="uvc-frame", daemon=True)
+            self._thread.start()
+        return self
+
+    def _release_cap(self, cap: Any = None) -> None:
+        with self._cap_lock:
+            target = cap if cap is not None else self._cap
+            if target is None:
+                return
+            if self._cap is target:
+                self._cap = None
+        try:
+            target.release()
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        self._stop.set()
+        t = self._thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2.0)
+        # 若后台线程在阻塞读中未能及时退出，兜底释放底层采集句柄
+        self._release_cap()
+        self._connected = False
+
+    # -------- 消费端 --------
+    def read(self) -> Optional[np.ndarray]:
+        """非阻塞：返回最新一帧（断线重连期间返回 None）。"""
+        return self._buf.get()
+
+    def read_wait(self, timeout: float = 5.0) -> Optional[np.ndarray]:
+        """阻塞等待首帧或超时（仅用于启动首帧校验，控制线程不得调用）。"""
+        end = time.monotonic() + max(0.0, float(timeout))
+        while time.monotonic() < end:
+            f = self._buf.get()
+            if f is not None:
+                return f
+            if self._stop.is_set():
+                return None
+            time.sleep(0.01)
+        return self._buf.get()
+
+    def stats(self) -> Dict[str, Any]:
+        frame, ts, seq, dropped = self._buf.snapshot()
+        now = time.monotonic()
+        age = (now - ts) if ts else -1.0
+        return {
+            "frames": self.frames,
+            "seq": seq,
+            "dropped": dropped,
+            "reconnects": self.reconnects,
+            "age_sec": round(age, 3) if age >= 0 else -1.0,
+            "stale": (age > self.stale_sec) if ts else True,
+            "has_frame": frame is not None,
+            "connected": bool(self._connected),
+            "last_error": self.last_error,
+            "device_index": self.device_index,
+            "crop": self.crop,
+            "size": (int(frame.shape[1]), int(frame.shape[0]))
+            if frame is not None else None,
+        }
+
+    # -------- 采集线程 --------
+    def _open_capture(self) -> Any:
+        import cv2
+        try:
+            cv2.setNumThreads(1)
+        except Exception:
+            pass
+        backend = cv2.CAP_DSHOW if self.backend is None else int(self.backend)
+        if self._open_fn is not None:
+            cap = self._open_fn(self.device_index, backend)
+        else:
+            cap = cv2.VideoCapture(self.device_index, backend)
+        if cap is None or not cap.isOpened():
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+            raise RuntimeError(f"无法打开采集卡 device={self.device_index} backend={backend}")
+        # DirectShow 下先设 FOURCC（如 MJPG）再设宽高/帧率，确保高带宽模式生效
+        try:
+            if self.fourcc and len(self.fourcc) == 4:
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*self.fourcc))
+            if self.width > 0:
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(self.width))
+            if self.height > 0:
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(self.height))
+            if self.fps > 0:
+                cap.set(cv2.CAP_PROP_FPS, float(self.fps))
+            if self.buffersize > 0 and hasattr(cv2, "CAP_PROP_BUFFERSIZE"):
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, int(self.buffersize))
+        except Exception as exc:      # noqa: BLE001
+            self.last_error = f"prop: {exc}"
+        return cap
+
+    def _run(self) -> None:
+        had_session = False
+        while not self._stop.is_set():
+            try:
+                cap = self._open_capture()
+            except Exception as exc:      # noqa: BLE001
+                self.last_error = f"open: {exc}"
+                self._connected = False
+                self._buf.clear()
+                if not self._stop.is_set():
+                    self.reconnects += 1
+                    self._stop.wait(self.reconnect_sec)
+                continue
+            with self._cap_lock:
+                self._cap = cap
+            self._connected = True
+            if had_session or self.reconnects:
+                self.log(f"[帧源] 采集卡已重连 device={self.device_index}")
+            had_session = True
+            consec_fail = 0
+            try:
+                while not self._stop.is_set():
+                    if not cap.isOpened():
+                        self.last_error = "device closed"
+                        break
+                    ok, img = cap.read()
+                    if not ok or img is None or getattr(img, "size", 0) == 0:
+                        consec_fail += 1
+                        self.last_error = "read failed / no signal"
+                        if consec_fail >= self.fail_reconnect_threshold:
+                            break
+                        self._stop.wait(0.01)
+                        continue
+                    consec_fail = 0
+                    if self.crop is not None:
+                        img = _apply_crop(img, self.crop)
+                        if img is None:
+                            self.last_error = f"crop {self.crop} out of frame bounds"
+                            continue
+                    self.frames += 1
+                    self._buf.put(img, time.monotonic())
+            except Exception as exc:      # noqa: BLE001
+                self.last_error = f"read: {exc}"
+            finally:
+                self._connected = False
+                if not self._stop.is_set():
+                    # 断线重连期间清空槽位，确保 read() 返回 None
+                    self._buf.clear()
+                self._release_cap(cap)
+            if not self._stop.is_set():
+                self.reconnects += 1
+                self._stop.wait(self.reconnect_sec)
+
+
 class RemoteScreenCapture:
-    """把 ``TcpFrameSource`` 伪装成 ``ScreenCapture`` 的最小适配器。
+    """把任意 ``FrameSource``（``TcpFrameSource`` / ``UvcFrameSource``）伪装成 ``ScreenCapture`` 的最小适配器。
 
     只实现主链路实际用到的面（``capture_frame`` / ``release`` / ``frame_seq`` /
     ``capture_visible_client`` / ``rebind_window`` / ``set_timing_callback`` /
-    ``set_foreground_login_capture``），让 VisionWorker / RopeClimber 不必区分本地与远程。
+    ``set_foreground_login_capture``），让 VisionWorker / RopeClimber 不必区分本地与远程/采集卡。
     """
 
-    def __init__(self, source: TcpFrameSource, log: Callable[[str], None] = print):
+    def __init__(self, source: FrameSource, log: Callable[[str], None] = print):
         self.source = source
         self.log = log
         self.frame_seq = 0

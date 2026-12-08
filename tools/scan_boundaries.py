@@ -11,7 +11,7 @@
      （本项目帧走 TCP，当前没有 SHM 代码；此规则为将来接入 SHM 预留。）
   E. 视觉/采集入口已 `cv2.setNumThreads(1)`（防止 OpenCV 线程池抢核）。
   F. 键鼠收尾在 `finally` 里 release（粘键红线）。
-  G. 双机模式确实短路了本地驱动：`capture_source=tcp` / `input_sink=tcp` 分支存在且先于本地构造。
+  G. 双机模式确实短路了本地驱动：`capture_source=uvc|tcp` / `input_sink=serial|tcp` 分支存在且先于本地构造。
   H. `tools/` 下的内存/标定工具没有被生产包 import（静态隔离）。
 
 只读扫描，不修改任何文件。退出码 0 = 全部通过，1 = 有违规。
@@ -218,7 +218,7 @@ def main() -> int:
                 print(f"        违规 {f}:{i} [{n}] {s}")
 
     # ---------- E. cv2.setNumThreads(1) 入口 ----------
-    need_threads = ["src/vision/capture.py", "src/engine/grind_bot.py"]
+    need_threads = ["src/vision/capture.py", "src/engine/grind_bot.py", "src/net/frame_source.py"]
     missing = []
     for rp in need_threads:
         p = os.path.join(ROOT, rp)
@@ -249,19 +249,24 @@ def main() -> int:
     # ---------- G. 双机模式短路本地驱动 ----------
     reasons = []
     ok_g = True
-    for mode_var, ctor in (("_cap_mode == \"tcp\"", "RemoteScreenCapture"),
-                           ("_sink_mode == \"tcp\"", "TcpHidSink")):
+    pos_wm = code.find("wm = WindowManager(")
+    pos_local_drv = code.find("driver = InputDriver(")
+    for mode_var, ctor, local_pos, local_name in (
+        ('_cap_mode == "uvc"', "UvcFrameSource", pos_wm, "WindowManager"),
+        ('_cap_mode == "tcp"', "RemoteScreenCapture", pos_wm, "WindowManager"),
+        ('_sink_mode == "serial"', "SerialHidSink", pos_local_drv, "InputDriver"),
+        ('_sink_mode == "tcp"', "TcpHidSink", pos_local_drv, "InputDriver"),
+    ):
         pos_if = code.find(mode_var)
         pos_ctor = code.find(ctor)
         if pos_if < 0 or pos_ctor < 0:
             ok_g = False
             reasons.append(f"缺少 {mode_var} 分支或 {ctor}")
+        elif local_pos < 0 or local_pos < pos_if:
+            ok_g = False
+            reasons.append(f"本地 {local_name} 构造点不在 {mode_var} 分支之后")
         else:
-            reasons.append(f"{mode_var} → {ctor}（分支先于本地构造）")
-    # 本地驱动构造必须晚于 tcp 分支
-    if code.find("driver = InputDriver(") < 0 or code.find("driver = InputDriver(") < code.find("_sink_mode == \"tcp\""):
-        ok_g = False
-        reasons.append("本地 InputDriver 构造点不在 tcp 分支之后")
+            reasons.append(f"{mode_var} → {ctor}（分支先于本地 {local_name} 构造）")
     block("G 双机模式确实短路本地驱动", ok_g, "\n".join(reasons))
 
     # ---------- H. 内存工具未被生产包 import ----------
