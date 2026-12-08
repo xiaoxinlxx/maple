@@ -201,7 +201,7 @@
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
-    "job": "archer",
+    "job": "ice_lightning",
     "teleport_enabled": false,
     "teleport_key": "x",
     "teleport_trigger_dist": 260.0,
@@ -333,7 +333,7 @@
       "model": "assets/players/浙CB88888/best.onnx"
     }
   },
-  "player_profile": "浙CB88888",
+  "player_profile": "龙港守法市民",
   "web_hotkey_enabled": true,
   "capture_source": "uvc",
   "input_sink": "serial",

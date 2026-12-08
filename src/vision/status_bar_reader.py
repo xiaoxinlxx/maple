@@ -208,15 +208,21 @@ class StatusBarReader:
 
     @staticmethod
     def _normalise_ocr_text(text: str) -> str:
-        return (
+        # C-308：保留单空格分隔符（不再 .replace(" ", "")），防止漏识 `[` 时
+        # `EXP 1177666 27.05%` 被粘成 `EXP117766627.05%` 进而被贪婪正则误拆。
+        s = (
             str(text)
             .upper()
             .replace("[", "(")
             .replace("]", ")")
+            .replace("（", "(")
+            .replace("）", ")")
+            .replace("{", "(")
+            .replace("}", ")")
             .replace("，", ".")
             .replace(",", ".")
-            .replace(" ", "")
         )
+        return re.sub(r"\s+", " ", s).strip()
 
     @classmethod
     def parse_ocr_lines(cls, lines: Sequence[str]) -> Dict[str, Any]:
@@ -224,7 +230,19 @@ class StatusBarReader:
         values: Dict[str, Any] = {}
         hp = re.search(r"HP\D*(\d+)\D+(\d+)", joined)
         mp = re.search(r"MP\D*(\d+)\D+(\d+)", joined)
-        exp = re.search(r"EXP\D*(\d+).*?(\d+(?:\.\d+)?)%", joined)
+        # C-308：EXP 优先匹配标准括号格式 `EXP 1177666(27.05%)`，兼容小数点被
+        # 误识为 `-.` / `-`（实拍 `uvc_1080.png` 为 `EXP250475[38-.23%]`）；
+        # 无括号时必须存在显式空白/斜杠分隔，严禁把粘连数字 `117766627.05%` 错拆成
+        # `11776662` + `7.05%`（实测 4.18 亿经验暴涨的直接源头之一）。
+        exp = re.search(
+            r"EXP\s*[:：]?\s*(\d+)\s*\(\s*(\d{1,2}(?:[.\-]+\d{1,3})?)\s*%\s*\)?",
+            joined,
+        )
+        if not exp:
+            exp = re.search(
+                r"EXP\s*[:：]?\s*(\d+)[\s/|]+(\d{1,2}(?:[.\-]+\d{1,3})?)\s*%",
+                joined,
+            )
         if hp:
             current, maximum = int(hp.group(1)), int(hp.group(2))
             if 0 <= current <= maximum and maximum > 0:
@@ -234,7 +252,12 @@ class StatusBarReader:
             if 0 <= current <= maximum and maximum > 0:
                 values.update(mp_current=current, mp_max=maximum)
         if exp:
-            current, percent = int(exp.group(1)), float(exp.group(2))
+            current = int(exp.group(1))
+            raw_pct = re.sub(r"[.\-]+", ".", exp.group(2))
+            try:
+                percent = float(raw_pct)
+            except ValueError:
+                percent = -1.0
             if current >= 0 and 0.0 <= percent < 100.0:
                 values.update(exp_current=current, exp_percent=percent)
         return values
@@ -404,6 +427,15 @@ class ExperienceRateTracker:
     **已通过过滤**的样本，因此不会被坏读数带飞。
     """
 
+    # C-308：升级回卷与离群防护常量
+    # 只有"接近满级(>=85%) → 跌回低位(<=25%)"才允许判定为升级回卷；
+    # 防止 OCR 丢位抖动或死亡掉经验触发百万级假回卷。
+    ROLLOVER_MIN_PREV_PCT = 85.0
+    ROLLOVER_MAX_NEW_PCT = 25.0
+    REANCHOR_CONFIRM_COUNT = 3
+    CONSISTENCY_MIN_EXP = 10_000
+    CONSISTENCY_MIN_PCT = 1.0
+
     def __init__(self, window_sec: float = 300.0, min_span_sec: float = 5.0) -> None:
         self.window_sec = max(10.0, float(window_sec or 300.0))
         self.min_span_sec = max(1.0, float(min_span_sec or 5.0))
@@ -416,43 +448,142 @@ class ExperienceRateTracker:
         self.total_gain = 0
         self.samples: List[Tuple[float, int]] = []   # (ts, 累计 total_gain)
         self.rejected = 0                            # 被过滤掉的坏样本数（诊断用）
+        self._pending_reanchor: List[Tuple[float, int, float]] = []
+
+    @staticmethod
+    def _implied_max(exp_val: int, pct: float) -> Optional[float]:
+        if exp_val <= 0 or pct < 0.5:
+            return None
+        return float(exp_val) * 100.0 / float(pct)
+
+    def _record_reanchor_candidate(self, now: float, exp_value: int, exp_percent: float) -> bool:
+        """连续 N 帧彼此自洽的新基准（如首帧被坏读数污染，或角色死亡掉经验）→ 零假增量重锚定。"""
+        cand = (now, int(exp_value), float(exp_percent))
+        if not self._pending_reanchor:
+            self._pending_reanchor = [cand]
+            return False
+        _pt, p_exp, p_pct = self._pending_reanchor[-1]
+        consistent = (
+            exp_value >= p_exp
+            and exp_percent >= p_pct - 0.05
+            and (exp_value - p_exp) <= max(200_000, int(p_exp * 0.25) + 10_000)
+        )
+        if consistent and p_exp >= self.CONSISTENCY_MIN_EXP and p_pct >= self.CONSISTENCY_MIN_PCT and exp_percent >= self.CONSISTENCY_MIN_PCT:
+            m_prev = self._implied_max(p_exp, p_pct)
+            m_cur = self._implied_max(exp_value, exp_percent)
+            if m_prev and m_cur:
+                rel_tol = max(0.05, 0.10 / min(p_pct, exp_percent))
+                if abs(m_cur - m_prev) / m_prev > rel_tol:
+                    consistent = False
+        if not consistent:
+            self._pending_reanchor = [cand]
+            return False
+        self._pending_reanchor.append(cand)
+        if len(self._pending_reanchor) < self.REANCHOR_CONFIRM_COUNT:
+            return False
+        # 连续一致样本达标：安全重锚定，绝不叠加假增量
+        t0, e0, _p0 = self._pending_reanchor[0]
+        if self.total_gain == 0 and len(self.samples) <= 2:
+            # 冷启动首帧被污染：直接用这批连续自洽样本重建起点与真实增量
+            self.started_at = t0
+            self.samples = [(t, max(0, e - e0)) for (t, e, _p) in self._pending_reanchor]
+            self.total_gain = max(0, int(exp_value) - int(e0))
+        else:
+            # 运行中掉经验（如角色死亡）：保留已有 total_gain，仅重锚定 last_exp/last_percent
+            self.samples.append((now, int(self.total_gain)))
+        self.last_exp = int(exp_value)
+        self.last_percent = float(exp_percent)
+        self._pending_reanchor.clear()
+        self._prune(now)
+        return True
 
     # ---------------- 采样 ----------------
-    def update(self, exp_value: int, exp_percent: float, timestamp: Optional[float] = None) -> None:
+    def update(self, exp_value: int, exp_percent: float, timestamp: Optional[float] = None) -> bool:
         now = time.perf_counter() if timestamp is None else float(timestamp)
         if exp_value < 0 or not 0.0 <= exp_percent < 100.0:
             self.rejected += 1
-            return
+            return False
         if self.started_at is None:
             self.started_at = now
-            self.last_exp = exp_value
-            self.last_percent = exp_percent
-            self.samples.append((now, 0))
-            return
-        assert self.last_exp is not None
-        delta = 0
-        if exp_value >= self.last_exp:
-            delta = exp_value - self.last_exp
-        elif self.last_percent is not None and exp_percent < self.last_percent:
-            # Level-up rollover: infer the previous level's required EXP from
-            # its displayed value and percentage, then add the new-level EXP.
-            if self.last_percent >= 0.01:
-                estimated_max = int(round(self.last_exp * 100.0 / self.last_percent))
-                delta = max(0, estimated_max - self.last_exp) + exp_value
-        else:
-            # EXP cannot normally move backwards inside one level.  Treat this
-            # as an OCR outlier and retain the last trusted sample.
-            self.rejected += 1
-            return
-        # Reject OCR catastrophes while still allowing large quest rewards.
-        if delta <= max(10_000_000, self.last_exp * 20 + 1):
-            self.total_gain += max(0, int(delta))
             self.last_exp = int(exp_value)
             self.last_percent = float(exp_percent)
-            self.samples.append((now, int(self.total_gain)))
-            self._prune(now)
+            self.samples.append((now, 0))
+            return True
+        assert self.last_exp is not None
+        delta = 0
+        is_rollover = False
+        if exp_value == self.last_exp:
+            # 经验值未变但百分比剧烈跳变（如 38.23% 误识为 23.0%）→ 丢弃，不污染 last_percent
+            if (
+                self.last_percent is not None
+                and self.last_exp >= self.CONSISTENCY_MIN_EXP
+                and abs(exp_percent - self.last_percent) > 1.0
+            ):
+                self.rejected += 1
+                return self._record_reanchor_candidate(now, exp_value, exp_percent)
+            delta = 0
+        elif exp_value > self.last_exp:
+            # 同级内经验上涨而百分比反而下降 → 必为 OCR 错识（如丢 `[` 致 1177666 → 11776662 & 27.05% → 7.05%）
+            if self.last_percent is not None and exp_percent < self.last_percent - 0.05:
+                self.rejected += 1
+                return False
+            delta = exp_value - self.last_exp
+            # 实机量级下（last_exp >= 10000 且 pct >= 1%）：用同级 implied_max 守恒 + 百分比增量双重拦截丢位/插位
+            if (
+                self.last_exp >= self.CONSISTENCY_MIN_EXP
+                and self.last_percent is not None
+                and self.last_percent >= self.CONSISTENCY_MIN_PCT
+                and exp_percent >= self.CONSISTENCY_MIN_PCT
+            ):
+                m_old = self._implied_max(self.last_exp, self.last_percent)
+                m_new = self._implied_max(exp_value, exp_percent)
+                if m_old and m_new:
+                    rel_tol = max(0.03, 0.06 / min(self.last_percent, exp_percent))
+                    if abs(m_new - m_old) / m_old > rel_tol:
+                        self.rejected += 1
+                        return self._record_reanchor_candidate(now, exp_value, exp_percent)
+                    pct_delta = max(0.0, exp_percent - self.last_percent)
+                    max_from_pct = max(2500.0, (pct_delta + 0.05) / 100.0 * m_old + 500.0)
+                    if delta > max_from_pct or delta > m_old:
+                        self.rejected += 1
+                        return self._record_reanchor_candidate(now, exp_value, exp_percent)
+            else:
+                # 低级/刚升级兜底硬上限，拦截 10^9 级跳变
+                hard_cap = max(200_000, self.last_exp * 5 + 10_000)
+                if delta > hard_cap:
+                    self.rejected += 1
+                    return self._record_reanchor_candidate(now, exp_value, exp_percent)
+        elif (
+            self.last_percent is not None
+            and self.last_percent >= self.ROLLOVER_MIN_PREV_PCT
+            and exp_percent <= self.ROLLOVER_MAX_NEW_PCT
+        ):
+            # 真正升级回卷：上一帧已接近满级（>=85%）且当前落入新等级低位（<=25%）
+            estimated_max = int(round(self.last_exp * 100.0 / self.last_percent))
+            if exp_percent >= self.CONSISTENCY_MIN_PCT and self.last_exp >= self.CONSISTENCY_MIN_EXP:
+                new_max = self._implied_max(exp_value, exp_percent)
+                if new_max is not None and not (0.7 * estimated_max <= new_max <= 5.0 * estimated_max):
+                    self.rejected += 1
+                    return self._record_reanchor_candidate(now, exp_value, exp_percent)
+            delta = max(0, estimated_max - self.last_exp) + exp_value
+            if delta > max(200_000, int(estimated_max * 1.5)):
+                self.rejected += 1
+                return False
+            is_rollover = True
         else:
+            # 未接近满级却出现经验倒退：可能是单帧 OCR 丢位（如 1177666 → 117766），
+            # 也可能是角色死亡掉经验；单帧直接拒绝，连续 3 帧一致才零增量重锚定。
             self.rejected += 1
+            return self._record_reanchor_candidate(now, exp_value, exp_percent)
+
+        self._pending_reanchor.clear()
+        self.total_gain += max(0, int(delta))
+        self.last_exp = int(exp_value)
+        self.last_percent = float(exp_percent)
+        self.samples.append((now, int(self.total_gain)))
+        if is_rollover or len(self.samples) > 1:
+            self._prune(now)
+        return True
 
     def _prune(self, now: float) -> None:
         """只保留窗口内的样本；窗口内不足 2 个时才借一个"窗口外锚点"当起点。

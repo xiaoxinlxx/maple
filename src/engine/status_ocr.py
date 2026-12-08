@@ -186,12 +186,16 @@ class StatusOcrWorker(threading.Thread):
             self._note_fail("EXP 文字未识别（布局/字体不匹配或遮挡）")
             return
         self.tracker.update(int(exp_cur), float(exp_pct), time.perf_counter())
+        # C-308：对外展示已通过离群校验的 tracker.last_exp/last_percent，
+        # 避免单帧丢位（如 1177666→117766）被直接透出到遥测和网页。
+        shown_exp = self.tracker.last_exp if self.tracker.last_exp is not None else int(exp_cur)
+        shown_pct = self.tracker.last_percent if self.tracker.last_percent is not None else float(exp_pct)
         hp_pct = getattr(reading, "hp_percent", None)
         mp_pct = getattr(reading, "mp_percent", None)
         with self._lock:
             self._state = {
                 "ok": True, "reason": "", "ts": time.time(),
-                "exp_current": int(exp_cur), "exp_percent": float(exp_pct),
+                "exp_current": int(shown_exp), "exp_percent": float(shown_pct),
                 "hp_percent": (float(hp_pct) / 100.0) if hp_pct is not None else None,
                 "mp_percent": (float(mp_pct) / 100.0) if mp_pct is not None else None,
                 "ocr_ms": round(ocr_ms, 1),
