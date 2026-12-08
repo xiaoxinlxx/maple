@@ -71,7 +71,17 @@ class Humanizer:
 
     def dwell(self) -> float:
         """单键驻留时长(s)：50~120ms，峰值 75~90ms。"""
+        self._refresh_speed()
         return trunc_gauss(0.082, 0.018, 0.050, 0.120, skew=0.004) * self._speed
+
+    def dwell_ms(self, lo_ms: int = 50, hi_ms: int = 120) -> int:
+        """非阻塞单键驻留时长（毫秒，截断正态并夹紧到 [lo_ms, hi_ms]）。"""
+        lo = max(20, int(lo_ms))
+        hi = max(lo, int(hi_ms))
+        if lo == 50 and hi == 120:
+            v = int(round(self.dwell() * 1000.0))
+            return max(lo, min(hi, v))
+        return int(round(self.gauss_range(float(lo), float(hi), skew=0.004)))
 
     def combine_overlap(self) -> float:
         """复合键重叠期(s)：20~80ms。"""
@@ -188,13 +198,26 @@ class Humanizer:
     def _tick(self):
         self._actions += 1
 
-    def maybe_fidget(self, tag: str = "", log=None) -> bool:
-        """每 fidget_every 次动作有 ~18% 概率插入 0.5~2s 停顿。"""
+    def next_fidget_pause(self, count_action: bool = True, prob: float = 0.18) -> float:
+        """C-310：非阻塞摸鱼停顿采样（严禁 `time.sleep`）。
+
+        每隔 `fidget_every` 次计数以概率 `prob` 返回 `0.5~2.0s` 的对数正态停顿时长，
+        其余情况返回 `0.0`；供 40Hz 控制循环用时间戳 `_fidget_until = now + pause` 驱动。
+        """
+        if count_action:
+            self._tick()
+        p = max(0.0, min(1.0, float(prob)))
         if self._actions and self._actions % self.fidget_every == 0:
-            if random.random() < 0.18:
-                pause = lognormal(0.9, 0.4, 0.5, 2.0)
-                if log:
-                    log(f"[human] 摸鱼停顿 {pause:.2f}s {tag}")
-                time.sleep(pause)
-                return True
+            if random.random() < p:
+                return float(lognormal(0.9, 0.4, 0.5, 2.0))
+        return 0.0
+
+    def maybe_fidget(self, tag: str = "", log=None) -> bool:
+        """每 fidget_every 次动作有 ~18% 概率插入 0.5~2s 停顿（阻塞兼容旧脚本）。"""
+        pause = self.next_fidget_pause(count_action=False)
+        if pause > 0.0:
+            if log:
+                log(f"[human] 摸鱼停顿 {pause:.2f}s {tag}")
+            time.sleep(pause)
+            return True
         return False

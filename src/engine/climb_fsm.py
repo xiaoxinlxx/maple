@@ -153,6 +153,8 @@ class ClimbSession:
         self._hold_wy_ref = None
         self._hold_wy_since = time.perf_counter()
         self._hold_ay_ref = None
+        # C-310：本次爬绳的拟人化时序抖动（以 ClimbCfg 为基准 ±12%~15%，保安全下限）
+        self._sample_climb_timings()
         self._hold_ay_since = time.perf_counter()
         # C-292：WALK 台沿防掉层状态
         self._plat_lo = None
@@ -604,6 +606,76 @@ class ClimbSession:
         v = random.gauss(mu, sigma)
         v = max(mu - 2 * sigma, min(mu + 2 * sigma, v))
         return float(max(lo, min(hi, v)))
+
+    # -------- C-310：爬绳时序微抖动（保持 ClimbCfg 默认值不变，安全下限兜底） --------
+    @staticmethod
+    def _trunc_gauss(mu: float, sigma: float, lo: float, hi: float) -> float:
+        try:
+            from src.core.humanize import trunc_gauss
+            return float(trunc_gauss(mu, sigma, lo, hi))
+        except Exception:
+            import random
+            v = random.gauss(mu, sigma)
+            return float(max(lo, min(hi, v)))
+
+    def _sample_climb_timings(self) -> None:
+        """每次抓绳/爬绳采样本次会话的 `prehold`/`jump_hold`/`top_hold_sec`/`scan_step_sec`。
+
+        以 `ClimbCfg` 原基准为中心做 ±12%~15% 截断正态微抖动，同时设严格安全下限：
+          - `prehold`:      >= max(0.06, base * 0.85)（常态下不低于 0.085s）
+          - `jump_hold`:    >= max(0.065, base * 0.85)（默认 0.085 → [0.072, 0.098]）
+          - `top_hold_sec`: >= max(0.85, base * 0.85)（默认 1.0 → [0.85, 1.15]）
+          - `scan_step_sec`: >= base（默认 0.11 → [0.11, min(SCAN_HOLD_MAX, 0.1265)]）
+        """
+        cfg = self.cfg
+        p_base = max(0.06, float(getattr(cfg, "prehold", 0.10) or 0.10))
+        p_lo = max(0.06, p_base * 0.85)
+        p_hi = max(p_lo, p_base * 1.15)
+        self._run_prehold = self._trunc_gauss(p_base, p_base * 0.06, p_lo, p_hi)
+
+        j_base = max(0.065, float(getattr(cfg, "jump_hold", 0.085) or 0.085))
+        j_lo = max(0.065, j_base * 0.85)
+        j_hi = max(j_lo, j_base * 1.15)
+        self._run_jump_hold = self._trunc_gauss(j_base, j_base * 0.06, j_lo, j_hi)
+
+        t_base = max(0.85, float(getattr(cfg, "top_hold_sec", 1.0) or 1.0))
+        t_lo = max(0.85, t_base * 0.85)
+        t_hi = max(t_lo, t_base * 1.15)
+        self._run_top_hold_sec = self._trunc_gauss(t_base, t_base * 0.06, t_lo, t_hi)
+
+        s_base = max(0.05, float(getattr(cfg, "scan_step_sec", 0.11) or 0.11))
+        s_cap = float(getattr(self, "SCAN_HOLD_MAX", 0.15) or 0.15)
+        s_lo = s_base
+        s_hi = max(s_lo, min(s_cap, s_base * 1.15))
+        self._run_scan_step_sec = self._trunc_gauss((s_lo + s_hi) * 0.5, max(1e-4, (s_hi - s_lo) / 3.0), s_lo, s_hi)
+
+    def _eff_prehold(self) -> float:
+        v = getattr(self, "_run_prehold", None)
+        if v is None:
+            self._sample_climb_timings()
+            v = self._run_prehold
+        return float(v)
+
+    def _eff_jump_hold(self) -> float:
+        v = getattr(self, "_run_jump_hold", None)
+        if v is None:
+            self._sample_climb_timings()
+            v = self._run_jump_hold
+        return float(v)
+
+    def _eff_top_hold_sec(self) -> float:
+        v = getattr(self, "_run_top_hold_sec", None)
+        if v is None:
+            self._sample_climb_timings()
+            v = self._run_top_hold_sec
+        return float(v)
+
+    def _eff_scan_step_sec(self) -> float:
+        v = getattr(self, "_run_scan_step_sec", None)
+        if v is None:
+            self._sample_climb_timings()
+            v = self._run_scan_step_sec
+        return float(v)
 
     def _release_dir(self):
         """只松开方向键（保留 up / 跳键）。"""
@@ -1490,7 +1562,7 @@ class ClimbSession:
         # C-243：**受击无敌帧内快抓** —— 不在怪堆里罚站。
         _in_iframe = now < float(getattr(self, "_iframe_until", 0.0))
         settle = 0.04 if _in_iframe else 0.18
-        prehold = 0.06 if _in_iframe else max(0.06, self.cfg.prehold)
+        prehold = 0.06 if _in_iframe else max(0.06, self._eff_prehold())
 
         # 0) 停稳（刚到绳下时角色可能还在滑行，立刻按 UP 容易被吃键）
         if not getattr(self, "_settle_done", False):
@@ -1999,7 +2071,8 @@ class ClimbSession:
             if now >= getattr(self, "_jump_at", 0):
                 drv.key_down(self.rc.jump_key)
                 self.st.jump_done = True
-                self._jump_release_at = now + float(self.cfg.jump_hold)
+                _jh = self._eff_jump_hold()
+                self._jump_release_at = now + _jh
                 # C-216：**起跳同一帧**记录地面基线。旧代码在进 HOLD 时（0.15~0.20s 后）
                 # 才采样，那时人已经跳起来 80px，`y0_world` 变成半空高度 → `rise`
                 # 永远从半空起算，判"有没有往上爬"全错。
@@ -2018,7 +2091,7 @@ class ClimbSession:
                     self._pending_air_key = None
                     self._air_release_at = now + float(getattr(self, "_air_hold_sec", 0.17))
                     self.log(f"[climb] 起跳同时斜跳 {_pk}"
-                             f"（跳键 {self.cfg.jump_hold*1000:.0f}ms / 方向 "
+                             f"（跳键 {_jh*1000:.0f}ms / 方向 "
                              f"{float(getattr(self, '_air_hold_sec', 0.17))*1000:.0f}ms）")
             return
 
@@ -2459,9 +2532,9 @@ class ClimbSession:
                 back = "right" if (n % 2 == 1) else "left"
                 want = min(float(self.cfg.scan_max_px), 30.0)
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
-            # 闭环：按实测增益修正目标位移 → hold
+            # 闭环：按实测增益修正目标位移 → hold（scan_step_sec 带拟人微抖动且 >= 基准下限）
             want = max(12.0, want / _gain)
-            hold = max(float(self.cfg.scan_step_sec), min(self.SCAN_HOLD_MAX, want / _v))
+            hold = max(self._eff_scan_step_sec(), min(self.SCAN_HOLD_MAX, want / _v))
             # C-292：单次扫绳 0.22 → **0.15s**。0.22s 在 125px/s 下就是 27px，
             # 加上起步加速与 16px 量化，实测过冲 45~85px → 左右来回震荡。0.15s
             # ≈ 19px，正好压在一格多一点。
@@ -2791,9 +2864,8 @@ class ClimbSession:
         el = now - self.st.t_phase
         if not getattr(self, "_th_init", False):
             self._th_init = True
-            # 首段按住时长随机化（拟人 + 覆盖不同绳长）
-            base = float(getattr(self.cfg, "top_hold_sec", 1.0))
-            self._th_need = self.cz(base, 0.25, base - 0.3, base + 0.6)
+            # C-310：首段按住时长以 `top_hold_sec` 为基准做 ±15% 截断正态微抖动（安全下限 ≥0.85s）
+            self._th_need = self._eff_top_hold_sec()
             self._th_ext = 0
             self._th_stable_at = None
             self.log(f"[climb] TOP_HOLD 首段 {self._th_need:.2f}s（保持按住 ↑）")

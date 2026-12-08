@@ -1742,9 +1742,17 @@ class ControlWorker(threading.Thread):
         except Exception as _exc:
             self._climber = None
             log(f"[path] climber 初始化失败：{_exc}")
-        # 药线随机化：每次运行在区间内取一个值（不必每 tick 摇）
+        # 药线随机化：C-310 改为每 10~20 分钟周期漂移 + 冷却微抖动（时间戳驱动）
         self._hp_thr_rand = None
         self._mp_thr_rand = None
+        self._pot_thr_refresh_at: float = 0.0
+        self._pot_cd_rand: Optional[float] = None
+        # C-310：非阻塞摸鱼、战斗收手惯性、长距追怪短跳时间戳状态
+        self._fidget_until: float = 0.0
+        self._attack_grace_extra_ms: float = 0.0
+        self._attack_finish_swung: bool = False
+        self._approach_jump_cd_until: float = 0.0
+        self._approach_jump_check_at: float = 0.0
         # —— 平台巡逻 / 虚拟围栏参数（参考 PlatformPatrolFSM 的 POSITIONING+DWELLING）——
         self.fence_margin = int(cfg.get("fence_margin_px", 40))
         # 拟人：围栏宽度与折返点每轮都带随机容差，不在同一像素折返
@@ -2051,6 +2059,37 @@ class ControlWorker(threading.Thread):
             ms = int(self.human.dwell() * 1000)
         self.driver.press_key(key, duration_ms=ms)
 
+    def _cd_extra(self) -> float:
+        """C-310：技能/瞬移冷却额外拟人容差（50~200ms 对数正态，测试桩缺 human 时退回 0）。"""
+        h = getattr(self, "human", None)
+        fn = getattr(h, "cd_extra", None) if h is not None else None
+        if callable(fn):
+            try:
+                return max(0.0, float(fn()))
+            except Exception:
+                pass
+        return 0.0
+
+    def _dwell_ms(self, lo_ms: int = 50, hi_ms: int = 120) -> int:
+        """C-310：统一非阻塞单键驻留时长（ms，截断正态，替代局部写死 60/70/85/90ms）。"""
+        lo = max(20, int(lo_ms))
+        hi = max(lo, int(hi_ms))
+        h = getattr(self, "human", None)
+        if h is not None:
+            fn = getattr(h, "dwell_ms", None)
+            if callable(fn):
+                try:
+                    return max(lo, min(hi, int(fn(lo, hi))))
+                except Exception:
+                    pass
+            fn_d = getattr(h, "dwell", None)
+            if callable(fn_d):
+                try:
+                    return max(lo, min(hi, int(round(float(fn_d()) * 1000.0))))
+                except Exception:
+                    pass
+        return int(round(trunc_gauss((lo + hi) * 0.5, max(1.0, (hi - lo) / 6.0), float(lo), float(hi))))
+
     def _tap_nb(self, key: str, ms: Optional[int] = None):
         """非阻塞点按（C-197）：与 `_tap` 同语义（拟人驻留），但不 sleep。
 
@@ -2062,13 +2101,10 @@ class ControlWorker(threading.Thread):
         会跳过松开（见下），不会误杀持有中的方向键。
         """
         if ms is None:
-            try:
-                ms = int(self.human.dwell() * 1000)
-            except Exception:
-                ms = 70
+            ms = self._dwell_ms()
         self._tap_async(key, max(20, int(ms)))
 
-    def _tap_async(self, key: str, ms: int = 70):
+    def _tap_async(self, key: str, ms: Optional[int] = None):
         """非阻塞点按：先按下，把"松开的时刻"排进待办，由下一个 tick 松开（C-173）。
 
         原来的 `press_key` 会在控制环里 sleep 50~120ms。攻击间隔才 0.65s，等于每
@@ -2079,6 +2115,8 @@ class ControlWorker(threading.Thread):
         if self.dry_run:
             return
         self._focus_if_needed()
+        if ms is None:
+            ms = self._dwell_ms()
         now = time.perf_counter()
         try:
             self.driver.key_down(key)
@@ -2319,10 +2357,11 @@ class ControlWorker(threading.Thread):
             cd = float(aoe.get("cooldown", 0.6) or 0.6)
         except (TypeError, ValueError):
             cd = 0.6
-        self._aoe_cd_until = now + max(0.15, cd)
+        cd_total = max(0.15, cd) + self._cd_extra()
+        self._aoe_cd_until = now + cd_total
         self.dbg["skill_used"] = f"aoe({len(cand)}只, {key})"
         self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{_thr}）"
-                 f"→ 冷却 {max(0.15, cd):.2f}s")
+                 f"→ 冷却 {cd_total:.2f}s")
         return True
 
     def _release_attack(self):
@@ -3302,7 +3341,7 @@ class ControlWorker(threading.Thread):
             else:
                 iv = float(self.cfg.get("attack_interval_sec", 0.65) or 0.65)
                 if now >= float(getattr(self, "_recover_clear_next_tap", 0.0) or 0.0):
-                    self._tap_async(key, 70)
+                    self._tap_async(key, self._dwell_ms())
                     self._recover_clear_next_tap = now + max(0.2, iv)
         except Exception:
             pass
@@ -3357,6 +3396,9 @@ class ControlWorker(threading.Thread):
         self._recover_clearing = False
         self._recover_clear_idle_since = 0.0
         self._recover_clear_until = 0.0
+        self._attack_grace_extra_ms = 0.0
+        self._attack_finish_swung = False
+        self._fidget_until = 0.0
         if why:
             self.log(f"[recover] {why} → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）")
 
@@ -3515,7 +3557,7 @@ class ControlWorker(threading.Thread):
         if now - self._last_recover_at > 1.2:
             self._last_recover_at = now
             self._hold_dir(self.patrol_dir)
-            self._tap_nb(str(self.cfg.get("jump_key", "space")), 90)
+            self._tap_nb(str(self.cfg.get("jump_key", "space")), self._dwell_ms(70, 115))
             self._recover_tries += 1
             self.log(f"[recover] 视口兜底：起跳尝试（第 {self._recover_tries} 次）")
             self._set_state("RECOVER", "起跳尝试")
@@ -3629,9 +3671,9 @@ class ControlWorker(threading.Thread):
         return self.WORLD_ESCAPE_PULSE_SEC, _dir
 
     def _escape_tap(self, key: str) -> None:
-        """点一次跳键（90ms）。遥测/计数器缺失也不能让脱困崩（测试桩常见）。"""
+        """点一次跳键（拟人驻留 70~115ms）。遥测/计数器缺失也不能让脱困崩（测试桩常见）。"""
         try:
-            self._tap_nb(key, 90)
+            self._tap_nb(key, self._dwell_ms(70, 115))
         except Exception:
             pass
 
@@ -3753,6 +3795,9 @@ class ControlWorker(threading.Thread):
             pass
         self._turn_pending_dir = None
         self._attack_last_hit_at = 0.0             # 关掉 attack_empty_grace 抢控制权
+        self._attack_grace_extra_ms = 0.0
+        self._attack_finish_swung = False
+        self._fidget_until = 0.0
         self._holding_attack = False
         self._attack_burst_left = 0
         self._attack_burst_at = 0.0
@@ -3954,7 +3999,7 @@ class ControlWorker(threading.Thread):
             # DWELL 内偶发自然小动作：轻点反方向转身观望
             if now >= self._fidget_at and random.random() < 0.35:
                 side = "left" if self.facing == "right" else "right"
-                self._tap_nb(side, random.randint(60, 130))
+                self._tap_nb(side, self._dwell_ms(60, 130))
                 self.log(f"[human] 停留中转身观望（{side}）")
                 self._fidget_at = now + float(trunc_gauss(2.2, 0.8, 0.8, 4.5))
             return
@@ -4004,7 +4049,7 @@ class ControlWorker(threading.Thread):
         if (dist > 120 and now >= self._jump_at
                 and (px - lo) > 60 and (hi - px) > 60 and random.random() < 0.12):
             self._hold_dir("right" if target > px else "left")
-            self._tap_nb(str(self.cfg.get("jump_key", "space")), 85)
+            self._tap_nb(str(self.cfg.get("jump_key", "space")), self._dwell_ms(65, 115))
             self._jump_at = now + float(trunc_gauss(4.0, 1.5, 1.5, 8.0))
             self.log("[human] 长距离走动中短跳一次")
 
@@ -4075,8 +4120,30 @@ class ControlWorker(threading.Thread):
             return True
         return False
 
+    def _refresh_potion_human(self, now: float, pot: dict) -> bool:
+        """C-310：每 10~20 分钟重新小幅漂移喝药阈值（纯时间戳驱动，不阻塞）。"""
+        refresh_at = float(getattr(self, "_pot_thr_refresh_at", 0.0) or 0.0)
+        if self._hp_thr_rand is None or self._mp_thr_rand is None or now >= refresh_at:
+            hp_base = float(pot.get("hp_threshold", 0.35))
+            mp_base = float(pot.get("mp_threshold", 0.15))
+            self._hp_thr_rand = max(
+                0.25, min(0.90, trunc_gauss(hp_base, 0.04, hp_base - 0.08, hp_base + 0.08)))
+            self._mp_thr_rand = max(
+                0.10, min(0.80, trunc_gauss(mp_base, 0.035, mp_base - 0.07, mp_base + 0.07)))
+            # 下次漂移间隔：10~20 分钟（600~1200s 截断正态）
+            self._pot_thr_refresh_at = now + float(trunc_gauss(900.0, 150.0, 600.0, 1200.0))
+            return True
+        return False
+
+    def _potion_cooldown_sec(self, base_cd: float) -> float:
+        """C-310：喝药冷却叠加轻微截断正态抖动（±18%），避免固定 0.600s 机械间隔。"""
+        base = max(0.20, float(base_cd or 0.6))
+        lo = max(0.20, base * 0.82)
+        hi = max(lo, base * 1.22)
+        return float(trunc_gauss(base, max(0.01, base * 0.07), lo, hi))
+
     def _maybe_drink(self, snap: Snapshot):
-        """血/蓝低于阈值就按药水键（10Hz 评估 + 冷却 + 读数保护，C-280）。
+        """血/蓝低于阈值就按药水键（10Hz 评估 + 冷却 + 读数保护，C-280 / C-310）。
 
         保护规则见 `src/engine/potion_guard.py`：读数为 None / 低于可信下限 / 单次
         大跌 / 快照过期 / 死亡 / 小游戏接管 → 一律不按键。`dry_run` 时只记日志不注入。
@@ -4088,13 +4155,9 @@ class ControlWorker(threading.Thread):
         if guard is None:
             return
         now = time.perf_counter()
-        if self._hp_thr_rand is None:
-            base = pot["hp_threshold"]
-            # 拟人：阈值不用固定值，取 base±8 区间内的随机点（一次会话内稳定）
-            self._hp_thr_rand = max(0.25, min(0.90, trunc_gauss(base, 0.05, base - 0.08, base + 0.08)))
-        if self._mp_thr_rand is None:
-            base = pot["mp_threshold"]
-            self._mp_thr_rand = max(0.10, min(0.80, trunc_gauss(base, 0.04, base - 0.07, base + 0.07)))
+        self._refresh_potion_human(now, pot)
+        if getattr(self, "_pot_cd_rand", None) is None:
+            self._pot_cd_rand = self._potion_cooldown_sec(pot["cooldown_sec"])
         _ov = None
         _chk = getattr(self, "override_check", None)
         if callable(_chk):
@@ -4106,13 +4169,14 @@ class ControlWorker(threading.Thread):
             hp=snap.hp_ratio, mp=snap.mp_ratio, now=now,
             hp_threshold=self._hp_thr_rand, mp_threshold=self._mp_thr_rand,
             hp_last_drink=self._last_hp_drink, mp_last_drink=self._last_mp_drink,
-            cooldown_sec=pot["cooldown_sec"],
+            cooldown_sec=float(self._pot_cd_rand),
             snap_age=max(0.0, now - float(getattr(snap, "ts", now) or now)),
             dead=bool(getattr(snap, "dead", False)),
             override=bool(_ov),
         )
         if d.get("hp"):
             self._last_hp_drink = now
+            self._pot_cd_rand = self._potion_cooldown_sec(pot["cooldown_sec"])
             if self.dry_run:
                 self.log("[potion][dry] HP {:.0f}% -> 按 {}".format(
                     float(snap.hp_ratio) * 100, pot["hp_key"]))
@@ -4122,6 +4186,7 @@ class ControlWorker(threading.Thread):
                     float(snap.hp_ratio) * 100, pot["hp_key"]))
         if d.get("mp"):
             self._last_mp_drink = now
+            self._pot_cd_rand = self._potion_cooldown_sec(pot["cooldown_sec"])
             if self.dry_run:
                 self.log("[potion][dry] MP {:.0f}% -> 按 {}".format(
                     float(snap.mp_ratio) * 100, pot["mp_key"]))
@@ -4457,22 +4522,29 @@ class ControlWorker(threading.Thread):
             if self._recover_step(snap):
                 return
 
-        # C-244：**空窗宽限**。YOLO 偶发漏检 / 怪擦边 1~2 帧就切走，会让
-        # ATTACK↔APPROACH 高频闪切（真机 33 次切换里一大半是这个）+ 反复 key_up/key_down。
-        # 在 `attack_empty_grace_ms` 内维持 ATTACK 并继续长按。
-        #
-        # C-281 修正：宽限**只允许在"这一 tick 确实没有任何可打目标"时接管**。
-        # 旧实现在这里只看"当前生效盒"且直接 return，于是连击保持期间新走进第 2 只怪、
-        # 或身后出现目标都看不见 —— 群攻条件根本没被评估（D-230 缺陷 ②）。
-        # 现在先跑一次技能选择：只要它给出"要打（aoe/single/rear_single）"，就不进宽限，
-        # 直接落到下面的决策块；只有 defer（等施法锁）和 none（真空窗）才继续长按。
+        # C-310：非阻塞摸鱼停顿生效期间（已通过死亡/围栏/跨层/回位安全检查），
+        # 全松移动与攻击键，纯时间戳等待 `_fidget_until` 到期（绝不 time.sleep）。
+        _fidget_until = float(getattr(self, "_fidget_until", 0.0) or 0.0)
+        if _fidget_until > 0.0:
+            if now < _fidget_until and self._fidget_safe(snap):
+                self._release_moves()
+                self._release_attack()
+                self._set_state("IDLE", f"摸鱼停顿 {_fidget_until - now:.2f}s")
+                return
+            self._fidget_until = 0.0
+
+        # C-244：**空窗宽限**（C-310 叠加战斗收手惯性）。
+        # 在 `attack_empty_grace_ms` 基础上叠加命中时采样的 50~200ms 截断正态反应余量
+        # (`_attack_grace_extra_ms`)，纯时间戳非阻塞，避免怪物死亡瞬间零惯性切走位；
+        # 有新目标进入攻击盒或触发围栏/回位时立刻打断。
         _grace_ms = float(self.cfg.get("attack_empty_grace_ms", 100) or 0.0)
+        _extra_ms = float(getattr(self, "_attack_grace_extra_ms", 0.0) or 0.0)
+        _atk_mode = str(self.cfg.get("attack_mode", "tap")).lower()
         if (str(getattr(self, "state", "")) == "ATTACK"
-                and str(self.cfg.get("attack_mode", "tap")).lower() == "hold"
-                and _grace_ms > 0.0
                 and snap.player_anchor is not None):
             _last_hit = float(getattr(self, "_attack_last_hit_at", 0.0) or 0.0)
-            if _last_hit > 0.0 and (now - _last_hit) * 1000.0 <= _grace_ms:
+            _win_ms = (_grace_ms + _extra_ms) if _atk_mode == "hold" else _extra_ms
+            if _last_hit > 0.0 and _win_ms > 0.0 and (now - _last_hit) * 1000.0 <= _win_ms:
                 _ch_g = None
                 try:
                     _ch_g = self._choose_skill(snap, now)
@@ -4490,14 +4562,26 @@ class ControlWorker(threading.Thread):
                     try:
                         self.last_box = _ch_g.box if _ch_g is not None else None
                         self.dbg["attack_targets"] = []
-                        self.dbg["attack_grace"] = round(_grace_ms - (now - _last_hit) * 1000.0, 1)
+                        self.dbg["attack_grace"] = round(_win_ms - (now - _last_hit) * 1000.0, 1)
                     except Exception:
                         pass
-                    acted = self._attack_hold_tick(now)
-                    _ck0 = getattr(self, "_chase", None)
-                    if acted and _ck0 is not None:
-                        _ck0.note_attack(now)
+                    if _atk_mode == "hold":
+                        acted = self._attack_hold_tick(now)
+                        _ck0 = getattr(self, "_chase", None)
+                        if acted and _ck0 is not None:
+                            _ck0.note_attack(now)
+                    else:
+                        self._release_moves()
+                        # tap 模式极低概率（~5%）收手前补 1 下余波空挥，非阻塞
+                        if (not getattr(self, "_attack_finish_swung", False)
+                                and random.random() < 0.05
+                                and now >= float(getattr(self, "_turn_guard_until", 0.0) or 0.0)):
+                            self._attack_finish_swung = True
+                            self._tap_async(self._attack_key_now())
                     return
+            elif _last_hit > 0.0 and _extra_ms > 0.0:
+                self._attack_grace_extra_ms = 0.0
+                self._attack_finish_swung = False
 
         # C-245：**贴崖保护** —— 若已在地图边界 margin 内且朝向崖外，本 tick 不追击，
         # 先交给围栏把角色拉回安全区（否则追一步就掉下去）。
@@ -4599,14 +4683,17 @@ class ControlWorker(threading.Thread):
                     cd = float((aoe_cfg or {}).get("cooldown", 0.6) or 0.6)
                 except (TypeError, ValueError):
                     cd = 0.6
-                self._aoe_cd_until = now + max(0.15, cd)
+                cd_total = max(0.15, cd) + self._cd_extra()
+                self._aoe_cd_until = now + cd_total
                 self._attack_last_hit_at = now
+                self._attack_grace_extra_ms = self._sample_attack_finish_margin_ms()
+                self._attack_finish_swung = False
                 if ch.turn:
                     self.log(f"[skill] 转身群攻 {ch.key}：转身侧 {ch.aoe_count} 只"
                              f"（≥{ch.threshold}）→ 先转 {ch.turn}")
                 else:
                     self.log(f"[skill] 群攻 {ch.key}：盒内 {ch.aoe_count} 只"
-                             f"（≥{ch.threshold}）→ 冷却 {max(0.15, cd):.2f}s")
+                             f"（≥{ch.threshold}）→ 冷却 {cd_total:.2f}s")
                 self._attack(t, t.center[0] - anchor_x)
                 return
 
@@ -4664,6 +4751,8 @@ class ControlWorker(threading.Thread):
                 self._apply_skill(ch.key, ch.params, ch.kind)
                 self.last_box = ch.box
                 self._attack_last_hit_at = now    # C-244：空窗宽限计时起点
+                self._attack_grace_extra_ms = self._sample_attack_finish_margin_ms()
+                self._attack_finish_swung = False
                 try:
                     self.dbg["attack_targets"] = list(_hits_s)
                     self.dbg["skill_used"] = f"{ch.kind}({len(_hits_s)}只, {ch.key})"
@@ -4689,6 +4778,8 @@ class ControlWorker(threading.Thread):
                     if not self._approach_blocked_by_fence(t, snap):
                         self._approach(dx, snap, t)
                         return
+            if self._maybe_fidget_pause(snap, now):
+                return
             self._patrol_step(snap)
             return
 
@@ -5082,8 +5173,9 @@ class ControlWorker(threading.Thread):
         if getattr(self, "_holding_attack", False) or getattr(self, "_held_attack_key", None):
             self._release_attack()
         self._hold_dir(direction)
-        self._tap_nb(key, 60)
-        self._tp_cd_until = now + max(0.15, cd)
+        self._tap_nb(key, self._dwell_ms(50, 95))
+        cd_total = max(0.15, cd) + self._cd_extra()
+        self._tp_cd_until = now + cd_total
         self._tp_settle_until = now + max(0.1, settle)
         self._stuck_mark = None               # 防抖：重置卡死基准
         self._tp_total = int(getattr(self, "_tp_total", 0)) + 1
@@ -5093,7 +5185,7 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
         self.log(f"[teleport] 瞬移 {direction} {dist:.0f}px（dx={float(dx):+.0f} > "
-                 f"{trig:.0f}，冷却 {max(0.15, cd):.2f}s，累计 {self._tp_total} 次）")
+                 f"{trig:.0f}，冷却 {cd_total:.2f}s，累计 {self._tp_total} 次）")
         self._set_state("APPROACH", f"瞬移 {direction}")
         return True
 
@@ -5153,6 +5245,9 @@ class ControlWorker(threading.Thread):
         self._held_attack_key = None
         self._active_skill_kind = ""
         self._attack_resume_at = 0.0
+        self._attack_grace_extra_ms = 0.0
+        self._attack_finish_swung = False
+        self._fidget_until = 0.0
         self._vf_streak = 0
         self._tp_reset(why)
         try:
@@ -5207,6 +5302,79 @@ class ControlWorker(threading.Thread):
         if ov:
             time.sleep(0.02)      # 冻结态不占 CPU（与暂停态同一睡眠点约定）
         return ov
+
+    # ---- C-310：非阻塞拟人辅助（摸鱼停顿 / 战斗收手惯性 / 追怪偶发短跳） ----
+    def _sample_attack_finish_margin_ms(self) -> float:
+        """战斗收手反应余量（50~200ms 截断正态，纯时间戳驱动，不阻塞）。"""
+        return float(trunc_gauss(110.0, 32.0, 50.0, 200.0))
+
+    def _fidget_safe(self, snap: Snapshot) -> bool:
+        """判定当前是否处于允许摸鱼停顿的空闲安全态。"""
+        if getattr(self, "path_fsm", None) is not None or getattr(self, "climb_sess", None) is not None:
+            return False
+        if getattr(self, "_wfence_active", False) or getattr(self, "_fence_target", None) is not None:
+            return False
+        if getattr(self, "_recover_active", False) or getattr(self, "_holding_attack", False):
+            return False
+        if getattr(snap, "dead", False):
+            return False
+        if str(getattr(self, "state", "")) in ("ATTACK", "FENCE", "RECOVER", "SWITCH", "DEAD", "WAIT", "OVERRIDE"):
+            return False
+        return True
+
+    def _maybe_fidget_pause(self, snap: Snapshot, now: float) -> bool:
+        """C-310：仅在空闲安全态触发非阻塞摸鱼停顿（`0.5~2.0s`），绝不 `time.sleep`。"""
+        if not self._fidget_safe(snap):
+            self._fidget_until = 0.0
+            return False
+        cur_until = float(getattr(self, "_fidget_until", 0.0) or 0.0)
+        if now < cur_until:
+            self._release_moves()
+            self._release_attack()
+            self._set_state("IDLE", f"摸鱼停顿 {cur_until - now:.2f}s")
+            return True
+        h = getattr(self, "human", None)
+        fn = getattr(h, "next_fidget_pause", None) if h is not None else None
+        if not callable(fn):
+            return False
+        pause = float(fn())
+        if pause > 0.0:
+            self._fidget_until = now + pause
+            self._release_moves()
+            self._release_attack()
+            self._set_state("IDLE", f"摸鱼停顿 {pause:.2f}s")
+            self.log(f"[human] 非阻塞摸鱼停顿 {pause:.2f}s")
+            return True
+        return False
+
+    def _maybe_approach_jump(self, dx: float, snap: Snapshot, direction: str, now: float) -> bool:
+        """C-310：长距离追怪（远离近身阈值且远离围栏边缘）极低概率穿插一次非阻塞短跳。"""
+        if abs(float(dx)) <= 180.0:
+            return False
+        if getattr(self, "_wfence_active", False) or getattr(self, "_holding_attack", False):
+            return False
+        if now < float(getattr(self, "_approach_jump_cd_until", 0.0) or 0.0):
+            return False
+        if now < float(getattr(self, "_approach_jump_check_at", 0.0) or 0.0):
+            return False
+        self._approach_jump_check_at = now + 0.35
+        anchor = getattr(snap, "player_anchor", None)
+        if anchor is None:
+            return False
+        band = self._safe_band(snap)
+        if band is None:
+            return False
+        lo, hi = band
+        px = float(anchor[0])
+        if (px - lo) <= 80.0 or (hi - px) <= 80.0:
+            return False
+        if random.random() >= 0.08:
+            return False
+        self._hold_dir(direction)
+        self._tap_nb(str(self.cfg.get("jump_key", "space")), self._dwell_ms(65, 110))
+        self._approach_jump_cd_until = now + float(trunc_gauss(5.5, 1.8, 3.0, 10.0))
+        self.log(f"[human] 长距追怪偶发短跳（{direction} dx={float(dx):+.0f}px）")
+        return True
 
     def _approach(self, dx: float, snap: Snapshot, target: Optional[Detection] = None):
         """追击（APPROACH）——带时间锁、预算与放弃冷却（C-178）。
@@ -5270,6 +5438,7 @@ class ControlWorker(threading.Thread):
             self._set_state("APPROACH", f"瞬移 settle {direction}")
             self._check_stuck(snap)
             return
+        self._maybe_approach_jump(dx, snap, direction, now)
         self._hold_dir(direction)
         self._check_stuck(snap)
 
@@ -5410,14 +5579,14 @@ class ControlWorker(threading.Thread):
             elif self._stuck_hits == 2:
                 self._release_moves()
                 self._hold_dir(self.patrol_dir)
-                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, 90))
+                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, self._dwell_ms(70, 115)))
                 self._at(now + 0.47, self._release_moves)
                 self.log(f"[stuck] 按住 {self.patrol_dir} 起跳（跨出台阶/边缘）")
             else:
                 self.patrol_dir = "left" if self.patrol_dir == "right" else "right"
                 self._release_moves()
                 self._hold_dir(self.patrol_dir)
-                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, 90))
+                self._at(now + 0.12, lambda k=jump_key: self._tap_async(k, self._dwell_ms(70, 115)))
                 self._at(now + 0.47, self._release_moves)
                 self.log(f"[stuck] 反向 {self.patrol_dir} 起跳")
                 self._stuck_hits = 0
