@@ -208,7 +208,7 @@
     "teleport_cooldown_sec": 0.55,
     "teleport_settle_sec": 0.39,
     "patrol_platforms": [
-      85
+      1
     ]
   },
   "minimap_x_offset": 0.0,
@@ -335,8 +335,8 @@
   },
   "player_profile": "浙CB88888",
   "web_hotkey_enabled": true,
-  "capture_source": "local",
-  "input_sink": "local",
+  "capture_source": "uvc",
+  "input_sink": "serial",
   "uvc": {
     "device_index": 0,
     "width": 1920,
@@ -457,5 +457,5 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "101000000"
+  "last_map_id": "211040000"
 }

@@ -361,6 +361,23 @@ def resolve_uvc_options(args, cfg: dict) -> dict:
     }
 
 
+def assemble_grind_config(cfg: dict) -> dict:
+    """组装传给 `ControlWorker` 的扁平 `grind` 子字典（C-290 / C-307）。
+
+    `ControlWorker` 接收的是 `cfg["grind"]` 的副本而非完整 `config.json`，
+    这里把其依赖的顶层配置节（`physics` 与 `skills`）通过 `setdefault` 挂入，
+    既不覆盖 `grind` 内已显式配置的同名节，又确保 `_teleport_cfg()` 与
+    `_skills_cfg()` / `_skills_mode()` / `_aoe_params()` / `_single_params()` /
+    `_melee_push_cfg()` 都能正常读到顶层配置。
+    """
+    grind = dict((cfg or {}).get("grind") or {})
+    if isinstance((cfg or {}).get("physics"), dict):
+        grind.setdefault("physics", cfg.get("physics"))
+    if isinstance((cfg or {}).get("skills"), dict):
+        grind.setdefault("skills", cfg.get("skills"))
+    return grind
+
+
 def build_parser() -> argparse.ArgumentParser:
     """C-206：把参数表独立出来，方便离线单测直接验证预览三态解析。"""
     ap = argparse.ArgumentParser()
@@ -488,12 +505,10 @@ def main():
     preview_enabled, preview_src = resolve_preview(getattr(args, "preview", None), cfg)
     log(f"[预览] 实时双窗预览={'开' if preview_enabled else '关'}（来源：{preview_src}）")
     log(f"[init] OpenCV 线程数 = {_CV_THREADS}（1=不与 YOLO 推理抢核，C-180）")
-    grind = dict(cfg.get("grind") or {})
-    # C-290：ControlWorker 收到的 cfg 是**扁平的 grind 子字典**（不是完整 config），
-    # 而 `_teleport_cfg()` 要读 `physics.teleport_distance` —— 这里把 physics 挂进去，
-    # 否则瞬移距离恒为 0（实机日志"拓扑开了瞬移、PathFSM 说未配置键位"就是这个）。
-    if isinstance(cfg.get("physics"), dict):
-        grind.setdefault("physics", cfg.get("physics"))
+    # C-290/C-307：ControlWorker 收到的 cfg 是**扁平的 grind 子字典**（不是完整 config），
+    # 而 `_teleport_cfg()` 要读 `physics.teleport_distance`、`_skills_cfg()` 要读顶层 `skills`
+    # —— 统一由 `assemble_grind_config(cfg)` 挂入，避免漏传导致回退到 `grind.attack_key`。
+    grind = assemble_grind_config(cfg)
     if getattr(args, "grind_mode", ""):
         grind["mode"] = args.grind_mode
         cfg["mode"] = args.grind_mode
@@ -546,6 +561,12 @@ def main():
             print(f"[失败] {role}='{key}' 不在支持的键名里。可用 --list-keys 查看。")
             return 2
     log(f"[按键] 攻击={grind.get('attack_key')} 跳跃={grind.get('jump_key')}")
+    _sk = grind.get("skills")
+    if isinstance(_sk, dict) and _sk:
+        _aoe_k = (_sk.get("aoe") or {}).get("key") or "-"
+        _sgl_k = (_sk.get("single") or {}).get("key") or "-"
+        _push_k = (_sk.get("melee_push") or {}).get("key") or "-"
+        log(f"[技能] 模式={_sk.get('mode', 'coexist')} aoe={_aoe_k} single={_sgl_k} melee_push={_push_k}")
 
     # ---- 双机：先决定帧来源，再决定要不要绑本地窗口 ----
     _net = dict(cfg.get("net") or {})
