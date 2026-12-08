@@ -1,0 +1,74 @@
+[2026-12-08 20:10:16] ===== 启动 tools\run_grind.py --capture-source uvc --input-sink serial --map 101000000 --offline-only --no-yolo --home-pid 85 --stop-on-arrive --seconds 60 --preview =====
+[20:10:16] [预览] 实时双窗预览=开（来源：CLI --preview）
+[20:10:16] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[20:10:16] [按键] 攻击=q 跳跃=alt
+[20:10:18] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) crop=(345, 208, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[20:10:18] [地图] 101000000
+[20:10:18] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[20:10:18] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[20:10:18] [地图数据] 来源=分图JSON assets\maps\101000000.json
+[20:10:18] [拓扑] 平台=92 梯绳=37
+[20:10:18] [地图数据] 用的是离线缓存（canvas 与 foothold 同源，定位不受影响）；新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>
+[20:10:18] [小地图] 形态=待判定 canvas=174x310 x_offset=0.0 2^mag=16 trim=(3.0,9.0)[0.53]
+[20:10:18] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[20:10:18] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[20:10:18] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[20:10:18] [输入] driver=serial mode=serial-hid dry_run=False
+[20:10:18] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[20:10:18] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[20:10:18] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[20:10:18] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[20:10:18] [巡逻] 平台固定为 #85（y=-3658 x=[-508,213] len=721）；走不到就先 PathFSM 过去
+[20:10:18] [debug] 可视化线程启动 preview=True video=None
+[20:10:18] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[20:10:18] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[20:10:18] [state] WAIT 快照过期 20786.50s(>0.75)
+[20:10:18] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[20:10:18] [locate] 小地图形态=scrolled inner=178x112 canvas=174x310 x_offset=0.0
+[20:10:19] [debug] 拓扑底图预渲染 520x670（92 平台 / 37 梯绳，13.4ms）
+[20:10:19] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[20:10:19] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[20:10:19] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[20:10:19] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:10:19] [state] IDLE 平台边界不可信 → 原地停稳
+[20:10:19] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[20:10:19] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[20:10:19] [state] POSITION 走向 603（当前 677）
+[20:10:19] [state] IDLE 反应延迟 0.04s
+[20:10:19] [state] POSITION 走向 603（当前 677）
+[20:10:19] [recover] 平台 #80 ≠ #85 → PathFSM 回位（第 1 次） cur_pid=80 home_pid=85 world=(-465,-3334) path=True cands=[残差全部超限（accept=60/hold=110）：#3(y=241,r=3537) #6(y=4,r=3300) #13(y=-49,r=3247) #17(y=-422,r=2874)]
+[20:10:19] [recover] 开始回位 #80→#85 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[20:10:19] [state] RECOVER PathFSM 回 #85
+[20:10:19] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[20:10:19] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[20:10:19] [pathfsm] 启动 → 目标平台 #85
+[20:10:20] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）
+[20:10:22] [pathfsm] PLAN 等待世界坐标…（已等 3.0s）
+[20:10:24] [vision] 均值/P95 capture=1.0/1.9ms  tracker=3.7/5.2ms  bars=1.5/1.0ms  anchor=13.4/16.7ms  loop=9.6/19.5ms  platform=7.2/9.9ms  probe=7.1/12.9ms  fast=27 slow=1 慢路径占比=4%  锚点源=nametag:75 小地图=scrolled
+[20:10:24] [pathfsm] PLAN 等待世界坐标…（已等 5.0s）
+[20:10:25] [pathfsm] 中止 规划阶段拿不到世界坐标
+[20:10:25] [pathfsm] 结束 ok=False
+[20:10:25] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[20:10:25] [state] POSITION 走向 603（当前 677）
+[20:10:26] [state] RECOVER 回位冷却 1.6s
+[20:10:26] [control] tick 均值=2.39ms P95=5.81ms 最大=310.67ms >30ms=1/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0  最慢tick=311ms[无可分段]
+[20:10:27] [recover] 平台 #80 ≠ #85 → PathFSM 回位（第 2 次） cur_pid=80 home_pid=85 world=(-465,-3334) path=True cands=[残差全部超限（accept=60/hold=110）：#3(y=241,r=3537) #6(y=4,r=3300) #13(y=-49,r=3247) #17(y=-422,r=2874)]
+[20:10:27] [recover] 开始回位 #80→#85 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[20:10:27] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[20:10:27] [pathfsm] 启动 → 目标平台 #85
+[20:10:28] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）
+[20:10:30] [vision] 均值/P95 bars=0.4/0.9ms  probe=6.1/8.3ms  platform=6.1/8.2ms  loop=8.2/17.9ms  capture=1.0/1.8ms  anchor=14.0/16.8ms  tracker=3.3/5.2ms  fast=53 slow=1 慢路径占比=2%  锚点源=nametag:75 小地图=scrolled
+[20:10:30] [pathfsm] PLAN 等待世界坐标…（已等 3.0s）
+[20:10:32] [pathfsm] PLAN 等待世界坐标…（已等 5.0s）
+[20:10:33] [pathfsm] 中止 规划阶段拿不到世界坐标
+[20:10:33] [pathfsm] 结束 ok=False
+[20:10:34] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[20:10:34] [state] POSITION 走向 603（当前 677）
+[20:10:34] [state] RECOVER 回位冷却 1.6s
+[20:10:34] [control] tick 均值=1.16ms P95=3.12ms 最大=7.28ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=2 cd=0 cast=0 reach=0
+[20:10:35] [vision] 均值/P95 bars=0.4/0.9ms  probe=6.3/8.3ms  platform=6.6/12.3ms  loop=8.0/19.5ms  capture=1.0/1.9ms  tracker=3.1/4.3ms  anchor=13.4/17.4ms  fast=80 slow=1 慢路径占比=1%  锚点源=nametag:75 小地图=scrolled
+[20:10:36] [recover] 平台 #80 ≠ #85 → PathFSM 回位（第 3 次） cur_pid=80 home_pid=85 world=(-465,-3334) path=True cands=[残差全部超限（accept=60/hold=110）：#3(y=241,r=3537) #6(y=4,r=3300) #13(y=-49,r=3247) #17(y=-422,r=2874)]
+[20:10:36] [recover] 开始回位 #80→#85 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[20:10:36] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[20:10:36] [pathfsm] 启动 → 目标平台 #85
+[20:10:37] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）

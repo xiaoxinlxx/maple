@@ -138,18 +138,24 @@ def identify_platform(graph, frame, anchor: Tuple[int, int], world_x: Optional[f
             if node is None and prev_y is not None:
                 # 这里同样必须用该 X 处的真实表面：斜坡平台的平均 y 会把
                 # "站在地面"判成"站在头顶斜坡上"（101000000 底层实测）。
-                node = min(cands, key=lambda n: abs(_surface_at(n, world_x)
-                                                   - (float(prev_y) + float(foot_offset))))
-            if node is None:
+                best_n = min(cands, key=lambda n: abs(_surface_at(n, world_x)
+                                                      - (float(prev_y) + float(foot_offset))))
+                # C-305：挂绳/悬空时距最近平台仍 > max(y_tol, 110px) 绝不强认平台
+                # （防止挂在 #85 下方 270px 绳上被误判"已到 #85"而触发围栏/提前退出）。
+                if abs(_surface_at(best_n, world_x)
+                       - (float(prev_y) + float(foot_offset))) <= max(float(y_tol), 110.0):
+                    node = best_n
+            elif node is None:
                 node = max(cands, key=lambda n: n.length)
-            return PlatformInfo(
-                platform_id=node.id,
-                left_screen=int(ax - (world_x - node.x_min)),
-                right_screen=int(ax + (node.x_max - world_x)),
-                source="map",
-                world_left=float(node.x_min),
-                world_right=float(node.x_max),
-            )
+            if node is not None:
+                return PlatformInfo(
+                    platform_id=node.id,
+                    left_screen=int(ax - (world_x - node.x_min)),
+                    right_screen=int(ax + (node.x_max - world_x)),
+                    source="map",
+                    world_left=float(node.x_min),
+                    world_right=float(node.x_max),
+                )
 
     # ---- 3) 纯视觉 ----
     if vis_left is not None:

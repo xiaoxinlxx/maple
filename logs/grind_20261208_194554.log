@@ -1,0 +1,5 @@
+[2026-12-08 19:45:54] ===== 启动 tools\run_grind.py --capture-source uvc --input-sink serial --map 101000000 --offline-only --no-yolo --home-pid 85 --stop-on-arrive --seconds 180 --preview =====
+[19:45:54] [预览] 实时双窗预览=开（来源：CLI --preview）
+[19:45:54] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:45:54] [按键] 攻击=q 跳跃=alt
+[19:46:00] [失败] 打开采集卡失败 device=0（open: 无法打开采集卡 device=0 backend=700）

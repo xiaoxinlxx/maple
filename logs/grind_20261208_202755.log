@@ -1,0 +1,53 @@
+[2026-12-08 20:27:55] ===== 启动 tools\run_grind.py --capture-source uvc --input-sink serial --map 101000000 --offline-only --no-yolo --home-pid 85 --stop-on-arrive --seconds 40 --preview =====
+[20:27:55] [预览] 实时双窗预览=开（来源：CLI --preview）
+[20:27:55] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[20:27:55] [按键] 攻击=q 跳跃=alt
+[20:27:57] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) crop=(345, 208, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[20:27:57] [地图] 101000000
+[20:27:57] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[20:27:58] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[20:27:58] [地图数据] 来源=分图JSON assets\maps\101000000.json
+[20:27:58] [拓扑] 平台=92 梯绳=37
+[20:27:58] [地图数据] 用的是离线缓存（canvas 与 foothold 同源，定位不受影响）；新图请先跑 tools/extract_retro_maps.py --source unity --map-id <id>
+[20:27:58] [小地图] 形态=待判定 canvas=174x310 x_offset=0.0 2^mag=16 trim=(3.0,9.0)[0.48]
+[20:27:58] [人物] 预设=浙CB88888（来源=config+dir） 模板目录=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx(角色目录) hat_to_feet=38.0 职业=archer
+[20:27:58] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[20:27:58] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[20:27:58] [输入] driver=serial mode=serial-hid dry_run=False
+[20:27:58] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[20:27:58] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[20:27:58] [人物] 铭牌文字验证=开（文字像素 19%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[20:27:58] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[20:27:58] [巡逻] 平台固定为 #85（y=-3658 x=[-508,213] len=721）；走不到就先 PathFSM 过去
+[20:27:58] [debug] 可视化线程启动 preview=True video=None
+[20:27:58] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[20:27:58] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[20:27:58] [state] WAIT 快照过期 21845.74s(>0.75)
+[20:27:58] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[20:27:58] [locate] 小地图形态=scrolled inner=178x112 canvas=174x310 x_offset=0.0
+[20:27:58] [debug] 拓扑底图预渲染 520x670（92 平台 / 37 梯绳，14.7ms）
+[20:27:58] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+[20:27:58] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[20:27:58] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[20:27:58] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:27:58] [state] IDLE 平台边界不可信 → 原地停稳
+[20:27:58] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[20:28:00] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:02] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:04] [vision] 均值/P95 capture=1.5/2.7ms  tracker=4.1/7.6ms  bars=1.2/1.1ms  anchor=14.9/19.8ms  loop=10.4/21.3ms  platform=8.7/12.2ms  probe=7.7/11.5ms  fast=27 slow=1 慢路径占比=4%  锚点源=nametag:75 小地图=scrolled
+[20:28:04] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:06] [control] tick 均值=4.80ms P95=6.06ms 最大=209.84ms >30ms=1/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=210ms[无可分段]
+[20:28:06] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:08] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:09] [vision] 均值/P95 bars=0.5/1.1ms  probe=6.6/10.3ms  platform=6.7/10.6ms  loop=8.9/21.8ms  capture=1.1/2.0ms  anchor=15.3/19.4ms  tracker=4.0/8.1ms  fast=53 slow=1 慢路径占比=2%  锚点源=nametag:75 小地图=scrolled
+[20:28:10] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:12] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:13] [control] tick 均值=4.13ms P95=5.73ms 最大=6.84ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:28:14] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:15] [vision] 均值/P95 bars=0.5/1.0ms  probe=7.7/13.2ms  platform=7.5/13.6ms  loop=9.1/22.2ms  capture=1.1/2.0ms  anchor=15.3/20.2ms  tracker=3.3/6.5ms  fast=80 slow=1 慢路径占比=1%  锚点源=nametag:75 小地图=scrolled
+[20:28:16] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:18] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:20] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:28:21] [vision] 均值/P95 bars=0.5/1.0ms  probe=7.2/12.5ms  platform=6.8/10.7ms  loop=8.9/21.6ms  capture=1.1/2.6ms  anchor=15.9/20.3ms  tracker=3.0/4.2ms  fast=106 slow=1 慢路径占比=1%  锚点源=nametag:75 小地图=scrolled
+[20:28:21] [control] tick 均值=4.06ms P95=5.91ms 最大=6.98ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:28:22] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）

@@ -281,6 +281,10 @@ def should_stop_on_arrive(now, arrived_at, pid, target_pid, need_sec=0.5,
                  and getattr(path_fsm, "ok", False))
     if pf_ok:
         return True, arrived_at
+    # C-305：正在爬绳/挂绳脱困时不得因穿过目标平台 Y 范围而半路提前退出（实测 101000000 #85 挂绳中途退）
+    if path_fsm is not None and not getattr(path_fsm, "done", True):
+        if str(getattr(path_fsm, "state", "") or "").upper() == "CLIMB" or getattr(path_fsm, "_plan_rope_key", None):
+            return False, None
     if target_pid is None or pid is None or int(pid) != int(target_pid):
         return False, None
     if arrived_at is None:
@@ -764,9 +768,11 @@ def main():
     if _npc_n:
         log(f"[小地图] 静态 NPC 排斥点={_npc_n} 个"
             f"（半径 {locator.npc_exclude_radius:.1f}px，来自地图 life 节点）")
+    _trim_info = (f" 2^mag={locator._mag_scale:.0f} trim=({locator._trim_x:.1f},{locator._trim_y:.1f})[{locator._trim_score:.2f}]"
+                  if getattr(locator, "_use_mag_scale", False) else "")
     log(f"[小地图] 形态={locator.minimap_mode or '待判定'} "
         f"canvas={locator.canvas_size[0]:.0f}x{locator.canvas_size[1]:.0f} "
-        f"x_offset={locator.x_offset:.1f}")
+        f"x_offset={locator.x_offset:.1f}{_trim_info}")
     tracker = MinimapTracker()
 
     # C-278：角色预设**必须**在 DualDetector 初始化之前解析 —— 它决定模板目录和

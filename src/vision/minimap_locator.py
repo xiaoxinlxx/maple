@@ -425,6 +425,137 @@ class MinimapLocator:
         self._canvas_grad = _edge_map(gray)
         self._canvas_size = (float(w), float(h))
         self.canvas_w_mod4 = int(w) % 4          # 所有者提示：%4==3 时黄点→世界坐标误差放大
+        self._init_trimmed_canvas_scale()
+
+    def _init_trimmed_canvas_scale(self) -> None:
+        """C-305（SKILL.md Phase 2 §2）：检测 Unity alpha 裁边小地图，启用 `2^mag` 严格换算 + 自动裁边原点恢复。
+
+        背景：Unity 怀旧服贴图经 `img.getbbox()` 去掉了四周透明留白（如 101000000：179×322 → 174×310）。
+        若仍用 `width/cw`、`height/ch` 换算，倍率会从 16.0 膨胀到 16.5/16.6，在 5146px 超高图上
+        从底到顶线性漂移 100~165px（实测 #60 残差 71px > 60px → 平台识别失效、PLAN 超时中止）。
+        只有当 `magnification > 0` 且画布相对 `w_wz/2^mag × h_wz/2^mag` 确实裁掉 ≥3px 时才激活，
+        未裁边的 WZ `.img` 画布与合成单测完全沿用原路径。
+        """
+        self._use_mag_scale = False
+        self._mag_scale = 0.0
+        self._trim_x = 0.0
+        self._trim_y = 0.0
+        self._trim_score = 0.0
+
+        meta = self._meta or {}
+        cw, ch = self._canvas_size
+        w_wz = float(meta.get("width", 0) or 0)
+        h_wz = float(meta.get("height", 0) or 0)
+        cx0 = float(meta.get("centerX", 0) or 0)
+        cy0 = float(meta.get("centerY", 0) or 0)
+        try:
+            mag = int(meta.get("magnification", 0) or 0)
+        except (TypeError, ValueError):
+            mag = 0
+        if mag <= 0 or cw <= 0 or ch <= 0 or w_wz <= 0 or h_wz <= 0:
+            return
+        scale = float(2 ** mag)
+        full_w = int(round(w_wz / scale))
+        full_h = int(round(h_wz / scale))
+        diff_w = full_w - int(round(cw))
+        diff_h = full_h - int(round(ch))
+        if diff_w < 3 and diff_h < 3:
+            return
+        if full_w < int(round(cw)) or full_h < int(round(ch)):
+            return
+
+        self._use_mag_scale = True
+        self._mag_scale = scale
+
+        # 优先级 1：meta / calibration 显式指定裁边原点
+        cal_e = self.calibration_entry() if hasattr(self, "calibration") else {}
+        tx_exp = cal_e.get("trim_x", meta.get("trimX"))
+        ty_exp = cal_e.get("trim_y", meta.get("trimY"))
+        if tx_exp is not None and ty_exp is not None:
+            try:
+                self._trim_x = float(tx_exp)
+                self._trim_y = float(ty_exp)
+                self._trim_score = 1.0
+                return
+            except (TypeError, ValueError):
+                pass
+
+        # 优先级 2：用本图 footholds + 梯绳按 2^mag 投影到完整画布，与灰度梯度相关求精确 (trim_x, trim_y)
+        tx, ty, score = self._estimate_canvas_trim(
+            self._canvas_gray, self.graph, full_w, full_h, cx0, cy0, scale
+        )
+        if score >= 0.25:
+            self._trim_x = float(tx)
+            self._trim_y = float(ty)
+            self._trim_score = float(score)
+        else:
+            # 兜底：居中对称留白（保底不引入异常偏移）
+            self._trim_x = max(0.0, (w_wz / scale - cw) * 0.5)
+            self._trim_y = max(0.0, (h_wz / scale - ch) * 0.5)
+            self._trim_score = float(score)
+
+    @staticmethod
+    def _estimate_canvas_trim(
+        canvas_gray: Optional[np.ndarray],
+        graph: Any,
+        full_w: int,
+        full_h: int,
+        center_x: float,
+        center_y: float,
+        scale: float,
+    ) -> Tuple[float, float, float]:
+        """用地图自身平台线段 + 梯绳按 `2^mag` 投影求 alpha 裁边小地图的 `(trim_x, trim_y)`。"""
+        if canvas_gray is None or graph is None or scale <= 0:
+            return 0.0, 0.0, 0.0
+        ch, cw = int(canvas_gray.shape[0]), int(canvas_gray.shape[1])
+        if full_w < cw or full_h < ch or cw < 8 or ch < 8:
+            return 0.0, 0.0, 0.0
+        try:
+            fh_map = np.zeros((full_h, full_w), dtype=np.float32)
+            nodes = getattr(graph, "nodes", None) or {}
+            drawn = 0
+            for node in nodes.values():
+                lines = getattr(node, "raw_lines", None) or ()
+                if lines:
+                    for seg in lines:
+                        if isinstance(seg, dict) and "x1" in seg and "y1" in seg and "x2" in seg and "y2" in seg:
+                            sx1, sy1, sx2, sy2 = seg["x1"], seg["y1"], seg["x2"], seg["y2"]
+                        elif isinstance(seg, (list, tuple)) and len(seg) >= 4:
+                            sx1, sy1, sx2, sy2 = seg[0], seg[1], seg[2], seg[3]
+                        else:
+                            continue
+                        x1 = int(round((float(sx1) + center_x) / scale))
+                        y1 = int(round((float(sy1) + center_y) / scale))
+                        x2 = int(round((float(sx2) + center_x) / scale))
+                        y2 = int(round((float(sy2) + center_y) / scale))
+                        cv2.line(fh_map, (x1, y1), (x2, y2), 1.0, 1)
+                        drawn += 1
+                else:
+                    x1 = int(round((float(getattr(node, "x_min", 0)) + center_x) / scale))
+                    x2 = int(round((float(getattr(node, "x_max", 0)) + center_x) / scale))
+                    y0 = int(round((float(getattr(node, "y", 0)) + center_y) / scale))
+                    cv2.line(fh_map, (x1, y0), (x2, y0), 1.0, 1)
+                    drawn += 1
+            _lrs = getattr(graph, "ladder_ropes", None) or ()
+            if isinstance(_lrs, dict):
+                _lrs = _lrs.values()
+            for lr in _lrs:
+                lx = int(round((float(getattr(lr, "x", 0)) + center_x) / scale))
+                ly1 = int(round((float(getattr(lr, "y1", 0)) + center_y) / scale))
+                ly2 = int(round((float(getattr(lr, "y2", 0)) + center_y) / scale))
+                cv2.line(fh_map, (lx, ly1), (lx, ly2), 0.7, 1)
+            if drawn == 0:
+                return 0.0, 0.0, 0.0
+            fh_blur = cv2.GaussianBlur(fh_map, (3, 3), 0.8)
+            gray_f = canvas_gray.astype(np.float32) / 255.0
+            gx = cv2.Sobel(gray_f, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(gray_f, cv2.CV_32F, 0, 1, ksize=3)
+            feat = np.clip(np.maximum(0.0, gy) * 0.7 + np.abs(gx) * 0.2 + gray_f * 0.3, 0.0, 1.0)
+            res = cv2.matchTemplate(fh_blur, feat, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(res)
+            return float(loc[0]), float(loc[1]), float(mx)
+        except Exception:
+            return 0.0, 0.0, 0.0
 
     @property
     def canvas_size(self) -> Tuple[float, float]:
@@ -1439,6 +1570,12 @@ class MinimapLocator:
         # 让平台判定落到上一层。标定见 `tools/whereami.py --calib-y`。
         _hx = 0.5 if half_px else 0.0
         _hy = 0.5 if half_px else 0.0
+        if getattr(self, "_use_mag_scale", False) and getattr(self, "_mag_scale", 0.0) > 0.0:
+            s = float(self._mag_scale)
+            tx = float(getattr(self, "_trim_x", 0.0))
+            ty = float(getattr(self, "_trim_y", 0.0))
+            return ((float(cx) + tx + _hx) * s - center_x - self.resolve_x_offset(),
+                    (float(cy) + ty + _hy) * s - center_y - self.resolve_y_offset())
         return ((float(cx) + _hx) * w_wz / cw - center_x - self.resolve_x_offset(),
                 (float(cy) + _hy) * h_wz / ch - center_y - self.resolve_y_offset())
 

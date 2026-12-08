@@ -3370,9 +3370,30 @@ class ControlWorker(threading.Thread):
         """
         now = time.perf_counter()
         cur = self._platform_now(snap)
+        _on_ladder_start = False
         if cur is None:
-            return False
-        if cur == self.home_pid:
+            # C-305：若角色正挂在梯绳上（有世界坐标但不在平台面）且已设定 home_pid，
+            # 直接放进 PathFSM，由 PLAN 的挂绳自脱困按住 ↑/↓ 爬离并继续寻路。
+            if (self.home_pid is not None and self.graph is not None
+                    and getattr(snap, "locate_ok", False)):
+                try:
+                    _wx, _wy = float(snap.world_x), float(snap.world_y)
+                    _lrs = getattr(self.graph, "ladder_ropes", None) or ()
+                    if isinstance(_lrs, dict):
+                        _lrs = _lrs.values()
+                    for _lr in _lrs:
+                        _lx = float(getattr(_lr, "x", 0.0))
+                        _ly1 = float(getattr(_lr, "y1", 0.0))
+                        _ly2 = float(getattr(_lr, "y2", 0.0))
+                        _lo, _hi = (_ly1, _ly2) if _ly1 <= _ly2 else (_ly2, _ly1)
+                        if abs(_wx - _lx) <= 32.0 and (_lo - 35.0) <= _wy <= (_hi + 35.0):
+                            _on_ladder_start = True
+                            break
+                except Exception:
+                    _on_ladder_start = False
+            if not _on_ladder_start:
+                return False
+        if not _on_ladder_start and cur == self.home_pid:
             if self._recover_active:
                 self._recover_active = False
                 self._recover_since = None
@@ -3455,19 +3476,20 @@ class ControlWorker(threading.Thread):
         # --- 有拓扑：PathFSM 回位 ---
         if self.graph is not None and self.path_fsm is None:
             try:
-                has_path = bool(self.graph.find_path(int(cur), int(self.home_pid)))
+                has_path = True if _on_ladder_start else bool(self.graph.find_path(int(cur), int(self.home_pid)))
             except Exception:
                 has_path = False
-            self.log(f"[recover] 平台 #{cur} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）"
+            _cur_lbl = "梯绳" if _on_ladder_start else f"#{cur}"
+            self.log(f"[recover] 平台 {_cur_lbl} ≠ #{self.home_pid} → PathFSM 回位（第 {self._recover_fail + 1} 次）"
                      f" cur_pid={cur} home_pid={self.home_pid}"
                      f" world=({float(world[0]):.0f},{float(world[1]):.0f}) path={has_path}"
                      f" cands=[{self._platform_cands(float(world[0]), float(world[1]))}]")
             if not has_path:
-                self.log(f"[recover] graph.find_path(#{cur}, #{self.home_pid}) 无路径"
+                self.log(f"[recover] graph.find_path({_cur_lbl}, #{self.home_pid}) 无路径"
                          f" → 拓扑断边或平台孤立，PathFSM 仍会尝试")
             self._recover_active = True
             # C-252：**回位期间完全不打怪** —— 起 PathFSM 之前先把战斗状态清干净
-            self._recover_reset_combat(f"开始回位 #{cur}→#{self.home_pid}")
+            self._recover_reset_combat(f"开始回位 {_cur_lbl}→#{self.home_pid}")
             self._set_state("RECOVER", f"PathFSM 回 #{self.home_pid}")
             if self.start_path(self.home_pid):
                 return True
@@ -4426,8 +4448,9 @@ class ControlWorker(threading.Thread):
         if snap.player_anchor is not None and self._fence_guard(snap):
             return
 
-        # —— 掉层回位：优先级高于打怪/巡逻（非阻塞 PathFSM） ——
-        if self.home_pid is not None and self._platform_now(snap) is not None:
+        # —— 掉层回位（含挂绳自脱困）：优先级高于打怪/巡逻（非阻塞 PathFSM） ——
+        if self.home_pid is not None and (
+                self._platform_now(snap) is not None or getattr(snap, "locate_ok", False)):
             if self._recover_step(snap):
                 return
 

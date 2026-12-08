@@ -820,6 +820,8 @@ class PathFSM:
         self._walk_stalls = 0
         self._walk_off_since = None
         self._walk_off_pid = None
+        self._plan_rope_key = None
+        self._plan_rope_y = None
 
     # ---------------- 主 tick ----------------
     def tick(self, now: Optional[float] = None):
@@ -910,12 +912,66 @@ class PathFSM:
                         landing_devs=self.stats.landing_devs)
 
     # ---------------- PLAN ----------------
+    def _on_ladder_for_plan(self, wp) -> bool:
+        """C-305：判断角色是否正挂在某根梯绳上（有世界坐标但不在任何平台面上）。"""
+        if wp is None or self.graph is None:
+            return False
+        try:
+            wx, wy = float(wp[0]), float(wp[1])
+        except (TypeError, ValueError, IndexError):
+            return False
+        _lrs = getattr(self.graph, "ladder_ropes", None) or ()
+        if isinstance(_lrs, dict):
+            _lrs = _lrs.values()
+        for lr in _lrs:
+            try:
+                lx = float(getattr(lr, "x", 0.0))
+                ly1 = float(getattr(lr, "y1", 0.0))
+                ly2 = float(getattr(lr, "y2", 0.0))
+                lo_y, hi_y = (ly1, ly2) if ly1 <= ly2 else (ly2, ly1)
+                if abs(wx - lx) <= 32.0 and (lo_y - 35.0) <= wy <= (hi_y + 35.0):
+                    return True
+            except (TypeError, ValueError):
+                continue
+        return False
+
     def _tick_plan(self, now: float):
         wp = self._world()
         # C-228：重规划时沿用"上一次稳定平台"做滞回，避免在接缝处来回改计划
         cur = self._pid(wp, prefer_pid=getattr(self, "_stable_pid", None))
         if cur is None:
+            # C-305：挂绳脱困 —— 有世界坐标且就在某根梯绳上（例如上次爬绳超时/重启时
+            # 仍悬在半空），不再干等 6s 中止，而是直接按住 ↑/↓ 爬完离绳再规划。
+            if wp is not None and (now - self.t_state) >= 0.6 and self._on_ladder_for_plan(wp):
+                _held_rk = getattr(self, "_plan_rope_key", None)
+                if not _held_rk:
+                    _want_key = "up"
+                    try:
+                        _tn = (getattr(self.graph, "nodes", None) or {}).get(int(self.target_pid))
+                        if _tn is not None:
+                            _ty = float(_tn.surface_y_at(float(wp[0])) if hasattr(_tn, "surface_y_at")
+                                        else getattr(_tn, "y", wp[1]))
+                            if _ty > float(wp[1]) + 40.0:
+                                _want_key = "down"
+                    except Exception:
+                        _want_key = "up"
+                    try:
+                        self.rc.drv.key_down(_want_key)
+                    except Exception:
+                        pass
+                    self._plan_rope_key = _want_key
+                    self._plan_rope_y = float(wp[1])
+                    self.t_state = now
+                    self.log(f"[pathfsm] PLAN 检测到挂在梯绳上 world=({wp[0]:.0f},{wp[1]:.0f}) → 按住 {_want_key} 爬离梯绳")
+                else:
+                    # 只要 y 仍在持续变化（≥8px），刷新超时基线让长梯能爬到顶
+                    _py0 = getattr(self, "_plan_rope_y", None)
+                    if _py0 is not None and abs(float(wp[1]) - float(_py0)) >= 8.0:
+                        self._plan_rope_y = float(wp[1])
+                        self.t_state = now
             if now - self.t_state > 6.0:
+                if getattr(self, "_plan_rope_key", None):
+                    self._release_all()
                 self.abort("规划阶段拿不到世界坐标")
             elif now - self.t_state > 1.0 \
                     and now >= getattr(self, "_plan_wait_log_at", 0.0):
@@ -924,6 +980,13 @@ class PathFSM:
                 self._plan_wait_log_at = now + 2.0
                 self.log(f"[pathfsm] PLAN 等待世界坐标…（已等 {now - self.t_state:.1f}s）")
             return
+        if getattr(self, "_plan_rope_key", None):
+            try:
+                self.rc.drv.key_up(self._plan_rope_key)
+            except Exception:
+                pass
+            self._plan_rope_key = None
+            self._plan_rope_y = None
         if cur == self.target_pid:
             self.log(f"[pathfsm] 已在目标平台 #{self.target_pid}")
             self._finish(True)
