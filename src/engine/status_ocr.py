@@ -58,7 +58,10 @@ class StatusOcrWorker(threading.Thread):
         self.tracker = ExperienceRateTracker(
             window_sec=float(self.cfg.get("window_sec") or 300.0))
         self._reader = None
-        self._stop = threading.Event()
+        self._stop_evt = threading.Event()
+        self._paused_evt = threading.Event()
+        self._resume_evt = threading.Event()
+        self._resume_evt.set()
         self._lock = threading.Lock()
         self._roi: Optional[Dict[str, Any]] = None
         self._roi_resolved_for = None
@@ -75,8 +78,21 @@ class StatusOcrWorker(threading.Thread):
         }
 
     # ---------------- 生命周期 ----------------
+    def set_paused(self, paused: bool) -> None:
+        """SKILL.md Step 1/Phase 6：小游戏接管期间暂停 OCR（不累计失败、不占核）。"""
+        if paused:
+            self._paused_evt.set()
+            self._resume_evt.clear()
+        else:
+            self._paused_evt.clear()
+            self._resume_evt.set()
+
+    def is_paused(self) -> bool:
+        return bool(self._paused_evt.is_set())
+
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_evt.set()
+        self._resume_evt.set()
 
     def run(self) -> None:                                  # noqa: D401
         try:
@@ -88,14 +104,17 @@ class StatusOcrWorker(threading.Thread):
             with self._lock:
                 self._state.update(ok=False, reason="status_bar_ocr.enabled=false", ts=time.time())
             return
-        while not self._stop.is_set():
+        while not self._stop_evt.is_set():
+            if self._paused_evt.is_set():
+                self._resume_evt.wait(0.05)
+                continue
             t0 = time.perf_counter()
             try:
                 self._tick()
             except Exception as exc:                          # noqa: BLE001
                 self._note_fail(f"异常：{type(exc).__name__}: {exc}")
             sleep = self.interval - (time.perf_counter() - t0)
-            if sleep > 0 and self._stop.wait(sleep):
+            if sleep > 0 and self._stop_evt.wait(sleep):
                 break
 
     # ---------------- 单次采样 ----------------

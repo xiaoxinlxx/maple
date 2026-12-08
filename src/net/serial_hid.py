@@ -312,6 +312,7 @@ class SerialHidSink(KeySink):
         if not k:
             return
         ms = 60 if duration_ms is None else max(0, int(duration_ms))
+        self.record_tap_impulse(k, ms)
         self._enqueue(f"KD {k}\n".encode("ascii", "ignore"))
         self._enqueue(f"KU {k}\n".encode("ascii", "ignore"), due=ms / 1000.0)
 

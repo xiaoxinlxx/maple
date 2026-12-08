@@ -109,6 +109,15 @@ class VisionWorker(threading.Thread):
         self.frame_source = frame_source      # 可选：() -> BGR frame（录像回放/测试用）
         self.cap: Optional[ScreenCapture] = None
         self._stopped = threading.Event()
+        # C-301（SKILL.md Phase 1/6）：小游戏接管期间暂停抓帧与推理（不关闭采集卡）
+        self._paused_evt = threading.Event()
+        self._resume_evt = threading.Event()
+        self._resume_evt.set()
+        # C-301（SKILL.md Phase 1/2）：子帧横向点按脉冲累积，喂给 MinimapLocator.apply_tap_impulse
+        self._tap_impulse_lock = threading.Lock()
+        self._tap_impulse_px: float = 0.0
+        self._tap_driver: Any = None
+        self._walk_speed_px_s: float = 125.0
         self._snapshot = Snapshot(0.0)
         self._lock = threading.Lock()
         self.frames = 0
@@ -574,6 +583,49 @@ class VisionWorker(threading.Thread):
     def last_players(self) -> List[Detection]:
         return list(self._last_players)
 
+    def set_paused(self, paused: bool) -> None:
+        """C-301（SKILL.md Step 1/Phase 6）：小游戏高优接管期间暂停采集/推理。"""
+        if paused:
+            self._paused_evt.set()
+            self._resume_evt.clear()
+        else:
+            self._paused_evt.clear()
+            self._resume_evt.set()
+        fn = getattr(self.cap, "set_paused", None)
+        if callable(fn):
+            try:
+                fn(bool(paused))
+            except Exception:
+                pass
+
+    def is_paused(self) -> bool:
+        return bool(self._paused_evt.is_set())
+
+    def record_tap_impulse(self, dx_px: float) -> None:
+        """记录横向子帧点按位移（正=右、负=左），供 Kalman 滤波前原子注入。"""
+        try:
+            v = float(dx_px)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(v) or abs(v) <= 1e-6:
+            return
+        with self._tap_impulse_lock:
+            self._tap_impulse_px += v
+
+    def consume_tap_impulse(self) -> float:
+        """原子取出并清零累计点按位移（合并视觉侧与 HID 驱动侧）。"""
+        with self._tap_impulse_lock:
+            dx = float(self._tap_impulse_px)
+            self._tap_impulse_px = 0.0
+        drv = getattr(self, "_tap_driver", None)
+        fn = getattr(drv, "consume_tap_impulse", None) if drv is not None else None
+        if callable(fn):
+            try:
+                dx += float(fn(float(getattr(self, "_walk_speed_px_s", 125.0) or 125.0)))
+            except Exception:
+                pass
+        return dx
+
     def stop(self):
         # C-240/C-250：退出前先松**全部**键（攻击 + 方向），防长按残留
         try:
@@ -600,6 +652,10 @@ class VisionWorker(threading.Thread):
         except Exception:
             pass
         self._stopped.set()
+        try:
+            self._resume_evt.set()
+        except Exception:
+            pass
 
     # ---- C-218：NPC 弹窗守护（真机实测：弹窗一出，所有按键都被吃掉）----
     DIALOG_ROI = (460, 270, 960, 480)      # 对话框区域（C-218 实测标定：白占比 0.30→0.53）
@@ -814,6 +870,10 @@ class VisionWorker(threading.Thread):
         n = 0
         prev_dot: Optional[tuple] = None
         while not self._stopped.is_set():
+            if self._paused_evt.is_set():
+                # C-301（SKILL.md Step 1/Phase 6）：接管休眠，零抓帧零 YOLO 推理
+                self._resume_evt.wait(0.05)
+                continue
             t0 = time.perf_counter()
             _loop_t0 = t0
             _t0 = time.perf_counter()
@@ -1157,6 +1217,12 @@ class VisionWorker(threading.Thread):
                             try:
                                 _know = time.perf_counter()
                                 _kdir = int(getattr(self, "cmd_dir", 0) or 0)
+                                # C-301（SKILL.md Phase 1/2）：原子注入子帧横向点按脉冲
+                                _tap_dx = self.consume_tap_impulse()
+                                if abs(_tap_dx) > 1e-6:
+                                    _apply_imp = getattr(self.locator, "apply_tap_impulse", None)
+                                    if callable(_apply_imp):
+                                        _apply_imp(_tap_dx)
                                 if loc is None:
                                     _ex = self.locator.extrapolate_x(_know, _kdir)
                                     if _ex is not None:
@@ -2016,6 +2082,14 @@ class ControlWorker(threading.Thread):
         except Exception:
             return
         self._pending_release.append((now + max(0.02, float(ms) / 1000.0), key))
+        # C-301（SKILL.md Phase 1/2）：记录短横向微调点按（≤250ms）喂给 Kalman
+        _kl = str(key or "").strip().lower()
+        if _kl in ("left", "right") and 0 < int(ms) <= 250:
+            _rec = getattr(self.vision, "record_tap_impulse", None)
+            if callable(_rec):
+                _ws = float(getattr(self.vision, "_walk_speed_px_s", 125.0) or 125.0)
+                _sign = 1.0 if _kl == "right" else -1.0
+                _rec(_sign * (float(ms) / 1000.0) * _ws)
 
     def _flush_pending_release(self, now: float):
         """按时间戳松开 `_tap_async` 排队的按键（幂等、O(k)，k 通常 ≤2）。"""
@@ -5020,13 +5094,18 @@ class ControlWorker(threading.Thread):
         self._attack_resume_at = 0.0
         self._vf_streak = 0
         self._tp_reset(why)
+        try:
+            _drain = getattr(self.vision, "consume_tap_impulse", None)
+            if callable(_drain):
+                _drain()
+        except Exception:
+            pass
 
     def _poll_override(self, now: float) -> bool:
-        """C-282：小游戏接管（web 租约 override=true）期间**冻结控制循环**。
+        """C-282 / C-301：小游戏接管（web 租约 override=true）期间**冻结控制并休眠采集/视觉/OCR**。
 
-        旧实现 override 只停预览编码与喝药 —— 控制层照常走位/攻击，
-        和网页小游戏抢键盘（同一套 KVM 注入，两路指令打架）。
-        现在接管沿：松键 + 冻结；恢复沿：`_reset_transient` 全量清残留。
+        接管沿：松键 + 冻结控制 + 暂停 VisionWorker（含 UVC/TCP 采集）与 StatusOcrWorker；
+        恢复沿：恢复采集/视觉/OCR + `_reset_transient` 全量清残留。
         返回 True 表示本 tick 应跳过决策。
         """
         _chk = getattr(self, "override_check", None)
@@ -5044,12 +5123,26 @@ class ControlWorker(threading.Thread):
                 self._release_attack()
             except Exception:
                 pass
-            self._set_state("OVERRIDE", "小游戏接管中：控制循环已冻结")
-            self.log("[override] 小游戏接管 → 已松键并冻结控制循环")
+            for _w in (getattr(self, "vision", None), getattr(self, "_ocr_worker", None)):
+                _sp = getattr(_w, "set_paused", None)
+                if callable(_sp):
+                    try:
+                        _sp(True)
+                    except Exception:
+                        pass
+            self._set_state("OVERRIDE", "小游戏接管中：控制与采集/推理已冻结")
+            self.log("[override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR")
         elif not ov and was:
             self._override_active = False
+            for _w in (getattr(self, "vision", None), getattr(self, "_ocr_worker", None)):
+                _sp = getattr(_w, "set_paused", None)
+                if callable(_sp):
+                    try:
+                        _sp(False)
+                    except Exception:
+                        pass
             self._reset_transient("接管恢复")
-            self.log("[override] 接管结束 → 残留按键/施法锁/瞬移 settle 已清零")
+            self.log("[override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零")
         if ov:
             time.sleep(0.02)      # 冻结态不占 CPU（与暂停态同一睡眠点约定）
         return ov

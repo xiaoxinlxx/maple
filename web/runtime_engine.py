@@ -1490,6 +1490,88 @@ class RuntimeEngine:
                 if dev in ("auto", "dml", "directml", "cuda", "cpu"):
                     cfg["compute_device"] = dev
                     changed.append("compute_device")
+            elif k == "capture_source":       # C-301：帧来源白名单（local / tcp / uvc）
+                cs = str(v or "").strip().lower()
+                if cs in ("local", "tcp", "uvc"):
+                    cfg["capture_source"] = cs
+                    changed.append("capture_source")
+            elif k == "input_sink":           # C-301：键鼠输出白名单（local / tcp / serial）
+                sk = str(v or "").strip().lower()
+                if sk in ("local", "tcp", "serial"):
+                    cfg["input_sink"] = sk
+                    changed.append("input_sink")
+            elif k == "uvc":                  # C-301：USB HDMI 采集卡参数
+                if isinstance(v, dict):
+                    from src.net.frame_source import parse_crop  # noqa: PLC0415
+                    uvc = dict(cfg.get("uvc") or {})
+                    uvc_changed = False
+                    for uk, uv in v.items():
+                        if uk == "device_index":
+                            try:
+                                fv = float(uv)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv) or fv < 0 or fv > 64:
+                                continue
+                            uvc["device_index"] = int(fv)
+                            uvc_changed = True
+                        elif uk in ("width", "height", "fps", "buffersize"):
+                            try:
+                                fv = float(uv)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv):
+                                continue
+                            bounds = {"width": (64, 7680), "height": (64, 4320),
+                                      "fps": (1, 240), "buffersize": (0, 16)}[uk]
+                            iv = int(fv)
+                            if bounds[0] <= iv <= bounds[1]:
+                                uvc[uk] = iv
+                                uvc_changed = True
+                        elif uk == "fourcc":
+                            fc = str(uv or "").strip().upper()
+                            if fc == "" or (len(fc) == 4 and fc.isalnum()):
+                                uvc["fourcc"] = fc
+                                uvc_changed = True
+                        elif uk == "crop":
+                            try:
+                                parsed = parse_crop(uv)
+                            except ValueError:
+                                continue
+                            uvc["crop"] = list(parsed) if parsed is not None else None
+                            uvc_changed = True
+                        elif uk in ("reconnect_sec", "stale_sec"):
+                            try:
+                                fv = float(uv)
+                            except (TypeError, ValueError):
+                                continue
+                            if not math.isfinite(fv) or not (0.05 <= fv <= 30.0):
+                                continue
+                            uvc[uk] = round(fv, 3)
+                            uvc_changed = True
+                    if uvc_changed:
+                        cfg["uvc"] = uvc
+                        changed.append("uvc")
+            elif k == "serial":               # C-301：串口硬件 HID 桥参数
+                if isinstance(v, dict):
+                    ser = dict(cfg.get("serial") or {})
+                    ser_changed = False
+                    if "port" in v:
+                        sp = str(v.get("port") or "").strip()[:32]
+                        if sp:
+                            ser["port"] = sp
+                            ser_changed = True
+                    if "baud" in v:
+                        try:
+                            fv = float(v.get("baud"))
+                        except (TypeError, ValueError):
+                            fv = float("nan")
+                        if math.isfinite(fv) and 9600 <= int(fv) <= 4000000:
+                            ser["baud"] = int(fv)
+                            ser_changed = True
+                    if ser_changed:
+                        cfg["serial"] = ser
+                        changed.append("serial")
         if changed:
             save_config(cfg)
             self.cfg = cfg

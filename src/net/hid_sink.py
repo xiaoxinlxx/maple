@@ -49,6 +49,36 @@ class KeySink:
     def stats(self) -> Dict[str, Any]:
         return {}
 
+    # -------- SKILL.md Phase 1/2：子帧横向点按脉冲（喂给 1D Kalman）--------
+    def _ensure_tap_state(self) -> None:
+        if not hasattr(self, "_tap_lock"):
+            self._tap_lock = threading.Lock()
+            self._tap_impulse_sec = 0.0
+
+    def record_tap_impulse(self, key: str, duration_ms: float) -> None:
+        """记录横向短点按（≤250ms）的有符号时长（右正左负）。"""
+        k = str(key or "").strip().lower()
+        if k not in ("left", "right"):
+            return
+        try:
+            ms = float(duration_ms)
+        except (TypeError, ValueError):
+            return
+        if ms <= 0.0 or ms > 250.0:
+            return
+        self._ensure_tap_state()
+        sign = 1.0 if k == "right" else -1.0
+        with self._tap_lock:
+            self._tap_impulse_sec += sign * (ms / 1000.0)
+
+    def consume_tap_impulse(self, walk_speed_px_s: float = 125.0) -> float:
+        """原子取出并清零累计横向点按脉冲（返回像素位移 dx_px）。"""
+        self._ensure_tap_state()
+        with self._tap_lock:
+            sec = float(self._tap_impulse_sec)
+            self._tap_impulse_sec = 0.0
+        return sec * float(walk_speed_px_s)
+
     def __enter__(self):
         return self
 
@@ -200,6 +230,7 @@ class TcpHidSink(KeySink):
         if not k:
             return
         ms = 60 if duration_ms is None else max(0, int(duration_ms))
+        self.record_tap_impulse(k, ms)
         self._enqueue(P.pack_cmd(P.OP_KEY_DOWN, k))
         self._enqueue(P.pack_cmd(P.OP_KEY_UP, k), due=ms / 1000.0)
 

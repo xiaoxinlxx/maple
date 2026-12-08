@@ -10,10 +10,11 @@
 
 from __future__ import annotations
 
+from collections import deque
 import socket
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -62,6 +63,13 @@ class FrameSource:
     def close(self) -> None:
         pass
 
+    def set_paused(self, paused: bool) -> None:
+        """SKILL.md Phase 1/6：小游戏高优接管时暂停拉帧/解码（不关闭底层设备）。"""
+        pass
+
+    def is_paused(self) -> bool:
+        return False
+
     def stats(self) -> Dict[str, Any]:
         return {}
 
@@ -98,6 +106,10 @@ class TcpFrameSource(FrameSource):
         self._decode = decode or _default_decode
         self._buf = LatestFrame()
         self._stop = threading.Event()
+        self._paused_evt = threading.Event()
+        self._resume_evt = threading.Event()
+        self._resume_evt.set()
+        self._frame_ts: Deque[float] = deque(maxlen=120)
         self._thread: Optional[threading.Thread] = None
         self._sock: Optional[socket.socket] = None
         self.reconnects = 0
@@ -113,8 +125,21 @@ class TcpFrameSource(FrameSource):
             self._thread.start()
         return self
 
+    def set_paused(self, paused: bool) -> None:
+        if paused:
+            self._paused_evt.set()
+            self._resume_evt.clear()
+            self._frame_ts.clear()
+        else:
+            self._paused_evt.clear()
+            self._resume_evt.set()
+
+    def is_paused(self) -> bool:
+        return bool(self._paused_evt.is_set())
+
     def close(self) -> None:
         self._stop.set()
+        self._resume_evt.set()
         s, self._sock = self._sock, None
         if s is not None:
             try:
@@ -146,14 +171,25 @@ class TcpFrameSource(FrameSource):
             time.sleep(0.01)
         return self._buf.get()
 
+    def _calc_fps(self, now: float) -> float:
+        if self._paused_evt.is_set():
+            return 0.0
+        cutoff = now - 1.0
+        while self._frame_ts and self._frame_ts[0] < cutoff:
+            self._frame_ts.popleft()
+        return round(float(len(self._frame_ts)), 1)
+
     def stats(self) -> Dict[str, Any]:
         frame, ts, seq, dropped = self._buf.snapshot()
         now = time.monotonic()
+        paused = bool(self._paused_evt.is_set())
         age = (now - ts) if ts else -1.0
+        stale = False if paused else ((age > self.stale_sec) if ts else True)
         return {"frames": self.frames, "seq": seq, "dropped": dropped,
                 "reconnects": self.reconnects, "decode_fail": self.decode_fail,
                 "age_sec": round(age, 3) if age >= 0 else -1.0,
-                "stale": (age > self.stale_sec) if ts else True,
+                "stale": stale, "stalled": stale, "paused": paused,
+                "capture_fps": self._calc_fps(now),
                 "has_frame": frame is not None, "last_error": self.last_error,
                 "size": (int(frame.shape[1]), int(frame.shape[0]))
                 if frame is not None else None}
@@ -190,6 +226,8 @@ class TcpFrameSource(FrameSource):
                     kind, payload = pkt
                     if kind != P.MSG_FRAME:
                         continue          # ACK/BYE 之类忽略
+                    if self._paused_evt.is_set():
+                        continue          # 接管休眠：不断 socket，跳过解码与写槽
                     try:
                         info = P.unpack_frame(payload)
                         img = self._decode(info)
@@ -200,8 +238,10 @@ class TcpFrameSource(FrameSource):
                     if img is None:
                         self.decode_fail += 1
                         continue
+                    now_ts = time.monotonic()
                     self.frames += 1
-                    self._buf.put(img, time.monotonic())
+                    self._frame_ts.append(now_ts)
+                    self._buf.put(img, now_ts)
             except Exception as exc:      # noqa: BLE001
                 self.last_error = f"read: {exc}"
             finally:
@@ -316,6 +356,10 @@ class UvcFrameSource(FrameSource):
 
         self._buf = LatestFrame()
         self._stop = threading.Event()
+        self._paused_evt = threading.Event()
+        self._resume_evt = threading.Event()
+        self._resume_evt.set()
+        self._frame_ts: Deque[float] = deque(maxlen=120)
         self._thread: Optional[threading.Thread] = None
         self._cap_lock = threading.Lock()
         self._cap: Any = None
@@ -333,6 +377,19 @@ class UvcFrameSource(FrameSource):
             self._thread.start()
         return self
 
+    def set_paused(self, paused: bool) -> None:
+        """SKILL.md Phase 1/6：暂停轮询采集卡，不关闭设备，stalled=False 且 capture_fps=0.0。"""
+        if paused:
+            self._paused_evt.set()
+            self._resume_evt.clear()
+            self._frame_ts.clear()
+        else:
+            self._paused_evt.clear()
+            self._resume_evt.set()
+
+    def is_paused(self) -> bool:
+        return bool(self._paused_evt.is_set())
+
     def _release_cap(self, cap: Any = None) -> None:
         with self._cap_lock:
             target = cap if cap is not None else self._cap
@@ -347,6 +404,7 @@ class UvcFrameSource(FrameSource):
 
     def close(self) -> None:
         self._stop.set()
+        self._resume_evt.set()
         t = self._thread
         if t is not None and t.is_alive() and t is not threading.current_thread():
             t.join(timeout=2.0)
@@ -371,17 +429,30 @@ class UvcFrameSource(FrameSource):
             time.sleep(0.01)
         return self._buf.get()
 
+    def _calc_fps(self, now: float) -> float:
+        if self._paused_evt.is_set():
+            return 0.0
+        cutoff = now - 1.0
+        while self._frame_ts and self._frame_ts[0] < cutoff:
+            self._frame_ts.popleft()
+        return round(float(len(self._frame_ts)), 1)
+
     def stats(self) -> Dict[str, Any]:
         frame, ts, seq, dropped = self._buf.snapshot()
         now = time.monotonic()
+        paused = bool(self._paused_evt.is_set())
         age = (now - ts) if ts else -1.0
+        stale = False if paused else ((age > self.stale_sec) if ts else True)
         return {
             "frames": self.frames,
             "seq": seq,
             "dropped": dropped,
             "reconnects": self.reconnects,
             "age_sec": round(age, 3) if age >= 0 else -1.0,
-            "stale": (age > self.stale_sec) if ts else True,
+            "stale": stale,
+            "stalled": stale,
+            "paused": paused,
+            "capture_fps": self._calc_fps(now),
             "has_frame": frame is not None,
             "connected": bool(self._connected),
             "last_error": self.last_error,
@@ -448,6 +519,10 @@ class UvcFrameSource(FrameSource):
             consec_fail = 0
             try:
                 while not self._stop.is_set():
+                    if self._paused_evt.is_set():
+                        # SKILL.md Phase 1/6：接管休眠时停止轮询但不释放设备句柄
+                        self._resume_evt.wait(0.05)
+                        continue
                     if not cap.isOpened():
                         self.last_error = "device closed"
                         break
@@ -465,8 +540,10 @@ class UvcFrameSource(FrameSource):
                         if img is None:
                             self.last_error = f"crop {self.crop} out of frame bounds"
                             continue
+                    now_ts = time.monotonic()
                     self.frames += 1
-                    self._buf.put(img, time.monotonic())
+                    self._frame_ts.append(now_ts)
+                    self._buf.put(img, now_ts)
             except Exception as exc:      # noqa: BLE001
                 self.last_error = f"read: {exc}"
             finally:
@@ -516,6 +593,15 @@ class RemoteScreenCapture:
 
     def rebind_window(self, hwnd: int) -> bool:
         return True
+
+    def set_paused(self, paused: bool) -> None:
+        fn = getattr(self.source, "set_paused", None)
+        if callable(fn):
+            fn(bool(paused))
+
+    def is_paused(self) -> bool:
+        fn = getattr(self.source, "is_paused", None)
+        return bool(fn()) if callable(fn) else False
 
     def release(self) -> None:
         self.source.close()

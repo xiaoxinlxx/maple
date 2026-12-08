@@ -931,6 +931,9 @@ def main():
     if remote_src is not None:
         # 双机：把远程采集器挂到视觉线程上，RopeClimber / RopeSensor 也复用它
         vision.cap = cap
+    # C-301（SKILL.md Phase 1/2）：把 HID 驱动与移速接给视觉线程，消费子帧点按脉冲进 Kalman
+    vision._tap_driver = driver
+    vision._walk_speed_px_s = 125.0 * float(cfg.get("movement_speed_percent", 100) or 100) / 100.0
     log(f"[人物] 模式={vision.player_mode}（生效={vision.effective_player_mode()}）"
         f" 类别={vision.player_class_names} conf={vision.player_conf:.2f}")
     _al = getattr(vision, "_anchor_locator", None)
@@ -1023,6 +1026,7 @@ def main():
             _ocr = StatusOcrWorker(vision, bars_cfg=cfg.get("status_bars"),
                                    ocr_cfg=_ocr_cfg, log=log)
             _ocr.start()
+            control._ocr_worker = _ocr   # C-301：小游戏接管期间同步休眠 OCR 线程
             _roi_src = "config.status_bar_ocr.roi" if _ocr_cfg.get("roi") else "status_bars 推导"
             log(f"[经验] EXP OCR 线程启动（{_ocr.hz:.1f}Hz，ROI={_roi_src}，"
                 f"窗口={_ocr.tracker.window_sec:.0f}s；主循环不参与 OCR）")
