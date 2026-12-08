@@ -343,11 +343,20 @@
     "height": 1080,
     "fps": 60,
     "fourcc": "MJPG",
-    "crop": null,
+    "crop": [
+      345,
+      208,
+      1229,
+      768
+    ],
+    "output_size": [
+      1366,
+      768
+    ],
     "buffersize": 1,
     "reconnect_sec": 1.0,
     "stale_sec": 1.0,
-    "note": "C-300：capture_source=uvc 时从 USB HDMI 采集卡（DirectShow）拉帧；crop 为 [x,y,w,h] 或 null（不裁剪）。"
+    "note": "C-304：capture_source=uvc 时从 USB HDMI 采集卡（DirectShow）拉帧；已按 1920x1080 游戏机实拍标定 crop=[345,208,1229,768] + output_size=[1366,768]（Y 轴 1:1，X 轴由 0.90x 还原）。"
   },
   "serial": {
     "port": "COM3",
