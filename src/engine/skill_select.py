@@ -287,6 +287,152 @@ def choose_skill(*,
     return ch
 
 
+def _default_is_dead(m: Any, death_class_ids: Optional[Iterable[int]] = None) -> bool:
+    if bool(getattr(m, "dying", False)):
+        return True
+    name = str(getattr(m, "name", "") or "").lower()
+    if any(tok in name for tok in ("dying", "die", "dead", "drop", "item", "meso")):
+        return True
+    if death_class_ids is not None:
+        cid = getattr(m, "cls_id", getattr(m, "class_id", None))
+        try:
+            if cid is not None and int(cid) in set(death_class_ids):
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def _default_in_exclusion(m: Any, exclusion_regions: Optional[Sequence[dict]] = None) -> bool:
+    if not exclusion_regions:
+        return False
+    try:
+        cx, cy = float(m.center[0]), float(m.center[1])
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return False
+    for reg in exclusion_regions:
+        if not isinstance(reg, dict) or not reg.get("monster", True):
+            continue
+        rx, ry = float(reg.get("x", 0)), float(reg.get("y", 0))
+        rw, rh = float(reg.get("w", 0)), float(reg.get("h", 0))
+        if rx <= cx <= rx + rw and ry <= cy <= ry + rh:
+            return True
+    return False
+
+
+def find_best_aoe_stand_x(
+    monsters: Optional[Iterable],
+    aoe_params: Optional[AttackParams],
+    *,
+    anchor_x: float,
+    anchor_y: Optional[float] = None,
+    facing: str = "right",
+    frame_w: int = 1366,
+    x_min: Optional[float] = None,
+    x_max: Optional[float] = None,
+    level_band_px: float = 70.0,
+    is_dead: Optional[Callable[[Any], bool]] = None,
+    in_region: Optional[Callable[[Sequence[float]], bool]] = None,
+    exclusion_regions: Optional[Sequence[dict]] = None,
+    death_class_ids: Optional[Iterable[int]] = None,
+    min_targets: int = DEFAULT_AOE_MIN_TARGETS,
+) -> Optional[Tuple[float, str, int]]:
+    """SKILL.md Phase 5 §1：1D 扫描线求群攻最优站位 X（纯函数，O(N log N)）。
+
+    对同层活怪（过滤死亡动画与 monster 屏蔽区）按 ``aoe_params`` 的前/后半径构造
+    可覆盖每只怪的站位区间 ``[lo, hi]``，钳位到 ``[x_min, x_max]`` 后扫描求覆盖怪数
+    最多的区间，再取区间内距 ``anchor_x`` 最近的点（最少位移）。
+
+    返回 ``(stand_x, best_facing, best_count)``；覆盖数不足 ``min_targets`` 时返回 ``None``。
+    """
+    if aoe_params is None or not monsters:
+        return None
+    thr = max(1, int(min_targets))
+    scale = max(0.25, float(frame_w) / 1366.0)
+    f_px = max(1.0, float(getattr(aoe_params, "front", 150.0) or 150.0) * scale)
+    b_px = max(0.0, float(getattr(aoe_params, "back", 0.0) or 0.0) * scale)
+    two_way = bool(getattr(aoe_params, "two_way", False))
+
+    alive_xs: List[float] = []
+    for m in monsters:
+        if is_dead is not None:
+            if is_dead(m):
+                continue
+        elif _default_is_dead(m, death_class_ids):
+            continue
+        bbox = getattr(m, "bbox", None)
+        if in_region is not None and bbox is not None:
+            if in_region(bbox):
+                continue
+        elif _default_in_exclusion(m, exclusion_regions):
+            continue
+        try:
+            mx = float(m.center[0])
+            if anchor_y is not None:
+                if bbox is not None and len(bbox) >= 4:
+                    my = float(bbox[1]) + float(bbox[3])
+                else:
+                    my = float(m.center[1])
+                if abs(my - float(anchor_y)) > float(level_band_px):
+                    continue
+        except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+        alive_xs.append(mx)
+
+    if len(alive_xs) < thr:
+        return None
+
+    lo_bound = float(x_min) if x_min is not None else -1e9
+    hi_bound = float(x_max) if x_max is not None else 1e9
+    if lo_bound > hi_bound:
+        return None
+
+    ax = float(anchor_x)
+    cur_face = "left" if str(facing or "").lower() == "left" else "right"
+    faces = (cur_face,) if two_way else (cur_face, opposite(cur_face))
+
+    best: Optional[Tuple[int, float, int, float, str]] = None
+    # 元组比较口径：(-count, move_dist, turn_penalty, stand_x, face) → 越小越优
+    for face in faces:
+        events: List[Tuple[float, int, int]] = []
+        for mx in alive_xs:
+            if two_way:
+                lo, hi = mx - f_px, mx + f_px
+            elif face == "right":
+                lo, hi = mx - f_px, mx + b_px
+            else:
+                lo, hi = mx - b_px, mx + f_px
+            lo = max(lo_bound, lo)
+            hi = min(hi_bound, hi)
+            if lo <= hi:
+                events.append((lo, 0, 1))
+                events.append((hi, 1, -1))
+        if not events:
+            continue
+        events.sort(key=lambda e: (e[0], e[1]))
+        cur = 0
+        n_ev = len(events)
+        i = 0
+        while i < n_ev:
+            x_now = events[i][0]
+            while i < n_ev and events[i][0] == x_now and events[i][1] == 0:
+                cur += events[i][2]
+                i += 1
+            next_x = events[i][0] if i < n_ev else x_now
+            if cur >= thr:
+                sx = max(x_now, min(next_x, ax))
+                cand = (-cur, abs(sx - ax), 0 if face == cur_face else 1, sx, face)
+                if best is None or cand < best:
+                    best = cand
+            while i < n_ev and events[i][0] == x_now and events[i][1] == 1:
+                cur += events[i][2]
+                i += 1
+
+    if best is None:
+        return None
+    return (float(best[3]), str(best[4]), int(-best[0]))
+
+
 def _finish(ch: SkillChoice, anchor_x: float) -> SkillChoice:
     """补上 target / dx（纯计算，不做任何 IO）。"""
     t = _nearest(ch.hits, anchor_x)

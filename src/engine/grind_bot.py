@@ -4571,19 +4571,41 @@ class ControlWorker(threading.Thread):
                 self._attack(t, t.center[0] - anchor_x)
                 return
 
-            # —— a2) C-284：coexist 死区贴进 —— 同层怪够群攻阈值、但群攻盒内 0 只
-            #（怪全在单体盒里、群攻盒外，典型：single.reach=320 > aoe.reach=150）
-            # → 先**走向最近的怪**把它带进群攻盒，不在 320px 处站桩单攻。
-            # 群攻冷却期（aoe_ready=False）不受影响：照常单体长按输出。
+            # —— a2) C-284 / C-302：coexist 死区贴进 —— 同层怪够群攻阈值、但群攻盒内 0 只
+            # 优先用 1D 扫描线 `find_best_aoe_stand_x` 求最多覆盖站位 X（夹进安全围栏带），
+            # 退化时回落走向最近怪；群攻冷却期不受影响，照常单体输出。
             if (ch.kind in ("single", "rear_single") and ch.aoe_ready
                     and self._skills_mode() == "coexist"
                     and (ch.aoe_count + ch.rear_aoe_count) <= 0):
                 _lv = self._same_level_targets(snap)
-                if len(_lv) >= max(2, int(ch.threshold)):
+                _need_n = max(2, int(ch.threshold))
+                if len(_lv) >= _need_n:
                     _lv = self._prefer_locked_side(_lv, anchor_x)
                     _lv.sort(key=lambda m: abs(m.center[0] - anchor_x))
                     _t2 = _lv[0]
                     _dx2 = float(_t2.center[0]) - anchor_x
+                    try:
+                        from src.engine.skill_select import find_best_aoe_stand_x
+                        _b = self.dbg.get("band")
+                        _bx0 = float(_b[0]) if isinstance(_b, (list, tuple)) and len(_b) >= 2 else None
+                        _bx1 = float(_b[1]) if isinstance(_b, (list, tuple)) and len(_b) >= 2 else None
+                        _best = find_best_aoe_stand_x(
+                            _lv, aoe_params, anchor_x=anchor_x, anchor_y=feet_y,
+                            facing=self.facing, frame_w=fw,
+                            x_min=_bx0, x_max=_bx1,
+                            level_band_px=float(self.cfg.get("level_band_px", 70.0) or 70.0),
+                            is_dead=self._is_dead_mob,
+                            in_region=self._monster_in_ui,
+                            min_targets=_need_n,
+                        )
+                        if _best is not None:
+                            _sx, _sface, _scnt = _best
+                            _dx2 = float(_sx) - anchor_x
+                            _t2 = min(_lv, key=lambda m: abs(m.center[0] - _sx))
+                            self.dbg["aoe_stand_x"] = round(float(_sx), 1)
+                            self.dbg["aoe_stand_hits"] = int(_scnt)
+                    except Exception:
+                        pass
                     _bud = (float(getattr(single_params, "front", 150) or 150)
                             * float(self.cfg.get("approach_ratio", 3.2)))
                     if (abs(_dx2) <= _bud

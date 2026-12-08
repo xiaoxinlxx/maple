@@ -27,6 +27,7 @@ const APP = {
   winTouched: false,
   playerTouched: false,
   inputTouched: false,
+  dualTouched: false,    // C-302：双机采集卡与串口硬件输出表单守卫
   keysTouched: false,    // C-265：用户改过键位就不被轮询覆盖
   combatInit: false,     // C-263：战斗配置只初始化一次
   combatTouched: false,  // C-263：用户改过就不被轮询覆盖
@@ -1028,6 +1029,20 @@ function fillCombat(st) {
     set('#inPotCd', pc.cooldown_sec != null ? pc.cooldown_sec : 0.6);
     set('#inPotHz', pc.eval_hz != null ? pc.eval_hz : 10);
   }
+  if (!APP.dualTouched) {
+    set('#inCaptureSource', st.capture_source || 'local');
+    set('#inInputSink', st.input_sink || 'local');
+    const uvc = st.uvc || {};
+    set('#inUvcIndex', uvc.device_index != null ? uvc.device_index : 0);
+    set('#inUvcWidth', uvc.width != null ? uvc.width : 1920);
+    set('#inUvcHeight', uvc.height != null ? uvc.height : 1080);
+    set('#inUvcFps', uvc.fps != null ? uvc.fps : 60);
+    set('#inUvcFourcc', uvc.fourcc != null ? uvc.fourcc : 'MJPG');
+    set('#inUvcCrop', Array.isArray(uvc.crop) && uvc.crop.length === 4 ? uvc.crop.join(',') : '');
+    const ser = st.serial || {};
+    set('#inSerialPort', ser.port || 'COM3');
+    set('#inSerialBaud', ser.baud != null ? ser.baud : 921600);
+  }
   // C-285：虚拟围栏设置回显
   if (!APP.fenceTouched) {
     const fc = st.fence_cfg || {};
@@ -1228,7 +1243,12 @@ function markTouched(sel, flag) {
  ['#inInputDriver', 'inputTouched'], ['#inInputMode', 'inputTouched'],
  ['#inPotions', 'inputTouched'], ['#inHpKey', 'inputTouched'], ['#inMpKey', 'inputTouched'],
  ['#inHpThr', 'inputTouched'], ['#inMpThr', 'inputTouched'],
- ['#inPotCd', 'inputTouched'], ['#inPotHz', 'inputTouched']].forEach(
+ ['#inPotCd', 'inputTouched'], ['#inPotHz', 'inputTouched'],
+ ['#inCaptureSource', 'dualTouched'], ['#inUvcIndex', 'dualTouched'],
+ ['#inUvcWidth', 'dualTouched'], ['#inUvcHeight', 'dualTouched'],
+ ['#inUvcFps', 'dualTouched'], ['#inUvcFourcc', 'dualTouched'],
+ ['#inUvcCrop', 'dualTouched'], ['#inInputSink', 'dualTouched'],
+ ['#inSerialPort', 'dualTouched'], ['#inSerialBaud', 'dualTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
 
 // C-278：换下拉立刻把该角色的模板/模型/职业显示出来（不必先点保存）
@@ -1301,6 +1321,30 @@ if ($('#btnInputSave')) {
       eval_hz: Number($('#inPotHz').value || 10),
     }});
     APP.inputTouched = false;
+    await pullState();
+  });
+}
+
+if ($('#btnDualSave')) {
+  $('#btnDualSave').addEventListener('click', async () => {
+    const cropTxt = ($('#inUvcCrop') ? $('#inUvcCrop').value : '').trim();
+    await cmd('update_params', {
+      capture_source: $('#inCaptureSource').value,
+      input_sink: $('#inInputSink').value,
+      uvc: {
+        device_index: Number($('#inUvcIndex').value || 0),
+        width: Number($('#inUvcWidth').value || 1920),
+        height: Number($('#inUvcHeight').value || 1080),
+        fps: Number($('#inUvcFps').value || 60),
+        fourcc: ($('#inUvcFourcc').value || 'MJPG').trim(),
+        crop: cropTxt || null,
+      },
+      serial: {
+        port: ($('#inSerialPort').value || 'COM3').trim(),
+        baud: Number($('#inSerialBaud').value || 921600),
+      },
+    });
+    APP.dualTouched = false;
     await pullState();
   });
 }
