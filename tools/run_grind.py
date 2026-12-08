@@ -323,9 +323,26 @@ def resolve_uvc_options(args, cfg: dict) -> dict:
     fourcc_arg = str(getattr(args, "uvc_fourcc", "") or "").strip()
     fourcc = (fourcc_arg or str(uvc_cfg.get("fourcc") or "MJPG")).strip().upper()
     crop_arg = str(getattr(args, "capture_crop", "") or "").strip()
-    crop = parse_crop(crop_arg) if crop_arg else parse_crop(uvc_cfg.get("crop"))
+    auto_crop = False
+    if crop_arg.lower() == "auto":
+        auto_crop = True
+        crop = parse_crop(uvc_cfg.get("crop")) if str(uvc_cfg.get("crop") or "").strip().lower() != "auto" else None
+    elif crop_arg:
+        crop = parse_crop(crop_arg)
+    else:
+        raw_cfg_crop = uvc_cfg.get("crop")
+        if isinstance(raw_cfg_crop, str) and raw_cfg_crop.strip().lower() == "auto":
+            auto_crop = True
+            crop = None
+        else:
+            crop = parse_crop(raw_cfg_crop)
+            auto_crop = bool(uvc_cfg.get("auto_crop", False))
     out_arg = str(getattr(args, "uvc_output_size", "") or "").strip()
     output_size = parse_output_size(out_arg) if out_arg else parse_output_size(uvc_cfg.get("output_size"))
+    if auto_crop and output_size is None:
+        _cs = cfg.get("client_size") or [1366, 768]
+        if isinstance(_cs, (list, tuple)) and len(_cs) >= 2:
+            output_size = (int(_cs[0]), int(_cs[1]))
     buffersize = int(uvc_cfg.get("buffersize", 1) if uvc_cfg.get("buffersize") is not None else 1)
     reconnect_sec = float(uvc_cfg.get("reconnect_sec", 1.0) or 1.0)
     stale_sec = float(uvc_cfg.get("stale_sec", 1.0) or 1.0)
@@ -336,6 +353,7 @@ def resolve_uvc_options(args, cfg: dict) -> dict:
         "fps": fps,
         "fourcc": fourcc,
         "crop": crop,
+        "auto_crop": auto_crop,
         "output_size": output_size,
         "buffersize": buffersize,
         "reconnect_sec": reconnect_sec,
@@ -397,7 +415,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--uvc-fourcc", default="",
                     help="UVC 采集卡像素格式 FourCC，如 MJPG（默认取 config.uvc.fourcc，缺省 MJPG）")
     ap.add_argument("--capture-crop", default="",
-                    help="采集画面客户区裁剪 x,y,w,h（如 345,204,1229,691；默认取 config.uvc.crop）")
+                    help="采集画面客户区裁剪 x,y,w,h 或 auto（首帧自动定位游戏框；默认取 config.uvc.crop/auto_crop）")
     ap.add_argument("--uvc-output-size", default="",
                     help="UVC 裁后还原输出尺寸 WxH（如 1366x768，用于 16:10 缩放镜像还原；默认取 config.uvc.output_size）")
     ap.add_argument("--input-sink", default="", choices=("", "local", "tcp", "serial"),
@@ -577,6 +595,7 @@ def main():
             fourcc=_uvc_opts["fourcc"],
             crop=_uvc_opts["crop"],
             output_size=_uvc_opts["output_size"],
+            auto_crop=_uvc_opts["auto_crop"],
             buffersize=_uvc_opts["buffersize"],
             reconnect_sec=_uvc_opts["reconnect_sec"],
             stale_sec=_uvc_opts["stale_sec"],
@@ -591,7 +610,8 @@ def main():
         cap = RemoteScreenCapture(remote_src, log=log)
         log(f"[双机] 帧源=uvc dev={_uvc_opts['device_index']} "
             f"请求={_uvc_opts['width']}x{_uvc_opts['height']}@{_uvc_opts['fps']}({_uvc_opts['fourcc']}) "
-            f"crop={_uvc_opts['crop']} out={_uvc_opts['output_size']} 首帧={rect['width']}x{rect['height']} "
+            f"auto_crop={_uvc_opts['auto_crop']} crop={remote_src.crop} out={_uvc_opts['output_size']} "
+            f"首帧={rect['width']}x{rect['height']} "
             f"输出={_sink_mode if _sink_mode in ('tcp', 'serial') else 'local'}")
     elif _cap_mode == "tcp":
         from src.net.frame_source import TcpFrameSource, RemoteScreenCapture

@@ -313,6 +313,157 @@ def _apply_crop(frame: np.ndarray, crop: Optional[Tuple[int, int, int, int]]) ->
     return np.ascontiguousarray(frame[y0:y1, x0:x1])
 
 
+def detect_game_client_rect(frame_bgr: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
+    """C-306：首帧自动定位采集卡画面中的「冒险岛怀旧服」游戏客户区 ``(x, y, w, h)``。
+
+    纯 OpenCV/NumPy 实现（零 Win32 API、零本地抓屏），免疫窗口位置移动、16:10 缩放黑边、
+    彩色桌面壁纸与旁侧重叠窗口。识别失败（如锁屏/黑屏）返回 ``None``。
+
+    核心不变特征：
+      1. 底部 HUD 状态栏（左~中深灰条 + 右侧红/绿/蓝青 4 枚高饱和按钮按左→右顺序排列）；
+      2. 客户区上方 Windows 白色标题栏底边（或全屏无标题栏时有效画面顶边）。
+    """
+    if frame_bgr is None or getattr(frame_bgr, "ndim", 0) != 3:
+        return None
+    H, W = int(frame_bgr.shape[0]), int(frame_bgr.shape[1])
+    if W < 640 or H < 400:
+        return None
+    try:
+        import cv2
+    except Exception:
+        return None
+
+    hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+    h_ch, s_ch, v_ch = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+
+    # 匹配底部 HUD 特征色（排除紫/品红壁纸 H∈[130,168] 与纯白窗口）
+    dark_bar = (s_ch <= 62) & (v_ch >= 38) & (v_ch <= 115)
+    btn_red = ((h_ch <= 12) | (h_ch >= 168)) & (s_ch >= 140) & (v_ch >= 90)
+    btn_green = (h_ch >= 30) & (h_ch <= 85) & (s_ch >= 110) & (v_ch >= 80)
+    btn_blue = (h_ch >= 90) & (h_ch <= 122) & (s_ch >= 110) & (v_ch >= 80)
+    btn_gold = (h_ch >= 12) & (h_ch <= 34) & (s_ch >= 80) & (v_ch >= 120)
+    light_bar = (s_ch <= 35) & (v_ch >= 145) & (v_ch <= 230)
+    hud_any = dark_bar | btn_red | btn_green | btn_blue | btn_gold | light_bar
+
+    row_dark = dark_bar.sum(axis=1)
+    row_r = btn_red.sum(axis=1)
+    row_g = btn_green.sum(axis=1)
+    row_b = btn_blue.sum(axis=1)
+    cand_rows = np.where((row_dark >= 180) & (row_r >= 25) & (row_g >= 25) & (row_b >= 45))[0]
+    if len(cand_rows) < 10:
+        return None
+
+    bands = []
+    s0 = int(cand_rows[0])
+    p0 = s0
+    for r in cand_rows[1:]:
+        r = int(r)
+        if r - p0 > 3:
+            bands.append((s0, p0))
+            s0 = r
+        p0 = r
+    bands.append((s0, p0))
+
+    best = None
+    for by0, by1 in bands:
+        bh = by1 - by0 + 1
+        if bh < 12 or bh > 56:
+            continue
+        col_mask = (hud_any[by0:by1 + 1, :].mean(axis=0) > 0.35).astype(np.uint8)
+        k = np.ones((1, 31), np.uint8)
+        closed = cv2.morphologyEx(col_mask[None, :], cv2.MORPH_CLOSE, k)[0] > 0
+        idx = np.where(closed)[0]
+        if len(idx) == 0:
+            continue
+        segs = []
+        xs0 = int(idx[0])
+        xp0 = xs0
+        for x in idx[1:]:
+            x = int(x)
+            if x - xp0 > 1:
+                segs.append((xs0, xp0))
+                xs0 = x
+            xp0 = x
+        segs.append((xs0, xp0))
+        x0, x1 = max(segs, key=lambda ab: ab[1] - ab[0])
+        w_est = x1 - x0 + 1
+        if w_est < 650:
+            continue
+        # 右侧 [0.71w..1.00w] 必含按左→右排布的 红(商城) < 绿(拍卖) < 蓝青(菜单/快捷) 按钮
+        rx0 = x0 + int(w_est * 0.71)
+        xs_r = np.where(btn_red[by0:by1 + 1, rx0:x1 + 1].mean(axis=0) > 0.25)[0]
+        xs_g = np.where(btn_green[by0:by1 + 1, rx0:x1 + 1].mean(axis=0) > 0.25)[0]
+        xs_b = np.where(btn_blue[by0:by1 + 1, rx0:x1 + 1].mean(axis=0) > 0.25)[0]
+        if len(xs_r) < 15 or len(xs_g) < 15 or len(xs_b) < 25:
+            continue
+        if not (float(xs_r.mean()) < float(xs_g.mean()) < float(xs_b.mean())):
+            continue
+
+        # 精修底边 y_bot
+        y_bot = by1
+        mid_x0 = x0 + int(w_est * 0.08)
+        mid_x1 = x0 + int(w_est * 0.35)
+        for y in range(by1, min(H - 1, by1 + 20)):
+            rs = float(s_ch[y, mid_x0:mid_x1].mean())
+            rv = float(v_ch[y, mid_x0:mid_x1].mean())
+            if rs < 45.0 and 25.0 <= rv <= 155.0:
+                y_bot = y
+            else:
+                break
+        client_bot = y_bot + 1
+
+        # 精修左右边界
+        chat_y0 = max(0, by0 - 28)
+        chat_y1 = max(chat_y0 + 1, by0 - 8)
+        hud_left = x0
+        for x in range(x0, max(-1, x0 - 18), -1):
+            if float(s_ch[by0:client_bot, x].mean()) < 45.0 and 30.0 <= float(v_ch[by0:client_bot, x].mean()) <= 175.0:
+                hud_left = x
+            else:
+                break
+        hud_right = x1
+        for x in range(x1, min(W, x1 + 18)):
+            if (float(s_ch[chat_y0:chat_y1, x].mean()) < 75.0 and float(v_ch[chat_y0:chat_y1, x].mean()) >= 145.0) or \
+               (float(s_ch[by0:client_bot, x].mean()) < 45.0 and 35.0 <= float(v_ch[by0:client_bot, x].mean()) <= 180.0):
+                hud_right = x
+            else:
+                break
+
+        w_cur = hud_right - hud_left + 1
+        y_search_lo = max(0, client_bot - int(w_cur * 0.72) - 40)
+        y_search_hi = max(y_search_lo + 1, client_bot - int(w_cur * 0.50) + 40)
+        b_c, g_c, r_c = frame_bgr[:, :, 0], frame_bgr[:, :, 1], frame_bgr[:, :, 2]
+        white = (b_c > 232) & (g_c > 232) & (r_c > 232)
+        w_row = white[y_search_lo:y_search_hi, hud_left + 40:hud_right - 40].mean(axis=1) > 0.75
+        w_ys = np.where(w_row)[0] + y_search_lo
+        y_top = None
+        if len(w_ys) >= 14:
+            w_end = int(w_ys[-1])
+            w_start = w_end
+            for y in reversed(w_ys[:-1]):
+                if w_start - int(y) <= 2:
+                    w_start = int(y)
+                else:
+                    break
+            y_top = w_end + 1
+            tb_mid = (w_start + w_end) // 2
+            for rx in range(min(W - 1, hud_right + 10), max(hud_left + 100, hud_right - 15), -1):
+                if white[tb_mid, rx]:
+                    hud_right = rx
+                    break
+        else:
+            non_blk_y = np.where(frame_bgr[:, hud_left + 40:hud_right - 40].max(axis=(1, 2)) > 12)[0]
+            if len(non_blk_y) > 0:
+                y_top = int(non_blk_y[0])
+        if y_top is None or client_bot - y_top < 400:
+            continue
+        score = int(min(len(xs_r), len(xs_g), len(xs_b))) * bh
+        cand = (score, (int(hud_left), int(y_top), int(hud_right - hud_left + 1), int(client_bot - y_top)))
+        if best is None or cand[0] > best[0]:
+            best = cand
+    return best[1] if best else None
+
+
 def parse_output_size(size: Any) -> Optional[Tuple[int, int]]:
     """解析 UVC 裁后目标输出尺寸 ``(w, h)``（用于 16:10/非 1:1 缩放采集还原到标准客户区 1366x768）。"""
     if size is None:
@@ -359,6 +510,7 @@ class UvcFrameSource(FrameSource):
         fourcc: str = "MJPG",
         crop: Any = None,
         output_size: Any = None,
+        auto_crop: bool = False,
         buffersize: int = 1,
         backend: Optional[int] = None,
         reconnect_sec: float = 1.0,
@@ -374,6 +526,10 @@ class UvcFrameSource(FrameSource):
         self.fourcc = str(fourcc or "").strip().upper()
         self.crop: Optional[Tuple[int, int, int, int]] = parse_crop(crop)
         self.output_size: Optional[Tuple[int, int]] = parse_output_size(output_size)
+        self.auto_crop: bool = bool(auto_crop)
+        self._auto_crop_done: bool = not self.auto_crop
+        self._auto_crop_attempts: int = 0
+        self._auto_crop_rect: Optional[Tuple[int, int, int, int]] = None
         self.buffersize = max(0, int(buffersize))
         self.backend = backend
         self.reconnect_sec = max(0.05, float(reconnect_sec))
@@ -487,6 +643,8 @@ class UvcFrameSource(FrameSource):
             "device_index": self.device_index,
             "crop": self.crop,
             "output_size": self.output_size,
+            "auto_crop": self.auto_crop,
+            "auto_crop_detected": self._auto_crop_rect,
             "size": (int(frame.shape[1]), int(frame.shape[0]))
             if frame is not None else None,
         }
@@ -564,6 +722,20 @@ class UvcFrameSource(FrameSource):
                         self._stop.wait(0.01)
                         continue
                     consec_fail = 0
+                    if self.auto_crop and not self._auto_crop_done:
+                        self._auto_crop_attempts += 1
+                        det = detect_game_client_rect(img)
+                        if det is not None:
+                            self.crop = det
+                            self._auto_crop_rect = det
+                            self._auto_crop_done = True
+                            self.log(f"[帧源] 首帧自动定位游戏框 crop={det}"
+                                     + (f" → 还原 {self.output_size[0]}x{self.output_size[1]}"
+                                        if self.output_size else ""))
+                        elif self._auto_crop_attempts >= 5:
+                            self._auto_crop_done = True
+                            self.log(f"[帧源] 首帧自动找游戏框未命中（尝试 {self._auto_crop_attempts} 帧），"
+                                     f"回退 crop={self.crop}")
                     if self.crop is not None:
                         img = _apply_crop(img, self.crop)
                         if img is None:

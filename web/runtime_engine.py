@@ -209,7 +209,9 @@ def build_dual_machine_args(cfg: Dict[str, Any], params: Optional[Dict[str, Any]
         if ufcc:
             out += ["--uvc-fourcc", ufcc]
         ucrop = p.get("capture_crop", uvc.get("crop"))
-        if isinstance(ucrop, (list, tuple)) and len(ucrop) == 4:
+        if uvc.get("auto_crop") and not p.get("capture_crop"):
+            out += ["--capture-crop", "auto"]
+        elif isinstance(ucrop, (list, tuple)) and len(ucrop) == 4:
             out += ["--capture-crop", ",".join(str(int(v)) for v in ucrop)]
         elif isinstance(ucrop, str) and ucrop.strip():
             out += ["--capture-crop", ucrop.strip()]

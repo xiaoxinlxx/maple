@@ -343,6 +343,7 @@
     "height": 1080,
     "fps": 60,
     "fourcc": "MJPG",
+    "auto_crop": true,
     "crop": [
       345,
       208,
@@ -356,7 +357,7 @@
     "buffersize": 1,
     "reconnect_sec": 1.0,
     "stale_sec": 1.0,
-    "note": "C-304：capture_source=uvc 时从 USB HDMI 采集卡（DirectShow）拉帧；已按 1920x1080 游戏机实拍标定 crop=[345,208,1229,768] + output_size=[1366,768]（Y 轴 1:1，X 轴由 0.90x 还原）。"
+    "note": "C-306：capture_source=uvc 时默认 auto_crop=true，首帧自动定位游戏客户区框（免疫游戏窗口位置变化），未命中时回退 crop=[345,208,1229,768]，并按 output_size=[1366,768] 还原标准分辨率。"
   },
   "serial": {
     "port": "COM3",

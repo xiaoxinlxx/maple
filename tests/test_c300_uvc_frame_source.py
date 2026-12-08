@@ -35,6 +35,7 @@ from src.net.frame_source import (   # noqa: E402
     LatestFrame,
     RemoteScreenCapture,
     UvcFrameSource,
+    detect_game_client_rect,
     parse_crop,
 )
 from tools import run_grind as RG     # noqa: E402
@@ -201,6 +202,60 @@ class UvcFrameSourceTest(unittest.TestCase):
         self.assertEqual(f.shape, (768, 1366, 3))
         self.assertEqual(st["output_size"], (1366, 768))
         self.assertEqual(st["size"], (1366, 768))
+
+    def test_a3c_auto_crop_detects_synthetic_game_window_at_arbitrary_position(self):
+        # 在 1920x1080 紫色壁纸上的任意位置 (210, 140) 放置 1200x700 假游戏窗（白标题栏 + 深灰底栏 + 红/绿/蓝青 4 按钮）
+        bg = np.full((1080, 1920, 3), (150, 90, 155), dtype=np.uint8)
+        wx, wy, ww, wh = 210, 140, 1200, 700
+        # 白色标题栏 (26px 高)
+        bg[wy - 26:wy, wx:wx + ww] = (245, 245, 245)
+        # 游戏主区域（浅绿天空+草地）
+        bg[wy:wy + wh - 60, wx:wx + ww] = (180, 140, 80)
+        # 聊天条（浅粉灰）
+        bg[wy + wh - 60:wy + wh - 34, wx:wx + ww] = (210, 185, 220)
+        # 深灰底栏（BGR 对应 H≈93, S≈40, V≈64）
+        bg[wy + wh - 34:wy + wh, wx:wx + ww] = (64, 60, 54)
+        # 右侧红 / 绿 / 蓝 / 青 4 枚按钮（x 在 0.72w..0.99w）
+        by0, by1 = wy + wh - 30, wy + wh - 4
+        bg[by0:by1, wx + int(ww * 0.72):wx + int(ww * 0.78)] = (20, 20, 210)   # 红
+        bg[by0:by1, wx + int(ww * 0.79):wx + int(ww * 0.85)] = (20, 185, 35)   # 绿
+        bg[by0:by1, wx + int(ww * 0.86):wx + int(ww * 0.92)] = (210, 110, 15)  # 蓝
+        bg[by0:by1, wx + int(ww * 0.93):wx + int(ww * 0.99)] = (215, 165, 20)  # 青
+
+        det = detect_game_client_rect(bg)
+        self.assertIsNotNone(det, "必须识别出任意位置的游戏窗口")
+        self.assertAlmostEqual(det[0], wx, delta=8)
+        self.assertAlmostEqual(det[1], wy, delta=4)
+        self.assertAlmostEqual(det[2], ww, delta=12)
+        self.assertAlmostEqual(det[3], wh, delta=6)
+
+        # 纯色无游戏画面 → 返回 None（零误报）
+        blank = np.full((1080, 1920, 3), (40, 30, 80), dtype=np.uint8)
+        self.assertIsNone(detect_game_client_rect(blank))
+
+        # UvcFrameSource(auto_crop=True) 首帧自动锁定 crop 并输出 1366x768
+        cap = _FakeVideoCapture([bg], delay_sec=0.002)
+        with mock.patch("cv2.VideoCapture", return_value=cap):
+            src = UvcFrameSource(
+                device_index=0, auto_crop=True, output_size=(1366, 768),
+                log=lambda *_: None,
+            ).start()
+            try:
+                f = src.read_wait(2.0)
+                st = src.stats()
+            finally:
+                src.close()
+        self.assertIsNotNone(f)
+        self.assertEqual(f.shape, (768, 1366, 3))
+        self.assertTrue(st["auto_crop"])
+        self.assertEqual(st["auto_crop_detected"], det)
+
+        # CLI --capture-crop auto 解析
+        ap = RG.build_parser()
+        ns = ap.parse_args(["--capture-source", "uvc", "--capture-crop", "auto"])
+        opts = RG.resolve_uvc_options(ns, {"client_size": [1366, 768]})
+        self.assertTrue(opts["auto_crop"])
+        self.assertEqual(opts["output_size"], (1366, 768))
 
     def test_a4_disconnect_returns_none_and_auto_reconnects(self):
         cap1 = _FakeVideoCapture([_solid(32, 48, 7)], delay_sec=0.003, fail_after=3)
