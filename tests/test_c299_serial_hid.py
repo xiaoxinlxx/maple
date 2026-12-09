@@ -60,8 +60,7 @@ class FirmwareConfigTest(unittest.TestCase):
 
     def test_a2_only_hid_no_cdc_no_msc(self):
         d = self.defaults
-        self.assertIn("CONFIG_TINYUSB_HID_COUNT=1", d, "单接口 Report-ID 复合 HID（键盘+鼠标共用 EP 0x81）")
-        self.assertIn("CONFIG_TINYUSB_MODE_SLAVE=y", d, "DWC2 Slave 模式避免小包 DMA FIFO 异常")
+        self.assertIn("CONFIG_TINYUSB_HID_COUNT=2", d, "键盘 + 鼠标两个 HID 接口")
         self.assertIn("CONFIG_TINYUSB_CDC_ENABLED=n", d, "OTG 口绝不开虚拟串口")
         self.assertIn("CONFIG_TINYUSB_MSC_ENABLED=n", d, "OTG 口绝不开 U 盘")
         self.assertIn("CONFIG_TINYUSB_NET_MODE_NONE=y", d)
@@ -71,11 +70,11 @@ class FirmwareConfigTest(unittest.TestCase):
 
     def test_a3_spoofed_identity(self):
         h = self.hid_h
-        self.assertIn("#define HID_VID 0x046D", h)
-        self.assertIn("#define HID_PID 0xC534", h)
-        self.assertIn('"Logitech"', h)
-        self.assertIn('"USB Receiver"', h)
-        self.assertIn('"9B41E72C04A2"', h)
+        self.assertIn("#define HID_VID 0x413C", h)
+        self.assertIn("#define HID_PID 0x2113", h)
+        self.assertIn('"Dell"', h)
+        self.assertIn('"Dell KB216 Wired Keyboard"', h)
+        self.assertIn('"7C92A4E108B5"', h)
         # 宏定义可替换（需求：抽成宏方便后续更换）
         self.assertIn("#ifndef HID_VID", h)
         self.assertIn("#ifndef HID_PID", h)
@@ -97,16 +96,19 @@ class FirmwareConfigTest(unittest.TestCase):
         self.assertIn('"\\x09\\x04"', self.hid_c)
 
     def test_a5_config_descriptor_structure(self):
-        # 单接口复合 HID：总长 9 + (9+9+7) = 34，Report ID 1=键盘 / Report ID 2=鼠标共用 EP 0x81
-        self.assertIn("#define HID_CFG_TOTAL_LEN 34", self.hid_c)
-        self.assertIn("0x09, 0x02, 0x22, 0x00", self.hid_c, "wTotalLength 必须是 0x0022=34")
-        self.assertIn("0x01,                               // bNumInterfaces = 1", self.hid_c)
-        self.assertIn("0x03, 0x00, 0x00,", self.hid_c)
-        self.assertIn("0x07, 0x05, 0x81, 0x03, HID_EP_PACKET_SIZE, 0x00, 0x01", self.hid_c)
-        # 报告描述符复用 TinyUSB 标准宏，包含键盘与鼠标双 Report ID 顶层集合
-        self.assertIn("TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(HID_REPORT_ID_KB))", self.hid_c)
-        self.assertIn("TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(HID_REPORT_ID_MS))", self.hid_c)
-        self.assertIn("(uint8_t)(sizeof(hid_report_desc) & 0xFF)", self.hid_c)
+        # 总长 9 + (9+9+7)*2 = 59，且 wTotalLength 与数组尺寸一致
+        self.assertIn("#define HID_CFG_TOTAL_LEN 59", self.hid_c)
+        self.assertIn("0x09, 0x02, 0x3B, 0x00", self.hid_c, "wTotalLength 必须是 0x003B=59")
+        self.assertIn("0x02,                               // bNumInterfaces = 2", self.hid_c)
+        # 两个 HID 接口：boot subclass=1；键盘 protocol=1 / 鼠标 protocol=2
+        self.assertIn("0x03, 0x01, 0x01,", self.hid_c)
+        self.assertIn("0x03, 0x01, 0x02,", self.hid_c)
+        # 两个中断 IN 端点：0x81(键盘) / 0x82(鼠标)
+        self.assertIn("0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x01", self.hid_c)
+        self.assertIn("0x07, 0x05, 0x82, 0x03, MS_PACKET_SIZE, 0x00, 0x01", self.hid_c)
+        # 报告描述符长度用 sizeof 引用，改描述符不会忘同步长度
+        self.assertIn("(uint8_t)(sizeof(kb_report_desc) & 0xFF)", self.hid_c)
+        self.assertIn("(uint8_t)(sizeof(ms_report_desc) & 0xFF)", self.hid_c)
 
     def test_a6_hid_callbacks_implemented(self):
         # 自定义配置描述符时 TinyUSB 要求实现这三个回调（否则链接期 undefined）

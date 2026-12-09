@@ -196,15 +196,6 @@ static void handle_line(char *line) {
               hid_dev_ready() ? 1 : 0, (unsigned)hid_held_count(),
               (unsigned)hid_dev_tx_reports(), (unsigned)s_wdt_fires,
               (unsigned)s_bad_lines, (unsigned)s_cmds, s_baud);
-    } else if (strcmp(cmd, "DBG") == 0) {
-        uint32_t dq[2], dn[2], fl[2];
-        uint8_t pr[2];
-        hid_dev_diag(dq, dn, fl, pr);
-        reply("DBG desc=%u,%u done=%u,%u fail=%u,%u proto=%u,%u\n",
-              (unsigned)dq[0], (unsigned)dq[1],
-              (unsigned)dn[0], (unsigned)dn[1],
-              (unsigned)fl[0], (unsigned)fl[1],
-              (unsigned)pr[0], (unsigned)pr[1]);
     } else if (strcmp(cmd, "ID") == 0) {
         reply("ID MAPLEHID 1.0 %04X:%04X %s\n", HID_VID, HID_PID, HID_SERIAL);
     } else if (strcmp(cmd, "BAUD") == 0) {

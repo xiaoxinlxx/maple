@@ -17,17 +17,50 @@
 static const char *TAG = "hid";
 
 // ============================================================================
-//  HID 报告描述符（单接口复合：Report ID 1 = 6KRO 键盘，Report ID 2 = 鼠标）
-//  采用 TinyUSB 官方标准宏 + 共用已验证稳定的 EP 0x81，避免双接口 usbccgp/EP2 兼容问题
+//  HID 报告描述符
 // ============================================================================
+// 键盘：标准 6KRO 启动键盘（8 字节报告：修饰键 1 + 保留 1 + 6 个 usage）
+static const uint8_t kb_report_desc[] = {
+    0x05, 0x01,        // Usage Page (Generic Desktop)
+    0x09, 0x06,        // Usage (Keyboard)
+    0xA1, 0x01,        // Collection (Application)
+    0x05, 0x07,        //   Usage Page (Key Codes)
+    0x19, 0xE0,        //   Usage Minimum (224)
+    0x29, 0xE7,        //   Usage Maximum (231)
+    0x15, 0x00,        //   Logical Minimum (0)
+    0x25, 0x01,        //   Logical Maximum (1)
+    0x75, 0x01,        //   Report Size (1)
+    0x95, 0x08,        //   Report Count (8)
+    0x81, 0x02,        //   Input (Data,Var,Abs)          -> 修饰键字节
+    0x95, 0x01,        //   Report Count (1)
+    0x75, 0x08,        //   Report Size (8)
+    0x81, 0x01,        //   Input (Const)                 -> 保留字节
+    0x95, 0x06,        //   Report Count (6)
+    0x75, 0x08,        //   Report Size (8)
+    0x15, 0x00,        //   Logical Minimum (0)
+    0x25, 0x65,        //   Logical Maximum (101)
+    0x05, 0x07,        //   Usage Page (Key Codes)
+    0x19, 0x00,        //   Usage Minimum (0)
+    0x29, 0x65,        //   Usage Maximum (101)
+    0x81, 0x00,        //   Input (Data,Array)            -> 6 个按键槽
+    0x95, 0x05,        //   Report Count (5)
+    0x75, 0x01,        //   Report Size (1)
+    0x05, 0x08,        //   Usage Page (LEDs)
+    0x19, 0x01,        //   Usage Minimum (1)
+    0x29, 0x05,        //   Usage Maximum (5)
+    0x91, 0x02,        //   Output (Data,Var,Abs)         -> LED 状态
+    0x95, 0x01,        //   Report Count (1)
+    0x75, 0x03,        //   Report Size (3)
+    0x91, 0x01,        //   Output (Const)                -> 补位
+    0xC0,              // End Collection
+};
+
 #if HID_MOUSE_ABSOLUTE
-// 绝对鼠标报告描述符（Report ID 2：buttons + X(0..32767) + Y(0..32767) + wheel = 6B）
-static const uint8_t hid_report_desc[] = {
-    TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(HID_REPORT_ID_KB)),
+// 鼠标：绝对坐标（buttons + X + Y + wheel = 6 字节，X/Y 为 0..32767）
+static const uint8_t ms_report_desc[] = {
     0x05, 0x01,        // Usage Page (Generic Desktop)
     0x09, 0x02,        // Usage (Mouse)
     0xA1, 0x01,        // Collection (Application)
-    0x85, HID_REPORT_ID_MS, // Report ID (2)
     0x09, 0x01,        //   Usage (Pointer)
     0xA1, 0x00,        //   Collection (Physical)
     0x05, 0x09,        //     Usage Page (Buttons)
@@ -59,13 +92,43 @@ static const uint8_t hid_report_desc[] = {
 };
 #define MS_REPORT_LEN 6
 #else
-static const uint8_t hid_report_desc[] = {
-    TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(HID_REPORT_ID_KB)),
-    TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(HID_REPORT_ID_MS)),
+// 鼠标：相对位移（buttons + dx + dy + wheel = 4 字节）
+static const uint8_t ms_report_desc[] = {
+    0x05, 0x01,        // Usage Page (Generic Desktop)
+    0x09, 0x02,        // Usage (Mouse)
+    0xA1, 0x01,        // Collection (Application)
+    0x09, 0x01,        //   Usage (Pointer)
+    0xA1, 0x00,        //   Collection (Physical)
+    0x05, 0x09,        //     Usage Page (Buttons)
+    0x19, 0x01,        //     Usage Minimum (1)
+    0x29, 0x03,        //     Usage Maximum (3)
+    0x15, 0x00,        //     Logical Minimum (0)
+    0x25, 0x01,        //     Logical Maximum (1)
+    0x95, 0x03,        //     Report Count (3)
+    0x75, 0x01,        //     Report Size (1)
+    0x81, 0x02,        //     Input (Data,Var,Abs)
+    0x95, 0x01,        //     Report Count (1)
+    0x75, 0x05,        //     Report Size (5)
+    0x81, 0x01,        //     Input (Const)                 -> 按钮补位
+    0x05, 0x01,        //     Usage Page (Generic Desktop)
+    0x09, 0x30,        //     Usage (X)
+    0x09, 0x31,        //     Usage (Y)
+    0x15, 0x81,        //     Logical Minimum (-127)
+    0x25, 0x7F,        //     Logical Maximum (127)
+    0x75, 0x08,        //     Report Size (8)
+    0x95, 0x02,        //     Report Count (2)
+    0x81, 0x06,        //     Input (Data,Var,Rel)
+    0x09, 0x38,        //     Usage (Wheel)
+    0x15, 0x81,        //     Logical Minimum (-127)
+    0x25, 0x7F,        //     Logical Maximum (127)
+    0x75, 0x08,        //     Report Size (8)
+    0x95, 0x01,        //     Report Count (1)
+    0x81, 0x06,        //     Input (Data,Var,Rel)
+    0xC0, 0xC0,        //   End Collection / End Collection
 };
-#define MS_REPORT_LEN 5
+#define MS_REPORT_LEN 4
 #endif
-#define HID_EP_PACKET_SIZE 16
+#define MS_PACKET_SIZE ((uint8_t)MS_REPORT_LEN)
 
 // ============================================================================
 //  设备 / 配置 / 字符串描述符
@@ -87,29 +150,41 @@ static const tusb_desc_device_t desc_device = {
     .bNumConfigurations = 0x01,
 };
 
-// 配置描述符总长 = 9 + (接口 9 + HID 9 + 端点 7) = 34
-#define HID_CFG_TOTAL_LEN 34
+// 配置描述符总长 = 9 + (接口 9 + HID 9 + 端点 7) * 2 = 59
+#define HID_CFG_TOTAL_LEN 59
 
 static const uint8_t desc_configuration[HID_CFG_TOTAL_LEN] = {
     // ---- Configuration ----
-    0x09, 0x02, 0x22, 0x00,             // bLength, CONFIG, wTotalLength=34
-    0x01,                               // bNumInterfaces = 1
+    0x09, 0x02, 0x3B, 0x00,             // bLength, CONFIG, wTotalLength=59
+    0x02,                               // bNumInterfaces = 2
     0x01,                               // bConfigurationValue
     0x00,                               // iConfiguration（无字符串）
-    0xA0,                               // bmAttributes = bus powered + remote wakeup（防止笔记本 USB 选择性挂起后叫不醒）
+    0x80,                               // bmAttributes = bus powered
     0x32,                               // bMaxPower = 100mA
 
-    // ---- Interface 0: 单接口复合 HID（Report ID 1=键盘, Report ID 2=鼠标）----
+    // ---- Interface 0: 键盘（boot subclass / keyboard protocol）----
     0x09, 0x04, 0x00, 0x00, 0x01,       // bLength/type/ifnum 0/alt 0/1 EP
-    0x03, 0x00, 0x00,                   // HID / no subclass / none protocol
+    0x03, 0x01, 0x01,                   // HID / boot / keyboard
     0x00,                               // iInterface
-    // ---- HID descriptor ----
+    // ---- HID descriptor (keyboard) ----
     0x09, 0x21, 0x11, 0x01, 0x00,       // bcdHID 1.11, country 0
     0x01, 0x22,                         // 1 个报告描述符（type 0x22）
-    (uint8_t)(sizeof(hid_report_desc) & 0xFF),
-    (uint8_t)((sizeof(hid_report_desc) >> 8) & 0xFF),
-    // ---- Endpoint IN (EP1 IN, interrupt, 16B, 1ms) ----
-    0x07, 0x05, 0x81, 0x03, HID_EP_PACKET_SIZE, 0x00, 0x01,
+    (uint8_t)(sizeof(kb_report_desc) & 0xFF),
+    (uint8_t)((sizeof(kb_report_desc) >> 8) & 0xFF),
+    // ---- Endpoint IN (keyboard) ----
+    0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x01,   // EP1 IN, interrupt, 8B, 1ms
+
+    // ---- Interface 1: 鼠标（boot subclass / mouse protocol）----
+    0x09, 0x04, 0x01, 0x00, 0x01,
+    0x03, 0x01, 0x02,
+    0x00,
+    // ---- HID descriptor (mouse) ----
+    0x09, 0x21, 0x11, 0x01, 0x00,
+    0x01, 0x22,
+    (uint8_t)(sizeof(ms_report_desc) & 0xFF),
+    (uint8_t)((sizeof(ms_report_desc) >> 8) & 0xFF),
+    // ---- Endpoint IN (mouse) ----
+    0x07, 0x05, 0x82, 0x03, MS_PACKET_SIZE, 0x00, 0x01,
 };
 
 // 注意：索引 0 是 LANGID（esp_tinyusb 会把前两个字节原样放进字符串描述符）
@@ -139,12 +214,6 @@ static bool s_kb_dirty, s_ms_dirty;
 static uint32_t s_tx_reports;
 static bool s_last_tx_ok = true;
 static volatile bool s_mounted;
-static volatile bool s_suspended;
-static volatile bool s_remote_wakeup_en;
-static uint32_t s_desc_req[2];
-static uint32_t s_xfer_done[2];
-static uint32_t s_xfer_fail[2];
-static uint8_t s_proto_mode[2] = {1, 1};
 
 // ============================================================================
 //  发送
@@ -168,7 +237,7 @@ static void kb_flush(void) {
         // 超过 6 键：按启动协议报 ErrorRollOver，避免主机拿到自相矛盾的槽位
         memset(&rep[2], 0x01, 6);
     }
-    if (tud_hid_n_report(HID_ITF_MAIN, HID_REPORT_ID_KB, rep, sizeof(rep))) {
+    if (tud_hid_n_report(HID_ITF_KEYBOARD, 0, rep, sizeof(rep))) {
         s_kb_dirty = false;
         s_tx_reports++;
         s_last_tx_ok = true;
@@ -186,7 +255,7 @@ static void ms_flush(void) {
     rep[3] = (uint8_t)(s_abs_y & 0xFF);
     rep[4] = (uint8_t)((s_abs_y >> 8) & 0xFF);
     rep[5] = (uint8_t)(int8_t)(s_wheel > 127 ? 127 : (s_wheel < -127 ? -127 : s_wheel));
-    if (tud_hid_n_report(HID_ITF_MAIN, HID_REPORT_ID_MS, rep, sizeof(rep))) {
+    if (tud_hid_n_report(HID_ITF_MOUSE, 0, rep, sizeof(rep))) {
         s_ms_dirty = false;
         s_tx_reports++;
         s_last_tx_ok = true;
@@ -194,7 +263,7 @@ static void ms_flush(void) {
         s_last_tx_ok = false;
     }
 #else
-    // 相对位移：一次最多 ±127，超出就拆成多包（Report ID 2，5 字节负载：buttons/dx/dy/wheel/pan）
+    // 相对位移：一次最多 ±127，超出就拆成多包（每包一个报告）
     int dx = s_dx;
     int dy = s_dy;
     dx = dx > 127 ? 127 : (dx < -127 ? -127 : dx);
@@ -204,9 +273,11 @@ static void ms_flush(void) {
     if (dx == 0 && dy == 0 && wh == 0 && s_buttons == 0 && !s_ms_dirty) {
         return;
     }
-    if (tud_hid_n_mouse_report(HID_ITF_MAIN, HID_REPORT_ID_MS,
-                               (uint8_t)s_buttons, (int8_t)dx, (int8_t)dy,
-                               (int8_t)wh, 0)) {
+    uint8_t rep[MS_REPORT_LEN] = {(uint8_t)s_buttons,
+                                  (uint8_t)(int8_t)dx,
+                                  (uint8_t)(int8_t)dy,
+                                  (uint8_t)(int8_t)wh};
+    if (tud_hid_n_report(HID_ITF_MOUSE, 0, rep, sizeof(rep))) {
         s_dx -= dx;
         s_dy -= dy;
         s_wheel -= wh;
@@ -220,23 +291,13 @@ static void ms_flush(void) {
 }
 
 void hid_dev_poll(void) {
-    bool want = s_kb_dirty || s_ms_dirty || s_dx || s_dy || s_wheel;
-    if (s_suspended) {
-        if (want && s_remote_wakeup_en) {
-            tud_remote_wakeup();
-        }
-        return;
-    }
     if (!s_mounted) {
         return;
     }
     if (s_kb_dirty) {
         kb_flush();
-        if (!tud_hid_n_ready(HID_ITF_MAIN)) {
-            return;
-        }
     }
-    if ((s_ms_dirty || s_dx || s_dy || s_wheel) && tud_hid_n_ready(HID_ITF_MAIN)) {
+    if (s_ms_dirty || s_dx || s_dy || s_wheel) {
         ms_flush();
     }
 }
@@ -245,34 +306,10 @@ void hid_dev_poll(void) {
 //  TinyUSB HID 类回调（自定义配置描述符时必须自己给报告描述符）
 // ============================================================================
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
-    if (instance < 2) {
-        s_desc_req[instance]++;
+    if (instance == HID_ITF_MOUSE) {
+        return ms_report_desc;
     }
-    return hid_report_desc;
-}
-
-void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
-    if (instance < 2) {
-        s_proto_mode[instance] = protocol;
-    }
-}
-
-void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t len) {
-    (void)report;
-    (void)len;
-    if (instance < 2) {
-        s_xfer_done[instance]++;
-    }
-}
-
-void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type,
-                              uint8_t const *report, uint16_t xferred_bytes) {
-    (void)report_type;
-    (void)report;
-    (void)xferred_bytes;
-    if (instance < 2) {
-        s_xfer_fail[instance]++;
-    }
+    return kb_report_desc;
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
@@ -407,41 +444,28 @@ uint32_t hid_held_count(void) { return s_held_count + (s_mods ? 1 : 0); }
 uint32_t hid_dev_tx_reports(void) { return s_tx_reports; }
 bool hid_dev_last_tx_ok(void) { return s_last_tx_ok; }
 bool hid_dev_ready(void) { return s_mounted; }
-void hid_dev_diag(uint32_t desc_req[2], uint32_t done[2], uint32_t fail[2], uint8_t proto[2]) {
-    for (int i = 0; i < 2; i++) {
-        desc_req[i] = s_desc_req[i];
-        done[i] = s_xfer_done[i];
-        fail[i] = s_xfer_fail[i];
-        proto[i] = s_proto_mode[i];
-    }
-}
 
 // ============================================================================
 //  TinyUSB 回调
 // ============================================================================
 void tud_mount_cb(void) {
     s_mounted = true;
-    s_suspended = false;
     // 重新枚举后主机侧是干净状态，本地也全松，避免"以为是按着的"
     hid_release_all();
 }
 
 void tud_umount_cb(void) {
     s_mounted = false;
-    s_suspended = false;
     hid_release_all();
 }
 
 void tud_suspend_cb(bool remote_wakeup_en) {
-    s_suspended = true;
-    s_remote_wakeup_en = remote_wakeup_en;
+    (void)remote_wakeup_en;
+    s_mounted = false;
     hid_release_all();
 }
 
-void tud_resume_cb(void) {
-    s_suspended = false;
-    s_mounted = true;
-}
+void tud_resume_cb(void) { s_mounted = true; }
 
 void hid_dev_init(void) {
     const tinyusb_config_t cfg = {

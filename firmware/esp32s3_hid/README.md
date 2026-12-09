@@ -28,7 +28,7 @@
 | 目标芯片 | `esp32s3` |
 | Flash | **16MB**（`CONFIG_ESPTOOLPY_FLASHSIZE_16MB`） |
 | PSRAM | **OPI / Octal 80MHz**（`CONFIG_SPIRAM_MODE_OCT`） |
-| USB | `CONFIG_TINYUSB_HID_COUNT=1`（单接口 Report ID 1=键盘 / Report ID 2=鼠标，共走 EP `0x81`，`CONFIG_TINYUSB_MODE_SLAVE=y`）；**CDC / MSC / NET 全关** |
+| USB | `CONFIG_TINYUSB_HID_COUNT=2`；**CDC / MSC / NET 全关** |
 | 日志 | `LOG_DEFAULT_LEVEL_ERROR`（UART0 是指令通道，不能刷屏） |
 | 主循环 | 1ms 节拍：先吃串口 → 再推 HID |
 
@@ -39,11 +39,11 @@
 在 `main/hid_dev.h`：
 
 ```c
-#define HID_VID 0x046D                        // Logitech
-#define HID_PID 0xC534                        // USB Receiver 键鼠套装
-#define HID_MANUFACTURER "Logitech"
-#define HID_PRODUCT      "USB Receiver"
-#define HID_SERIAL       "9B41E72C04A2"
+#define HID_VID 0x413C                        // Dell
+#define HID_PID 0x2113                        // KB216 有线键盘
+#define HID_MANUFACTURER "Dell"
+#define HID_PRODUCT      "Dell KB216 Wired Keyboard"
+#define HID_SERIAL       "7C92A4E108B5"
 ```
 
 换其它免驱办公键鼠时的参考组合（注释里也写了）：
@@ -73,8 +73,7 @@ Espressif / TinyUSB / ESP32 字样"。
 | `MU <...>` | 鼠标抬起 | — |
 | `MW <n>` | 滚轮 | — |
 | `ST` | 统计 | `ST mounted=…held=…tx=…wdt=…bad=…cmd=…baud=…` |
-| `DBG` | USB 端点诊断 | `DBG desc=… done=… fail=… proto=…` |
-| `ID` | 身份 | `ID MAPLEHID 1.0 046D:C534 9B41E72C04A2` |
+| `ID` | 身份 | `ID MAPLEHID 1.0 413C:2113 7C92A4E108B5` |
 | `BAUD <rate>` | 改波特率（9600..3M） | `OK <rate>` |
 
 键名口径与 `tools/host_agent.py` 的 `_KEY_TABLE` 一致：`a-z`、`0-9`、
