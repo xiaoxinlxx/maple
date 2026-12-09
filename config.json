@@ -343,7 +343,7 @@
     "height": 1080,
     "fps": 60,
     "fourcc": "MJPG",
-    "auto_crop": true,
+    "auto_crop": false,
     "crop": [
       345,
       208,
