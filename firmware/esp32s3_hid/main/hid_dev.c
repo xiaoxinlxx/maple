@@ -96,7 +96,7 @@ static const uint8_t desc_configuration[HID_CFG_TOTAL_LEN] = {
     0x01,                               // bNumInterfaces = 1
     0x01,                               // bConfigurationValue
     0x00,                               // iConfiguration（无字符串）
-    0x80,                               // bmAttributes = bus powered
+    0xA0,                               // bmAttributes = bus powered + remote wakeup（防止笔记本 USB 选择性挂起后叫不醒）
     0x32,                               // bMaxPower = 100mA
 
     // ---- Interface 0: 单接口复合 HID（Report ID 1=键盘, Report ID 2=鼠标）----
@@ -139,6 +139,8 @@ static bool s_kb_dirty, s_ms_dirty;
 static uint32_t s_tx_reports;
 static bool s_last_tx_ok = true;
 static volatile bool s_mounted;
+static volatile bool s_suspended;
+static volatile bool s_remote_wakeup_en;
 static uint32_t s_desc_req[2];
 static uint32_t s_xfer_done[2];
 static uint32_t s_xfer_fail[2];
@@ -218,6 +220,13 @@ static void ms_flush(void) {
 }
 
 void hid_dev_poll(void) {
+    bool want = s_kb_dirty || s_ms_dirty || s_dx || s_dy || s_wheel;
+    if (s_suspended) {
+        if (want && s_remote_wakeup_en) {
+            tud_remote_wakeup();
+        }
+        return;
+    }
     if (!s_mounted) {
         return;
     }
@@ -412,22 +421,27 @@ void hid_dev_diag(uint32_t desc_req[2], uint32_t done[2], uint32_t fail[2], uint
 // ============================================================================
 void tud_mount_cb(void) {
     s_mounted = true;
+    s_suspended = false;
     // 重新枚举后主机侧是干净状态，本地也全松，避免"以为是按着的"
     hid_release_all();
 }
 
 void tud_umount_cb(void) {
     s_mounted = false;
+    s_suspended = false;
     hid_release_all();
 }
 
 void tud_suspend_cb(bool remote_wakeup_en) {
-    (void)remote_wakeup_en;
-    s_mounted = false;
+    s_suspended = true;
+    s_remote_wakeup_en = remote_wakeup_en;
     hid_release_all();
 }
 
-void tud_resume_cb(void) { s_mounted = true; }
+void tud_resume_cb(void) {
+    s_suspended = false;
+    s_mounted = true;
+}
 
 void hid_dev_init(void) {
     const tinyusb_config_t cfg = {
