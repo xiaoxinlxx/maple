@@ -6,32 +6,34 @@
 
 // ============================================================================
 //  伪装身份（宏定义，换设备只改这里）
-//  默认：Dell KB216 Wired Keyboard（0x413C:0x2113）
+//  默认：Logitech USB Receiver（0x046D:0xC534，真实世界即为单口键鼠套装接收器）
+//  注：此前默认 0x413C:0x2113（Dell KB216 纯键盘）在从双接口切换为单接口 Report-ID
+//      复合 HID 时易触发游戏机 Windows PnP 旧注册表缓存导致鼠标 COL02 不生效，故升级
+//      为键鼠套装 VID/PID 与新序列号强制全新枚举。
 //  其它常用免驱办公键鼠，供替换时参考：
+//      Logitech 0x046D / 0xC534   （USB Receiver 键鼠套装）
 //      Dell     0x413C / 0x2113   （KB216 有线键盘）
 //      Logitech 0x046D / 0xC31C   （K120 有线键盘）
 //      Lenovo   0x17EF / 0x6089   （Calliope USB 键盘）
 //      HP       0x03F0 / 0x2F4A   （有线办公键盘）
-//  注意：VID/PID 改成"键鼠套装"里的鼠标 VID/PID 时，产品串也建议同步改，
-//        否则会出现"厂商是 Dell、产品是 MS116 鼠标"这种自相矛盾的组合。
 // ============================================================================
 #ifndef HID_VID
-#define HID_VID 0x413C
+#define HID_VID 0x046D
 #endif
 #ifndef HID_PID
-#define HID_PID 0x2113
+#define HID_PID 0xC534
 #endif
 #ifndef HID_BCD_DEVICE
-#define HID_BCD_DEVICE 0x0100
+#define HID_BCD_DEVICE 0x0200
 #endif
 #ifndef HID_MANUFACTURER
-#define HID_MANUFACTURER "Dell"
+#define HID_MANUFACTURER "Logitech"
 #endif
 #ifndef HID_PRODUCT
-#define HID_PRODUCT "Dell KB216 Wired Keyboard"
+#define HID_PRODUCT "USB Receiver"
 #endif
 #ifndef HID_SERIAL
-#define HID_SERIAL "7C92A4E108B5"
+#define HID_SERIAL "9B41E72C04A2"
 #endif
 
 // 鼠标模式：0 = 相对位移（默认，游戏不需要鼠标也能用）；1 = 绝对坐标（0..32767）
@@ -39,9 +41,10 @@
 #define HID_MOUSE_ABSOLUTE 0
 #endif
 
-// HID 接口实例序号（必须与配置描述符里的接口顺序一致）
-#define HID_ITF_KEYBOARD 0
-#define HID_ITF_MOUSE 1
+// 单接口复合 HID（共走 Interface 0 / EP 0x81），用 Report ID 区分键盘与鼠标
+#define HID_ITF_MAIN 0
+#define HID_REPORT_ID_KB 1
+#define HID_REPORT_ID_MS 2
 
 void hid_dev_init(void);
 
@@ -69,6 +72,7 @@ uint32_t hid_held_count(void);
 // 把"脏"报告推给 USB（主循环 1ms 调用一次；USB 没就绪时保留待发状态）
 void hid_dev_poll(void);
 
-// 统计（可选，串口 `ST` 命令返回）
+// 统计（可选，串口 `ST` / `DBG` 命令返回）
 uint32_t hid_dev_tx_reports(void);
 bool hid_dev_last_tx_ok(void);
+void hid_dev_diag(uint32_t desc_req[2], uint32_t done[2], uint32_t fail[2], uint8_t proto[2]);
