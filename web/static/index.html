@@ -285,6 +285,7 @@
         <label class="f">采集高<input id="inUvcHeight" placeholder="1080" size="6"/></label>
         <label class="f">采集帧率<input id="inUvcFps" placeholder="60" size="4"/></label>
         <label class="f">像素格式<input id="inUvcFourcc" placeholder="MJPG" size="6"/></label>
+        <label class="switch"><input type="checkbox" id="inUvcAutoCrop"/><span>首帧自动框选 (auto_crop)</span></label>
         <label class="f">客户区裁剪<input id="inUvcCrop" placeholder="x,y,w,h 留空不裁" size="16"/></label>
       </div>
       <div class="row" style="margin-top:8px">
@@ -301,7 +302,7 @@
       </div>
       <p style="color:var(--dim);font-size:12px;margin:8px 0 0;line-height:1.6">
         纯硬件双机（游戏机零软件）：帧来源选「采集卡直连」+ 键鼠输出选「串口硬件桥」。
-        若采集卡有黑边，填客户区裁剪如 <b>0,0,1366,768</b>（留空表示不裁剪）。
+        开启 <b>auto_crop</b> 时首帧自动定位游戏框（会忽略手动裁剪）；关闭时才使用「客户区裁剪」坐标如 <b>0,0,1366,768</b>（留空表示不裁剪）。
       </p>
     </div>
 

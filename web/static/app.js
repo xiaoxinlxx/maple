@@ -1038,7 +1038,9 @@ function fillCombat(st) {
     set('#inUvcHeight', uvc.height != null ? uvc.height : 1080);
     set('#inUvcFps', uvc.fps != null ? uvc.fps : 60);
     set('#inUvcFourcc', uvc.fourcc != null ? uvc.fourcc : 'MJPG');
+    if ($('#inUvcAutoCrop')) $('#inUvcAutoCrop').checked = !!uvc.auto_crop;
     set('#inUvcCrop', Array.isArray(uvc.crop) && uvc.crop.length === 4 ? uvc.crop.join(',') : '');
+    syncUvcCropState();
     const ser = st.serial || {};
     set('#inSerialPort', ser.port || 'COM3');
     set('#inSerialBaud', ser.baud != null ? ser.baud : 921600);
@@ -1247,9 +1249,22 @@ function markTouched(sel, flag) {
  ['#inCaptureSource', 'dualTouched'], ['#inUvcIndex', 'dualTouched'],
  ['#inUvcWidth', 'dualTouched'], ['#inUvcHeight', 'dualTouched'],
  ['#inUvcFps', 'dualTouched'], ['#inUvcFourcc', 'dualTouched'],
- ['#inUvcCrop', 'dualTouched'], ['#inInputSink', 'dualTouched'],
+ ['#inUvcAutoCrop', 'dualTouched'], ['#inUvcCrop', 'dualTouched'],
+ ['#inInputSink', 'dualTouched'],
  ['#inSerialPort', 'dualTouched'], ['#inSerialBaud', 'dualTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
+
+function syncUvcCropState() {
+  const autoEl = $('#inUvcAutoCrop');
+  const cropEl = $('#inUvcCrop');
+  if (!autoEl || !cropEl) return;
+  const on = !!autoEl.checked;
+  cropEl.disabled = on;
+  cropEl.title = on ? '已开启 auto_crop（关闭后手动裁剪坐标才生效）' : 'x,y,w,h 留空不裁';
+}
+if ($('#inUvcAutoCrop')) {
+  $('#inUvcAutoCrop').addEventListener('change', syncUvcCropState);
+}
 
 // C-278：换下拉立刻把该角色的模板/模型/职业显示出来（不必先点保存）
 if ($('#inPlayerProfile')) {
@@ -1337,6 +1352,7 @@ if ($('#btnDualSave')) {
         height: Number($('#inUvcHeight').value || 1080),
         fps: Number($('#inUvcFps').value || 60),
         fourcc: ($('#inUvcFourcc').value || 'MJPG').trim(),
+        auto_crop: $('#inUvcAutoCrop') ? !!$('#inUvcAutoCrop').checked : false,
         crop: cropTxt || null,
       },
       serial: {

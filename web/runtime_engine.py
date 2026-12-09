@@ -214,7 +214,9 @@ def build_dual_machine_args(cfg: Dict[str, Any], params: Optional[Dict[str, Any]
         elif isinstance(ucrop, (list, tuple)) and len(ucrop) == 4:
             out += ["--capture-crop", ",".join(str(int(v)) for v in ucrop)]
         elif isinstance(ucrop, str) and ucrop.strip():
-            out += ["--capture-crop", ucrop.strip()]
+            _cs = ucrop.strip()
+            if _cs.lower() != "auto" or p.get("capture_crop"):
+                out += ["--capture-crop", _cs]
         uout = p.get("uvc_output_size", uvc.get("output_size"))
         if isinstance(uout, (list, tuple)) and len(uout) == 2:
             out += ["--uvc-output-size", f"{int(uout[0])}x{int(uout[1])}"]
@@ -492,7 +494,9 @@ class RuntimeEngine:
             # C-300：双机帧源/输出配置只读回显（含 UVC 采集卡与串口 HID）
             st["capture_source"] = str(self.cfg.get("capture_source") or "local")
             st["input_sink"] = str(self.cfg.get("input_sink") or "local")
-            st["uvc"] = dict(self.cfg.get("uvc") or {})
+            _uvc_st = dict(self.cfg.get("uvc") or {})
+            _uvc_st["auto_crop"] = bool(_uvc_st.get("auto_crop", False))
+            st["uvc"] = _uvc_st
             st["serial"] = dict(self.cfg.get("serial") or {})
             return st
 
@@ -1540,6 +1544,9 @@ class RuntimeEngine:
                             if fc == "" or (len(fc) == 4 and fc.isalnum()):
                                 uvc["fourcc"] = fc
                                 uvc_changed = True
+                        elif uk == "auto_crop":
+                            uvc["auto_crop"] = bool(uv)
+                            uvc_changed = True
                         elif uk == "crop":
                             try:
                                 parsed = parse_crop(uv)

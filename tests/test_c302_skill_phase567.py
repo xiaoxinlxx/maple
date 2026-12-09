@@ -281,12 +281,81 @@ class WebDualCardStaticTest(unittest.TestCase):
         with open(os.path.join(ROOT, "web", "static", "app.js"), encoding="utf-8") as f:
             js = f.read()
         for cid in ("inCaptureSource", "inUvcIndex", "inUvcWidth", "inUvcHeight",
-                    "inUvcFps", "inUvcFourcc", "inUvcCrop", "inInputSink",
+                    "inUvcFps", "inUvcFourcc", "inUvcAutoCrop", "inUvcCrop", "inInputSink",
                     "inSerialPort", "inSerialBaud", "btnDualSave"):
             self.assertIn(f'id="{cid}"', html, f"index.html 缺少 #{cid}")
             self.assertIn(f"#{cid}", js, f"app.js 缺少 #{cid} 绑定")
         self.assertIn("dualTouched", js)
+        self.assertIn("auto_crop", js)
         self.assertIn("双机采集与硬件输出", html)
+
+    def test_c2_uvc_auto_crop_update_snapshot_and_cli_args(self):
+        from unittest import mock
+        from web import runtime_engine as RE
+
+        mem = {
+            "grind": {},
+            "capture_source": "uvc",
+            "input_sink": "serial",
+            "uvc": {"device_index": 0, "width": 1920, "height": 1080, "fps": 60,
+                    "fourcc": "MJPG", "auto_crop": True, "crop": [345, 208, 1229, 768]},
+            "serial": {"port": "COM3", "baud": 921600},
+            "web_hotkey_enabled": False,
+        }
+        saved = {}
+
+        def _fake_save(c):
+            saved["cfg"] = dict(c)
+            mem.clear()
+            mem.update(c)
+
+        eng = RE.RuntimeEngine(dict(mem))
+        with mock.patch.object(RE, "load_config", side_effect=lambda: dict(mem)), \
+             mock.patch.object(RE, "save_config", side_effect=_fake_save):
+            # 1) 初始 snapshot 含 auto_crop=True
+            st0 = eng.snapshot()
+            self.assertIs(st0["uvc"].get("auto_crop"), True)
+
+            # 2) 通过 update_params 关闭 auto_crop 并持久化
+            r_off = eng._update_params({"uvc": {"auto_crop": False, "crop": "10,20,1366,768"}})
+            self.assertTrue(r_off["ok"])
+            self.assertIn("uvc", r_off["changed"])
+            self.assertIs(saved["cfg"]["uvc"]["auto_crop"], False)
+            self.assertEqual(saved["cfg"]["uvc"]["crop"], [10, 20, 1366, 768])
+            self.assertIs(eng.snapshot()["uvc"]["auto_crop"], False)
+
+            # 3) 再切回 auto_crop=True 并清空 crop
+            r_on = eng._update_params({"uvc": {"auto_crop": True, "crop": None}})
+            self.assertTrue(r_on["ok"])
+            self.assertIs(saved["cfg"]["uvc"]["auto_crop"], True)
+            self.assertIsNone(saved["cfg"]["uvc"]["crop"])
+
+        # 4) build_dual_machine_args 透传行为校验
+        args_auto = RE.build_dual_machine_args({
+            "capture_source": "uvc",
+            "uvc": {"device_index": 0, "auto_crop": True, "crop": [345, 208, 1229, 768]},
+        })
+        self.assertIn("--capture-crop", args_auto)
+        self.assertEqual(args_auto[args_auto.index("--capture-crop") + 1], "auto")
+
+        args_manual = RE.build_dual_machine_args({
+            "capture_source": "uvc",
+            "uvc": {"device_index": 0, "auto_crop": False, "crop": [345, 208, 1229, 768]},
+        })
+        self.assertIn("--capture-crop", args_manual)
+        self.assertEqual(args_manual[args_manual.index("--capture-crop") + 1], "345,208,1229,768")
+
+        args_none = RE.build_dual_machine_args({
+            "capture_source": "uvc",
+            "uvc": {"device_index": 0, "auto_crop": False, "crop": None},
+        })
+        self.assertNotIn("--capture-crop", args_none)
+
+        args_legacy_str = RE.build_dual_machine_args({
+            "capture_source": "uvc",
+            "uvc": {"device_index": 0, "auto_crop": False, "crop": "auto"},
+        })
+        self.assertNotIn("--capture-crop", args_legacy_str)
 
 
 class LiveFixRegressionTest(unittest.TestCase):
