@@ -555,10 +555,12 @@ async function pullState() {
   if (!res || !res.ok) return;
   const st = await res.json();
   if (seq !== APP.stateSeq) return;    // C-264：晚到的旧响应直接丢弃
-  if (!st || APP.override) return;
+  if (!st) return;
+  // C-314：必须先同步接管态再判断早退，否则 APP.override=true 后永远无法自动退出遮罩
+  applyOverride(!!st.override_active, st);
+  if (APP.override) return;
   const prevMapId = String((APP.lastState && APP.lastState.map_id) || '');
   APP.lastState = st;                  // C-278：下拉联动用最近一次快照
-  applyOverride(!!st.override_active, st);
 
   $('#pillConn').textContent = '连接：正常';
   $('#pillConn').className = 'pill ok';

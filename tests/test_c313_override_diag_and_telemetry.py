@@ -140,6 +140,21 @@ class TestC313OverrideDiagAndTelemetry(unittest.TestCase):
         self.assertEqual(st["override_phase"], "ACTIVE")
         self.assertEqual(st["override_started_at"], 1700000000.0)
 
+    def test_app_js_calls_apply_override_before_early_return(self):
+        """C-314 防回退：pullState() 必须在 if (APP.override) return 之前调用 applyOverride。"""
+        import os
+        app_js = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "web", "static", "app.js",
+        )
+        with open(app_js, encoding="utf-8") as fh:
+            src = fh.read()
+        idx_fn = src.index("async function pullState()")
+        body = src[idx_fn : idx_fn + 900]
+        i_apply = body.index("applyOverride(!!st.override_active, st);")
+        i_ret = body.index("if (APP.override) return;")
+        self.assertLess(i_apply, i_ret, "applyOverride 必须在早退前执行，否则接管结束无法自动退出卡片")
+
 
 if __name__ == "__main__":
     unittest.main()

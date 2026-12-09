@@ -360,7 +360,15 @@ class OverrideServer:
             self._inc_stat("disconnect_cleanups")
         else:
             self._inc_stat("ends")
-        self._notify_change(False, {"reason": reason, "session_seq": seq})
+        with self._stats_lock:
+            moves_n = int(self._stats.get("moves", 0))
+            clicks_n = int(self._stats.get("clicks", 0))
+        self._notify_change(False, {
+            "reason": reason,
+            "session_seq": seq,
+            "moves": moves_n,
+            "clicks": clicks_n,
+        })
         return True
 
     # ---------------- 后台线程 ----------------
