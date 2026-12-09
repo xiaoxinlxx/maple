@@ -549,6 +549,15 @@ class RuntimeEngine:
         st["anchor_source"] = tm.get("anchor_source")
         if isinstance(tm.get("potions"), dict):
             st["potions_guard"] = tm["potions"]
+        # C-313：把回环 24910 OverrideServer 接管态透传到 Web 控制面（SKILL.md Phase 6/7）
+        if tm.get("override_active"):
+            st["override_active"] = True
+            if tm.get("override_game_type"):
+                st["override_game_type"] = str(tm.get("override_game_type"))
+            if tm.get("override_phase"):
+                st["override_phase"] = str(tm.get("override_phase"))
+            if tm.get("override_started_at"):
+                st["override_started_at"] = float(tm.get("override_started_at") or 0.0)
         age = None
         try:
             tb = LT.telemetry_path(self.cfg.get("live_telemetry"))

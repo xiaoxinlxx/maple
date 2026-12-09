@@ -181,6 +181,10 @@ def _telemetry_payload(*, snap, control, fps, elapsed, map_id, lease_state,
         "infer_ms": round(float(getattr(snap, "infer_ms", 0.0) or 0.0), 1),
         "preview": {"lease": bool(_lease_ok), "override": bool(_override),
                     "encoded": int(preview_stats.get("encoded", 0))},
+        "override_active": bool(_override),
+        "override_game_type": str(extra.get("override_game_type") or ""),
+        "override_phase": str(extra.get("override_phase") or ""),
+        "override_started_at": float(extra.get("override_started_at") or 0.0),
     }
     guard = getattr(control, "_potion_guard", None)
     if guard is not None:
@@ -1281,9 +1285,16 @@ def main():
                 # ① 网页标注帧：只在「有活跃租约 + 未接管 + 到刷新节拍」时绘制与编码。
                 #    没有网页在看时，这里只剩一次几十字节的租约文件读 —— 零绘制零编码。
                 _lease_state = (False, False)
+                _ov_st = _override_srv.status() if _override_srv is not None else None
+                _srv_ov = bool(_ov_st and _ov_st.get("override_active"))
+                if _srv_ov:
+                    _extra["override_game_type"] = str(_ov_st.get("override_game_type") or "")
+                    _extra["override_phase"] = str(_ov_st.get("override_phase") or "")
+                    _extra["override_started_at"] = float(_ov_st.get("override_started_at") or 0.0)
                 if _lease is not None:
                     _lease_state = _lease.state()
-                    if _lease_state[0] and not _lease_state[1] and _frame_ok and _lease.due():
+                    _ov_now = bool(_lease_state[1] or _srv_ov)
+                    if _lease_state[0] and not _ov_now and _frame_ok and _lease.due():
                         # 屏蔽区按当前帧尺寸换算（同一尺寸只算一次），与桌面 --preview 一致
                         _excl = _regions_for(_frame.shape)
                         if _excl:
@@ -1291,6 +1302,9 @@ def main():
                         _jpg = _encode_preview_jpeg(_frame, _snap, control, _held, _fps, _extra, _lease)
                         if _jpg and _lease.publish_jpeg(_jpg):
                             _preview_stats["encoded"] += 1
+                else:
+                    _ov_now = _srv_ov
+                _tel_lease_state = (_lease_state[0], _ov_now)
                 # ② 桌面预览窗口（--preview）：与网页标注帧共用同一套 _extra
                 if _viewer is not None and _frame_ok:
                     _viewer.submit(_frame, _snap, getattr(control, "state", ""),
@@ -1301,7 +1315,7 @@ def main():
                     _tel.publish(_telemetry_payload(
                         snap=_snap, control=control, fps=_fps,
                         elapsed=time.time() - t0, map_id=map_id,
-                        lease_state=_lease_state, ocr_state=_ocr_state,
+                        lease_state=_tel_lease_state, ocr_state=_ocr_state,
                         extra=_extra, preview_stats=_preview_stats))
             except Exception:
                 pass

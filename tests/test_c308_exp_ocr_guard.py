@@ -202,7 +202,9 @@ class RealUvcExpOcrTest(unittest.TestCase):
         with open(os.path.join(ROOT, "config.json"), encoding="utf-8-sig") as fh:
             cfg = json.load(fh)
         raw = cv2.imdecode(np.fromfile(UVC_1080, dtype="uint8"), cv2.IMREAD_COLOR)
-        cx, cy, cw, ch = cfg["uvc"]["crop"]
+        # logs/_probe/uvc_1080.png 为 C-304 固定历史截图（窗口位于 345,208,1229,768），
+        # 不应受用户后续移动窗口修改 config.json["uvc"]["crop"] 影响。
+        cx, cy, cw, ch = (345, 208, 1229, 768)
         frame = cv2.resize(raw[cy:cy + ch, cx:cx + cw], (1366, 768), interpolation=cv2.INTER_LINEAR)
         rd = StatusBarReader().read(frame, cfg["status_bar_ocr"]["roi"], run_ocr=True, ocr_hp_mp=False)
         self.assertTrue(rd.roi_valid)

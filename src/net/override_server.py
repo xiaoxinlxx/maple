@@ -266,6 +266,13 @@ class OverrideServer:
                 t.join(timeout=1.5)
 
     # ---------------- HID 执行辅助 ----------------
+    def _safe_log(self, msg: str) -> None:
+        if callable(self.log):
+            try:
+                self.log(msg)
+            except Exception:
+                pass
+
     def _inc_stat(self, key: str, delta: int = 1) -> None:
         with self._stats_lock:
             self._stats[key] = self._stats.get(key, 0) + int(delta)
@@ -373,6 +380,7 @@ class OverrideServer:
             self._client_seq += 1
             cid = self._client_seq
             self._client_socks.add(conn)
+            self._safe_log(f"[接管] 客户端 #{cid} 已连接")
             threading.Thread(
                 target=self._handle_client, args=(conn, cid),
                 name=f"override-cli-{cid}", daemon=True,
@@ -427,7 +435,8 @@ class OverrideServer:
             except OSError:
                 pass
             # 若该 socket 仍持有接管权，断连必须自动松键并恢复主程序
-            self._teardown_active("disconnect", expected_owner=cid)
+            was_owner = self._teardown_active("disconnect", expected_owner=cid)
+            self._safe_log(f"[接管] 客户端 #{cid} 已断开" + ("（已自动释放接管并全松键）" if was_owner else ""))
 
     # ---------------- 请求分发 ----------------
     def _dispatch_line(self, raw_line: bytes, cid: int) -> Optional[Dict[str, Any]]:
@@ -435,9 +444,11 @@ class OverrideServer:
             req = json.loads(raw_line.decode("utf-8"))
         except Exception as exc:
             self._inc_stat("rejected")
+            self._safe_log(f"[接管] 拒绝客户端 #{cid} bad_json: {exc}")
             return {"ok": False, "code": "bad_json", "error": str(exc)}
         if not isinstance(req, dict):
             self._inc_stat("rejected")
+            self._safe_log(f"[接管] 拒绝客户端 #{cid} bad_request: non-object")
             return {"ok": False, "code": "bad_request", "error": "request must be JSON object"}
 
         noreply = bool(req.get("noreply", False))
@@ -500,9 +511,11 @@ class OverrideServer:
         with self._state_lock:
             if not self._active:
                 self._inc_stat("rejected")
+                self._safe_log(f"[接管] 拒绝客户端 #{cid} op={op!r} code=not_active")
                 return reply({"ok": False, "code": "not_active", "error": "override is not active"})
             if self._owner_id != cid:
                 self._inc_stat("rejected")
+                self._safe_log(f"[接管] 拒绝客户端 #{cid} op={op!r} code=not_owner")
                 return reply({"ok": False, "code": "not_owner", "error": "socket does not own override"})
             # 合法持有者指令均顺延看门狗 TTL
             self._deadline = time.monotonic() + self._ttl_ms / 1000.0
@@ -638,4 +651,5 @@ class OverrideServer:
             return reply({"ok": True})
 
         self._inc_stat("rejected")
+        self._safe_log(f"[接管] 拒绝客户端 #{cid} unknown_op={op!r}")
         return reply({"ok": False, "code": "unknown_op", "error": f"unknown op: {op}"})

@@ -679,9 +679,9 @@ class VisionWorker(threading.Thread):
             if ratio < self.DIALOG_RATIO:
                 self._dialog_hits = 0
                 return False
-            # 连续 2 次命中才算（防雪地/白光误判）
+            # 连续 2 次命中才算（防雪地/白光/测谎前导提示单帧误判）
             self._dialog_hits = getattr(self, "_dialog_hits", 0) + 1
-            if self._dialog_hits >= 1 and now >= getattr(self, "_dialog_next_esc", 0.0):
+            if self._dialog_hits >= 2 and now >= getattr(self, "_dialog_next_esc", 0.0):
                 # 视觉线程没有 driver（属 ControlWorker）→ 只置标记，由控制线程按 ESC
                 self._dialog_need_esc = True
                 self._dialog_next_esc = now + 1.5
