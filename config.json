@@ -345,8 +345,8 @@
     "fourcc": "MJPG",
     "auto_crop": false,
     "crop": [
-      118,
-      172,
+      108,
+      125,
       1229,
       768
     ],

@@ -1,0 +1,106 @@
+[2026-12-10 11:01:52] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 108,125,1229,768 --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[11:01:52] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[11:01:52] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[11:01:52] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[11:01:52] [按键] 攻击=q 跳跃=alt
+[11:01:52] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[11:01:52] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=17536
+[11:01:54] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=False crop=(108, 125, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[11:01:54] [地图] 101000000
+[11:01:54] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[11:01:54] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[11:01:54] [地图数据] 来源=WZ img 101000000.img
+[11:01:54] [拓扑] 平台=87 梯绳=37
+[11:01:54] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[11:01:54] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[11:01:54] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[11:01:54] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[11:01:54] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[11:01:54] [输入] driver=serial mode=serial-hid dry_run=False
+[11:01:54] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[11:01:54] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[11:01:54] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[11:01:54] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[11:01:54] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[11:01:54] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[11:01:54] [state] WAIT 快照过期 12232.72s(>0.75)
+[11:01:54] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[11:01:54] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[11:01:54] [locate] 小地图形态=scrolled inner=178x112 canvas=179x322 x_offset=0.0
+[11:01:56] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[11:01:56] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:01:56] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=-383，平台 #84，安全区 [-186,-27]）
+[11:01:56] [wfence] world x=-383 越过平台 #84 硬边界 [-426,213] → 朝中心 -106 走
+[11:01:56] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[11:01:56] [state] FENCE 世界围栏 #84 -383→-106
+[11:01:58] [wfence] 已退回安全区（x=-148，需 ≤-186 或 ≥-27，或距中心 ≤70px）→ 解除围栏
+[11:01:58] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:01:58] [recover] 巡逻平台锁定 = #84（pid_now=84 vision=None world=(-148,-3974) locate_ok=True）
+[11:01:58] [state] PATROL dir=right
+[11:02:00] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:00] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=140，平台 #84，安全区 [-186,-27]）
+[11:02:00] [wfence] world x=140 越过平台 #84 硬边界 [-426,213] → 朝中心 -106 走
+[11:02:00] [state] FENCE 世界围栏 #84 140→-106
+[11:02:01] [platform] pid 84→86 held=N world=(124,-4047) resid=14 cands=[#86(y=-3995,r=14) #84(y=-3954,r=55) #82(y=-3542,r=467) #76(y=-2879,r=1130)]
+[11:02:02] [platform] pid 86→84 held=N world=(-26,-4006) resid=28 cands=[#84(y=-3939,r=28) #86(y=-4055,r=87) #87(y=-4174,r=206) #82(y=-3621,r=347)]
+[11:02:03] [control] tick 均值=6.25ms P95=9.62ms 最大=550.65ms >30ms=1/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=551ms[无可分段]
+[11:02:03] [wfence] 已退回安全区（x=-114，需 ≤-186 或 ≥-27，或距中心 ≤70px）→ 解除围栏
+[11:02:03] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:03] [state] PATROL dir=right
+[11:02:03] [human] 换向 right（间隙 22ms）
+[11:02:04] [接管] 客户端 #1 已连接
+[11:02:04] [接管] 激活 {'session_seq': 1, 'game_type': 'LocalKVM-SHM', 'phase': 'COUNTDOWN', 'ttl_ms': 2000}
+[11:02:04] [state] OVERRIDE 小游戏接管中：控制与采集/推理已冻结
+[11:02:04] [override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR
+[11:02:07] [接管] 激活 {'session_seq': 2, 'game_type': 'LocalKVM-SHM', 'phase': 'ACTIVE', 'ttl_ms': 2000}
+[11:02:29] [接管] 结束 {'reason': 'end', 'session_seq': 2, 'moves': 362, 'clicks': 0}
+[11:02:29] [接管] 客户端 #1 已断开
+[11:02:29] [teleport] 接管恢复 → 已清零瞬移冷却/settle
+[11:02:29] [override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零
+[11:02:29] [state] WAIT 快照过期 24.66s(>0.75)
+[11:02:29] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:29] [state] PATROL dir=right
+[11:02:29] [stuck] 1.2s 内黄点只移动 0.0000，处理 #1
+[11:02:29] [stuck] 尝试下移（脱绳/落到下层）
+[11:02:31] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:31] [platform] pid 84→86 held=N world=(88,-4047) resid=3 cands=[#86(y=-4012,r=3) #84(y=-3953,r=55) #82(y=-3551,r=458) #74(y=-2616,r=1393)]
+[11:02:31] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=108，平台 #86，安全区 [-39,-114]）
+[11:02:31] [wfence] world x=108 越过平台 #86 硬边界 [-279,126] → 朝中心 -76 走
+[11:02:31] [state] FENCE 世界围栏 #86 108→-76
+[11:02:33] [platform] pid 86→84 held=N world=(-37,-4007) resid=32 cands=[#84(y=-3937,r=32) #86(y=-4057,r=88) #87(y=-4173,r=204) #82(y=-3635,r=334)]
+[11:02:33] [wfence] 已退回安全区（x=-37，需 ≤-39 或 ≥-114，或距中心 ≤70px）→ 解除围栏
+[11:02:33] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:33] [state] PATROL dir=right
+[11:02:33] [human] 换向 right（间隙 28ms）
+[11:02:35] [经验] EXP OCR 连续失败 5 次（EXP 文字未识别（布局/字体不匹配或遮挡））→ 暂停速率统计，打怪不受影响
+[11:02:35] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:35] [platform] pid 84→86 held=N world=(81,-4047) resid=7 cands=[#86(y=-4015,r=7) #84(y=-3955,r=54) #82(y=-3553,r=455) #73(y=-2591,r=1417)]
+[11:02:35] [recover] 平台 #86 ≠ #84 → PathFSM 回位（第 1 次） cur_pid=86 home_pid=84 world=(81,-4047) path=True cands=[#86(y=-4015,r=7) #84(y=-3955,r=54) #82(y=-3553,r=455) #73(y=-2591,r=1417)]
+[11:02:35] [recover] 开始回位 #86→#84 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[11:02:35] [state] RECOVER PathFSM 回 #84
+[11:02:35] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[11:02:35] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[11:02:35] [pathfsm] 启动 → 目标平台 #84
+[11:02:35] [pathfsm] 规划 #86→#84：1 步 DOWN_JUMP
+[11:02:36] [control] tick 均值=5.63ms P95=11.21ms 最大=13.79ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[11:02:37] [pathfsm] WALK 平台辨识抖动 #86↔#84（同层接缝，表面高差 ≤56px）→ 视为同一可行走域，继续走位
+[11:02:40] [pathfsm] DOWN_JUMP 起手（y0=-3990.3927832002364 落差=144px 松down间隔=15ms）
+[11:02:41] [pathfsm] DOWN_JUMP 确认窗到期但已下移 17px → 交 VERIFY
+[11:02:42] [pathfsm] 落点偏差 DOWN_JUMP #86→#84 预期 [-129,-85]（landing_x=-107） 实际 wx=-32 偏差=+53px（仅诊断）
+[11:02:42] [pathfsm] 边完成 86→84 (DOWN_JUMP)
+[11:02:42] [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=1 tick 最大=16.69ms
+[11:02:42] [pathfsm] 结束 ok=True
+[11:02:42] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[11:02:42] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:42] [state] PATROL dir=right
+[11:02:42] [platform] pid 86→82 held=N world=(34,-3621) resid=12 cands=[#82(y=-3571,r=12) #84(y=-3954,r=371) #86(y=-4033,r=450) #87(y=-4189,r=606)]
+[11:02:42] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[11:02:43] [state] RECOVER 回位冷却 1.6s
+[11:02:44] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[11:02:44] [control] tick 均值=3.05ms P95=9.78ms 最大=17.35ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0
+[11:02:44] [recover] 平台 #82 ≠ #84 → PathFSM 回位（第 2 次） cur_pid=82 home_pid=84 world=(148,-3607) path=True cands=[#82(y=-3539,r=30) #84(y=-3952,r=383) #76(y=-2879,r=690) #74(y=-2626,r=943)]
+[11:02:44] [recover] 开始回位 #82→#84 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[11:02:44] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[11:02:44] [pathfsm] 启动 → 目标平台 #84
+[11:02:44] [pathfsm] 寻路耗时 8.0ms（82→84，3 步；40Hz 预算 25ms）
+[11:02:44] [pathfsm] 规划 #82→#84：3 步 JUMP_LEFT | JUMP_LEFT | JUMP_LEFT

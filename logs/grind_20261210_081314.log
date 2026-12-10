@@ -1,0 +1,266 @@
+[2026-12-10 08:13:14] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 108,125,1229,768 --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[08:13:14] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[08:13:14] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[08:13:14] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[08:13:14] [按键] 攻击=q 跳跃=alt
+[08:13:14] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[08:13:14] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=14644
+[08:13:16] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=False crop=(108, 125, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[08:13:16] [地图] 101000000
+[08:13:16] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[08:13:17] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[08:13:17] [地图数据] 来源=WZ img 101000000.img
+[08:13:17] [拓扑] 平台=87 梯绳=37
+[08:13:17] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[08:13:17] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[08:13:17] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[08:13:17] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[08:13:17] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[08:13:17] [输入] driver=serial mode=serial-hid dry_run=False
+[08:13:17] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[08:13:17] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[08:13:17] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[08:13:17] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[08:13:17] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[08:13:17] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[08:13:17] [state] WAIT 快照过期 2114.97s(>0.75)
+[08:13:17] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[08:13:17] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[08:13:20] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×1
+[08:13:20] [dialog] 已发送 ESC 关闭弹窗 ×1
+[08:13:20] [state] DIALOG NPC 弹窗 → ESC
+[08:13:20] [state] WAIT 黄点丢失
+[08:13:22] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×2
+[08:13:22] [dialog] 已发送 ESC 关闭弹窗 ×2
+[08:13:22] [state] DIALOG NPC 弹窗 → ESC
+[08:13:22] [state] WAIT 黄点丢失
+[08:13:24] [经验] EXP OCR 连续失败 5 次（EXP 文字未识别（布局/字体不匹配或遮挡））→ 暂停速率统计，打怪不受影响
+[08:13:24] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×3
+[08:13:24] [dialog] 已发送 ESC 关闭弹窗 ×3
+[08:13:24] [state] DIALOG NPC 弹窗 → ESC
+[08:13:24] [state] WAIT 黄点丢失
+[08:13:25] [control] tick 均值=3.24ms P95=3.37ms 最大=517.03ms >30ms=1/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=517ms[无可分段]
+[08:13:27] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×4
+[08:13:27] [dialog] 已发送 ESC 关闭弹窗 ×4
+[08:13:27] [state] DIALOG NPC 弹窗 → ESC
+[08:13:27] [state] WAIT 黄点丢失
+[08:13:29] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×5
+[08:13:29] [dialog] 已发送 ESC 关闭弹窗 ×5
+[08:13:29] [state] DIALOG NPC 弹窗 → ESC
+[08:13:29] [state] WAIT 黄点丢失
+[08:13:32] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×6
+[08:13:32] [dialog] 已发送 ESC 关闭弹窗 ×6
+[08:13:32] [state] DIALOG NPC 弹窗 → ESC
+[08:13:32] [state] WAIT 黄点丢失
+[08:13:33] [control] tick 均值=1.37ms P95=2.67ms 最大=6.58ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:13:34] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×7
+[08:13:35] [dialog] 已发送 ESC 关闭弹窗 ×7
+[08:13:35] [state] DIALOG NPC 弹窗 → ESC
+[08:13:35] [state] WAIT 黄点丢失
+[08:13:37] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×8
+[08:13:37] [dialog] 已发送 ESC 关闭弹窗 ×8
+[08:13:37] [state] DIALOG NPC 弹窗 → ESC
+[08:13:37] [state] WAIT 黄点丢失
+[08:13:40] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×9
+[08:13:40] [dialog] 已发送 ESC 关闭弹窗 ×9
+[08:13:40] [state] DIALOG NPC 弹窗 → ESC
+[08:13:40] [state] WAIT 黄点丢失
+[08:13:40] [control] tick 均值=1.25ms P95=2.20ms 最大=4.08ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:13:42] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×10
+[08:13:42] [dialog] 已发送 ESC 关闭弹窗 ×10
+[08:13:42] [state] DIALOG NPC 弹窗 → ESC
+[08:13:42] [state] WAIT 黄点丢失
+[08:13:45] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×11
+[08:13:45] [dialog] 已发送 ESC 关闭弹窗 ×11
+[08:13:45] [state] DIALOG NPC 弹窗 → ESC
+[08:13:45] [state] WAIT 黄点丢失
+[08:13:47] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×12
+[08:13:47] [dialog] 已发送 ESC 关闭弹窗 ×12
+[08:13:47] [state] DIALOG NPC 弹窗 → ESC
+[08:13:47] [state] WAIT 黄点丢失
+[08:13:48] [control] tick 均值=1.24ms P95=2.16ms 最大=3.76ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:13:50] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×13
+[08:13:50] [dialog] 已发送 ESC 关闭弹窗 ×13
+[08:13:50] [state] DIALOG NPC 弹窗 → ESC
+[08:13:50] [state] WAIT 黄点丢失
+[08:13:52] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×14
+[08:13:52] [dialog] 已发送 ESC 关闭弹窗 ×14
+[08:13:52] [state] DIALOG NPC 弹窗 → ESC
+[08:13:52] [state] WAIT 黄点丢失
+[08:13:55] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×15
+[08:13:55] [dialog] 已发送 ESC 关闭弹窗 ×15
+[08:13:55] [state] DIALOG NPC 弹窗 → ESC
+[08:13:55] [state] WAIT 黄点丢失
+[08:13:55] [control] tick 均值=1.41ms P95=2.80ms 最大=4.96ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:13:56] [vision] 均值/P95 capture=1.2/1.7ms  tracker=7.2/9.0ms  bars=0.5/1.0ms  anchor=418.2/487.2ms  loop=122.0/466.0ms  death=1.8/2.3ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75
+[08:13:57] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×16
+[08:13:57] [dialog] 已发送 ESC 关闭弹窗 ×16
+[08:13:57] [state] DIALOG NPC 弹窗 → ESC
+[08:13:57] [state] WAIT 黄点丢失
+[08:14:00] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×17
+[08:14:00] [dialog] 已发送 ESC 关闭弹窗 ×17
+[08:14:00] [state] DIALOG NPC 弹窗 → ESC
+[08:14:00] [state] WAIT 黄点丢失
+[08:14:02] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×18
+[08:14:02] [dialog] 已发送 ESC 关闭弹窗 ×18
+[08:14:02] [state] DIALOG NPC 弹窗 → ESC
+[08:14:02] [state] WAIT 黄点丢失
+[08:14:03] [control] tick 均值=1.34ms P95=2.31ms 最大=4.62ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:05] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×19
+[08:14:05] [dialog] 已发送 ESC 关闭弹窗 ×19
+[08:14:05] [state] DIALOG NPC 弹窗 → ESC
+[08:14:05] [state] WAIT 黄点丢失
+[08:14:07] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×20
+[08:14:07] [dialog] 已发送 ESC 关闭弹窗 ×20
+[08:14:07] [state] DIALOG NPC 弹窗 → ESC
+[08:14:07] [state] WAIT 黄点丢失
+[08:14:10] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×21
+[08:14:10] [dialog] 已发送 ESC 关闭弹窗 ×21
+[08:14:10] [state] DIALOG NPC 弹窗 → ESC
+[08:14:10] [state] WAIT 黄点丢失
+[08:14:11] [control] tick 均值=1.35ms P95=2.34ms 最大=5.85ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:12] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×22
+[08:14:12] [dialog] 已发送 ESC 关闭弹窗 ×22
+[08:14:12] [state] DIALOG NPC 弹窗 → ESC
+[08:14:12] [state] WAIT 黄点丢失
+[08:14:15] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×23
+[08:14:15] [dialog] 已发送 ESC 关闭弹窗 ×23
+[08:14:15] [state] DIALOG NPC 弹窗 → ESC
+[08:14:15] [state] WAIT 黄点丢失
+[08:14:17] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×24
+[08:14:17] [dialog] 已发送 ESC 关闭弹窗 ×24
+[08:14:17] [state] DIALOG NPC 弹窗 → ESC
+[08:14:17] [state] WAIT 黄点丢失
+[08:14:18] [control] tick 均值=1.32ms P95=2.19ms 最大=4.12ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:20] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×25
+[08:14:20] [dialog] 已发送 ESC 关闭弹窗 ×25
+[08:14:20] [state] DIALOG NPC 弹窗 → ESC
+[08:14:20] [state] WAIT 黄点丢失
+[08:14:23] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×26
+[08:14:23] [dialog] 已发送 ESC 关闭弹窗 ×26
+[08:14:23] [state] DIALOG NPC 弹窗 → ESC
+[08:14:23] [state] WAIT 黄点丢失
+[08:14:25] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×27
+[08:14:25] [dialog] 已发送 ESC 关闭弹窗 ×27
+[08:14:25] [state] DIALOG NPC 弹窗 → ESC
+[08:14:25] [state] WAIT 黄点丢失
+[08:14:26] [control] tick 均值=1.41ms P95=2.50ms 最大=4.34ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:28] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×28
+[08:14:28] [dialog] 已发送 ESC 关闭弹窗 ×28
+[08:14:28] [state] DIALOG NPC 弹窗 → ESC
+[08:14:28] [state] WAIT 黄点丢失
+[08:14:30] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×29
+[08:14:30] [dialog] 已发送 ESC 关闭弹窗 ×29
+[08:14:30] [state] DIALOG NPC 弹窗 → ESC
+[08:14:30] [state] WAIT 黄点丢失
+[08:14:33] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×30
+[08:14:33] [dialog] 已发送 ESC 关闭弹窗 ×30
+[08:14:33] [state] DIALOG NPC 弹窗 → ESC
+[08:14:33] [state] WAIT 黄点丢失
+[08:14:34] [control] tick 均值=1.30ms P95=2.22ms 最大=3.42ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:34] [vision] 均值/P95 bars=0.5/0.9ms  death=1.8/1.9ms  loop=119.2/416.0ms  capture=1.2/1.8ms  anchor=408.9/447.9ms  tracker=7.3/8.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75
+[08:14:35] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×31
+[08:14:35] [dialog] 已发送 ESC 关闭弹窗 ×31
+[08:14:35] [state] DIALOG NPC 弹窗 → ESC
+[08:14:35] [state] WAIT 黄点丢失
+[08:14:38] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×32
+[08:14:38] [dialog] 已发送 ESC 关闭弹窗 ×32
+[08:14:38] [state] DIALOG NPC 弹窗 → ESC
+[08:14:38] [state] WAIT 黄点丢失
+[08:14:41] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×33
+[08:14:41] [dialog] 已发送 ESC 关闭弹窗 ×33
+[08:14:41] [state] DIALOG NPC 弹窗 → ESC
+[08:14:41] [state] WAIT 黄点丢失
+[08:14:41] [control] tick 均值=1.40ms P95=2.35ms 最大=4.90ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:43] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×34
+[08:14:43] [dialog] 已发送 ESC 关闭弹窗 ×34
+[08:14:43] [state] DIALOG NPC 弹窗 → ESC
+[08:14:43] [state] WAIT 黄点丢失
+[08:14:46] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×35
+[08:14:46] [dialog] 已发送 ESC 关闭弹窗 ×35
+[08:14:46] [state] DIALOG NPC 弹窗 → ESC
+[08:14:46] [state] WAIT 黄点丢失
+[08:14:48] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×36
+[08:14:48] [dialog] 已发送 ESC 关闭弹窗 ×36
+[08:14:48] [state] DIALOG NPC 弹窗 → ESC
+[08:14:48] [state] WAIT 黄点丢失
+[08:14:49] [control] tick 均值=1.45ms P95=2.71ms 最大=6.44ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:51] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×37
+[08:14:51] [dialog] 已发送 ESC 关闭弹窗 ×37
+[08:14:51] [state] DIALOG NPC 弹窗 → ESC
+[08:14:51] [state] WAIT 黄点丢失
+[08:14:54] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×38
+[08:14:54] [dialog] 已发送 ESC 关闭弹窗 ×38
+[08:14:54] [state] DIALOG NPC 弹窗 → ESC
+[08:14:54] [state] WAIT 黄点丢失
+[08:14:56] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×39
+[08:14:56] [dialog] 已发送 ESC 关闭弹窗 ×39
+[08:14:56] [state] DIALOG NPC 弹窗 → ESC
+[08:14:56] [state] WAIT 黄点丢失
+[08:14:56] [control] tick 均值=1.41ms P95=2.89ms 最大=4.37ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:14:59] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×40
+[08:14:59] [dialog] 已发送 ESC 关闭弹窗 ×40
+[08:14:59] [state] DIALOG NPC 弹窗 → ESC
+[08:14:59] [state] WAIT 黄点丢失
+[08:15:01] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×41
+[08:15:01] [dialog] 已发送 ESC 关闭弹窗 ×41
+[08:15:01] [state] DIALOG NPC 弹窗 → ESC
+[08:15:01] [state] WAIT 黄点丢失
+[08:15:04] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×42
+[08:15:04] [dialog] 已发送 ESC 关闭弹窗 ×42
+[08:15:04] [state] DIALOG NPC 弹窗 → ESC
+[08:15:04] [state] WAIT 黄点丢失
+[08:15:04] [control] tick 均值=1.32ms P95=2.40ms 最大=4.21ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:15:06] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×43
+[08:15:06] [dialog] 已发送 ESC 关闭弹窗 ×43
+[08:15:06] [state] DIALOG NPC 弹窗 → ESC
+[08:15:06] [state] WAIT 黄点丢失
+[08:15:08] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×44
+[08:15:08] [dialog] 已发送 ESC 关闭弹窗 ×44
+[08:15:08] [state] DIALOG NPC 弹窗 → ESC
+[08:15:08] [state] WAIT 黄点丢失
+[08:15:11] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×45
+[08:15:11] [dialog] 已发送 ESC 关闭弹窗 ×45
+[08:15:11] [state] DIALOG NPC 弹窗 → ESC
+[08:15:11] [state] WAIT 黄点丢失
+[08:15:12] [control] tick 均值=1.31ms P95=2.64ms 最大=3.88ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:15:12] [vision] 均值/P95 bars=0.5/1.2ms  death=2.1/2.6ms  loop=118.4/418.6ms  capture=1.2/2.0ms  anchor=408.6/433.8ms  tracker=7.2/9.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75
+[08:15:13] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×46
+[08:15:13] [dialog] 已发送 ESC 关闭弹窗 ×46
+[08:15:13] [state] DIALOG NPC 弹窗 → ESC
+[08:15:14] [state] WAIT 黄点丢失
+[08:15:16] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×47
+[08:15:16] [dialog] 已发送 ESC 关闭弹窗 ×47
+[08:15:16] [state] DIALOG NPC 弹窗 → ESC
+[08:15:16] [state] WAIT 黄点丢失
+[08:15:19] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×48
+[08:15:19] [dialog] 已发送 ESC 关闭弹窗 ×48
+[08:15:19] [state] DIALOG NPC 弹窗 → ESC
+[08:15:19] [state] WAIT 黄点丢失
+[08:15:19] [control] tick 均值=1.41ms P95=3.06ms 最大=9.85ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:15:22] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×49
+[08:15:22] [dialog] 已发送 ESC 关闭弹窗 ×49
+[08:15:22] [state] DIALOG NPC 弹窗 → ESC
+[08:15:22] [state] WAIT 黄点丢失
+[08:15:24] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×50
+[08:15:24] [dialog] 已发送 ESC 关闭弹窗 ×50
+[08:15:24] [state] DIALOG NPC 弹窗 → ESC
+[08:15:24] [state] WAIT 黄点丢失
+[08:15:27] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×51
+[08:15:27] [dialog] 已发送 ESC 关闭弹窗 ×51
+[08:15:27] [state] DIALOG NPC 弹窗 → ESC
+[08:15:27] [state] WAIT 黄点丢失
+[08:15:27] [control] tick 均值=1.56ms P95=3.07ms 最大=7.95ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[08:15:29] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×52
+[08:15:29] [dialog] 已发送 ESC 关闭弹窗 ×52
+[08:15:29] [state] DIALOG NPC 弹窗 → ESC
+[08:15:29] [state] WAIT 黄点丢失
+[08:15:32] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×53
+[08:15:32] [dialog] 已发送 ESC 关闭弹窗 ×53
+[08:15:32] [state] DIALOG NPC 弹窗 → ESC
+[08:15:32] [state] WAIT 黄点丢失
+[08:15:34] [dialog] 检测到 NPC 弹窗（白占比 0.86）→ 请求 ESC ×54
+[08:15:34] [dialog] 已发送 ESC 关闭弹窗 ×54
+[08:15:34] [state] DIALOG NPC 弹窗 → ESC
+[08:15:34] [state] WAIT 黄点丢失
+[08:15:35] [control] tick 均值=1.30ms P95=2.36ms 最大=5.05ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0

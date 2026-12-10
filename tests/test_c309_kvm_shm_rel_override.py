@@ -328,6 +328,34 @@ class OverrideRelativeMouseSerialTest(unittest.TestCase):
             srv.stop()
             sink.close()
 
+    def test_c2_key_tap_forwards_esc_to_serial_hid(self):
+        tr = _FakeTransport()
+        sink = SerialHidSink(port="COM3", transport=tr, heartbeat_sec=5.0, log=lambda *_: None).start()
+        srv = OverrideServer(
+            sink, host="127.0.0.1", port=0, watchdog_interval_sec=0.05, log=lambda *_: None
+        ).start()
+        cli = None
+        try:
+            self.assertTrue(self._wait_for(lambda: sink.connected))
+            cli = _NdjsonClient(srv.bound_port)
+            self.assertTrue(cli.send({"id": 1, "op": "start", "ttl_ms": 1000})["ok"])
+            r_ok = cli.send({"id": 2, "op": "key_tap", "key": "esc", "hold_ms": 40})
+            self.assertEqual((r_ok["ok"], r_ok["key"], r_ok["hold_ms"]), (True, "esc", 40))
+            r_bad = cli.send({"id": 3, "op": "key_tap", "key": "esc;rm"})
+            self.assertFalse(r_bad["ok"])
+            self.assertEqual(r_bad["code"], "bad_params")
+            self.assertTrue(self._wait_for(lambda: "KU esc" in tr.snapshot(), timeout=1.0))
+            lines = tr.snapshot()
+            self.assertIn("KD esc", lines)
+            self.assertIn("KU esc", lines)
+            self.assertEqual(srv.status()["stats"]["keys"], 1)
+            self.assertTrue(cli.send({"id": 4, "op": "end"})["ok"])
+        finally:
+            if cli:
+                cli.close()
+            srv.stop()
+            sink.close()
+
 
 # ================================================================ D
 class RunGrindKvmBridgeOptionsTest(unittest.TestCase):

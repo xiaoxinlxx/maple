@@ -1,0 +1,93 @@
+[2026-12-09 19:58:12] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 110,182,1229,768 --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[19:58:12] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[19:58:12] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:58:12] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[19:58:12] [按键] 攻击=q 跳跃=alt
+[19:58:12] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[19:58:12] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=7388
+[19:58:14] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=False crop=(110, 182, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[19:58:14] [地图] 101000000
+[19:58:14] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[19:58:14] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[19:58:14] [地图数据] 来源=WZ img 101000000.img
+[19:58:14] [拓扑] 平台=87 梯绳=37
+[19:58:14] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[19:58:14] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[19:58:14] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[19:58:14] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[19:58:14] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[19:58:14] [输入] driver=serial mode=serial-hid dry_run=False
+[19:58:14] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[19:58:14] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[19:58:14] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[19:58:14] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[19:58:14] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[19:58:14] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[19:58:14] [state] WAIT 快照过期 106461.86s(>0.75)
+[19:58:14] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[19:58:14] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[19:58:22] [经验] EXP OCR 连续失败 5 次（EXP 文字未识别（布局/字体不匹配或遮挡））→ 暂停速率统计，打怪不受影响
+[19:58:22] [control] tick 均值=2.04ms P95=2.73ms 最大=198.55ms >30ms=1/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=199ms[无可分段]
+[19:58:30] [control] tick 均值=0.87ms P95=1.90ms 最大=3.73ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:58:34] [接管] 客户端 #1 已连接
+[19:58:34] [接管] 激活 {'session_seq': 1, 'game_type': 'LocalKVM-SHM', 'phase': 'COUNTDOWN', 'ttl_ms': 2000}
+[19:58:34] [state] OVERRIDE 小游戏接管中：控制与采集/推理已冻结
+[19:58:34] [override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR
+[19:58:37] [接管] 激活 {'session_seq': 2, 'game_type': 'LocalKVM-SHM', 'phase': 'ACTIVE', 'ttl_ms': 2000}
+[19:58:59] [接管] 结束 {'reason': 'end', 'session_seq': 2, 'moves': 169, 'clicks': 0}
+[19:58:59] [接管] 客户端 #1 已断开
+[19:58:59] [teleport] 接管恢复 → 已清零瞬移冷却/settle
+[19:58:59] [override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零
+[19:58:59] [state] WAIT 快照过期 24.77s(>0.75)
+[19:59:02] [control] tick 均值=1.07ms P95=2.21ms 最大=4.04ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:05] [vision] 均值/P95 capture=1.0/1.6ms  tracker=1.9/3.1ms  bars=0.4/0.9ms  anchor=278.4/339.1ms  loop=78.0/323.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[19:59:10] [control] tick 均值=1.13ms P95=2.11ms 最大=3.30ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:17] [control] tick 均值=1.11ms P95=2.05ms 最大=3.33ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:25] [control] tick 均值=1.20ms P95=2.45ms 最大=4.70ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:29] [vision] 均值/P95 bars=0.4/0.8ms  loop=68.6/266.8ms  capture=0.9/1.6ms  anchor=248.7/287.3ms  tracker=1.6/2.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[19:59:33] [control] tick 均值=1.26ms P95=2.77ms 最大=4.45ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:40] [control] tick 均值=1.03ms P95=2.21ms 最大=3.58ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:48] [control] tick 均值=0.42ms P95=1.26ms 最大=2.19ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[19:59:53] [vision] 均值/P95 bars=0.3/0.7ms  loop=69.8/274.4ms  capture=0.9/1.7ms  anchor=253.7/324.5ms  tracker=1.6/2.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[19:59:55] [control] tick 均值=0.64ms P95=1.82ms 最大=3.31ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:03] [control] tick 均值=0.39ms P95=0.72ms 最大=2.64ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:11] [control] tick 均值=0.38ms P95=0.75ms 最大=2.35ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:16] [vision] 均值/P95 bars=0.3/0.7ms  loop=67.2/268.0ms  capture=0.9/1.5ms  anchor=244.6/318.0ms  tracker=1.5/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:00:18] [control] tick 均值=0.33ms P95=0.64ms 最大=1.26ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:26] [control] tick 均值=0.33ms P95=0.60ms 最大=1.91ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:33] [control] tick 均值=0.39ms P95=0.84ms 最大=2.38ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:39] [vision] 均值/P95 bars=0.3/0.7ms  loop=66.6/258.9ms  capture=0.9/1.4ms  anchor=243.3/319.8ms  tracker=1.5/2.6ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:00:41] [control] tick 均值=0.39ms P95=0.85ms 最大=3.22ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:49] [control] tick 均值=0.35ms P95=0.69ms 最大=1.60ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:00:56] [control] tick 均值=0.60ms P95=1.76ms 最大=3.37ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:02] [vision] 均值/P95 bars=0.3/0.7ms  loop=66.2/259.3ms  capture=0.9/1.5ms  anchor=240.1/272.5ms  tracker=1.5/2.4ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:01:04] [control] tick 均值=0.39ms P95=0.82ms 最大=2.07ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:12] [control] tick 均值=0.37ms P95=0.73ms 最大=1.71ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:19] [control] tick 均值=0.36ms P95=0.83ms 最大=1.67ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:26] [vision] 均值/P95 bars=0.3/0.7ms  loop=68.7/264.6ms  capture=0.9/1.5ms  anchor=249.7/309.1ms  tracker=1.7/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:01:27] [control] tick 均值=0.36ms P95=0.68ms 最大=1.59ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:34] [control] tick 均值=0.38ms P95=0.91ms 最大=3.19ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:42] [control] tick 均值=0.42ms P95=1.03ms 最大=2.60ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:50] [control] tick 均值=0.37ms P95=0.87ms 最大=2.07ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:01:50] [vision] 均值/P95 bars=0.4/0.8ms  loop=68.9/273.3ms  capture=1.0/1.7ms  anchor=249.4/301.2ms  tracker=1.6/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:01:57] [control] tick 均值=0.64ms P95=1.71ms 最大=3.95ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:05] [control] tick 均值=0.39ms P95=0.89ms 最大=2.08ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:12] [control] tick 均值=0.40ms P95=0.85ms 最大=3.22ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:14] [vision] 均值/P95 bars=0.3/0.8ms  loop=68.1/272.9ms  capture=0.9/1.7ms  anchor=247.2/300.6ms  tracker=1.4/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:02:20] [control] tick 均值=0.34ms P95=0.73ms 最大=1.97ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:28] [control] tick 均值=0.34ms P95=0.62ms 最大=1.69ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:35] [control] tick 均值=0.35ms P95=0.69ms 最大=2.20ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:37] [vision] 均值/P95 bars=0.3/0.6ms  loop=66.1/265.1ms  capture=0.9/1.4ms  anchor=240.5/275.7ms  tracker=1.5/2.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:02:43] [control] tick 均值=0.42ms P95=0.86ms 最大=2.31ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:50] [control] tick 均值=0.35ms P95=0.68ms 最大=1.60ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:58] [control] tick 均值=0.61ms P95=1.69ms 最大=4.56ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:02:59] [vision] 均值/P95 bars=0.3/0.7ms  loop=65.4/259.7ms  capture=0.8/1.4ms  anchor=238.7/285.2ms  tracker=1.4/2.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:03:06] [control] tick 均值=0.35ms P95=0.74ms 最大=1.70ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:13] [control] tick 均值=0.42ms P95=0.98ms 最大=2.28ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:21] [control] tick 均值=0.36ms P95=0.81ms 最大=1.65ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:23] [vision] 均值/P95 bars=0.3/0.8ms  loop=68.9/272.9ms  capture=0.9/1.6ms  anchor=249.7/303.3ms  tracker=1.6/2.7ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:03:28] [control] tick 均值=0.36ms P95=0.82ms 最大=1.29ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:36] [control] tick 均值=0.38ms P95=0.88ms 最大=3.84ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:44] [control] tick 均值=0.43ms P95=1.10ms 最大=2.46ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[20:03:47] [vision] 均值/P95 bars=0.4/0.8ms  loop=68.9/269.1ms  capture=0.9/1.7ms  anchor=250.6/301.3ms  tracker=1.7/3.0ms  fast=0 slow=0 慢路径占比=0%  锚点源=none:75 小地图=scrolled
+[20:03:51] [control] tick 均值=0.36ms P95=0.78ms 最大=1.62ms >30ms=0/300  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0

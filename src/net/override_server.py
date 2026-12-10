@@ -181,7 +181,7 @@ class OverrideServer:
 
         self._stats = {
             "starts": 0, "ends": 0, "ttl_expiries": 0, "disconnect_cleanups": 0,
-            "moves": 0, "clicks": 0, "rejected": 0,
+            "moves": 0, "clicks": 0, "keys": 0, "rejected": 0,
         }
         self._mover = KvmOverrideMover(self._execute_move_px)
         self._srv_sock: Optional[socket.socket] = None
@@ -644,6 +644,36 @@ class OverrideServer:
                         cc(int(req.get("x", 0)), int(req.get("y", 0)))
             self._inc_stat("clicks")
             return reply({"ok": True, "button": btn})
+
+        if op in ("key_tap", "key_press"):
+            raw_key = str(req.get("key") or "").strip().lower()
+            if not raw_key or len(raw_key) > 16 or not all(ch.isalnum() or ch == "_" for ch in raw_key):
+                self._inc_stat("rejected")
+                return reply({"ok": False, "code": "bad_params", "error": f"invalid key {raw_key!r}"})
+            hold_ms = 75
+            if "hold_ms" in req or "duration_ms" in req:
+                try:
+                    raw_hold = float(req.get("hold_ms", req.get("duration_ms", 75)))
+                    if not math.isfinite(raw_hold):
+                        raise ValueError("hold_ms must be finite")
+                    hold_ms = max(20, min(500, int(round(raw_hold))))
+                except (TypeError, ValueError) as exc:
+                    self._inc_stat("rejected")
+                    return reply({"ok": False, "code": "bad_params", "error": str(exc)})
+            self._mover.flush()
+            with self.hid_lock:
+                pk = getattr(self.hid_sink, "press_key", None)
+                if callable(pk):
+                    pk(raw_key, duration_ms=hold_ms)
+                else:
+                    kd = getattr(self.hid_sink, "key_down", None)
+                    ku = getattr(self.hid_sink, "key_up", None)
+                    if callable(kd) and callable(ku):
+                        kd(raw_key)
+                        time.sleep(hold_ms / 1000.0)
+                        ku(raw_key)
+            self._inc_stat("keys")
+            return reply({"ok": True, "key": raw_key, "hold_ms": hold_ms})
 
         if op == "release_all":
             self._mover.flush()
