@@ -79,6 +79,8 @@ SKIP_DIRS = ("drivers/", "_unpacked/", "datasets/", "models/",
              # C-299：ESP32-S3 固件的构建产物与组件缓存（build/ 几十 MB、
              # managed_components/ 是 idf 组件管理器的下载缓存）不入库；
              # 源码在 firmware/<项目>/{main,*.txt,*.defaults,idf.cmd} 照常上传。
+             # C-319：小游戏识别/作答模块只留本地，不进公开仓（含 GUI 侧惰性导入兜底）
+             "src/minigame/", "_local/",
              "firmware/esp32s3_hid/build/",
              "firmware/esp32s3_hid/managed_components/")
 SKIP_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".mp4", ".avi", ".exe",
@@ -445,9 +447,11 @@ def main():
 
     CHUNK = 40      # 单次提交的文件上限（GitHub 对大 tree 请求会超时）
 
-    # 删除：git 标记的 + 远端有但本地没有的（后者更可靠）+ 白名单外的远端残留（C-283）
+    # 删除：git 标记的 + 远端有但本地没有的（后者更可靠）+ 白名单外/已跳过（SKIP_DIRS）的远端残留
+    # C-319：`is_skipped()` 里新增的排除项（如 `src/minigame/`、`_local/`）也要能把**已上传过的**
+    # 旧文件从远端摘掉，否则"上传时跳过"只是不再更新，旧副本会一直挂在公开仓里。
     deleted = set(deleted_paths()) | prune_missing(remote.keys())
-    deleted |= {p for p in remote if not in_keep_set(p)}
+    deleted |= {p for p in remote if not in_keep_set(p) or is_skipped(p)}
 
     # 默认增量：只处理改动文件；未改动路径沿用远端 blob
     if not args.full:

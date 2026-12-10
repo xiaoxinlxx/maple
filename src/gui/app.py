@@ -78,10 +78,17 @@ from src.gui.window_layout import (
     fit_window_to_work_area,
     get_work_area,
 )
-from src.minigame.bridge import MiniGameBridge
-from src.minigame.result_dialog import ResultDialogConfirmer, ResultDialogDetector
-from src.minigame.session_recorder import MiniGameSessionRecorder
-from src.minigame.video_test import MiniGameVideoTest
+# 本地保留模块（不入库）：见 _local/ARCHIVE_20261210_external_subscriber.md
+try:
+    from src.minigame.bridge import MiniGameBridge
+    from src.minigame.result_dialog import ResultDialogConfirmer, ResultDialogDetector
+    from src.minigame.session_recorder import MiniGameSessionRecorder
+    from src.minigame.video_test import MiniGameVideoTest
+    _MINIGAME_AVAILABLE = True
+except ImportError:                      # 公开仓里没有该模块 → 小游戏页签降级为不可用
+    MiniGameBridge = ResultDialogConfirmer = ResultDialogDetector = None
+    MiniGameSessionRecorder = MiniGameVideoTest = None
+    _MINIGAME_AVAILABLE = False
 from src.engine.motion_controller import MotionController
 from src.engine.ladder_grab_test_runner import LadderGrabTestConfig, LadderGrabTestRunner
 from src.engine.random_path_test_runner import RandomPathTestRunner
@@ -2609,18 +2616,22 @@ class MapleBotGUI:
             use_async_thread=True,
             prefer_wgc=bool(self.config.get("prefer_wgc_capture", False)),
         )
-        self.minigame_bridge = MiniGameBridge(self._queue_minigame_handoff)
-        self.minigame_result_confirmer = ResultDialogConfirmer(
-            ResultDialogDetector(), self.input_driver, self.log
-        )
-        self.minigame_session_recorder = MiniGameSessionRecorder(
-            os.path.join(os.path.dirname(CONFIG_PATH), "logs", "minigame_sessions")
-        )
-        self.minigame_bridge.set_mouse_control_enabled(
-            bool(self.config.get("lie_detector_mouse_control_enabled", False))
-            and bool(self.config.get("lie_detector_auto_solve_enabled", False))
-        )
-        self.minigame_video_test = MiniGameVideoTest(status_callback=self.log)
+        if _MINIGAME_AVAILABLE:
+            self.minigame_bridge = MiniGameBridge(self._queue_minigame_handoff)
+            self.minigame_result_confirmer = ResultDialogConfirmer(
+                ResultDialogDetector(), self.input_driver, self.log
+            )
+            self.minigame_session_recorder = MiniGameSessionRecorder(
+                os.path.join(os.path.dirname(CONFIG_PATH), "logs", "minigame_sessions")
+            )
+            self.minigame_bridge.set_mouse_control_enabled(
+                bool(self.config.get("lie_detector_mouse_control_enabled", False))
+                and bool(self.config.get("lie_detector_auto_solve_enabled", False))
+            )
+            self.minigame_video_test = MiniGameVideoTest(status_callback=self.log)
+        else:
+            self.minigame_bridge = self.minigame_result_confirmer = None
+            self.minigame_session_recorder = self.minigame_video_test = None
         self.capture.set_frame_overlay_provider(self._composite_minigame_test_frame)
         self.detector = MainViewDetector(
             attack_reach_x=self.config.get("attack_reach_x", 260),
