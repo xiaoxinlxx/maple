@@ -209,7 +209,21 @@
     "teleport_settle_sec": 0.39,
     "patrol_platforms": [
       1
-    ]
+    ],
+    "rest": {
+      "enabled": false,
+      "grind_minutes_range": [
+        25.0,
+        45.0
+      ],
+      "exp_gain_target_pct": 30.0,
+      "rest_minutes_range": [
+        3.0,
+        8.0
+      ],
+      "spot_preference": "auto",
+      "seek_timeout_sec": 15.0
+    }
   },
   "minimap_x_offset": 0.0,
   "minimap_feet_offset_world": 38.0,

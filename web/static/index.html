@@ -17,6 +17,7 @@
       <span class="pill" id="pillFps">帧率：-</span>
       <span class="pill" id="pillUp">已运行：00:00</span>
       <span class="pill" id="pillTele">遥测：等待主程序</span>
+      <span class="pill" id="pillRest">休息：未开启</span>
     </div>
     <nav class="crumbs">
       <button class="tab on" data-view="overview">总览</button>
@@ -393,6 +394,32 @@
         越界后往外走这么多 px 才放行回中。自定义区间按「当前地图 + 平台」生效，
         会先与真实平台安全边界钳位（越界值不会把角色放出去）；拓扑视图会用
         <b>橙色虚线</b>画出当前平台的有效围栏。
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>定期休息 <small>模拟真人打怪/挂机休息周期</small></h2>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="inRestEnabled"/><span>启用定期休息</span></label>
+        <label class="f">打怪时长(分 min,max)<input id="inRestGrindRange" placeholder="25, 45" size="10"/></label>
+        <label class="f">经验目标(% 0=关)<input id="inRestExpPct" placeholder="30" size="6"/></label>
+        <label class="f">休息时长(分 min,max)<input id="inRestDurationRange" placeholder="3, 8" size="10"/></label>
+        <label class="f">休息点偏好
+          <select id="inRestSpot">
+            <option value="auto">自动 (auto)</option>
+            <option value="rope">优先绳梯 (rope)</option>
+            <option value="platform">优先安全平台 (platform)</option>
+          </select>
+        </label>
+        <label class="f">寻路超时(秒)<input id="inRestSeekTimeout" placeholder="15" size="5"/></label>
+        <button class="act" id="btnRestSave">保存休息设置</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <small class="hint" id="restHint">休息状态：未开启</small>
+      </div>
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
+        时长与经验目标谁先达到即进入休息（需标定 <code>status_bars.exp_rect</code> 才累计经验）。
+        休息期间暂停打怪、巡逻与卡死检测，但保留自动喝药与小游戏接管；结束后全图巡怪就近恢复，固定平台先回原平台。
       </p>
     </div>
 

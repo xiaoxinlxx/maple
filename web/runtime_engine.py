@@ -485,6 +485,16 @@ class RuntimeEngine:
                                  # C-280：冷却与 10Hz 评估节拍也走配置/控件
                                  "cooldown_sec": _pot.get("cooldown_sec", 0.6),
                                  "eval_hz": _pot.get("eval_hz", 10.0)}
+            # C-314：定期休息（Rest Mode）配置回显
+            _rst = _g.get("rest") or {}
+            st["rest_cfg"] = {
+                "enabled": bool(_rst.get("enabled", False)),
+                "grind_minutes_range": list(_rst.get("grind_minutes_range") or [25.0, 45.0]),
+                "exp_gain_target_pct": float(_rst.get("exp_gain_target_pct", 30.0) or 0.0),
+                "rest_minutes_range": list(_rst.get("rest_minutes_range") or [3.0, 8.0]),
+                "spot_preference": str(_rst.get("spot_preference") or "auto"),
+                "seek_timeout_sec": float(_rst.get("seek_timeout_sec", 15.0) or 15.0),
+            }
             # C-280：EXP OCR 配置回显（网页只读展示，改 ROI 请走 config）
             _ocr = self.cfg.get("status_bar_ocr") or {}
             st["status_bar_ocr"] = {"enabled": bool(_ocr.get("enabled", True)),
@@ -549,6 +559,8 @@ class RuntimeEngine:
         st["anchor_source"] = tm.get("anchor_source")
         if isinstance(tm.get("potions"), dict):
             st["potions_guard"] = tm["potions"]
+        if isinstance(tm.get("rest"), dict):
+            st["rest"] = tm["rest"]
         # C-313：把回环 24910 OverrideServer 接管态透传到 Web 控制面（SKILL.md Phase 6/7）
         if tm.get("override_active"):
             st["override_active"] = True
@@ -1595,6 +1607,49 @@ class RuntimeEngine:
                     if ser_changed:
                         cfg["serial"] = ser
                         changed.append("serial")
+            elif k == "rest":                 # C-314：定期休息（Rest Mode）参数
+                if isinstance(v, dict):
+                    rst = dict(grind.get("rest") or {})
+                    rst_changed = False
+                    if "enabled" in v:
+                        rst["enabled"] = bool(v.get("enabled"))
+                        rst_changed = True
+                    for rk, lo_min in (("grind_minutes_range", 0.1), ("rest_minutes_range", 0.05)):
+                        if rk in v and isinstance(v.get(rk), (list, tuple)) and len(v.get(rk)) >= 2:
+                            try:
+                                a, b = float(v[rk][0]), float(v[rk][1])
+                            except (TypeError, ValueError):
+                                continue
+                            if math.isfinite(a) and math.isfinite(b):
+                                a, b = max(lo_min, a), max(lo_min, b)
+                                if b < a:
+                                    a, b = b, a
+                                rst[rk] = [round(a, 2), round(b, 2)]
+                                rst_changed = True
+                    if "exp_gain_target_pct" in v:
+                        try:
+                            fv = float(v.get("exp_gain_target_pct"))
+                        except (TypeError, ValueError):
+                            fv = float("nan")
+                        if math.isfinite(fv) and 0.0 <= fv <= 1000.0:
+                            rst["exp_gain_target_pct"] = round(fv, 2)
+                            rst_changed = True
+                    if "spot_preference" in v:
+                        sp = str(v.get("spot_preference") or "auto").strip().lower()
+                        if sp in ("auto", "rope", "platform"):
+                            rst["spot_preference"] = sp
+                            rst_changed = True
+                    if "seek_timeout_sec" in v:
+                        try:
+                            fv = float(v.get("seek_timeout_sec"))
+                        except (TypeError, ValueError):
+                            fv = float("nan")
+                        if math.isfinite(fv) and 1.0 <= fv <= 600.0:
+                            rst["seek_timeout_sec"] = round(fv, 1)
+                            rst_changed = True
+                    if rst_changed:
+                        grind["rest"] = rst
+                        changed.append("rest")
         if changed:
             save_config(cfg)
             self.cfg = cfg

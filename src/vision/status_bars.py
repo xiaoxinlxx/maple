@@ -12,6 +12,12 @@
   3. 前沿取"最后一列彩色"；若其前一列连填充都不算（孤立特效/噪点列）→
      退一格再试，防止特效把比例顶到虚高；
   4. 全条彩色+文字证据 < 2% → **None**（纯黑/无效切图帧），绝不返回 0.0 冒充。
+
+C-314：新增 EXP 条（`status_bars.exp_rect`，未配置则不读、返回 None）。
+  实测 `logs/_probe/shot.png`（1366x768）EXP 填充色 HSV≈(32~33, 252, 196)，
+  未填充底色为灰 (0,0,158)；沿用同一套抗数字遮挡 / 无效帧返回 None 口径。
+  `read_bars()` 默认仍返回 (hp, mp) 二元组（兼容旧调用方），
+  `with_exp=True` 时返回 (hp, mp, exp)；也可单独调 `read_exp()`。
 """
 from __future__ import annotations
 
@@ -27,6 +33,8 @@ class BarsConfig:
     hp_rect: Tuple[int, int, int, int] = (466, 747, 178, 16)   # x, y, w, h
     mp_rect: Tuple[int, int, int, int] = (656, 747, 178, 16)
     fill_threshold: float = 0.40
+    # C-314：EXP 条矩形；None = 未标定（不读，exp_ratio 恒 None）
+    exp_rect: Optional[Tuple[int, int, int, int]] = None
 
     @classmethod
     def from_dict(cls, raw: Optional[dict]) -> "BarsConfig":
@@ -52,6 +60,8 @@ class BarsConfig:
 
         cfg.hp_rect = _rect("hp_rect", cfg.hp_rect)
         cfg.mp_rect = _rect("mp_rect", cfg.mp_rect)
+        _exp = _rect("exp_rect", (0, 0, 0, 0))
+        cfg.exp_rect = _exp if _exp[2] > 0 and _exp[3] > 0 else None
         try:
             thr = float(raw.get("fill_threshold", cfg.fill_threshold))
             if 0.05 <= thr <= 0.95:
@@ -105,13 +115,34 @@ def _fill_ratio(frame: np.ndarray, rect: Tuple[int, int, int, int],
     return float(filled[:last + 1].sum()) / float(w)
 
 
-def read_bars(frame: np.ndarray, cfg: Optional[BarsConfig] = None) -> Tuple[Optional[float], Optional[float]]:
-    """返回 (hp_ratio, mp_ratio)，各自 0.0~1.0；读不到/无效帧返回 None（C-284）。"""
+# C-314：EXP 条色带（黄绿，H≈32；与 HP 红 0~12/168~180、MP 蓝 98~138 互不重叠）
+EXP_HSV_LO = (18, 120, 100)
+EXP_HSV_HI = (48, 255, 255)
+
+
+def read_exp(frame: np.ndarray, cfg: Optional[BarsConfig] = None) -> Optional[float]:
+    """EXP 比例 0.0~1.0；未配置 exp_rect / 无效帧 → None（C-314）。"""
+    if frame is None or getattr(frame, "ndim", 0) != 3:
+        return None
+    cfg = cfg or BarsConfig()
+    if not cfg.exp_rect:
+        return None
+    return _fill_ratio(frame, cfg.exp_rect, EXP_HSV_LO, EXP_HSV_HI,
+                       None, None, cfg.fill_threshold)
+
+
+def read_bars(frame: np.ndarray, cfg: Optional[BarsConfig] = None, with_exp: bool = False):
+    """返回 (hp_ratio, mp_ratio)，各自 0.0~1.0；读不到/无效帧返回 None（C-284）。
+
+    `with_exp=True` → 返回 (hp, mp, exp)（C-314）。
+    """
     if frame is None or frame.ndim != 3:
-        return None, None
+        return (None, None, None) if with_exp else (None, None)
     cfg = cfg or BarsConfig()
     hp = _fill_ratio(frame, cfg.hp_rect, (0, 120, 100), (12, 255, 255),
                      (168, 120, 100), (180, 255, 255), cfg.fill_threshold)
     mp = _fill_ratio(frame, cfg.mp_rect, (98, 120, 100), (138, 255, 255),
                      None, None, cfg.fill_threshold)
+    if with_exp:
+        return hp, mp, read_exp(frame, cfg)
     return hp, mp

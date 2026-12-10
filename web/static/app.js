@@ -610,6 +610,7 @@ async function pullState() {
     }
   }
   renderExpHint(st);
+  renderRestStatus(st);
 
   setBar('hp', st.hp); setBar('mp', st.mp); setBar('exp', st.exp);
   if (st.skills) {
@@ -1055,6 +1056,20 @@ function fillCombat(st) {
     set('#inFenceRight', fc.fence_right_margin_px != null ? fc.fence_right_margin_px : '');
     set('#inFenceRelease', fc.fence_release_extra_px != null ? fc.fence_release_extra_px : 70);
   }
+  // C-314：定期休息设置回显
+  if (!APP.restTouched) {
+    const rc = st.rest_cfg || {};
+    if ($('#inRestEnabled')) $('#inRestEnabled').checked = !!rc.enabled;
+    const gr = Array.isArray(rc.grind_minutes_range) && rc.grind_minutes_range.length >= 2
+      ? rc.grind_minutes_range.join(', ') : '25, 45';
+    const rr = Array.isArray(rc.rest_minutes_range) && rc.rest_minutes_range.length >= 2
+      ? rc.rest_minutes_range.join(', ') : '3, 8';
+    set('#inRestGrindRange', gr);
+    set('#inRestExpPct', rc.exp_gain_target_pct != null ? rc.exp_gain_target_pct : 30);
+    set('#inRestDurationRange', rr);
+    set('#inRestSpot', rc.spot_preference || 'auto');
+    set('#inRestSeekTimeout', rc.seek_timeout_sec != null ? rc.seek_timeout_sec : 15);
+  }
   APP.combatInit = true;
 }
 
@@ -1253,8 +1268,81 @@ function markTouched(sel, flag) {
  ['#inUvcFps', 'dualTouched'], ['#inUvcFourcc', 'dualTouched'],
  ['#inUvcAutoCrop', 'dualTouched'], ['#inUvcCrop', 'dualTouched'],
  ['#inInputSink', 'dualTouched'],
- ['#inSerialPort', 'dualTouched'], ['#inSerialBaud', 'dualTouched']].forEach(
+ ['#inSerialPort', 'dualTouched'], ['#inSerialBaud', 'dualTouched'],
+ ['#inRestEnabled', 'restTouched'], ['#inRestGrindRange', 'restTouched'],
+ ['#inRestExpPct', 'restTouched'], ['#inRestDurationRange', 'restTouched'],
+ ['#inRestSpot', 'restTouched'], ['#inRestSeekTimeout', 'restTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
+
+function fmtSecMMSS(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+}
+
+function renderRestStatus(st) {
+  const pill = $('#pillRest');
+  const hint = $('#restHint');
+  const rc = st.rest_cfg || {};
+  const rt = st.rest || {};
+  const enabled = rt.enabled != null ? !!rt.enabled : !!rc.enabled;
+  let text = '休息：未开启';
+  let cls = 'pill';
+  if (enabled) {
+    const mode = String(rt.state || 'GRIND');
+    const expNow = Number(rt.exp_gain_pct || 0);
+    const expTgt = Number(rt.exp_target_pct != null ? rt.exp_target_pct : (rc.exp_gain_target_pct || 0));
+    const expPart = expTgt > 0 ? ' · EXP ' + expNow.toFixed(1) + '%/' + expTgt.toFixed(0) + '%' : '';
+    if (mode === 'RESTING') {
+      text = '休息中：剩 ' + fmtSecMMSS(rt.rest_left_sec);
+      cls = 'pill warn';
+    } else if (mode === 'REST_SEEK') {
+      text = '休息：前往安全点';
+      cls = 'pill warn';
+    } else if (mode === 'REST_EXIT') {
+      text = '休息：脱离绳梯';
+      cls = 'pill warn';
+    } else if (mode === 'REST_RETURN') {
+      text = '休息：返回原平台 #' + (rt.pre_rest_platform_id != null ? rt.pre_rest_platform_id : '-');
+      cls = 'pill blue';
+    } else if (rt.grind_left_sec != null) {
+      text = '距下次休息 ' + fmtSecMMSS(rt.grind_left_sec) + expPart;
+      cls = 'pill ok';
+    } else {
+      text = '休息：已开启（等待运行）';
+      cls = 'pill blue';
+    }
+  }
+  if (pill) {
+    pill.textContent = text;
+    pill.className = cls;
+  }
+  if (hint) {
+    hint.textContent = '当前状态：' + text + (rt.cycles ? '（已休息 ' + rt.cycles + ' 轮）' : '');
+  }
+}
+
+if ($('#btnRestSave')) {
+  $('#btnRestSave').addEventListener('click', async () => {
+    const gr = parseRange($('#inRestGrindRange').value, [25, 45]);
+    const rr = parseRange($('#inRestDurationRange').value, [3, 8]);
+    const expPct = Number($('#inRestExpPct').value);
+    const seekTo = Number($('#inRestSeekTimeout').value);
+    await cmd('update_params', {
+      rest: {
+        enabled: $('#inRestEnabled') ? !!$('#inRestEnabled').checked : false,
+        grind_minutes_range: gr,
+        exp_gain_target_pct: Number.isFinite(expPct) ? expPct : 0,
+        rest_minutes_range: rr,
+        spot_preference: $('#inRestSpot') ? $('#inRestSpot').value : 'auto',
+        seek_timeout_sec: Number.isFinite(seekTo) ? seekTo : 15,
+      },
+    });
+    APP.restTouched = false;
+    await pullState();
+  });
+}
 
 function syncUvcCropState() {
   const autoEl = $('#inUvcAutoCrop');

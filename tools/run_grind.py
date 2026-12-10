@@ -192,6 +192,12 @@ def _telemetry_payload(*, snap, control, fps, elapsed, map_id, lease_state,
             payload["potions"] = guard.status()
         except Exception:
             pass
+    rest = getattr(control, "_rest", None)
+    if rest is not None:
+        try:
+            payload["rest"] = rest.status()
+        except Exception:
+            pass
     if ocr_state:
         ocr = dict(ocr_state)
         payload["exp_percent"] = ocr.get("exp_percent")

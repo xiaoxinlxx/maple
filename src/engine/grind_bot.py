@@ -64,6 +64,7 @@ class Snapshot:
     anchor_source: str = ""                 # C-186：nametag_fast / nametag_hat / hat / yolo ...
     hp_ratio: Optional[float] = None
     mp_ratio: Optional[float] = None
+    exp_ratio: Optional[float] = None       # C-314：EXP 条比例 0~1（未标定/无效帧 = None）
     platform_span: Optional[tuple] = None   # 脚下平台屏幕区间 (left, right, y)
     map_platform_id: Optional[int] = None   # 地图文件认定的平台 id
     platform_bounds: Optional[tuple] = None # (left_screen, right_screen, source)
@@ -637,6 +638,11 @@ class VisionWorker(threading.Thread):
             pass
         try:
             self._release_moves()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_rest", None) is not None:
+                self._rest.release()
         except Exception:
             pass
         try:
@@ -1315,7 +1321,7 @@ class VisionWorker(threading.Thread):
             if n % 10 == 0:
                 self._dialog_guard_once(frame, time.perf_counter())
             _tb = time.perf_counter()
-            hp_ratio, mp_ratio = read_bars(frame, self._bars_cfg)
+            hp_ratio, mp_ratio, exp_ratio = read_bars(frame, self._bars_cfg, with_exp=True)
             self._vision_stage("bars", (time.perf_counter() - _tb) * 1000)
             anchor = self._snapshot.player_anchor
             ascore = self._snapshot.anchor_score
@@ -1467,6 +1473,7 @@ class VisionWorker(threading.Thread):
                     anchor_source=_src_now,
                     hp_ratio=hp_ratio,
                     mp_ratio=mp_ratio,
+                    exp_ratio=exp_ratio,
                     platform_span=span,
                     map_platform_id=cur_pid,
                     platform_bounds=bounds,
@@ -1810,6 +1817,9 @@ class ControlWorker(threading.Thread):
         for key in ("hp_threshold", "mp_threshold"):
             v = float(self.potions[key])
             self.potions[key] = v / 100.0 if v > 1.0 else v
+        # C-314：模拟真人定期休息（非阻塞时间戳状态机）
+        from src.engine.rest_mode import RestMode                # noqa: PLC0415
+        self._rest = RestMode(self, cfg.get("rest"), log=self.log)
 
     # ---- 工具 ----
     def stop(self):
@@ -1820,6 +1830,11 @@ class ControlWorker(threading.Thread):
             pass
         try:
             self._release_moves()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_rest", None) is not None:
+                self._rest.release()
         except Exception:
             pass
         try:
@@ -2560,7 +2575,8 @@ class ControlWorker(threading.Thread):
 
     # C-238：这些状态**不该画"锚点→目标"连线**（否则预览上留一条指向空气/墙的青线）
     _NO_TARGET_STATES = ("RECOVER", "PATH", "WAIT", "FENCE", "DWELL", "PATROL",
-                         "IDLE", "POSITION", "STUCK")
+                         "IDLE", "POSITION", "STUCK",
+                         "REST_SEEK", "REST", "REST_EXIT", "REST_RETURN")
 
     def _set_state(self, state: str, why: str = ""):
         if state != self.state:
@@ -3373,6 +3389,11 @@ class ControlWorker(threading.Thread):
             pass
         try:
             self._release_moves()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_rest", None) is not None:
+                self._rest.release()
         except Exception:
             pass
         try:
@@ -4390,6 +4411,8 @@ class ControlWorker(threading.Thread):
             self._set_state("DIALOG", "NPC 弹窗 → ESC")
             return
         if self.path_fsm is not None:
+            if getattr(self, "_rest", None) is not None and self._rest.intercept_path(now):
+                return
             # C-250：**先问清场**。清场自己管着攻击键，若先统一松键再让清场按下，
             # 每 tick 都会"松→按→松→按"，攻击等于没打（实机"打不出招"的根因）。
             _clearing = False
@@ -4441,6 +4464,10 @@ class ControlWorker(threading.Thread):
             self._handle_death()
             return
         self._maybe_drink(snap)
+        if getattr(self, "_rest", None) is not None:
+            self._rest.observe(snap, now)
+            if self._rest.active and self._rest.tick(snap, now):
+                return
         stale_sec = float(self.cfg.get("snapshot_stale_sec", 0.75))
         age = now - snap.ts
         stale = age > stale_sec
@@ -4455,6 +4482,10 @@ class ControlWorker(threading.Thread):
             self._release_moves()
             why = ("快照过期 %.2fs(>%.2f)" % (age, stale_sec)) if stale else "黄点丢失"
             self._set_state("WAIT", why)
+            return
+
+        # C-314：定期休息触发检查（时长 / 经验双阈值，仅在安全正常打怪态触发）
+        if getattr(self, "_rest", None) is not None and self._rest.tick(snap, now):
             return
 
         # C-175：全图模式（grind.mode=map）的自动切层 —— 长时间没目标就换平台。
@@ -5517,6 +5548,10 @@ class ControlWorker(threading.Thread):
 
     def _check_stuck(self, snap: Snapshot):
         if self.dry_run:
+            return
+        if getattr(self, "_rest", None) is not None and self._rest.active:
+            self._stuck_mark = None
+            self._stuck_hits = 0
             return
         """用黄点归一化坐标判断"按住方向却不动"：到墙/边缘就换向，换向两次仍卡就跳。
 
