@@ -1,19 +1,19 @@
 {
- "frames": 185,
- "locate_fail": 0,
- "actions": 120,
- "state": "PATROL",
+ "frames": 217,
+ "locate_fail": 217,
+ "actions": 0,
+ "state": "OVERRIDE",
  "dot_norm": [
-  0.7780898876404494,
-  0.46875
+  0.0,
+  0.0
  ],
  "targets": 0,
  "infer_ms": 0.0,
- "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261209_124440.log",
+ "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261210_142558.log",
  "exp": {
   "ok": false,
-  "reason": "EXP 文字未识别（布局/字体不匹配或遮挡）",
-  "ts": 1796791499.3914752,
+  "reason": "没有可用帧（视觉线程未跑或帧太旧）",
+  "ts": 1796884136.8450572,
   "exp_current": null,
   "exp_percent": null,
   "hp_percent": null,
@@ -26,8 +26,8 @@
   "samples": 0,
   "rejected": 0,
   "elapsed_sec": 0.0,
-  "reads": 13,
-  "ocr_runs": 13,
+  "reads": 17,
+  "ocr_runs": 17,
   "alive": false
  }
 }

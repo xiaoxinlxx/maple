@@ -1,0 +1,85 @@
+[2026-12-10 13:38:33] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 101000000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop 108,125,1229,768 --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[13:38:33] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[13:38:33] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[13:38:33] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[13:38:33] [按键] 攻击=q 跳跃=alt
+[13:38:33] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[13:38:33] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=23932
+[13:38:35] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=False crop=(108, 125, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[13:38:35] [地图] 101000000
+[13:38:35] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[13:38:35] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[13:38:35] [地图数据] 来源=WZ img 101000000.img
+[13:38:35] [拓扑] 平台=87 梯绳=37
+[13:38:35] [小地图] 静态 NPC 排斥点=28 个（半径 4.0px，来自地图 life 节点）
+[13:38:35] [小地图] 形态=待判定 canvas=179x322 x_offset=0.0
+[13:38:35] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[13:38:35] [检测] 未加载模型（该图无权重或 --no-yolo）：只跑巡逻
+[13:38:35] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[13:38:35] [输入] driver=serial mode=serial-hid dry_run=False
+[13:38:35] [anchor] player_detector_mode=fusion 但模型不含 ['player', 'hero'] 类别 → 降级为 opencv 链路（怪物检测不受影响）
+[13:38:35] [人物] 模式=fusion（生效=opencv） 类别=['player', 'hero'] conf=0.50
+[13:38:35] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[13:38:35] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[13:38:35] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[13:38:35] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[13:38:35] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[13:38:35] [state] WAIT 快照过期 21633.70s(>0.75)
+[13:38:35] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[13:38:35] [locate] 小地图形态=scrolled inner=178x112 canvas=179x322 x_offset=0.0
+[13:38:37] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[13:38:37] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[13:38:37] [state] PATROL dir=right
+[13:38:37] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[13:38:37] [recover] 巡逻平台锁定 = #82（pid_now=82 vision=None world=(521,-3607) locate_ok=True）
+[13:38:38] [接管] 客户端 #1 已连接
+[13:38:38] [接管] 激活 {'session_seq': 1, 'game_type': 'LocalKVM-SHM', 'phase': 'COUNTDOWN', 'ttl_ms': 2000}
+[13:38:38] [state] OVERRIDE 小游戏接管中：控制与采集/推理已冻结
+[13:38:38] [override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR
+[13:38:41] [接管] 激活 {'session_seq': 2, 'game_type': 'LocalKVM-SHM', 'phase': 'ACTIVE', 'ttl_ms': 2000}
+[13:39:07] [接管] 结束 {'reason': 'end', 'session_seq': 2, 'moves': 1471, 'clicks': 0}
+[13:39:07] [接管] 客户端 #1 已断开
+[13:39:07] [teleport] 接管恢复 → 已清零瞬移冷却/settle
+[13:39:07] [override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零
+[13:39:07] [state] WAIT 快照过期 27.87s(>0.75)
+[13:39:07] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[13:39:07] [state] PATROL dir=right
+[13:39:09] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[13:39:10] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=960，平台 #82，安全区 [-268,889]）
+[13:39:10] [wfence] world x=960 越过平台 #82 硬边界 [-508,1129] → 朝中心 310 走
+[13:39:10] [state] FENCE 世界围栏 #82 960→310
+[13:39:11] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[13:39:11] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[13:39:11] [state] PATROL dir=right
+[13:39:11] [human] 换向 right（间隙 39ms）
+[13:39:12] [control] tick 均值=6.99ms P95=12.79ms 最大=254.61ms >30ms=1/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=255ms[无可分段]
+[13:39:12] [wfence] 已退回安全区（x=783，需 ≤-268 或 ≥889，或距中心 ≤70px）→ 解除围栏
+[13:39:13] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[13:39:14] [经验] EXP OCR 连续失败 5 次（EXP 文字未识别（布局/字体不匹配或遮挡））→ 暂停速率统计，打怪不受影响
+[13:39:14] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1016，平台 #82，安全区 [-268,889]）
+[13:39:14] [wfence] world x=1016 越过平台 #82 硬边界 [-508,1129] → 朝中心 310 走
+[13:39:14] [state] FENCE 世界围栏 #82 1016→310
+[13:39:15] [接管] 客户端 #2 已连接
+[13:39:15] [接管] 激活 {'session_seq': 3, 'game_type': 'LocalKVM-SHM', 'phase': 'COUNTDOWN', 'ttl_ms': 2000}
+[13:39:15] [state] OVERRIDE 小游戏接管中：控制与采集/推理已冻结
+[13:39:15] [override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR
+[13:39:18] [接管] 激活 {'session_seq': 4, 'game_type': 'LocalKVM-SHM', 'phase': 'ACTIVE', 'ttl_ms': 2000}
+[13:39:44] [接管] 结束 {'reason': 'end', 'session_seq': 4, 'moves': 2963, 'clicks': 0}
+[13:39:44] [接管] 客户端 #2 已断开
+[13:39:44] [teleport] 接管恢复 → 已清零瞬移冷却/settle
+[13:39:44] [override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零
+[13:39:44] [state] WAIT 快照过期 28.12s(>0.75)
+[13:39:44] [state] FENCE 世界围栏 #82 921→310
+[13:39:48] [control] tick 均值=2.90ms P95=7.61ms 最大=10.30ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:39:56] [control] tick 均值=1.69ms P95=3.42ms 最大=8.14ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:04] [control] tick 均值=2.64ms P95=4.63ms 最大=16.90ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:12] [control] tick 均值=2.76ms P95=5.91ms 最大=10.61ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:16] [vision] 均值/P95 capture=1.5/3.4ms  tracker=5.7/10.4ms  bars=0.7/2.0ms  anchor=480.9/603.5ms  loop=140.4/516.7ms  fast=77 slow=1 慢路径占比=1%  锚点源=none:75 小地图=scrolled
+[13:40:19] [control] tick 均值=3.29ms P95=6.94ms 最大=16.69ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:27] [control] tick 均值=2.62ms P95=5.12ms 最大=12.65ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:35] [control] tick 均值=2.72ms P95=5.01ms 最大=16.77ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:43] [control] tick 均值=2.49ms P95=4.99ms 最大=7.48ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:50] [control] tick 均值=2.69ms P95=5.30ms 最大=6.79ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:58] [control] tick 均值=2.34ms P95=3.90ms 最大=7.40ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
+[13:40:58] [vision] 均值/P95 bars=0.6/1.9ms  loop=131.9/472.7ms  capture=1.3/2.8ms  anchor=454.2/569.4ms  tracker=4.6/7.9ms  fast=153 slow=1 慢路径占比=1%  锚点源=none:75 小地图=scrolled
+[13:41:06] [control] tick 均值=2.36ms P95=3.88ms 最大=11.33ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0
