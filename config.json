@@ -25,6 +25,7 @@
     "105040304": "models/105040304/best.onnx",
     "104040000": "models/104040000/best.onnx",
     "101040001": "models/101040001/best.onnx",
+    "211030000": "models/211030000/best.onnx",
     "211040000": "models/211040000/best.onnx"
   },
   "monster_model_path": "models/105040304/best.onnx",
@@ -115,7 +116,7 @@
     "stuck_min_norm": 0.004,
     "focus_click_mode": "off",
     "potions": {
-      "enabled": true,
+      "enabled": false,
       "note": "C-280 启用（C-277 已按实际端标定 status_bars hp=(465,747,167,16)/mp=(633,747,167,16)）。读数为 None/低于 2%/单次下跌>0.75/快照过期/死亡/接管 → 一律不按键；连续 5 次异常悬挂该通道，连续 3 次正常恢复。C-284：血条白色数字遮挡列已按前沿口径计入（旧口径系统性偏低 ~0.08 的根因），纯黑/无效切图帧返回 None 不再冒充 0%。",
       "hp_key": "1",
       "mp_key": "2",
@@ -166,7 +167,7 @@
       "cast_lock_ms": 220,
       "switch_margin_px": 90
     },
-    "mode": "patrol",
+    "mode": "map",
     "rope_sensor_hz": 10.0,
     "auto_switch": {
       "enabled": false,
@@ -183,8 +184,8 @@
     "attack_mode": "hold",
     "attack_hold_human": {
       "repress_interval_range": [
-        0.8,
-        1.8
+        1.5,
+        3.2
       ],
       "release_ms_range": [
         45.0,
@@ -218,18 +219,18 @@
       1
     ],
     "rest": {
-      "enabled": false,
+      "enabled": true,
       "grind_minutes_range": [
-        25.0,
-        45.0
+        60.0,
+        90.0
       ],
       "exp_gain_target_pct": 30.0,
       "rest_minutes_range": [
-        3.0,
-        8.0
+        10.0,
+        20.0
       ],
       "spot_preference": "auto",
-      "seek_timeout_sec": 15.0
+      "seek_timeout_sec": 30.0
     }
   },
   "minimap_x_offset": 0.0,
@@ -294,7 +295,7 @@
   "path_walk_off_sec": 0.18,
   "path_verify_wrong_sec": 0.28,
   "path_landing_x_tol": 22.0,
-  "mode": "patrol",
+  "mode": "map",
   "ui_theme": "cyberpunk",
   "retro_client_root": "D:/MXD",
   "unity_client_root": "D:/MXD/冒险岛online",
@@ -364,7 +365,7 @@
     "height": 1080,
     "fps": 60,
     "fourcc": "MJPG",
-    "auto_crop": false,
+    "auto_crop": true,
     "crop": [
       129,
       190,

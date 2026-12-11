@@ -266,6 +266,13 @@ class MapSwitchSchedulerTest(unittest.TestCase):
         for key in ("fast_leave_sec", "revisit_cooldown_sec", "fail_backoff_sec",
                     "starve_cap_sec", "w_mob", "w_starve", "w_cost"):
             self.assertIn(key, sw)
+        self.assertEqual(raw_cfg["monster_models"].get("211030000"), "models/211030000/best.onnx")
+
+        # 源码守卫：--grind-mode map 自动开启 auto_switch & models/<map_id>/best.onnx 自动发现
+        with open(os.path.join(ROOT, "tools", "run_grind.py"), encoding="utf-8") as f:
+            rg_src = f.read()
+        self.assertIn('--grind-mode map → 自动开启评分切层调度', rg_src)
+        self.assertIn('自动发现本图权重', rg_src)
 
 
 if __name__ == "__main__":

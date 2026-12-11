@@ -578,6 +578,13 @@ def main():
     if getattr(args, "grind_mode", ""):
         grind["mode"] = args.grind_mode
         cfg["mode"] = args.grind_mode
+        if str(args.grind_mode).lower() == "map":
+            _sw = dict(grind.get("auto_switch") or {})
+            if not _sw.get("enabled", False):
+                _sw["enabled"] = True
+                grind["auto_switch"] = _sw
+                log(f"[全图] --grind-mode map → 自动开启评分切层调度"
+                    f"（fast_leave={_sw.get('fast_leave_sec', 3.0)}s）")
     # C-246：--fence-bounds 覆盖当前平台围栏（与真实边界取交集，不会放出悬崖）
     if getattr(args, "fence_bounds", ""):
         try:
@@ -936,6 +943,11 @@ def main():
         log(f"[人物][警告] {_w}")
 
     model_path = args.model or (cfg.get("monster_models") or {}).get(str(map_id)) or ""
+    if not model_path and map_id:
+        _auto_model = os.path.join(ROOT, "models", str(map_id), "best.onnx")
+        if os.path.isfile(_auto_model):
+            model_path = _auto_model
+            log(f"[检测] 自动发现本图权重 models/{map_id}/best.onnx")
     if model_path and not os.path.isabs(model_path):
         model_path = os.path.join(ROOT, model_path)
     detector = None
