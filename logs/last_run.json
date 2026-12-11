@@ -1,19 +1,19 @@
 {
- "frames": 217,
- "locate_fail": 217,
+ "frames": 326,
+ "locate_fail": 326,
  "actions": 0,
  "state": "OVERRIDE",
  "dot_norm": [
   0.0,
   0.0
  ],
- "targets": 0,
- "infer_ms": 0.0,
- "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261210_142558.log",
+ "targets": 1,
+ "infer_ms": 55.053999996744096,
+ "log": "C:\\Users\\admin\\Desktop\\TLZ\\The_Hand_of_the_Discussion_Group\\logs\\grind_20261210_220138.log",
  "exp": {
   "ok": false,
   "reason": "没有可用帧（视觉线程未跑或帧太旧）",
-  "ts": 1796884136.8450572,
+  "ts": 1796911393.9319134,
   "exp_current": null,
   "exp_percent": null,
   "hp_percent": null,
@@ -26,8 +26,8 @@
   "samples": 0,
   "rejected": 0,
   "elapsed_sec": 0.0,
-  "reads": 17,
-  "ocr_runs": 17,
+  "reads": 31,
+  "ocr_runs": 31,
   "alive": false
  }
 }

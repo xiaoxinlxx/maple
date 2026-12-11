@@ -1,0 +1,499 @@
+[2026-12-10 21:24:08] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --home-pid 1 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --hwnd 131460 --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[21:24:08] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[21:24:08] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[21:24:08] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[21:24:08] [按键] 攻击=q 跳跃=alt
+[21:24:08] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[21:24:08] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=13728
+[21:24:11] [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+[21:24:11] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(347, 167, 1227, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[21:24:11] [地图] 211040000
+[21:24:11] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[21:24:11] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[21:24:11] [地图数据] 来源=WZ img 211040000.img
+[21:24:11] [拓扑] 平台=14 梯绳=11
+[21:24:11] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[21:24:11] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[21:24:11] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[21:24:11] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[21:24:12] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[21:24:12] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[21:24:12] [输入] driver=serial mode=serial-hid dry_run=False
+[21:24:12] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[21:24:12] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[21:24:12] [药水] 自动加血/加蓝=开（HP<35% → 1，MP<15% → 2）
+[21:24:12] [巡逻] 平台固定为 #1（y=-62 x=[-1030,2110] len=3140）；走不到就先 PathFSM 过去
+[21:24:12] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[21:24:12] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[21:24:12] [state] WAIT 快照过期 49569.88s(>0.75)
+[21:24:12] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[21:24:12] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[21:24:12] [locate] 小地图形态=full_thumb inner=213x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[21:24:13] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[21:24:13] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[21:24:13] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[21:24:13] [state] PATROL dir=right
+[21:24:13] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[21:24:13] [state] APPROACH dx=-256
+[21:24:13] [human] 换向 left（间隙 47ms）
+[21:24:14] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:24:14] [state] IDLE 平台边界不可信 → 原地停稳
+[21:24:14] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:14] [state] ATTACK 白狼 dx=-171
+[21:24:14] [state] APPROACH dx=-171
+[21:24:15] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1695,1444]）
+[21:24:15] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.65s
+[21:24:15] [state] ATTACK 白狼 dx=-60
+[21:24:15] [state] APPROACH dx=-60
+[21:24:16] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.73s
+[21:24:16] [state] ATTACK 野狼 dx=-12
+[21:24:16] [skill] 统计 aoe=1 rear_aoe=0 single=4 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:16] [state] APPROACH dx=3
+[21:24:16] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.66s
+[21:24:16] [state] ATTACK 野狼 dx=5
+[21:24:17] [state] APPROACH dx=8
+[21:24:17] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1648,1491]）
+[21:24:17] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.73s
+[21:24:17] [state] ATTACK 野狼 dx=-109
+[21:24:17] [state] APPROACH dx=-109
+[21:24:18] [skill] 统计 aoe=3 rear_aoe=0 single=5 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:18] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.69s
+[21:24:18] [state] ATTACK 野狼 dx=-51
+[21:24:18] [state] APPROACH dx=-51
+[21:24:18] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.67s
+[21:24:18] [state] ATTACK 白狼 dx=-198
+[21:24:19] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1536,1603]）
+[21:24:19] [state] APPROACH dx=-198
+[21:24:19] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:19] [state] ATTACK 白狼 dx=-170
+[21:24:19] [state] APPROACH dx=-170
+[21:24:20] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:20] [human] 换向 right（间隙 49ms）
+[21:24:20] [control] tick 均值=3.73ms P95=4.43ms 最大=318.69ms >30ms=1/300  sensor=0.1ms/0次  换向被挡=0  lock=28 switch=0 abort=0 cd=0 cast=0 reach=7  最慢tick=319ms[无可分段]
+[21:24:20] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[21:24:20] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:24:20] [state] ATTACK 野狼 dx=145
+[21:24:20] [state] APPROACH dx=134
+[21:24:21] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:24:21] [state] ATTACK 野狼 dx=134
+[21:24:21] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1478,1661]）
+[21:24:21] [state] APPROACH dx=-184
+[21:24:21] [human] 换向 left（间隙 20ms）
+[21:24:22] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[21:24:22] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:24:22] [state] ATTACK 白狼 dx=10
+[21:24:22] [state] APPROACH dx=84
+[21:24:23] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1422,1717]）
+[21:24:23] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:24:23] [state] ATTACK 白狼 dx=78
+[21:24:23] [state] APPROACH dx=120
+[21:24:23] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.68s
+[21:24:23] [state] ATTACK 野狼 dx=-186
+[21:24:24] [state] APPROACH dx=142
+[21:24:24] [skill] 统计 aoe=2 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:24] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.71s
+[21:24:24] [state] ATTACK 白狼 dx=142
+[21:24:24] [state] APPROACH dx=-169
+[21:24:25] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1312,1827]）
+[21:24:25] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:25] [state] ATTACK 野狼 dx=-83
+[21:24:26] [state] APPROACH dx=-83
+[21:24:26] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:24:27] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1165,1974]）
+[21:24:27] [control] tick 均值=2.19ms P95=3.34ms 最大=7.26ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=78 switch=0 abort=0 cd=0 cast=0 reach=14
+[21:24:28] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:28] [state] ATTACK 白狼 dx=-209
+[21:24:28] [state] APPROACH dx=-182
+[21:24:28] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:28] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:24:28] [state] ATTACK 白狼 dx=-174
+[21:24:29] [state] APPROACH dx=-151
+[21:24:29] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-988,2151]）
+[21:24:29] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:24:29] [state] ATTACK 白狼 dx=-180
+[21:24:29] [state] APPROACH dx=-142
+[21:24:30] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:24:30] [state] ATTACK 白狼 dx=-136
+[21:24:30] [state] APPROACH dx=-492
+[21:24:30] [human] 长距追怪偶发短跳（left dx=-492px）
+[21:24:31] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-997,2142]）
+[21:24:31] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:24:31] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=362px）
+[21:24:31] [human] 换向 right（间隙 45ms）
+[21:24:31] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.80s
+[21:24:31] [state] ATTACK 野狼 dx=-4
+[21:24:31] [state] APPROACH dx=-4
+[21:24:32] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:32] [state] ATTACK 野狼 dx=-91
+[21:24:32] [state] APPROACH dx=-91
+[21:24:33] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[21:24:33] [state] ATTACK 野狼 dx=-74
+[21:24:33] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-947,2192]）
+[21:24:33] [state] APPROACH dx=681
+[21:24:34] [chase] 换边 right→left（TTL 1.0s 已过，目标 野狼 dx=-95px）
+[21:24:34] [human] 换向 left（间隙 41ms）
+[21:24:35] [human] 换向 right（间隙 55ms）
+[21:24:35] [human] 换向 left（间隙 57ms）
+[21:24:35] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-926,2213]）
+[21:24:35] [control] tick 均值=1.45ms P95=2.34ms 最大=3.46ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=153 switch=2 abort=0 cd=0 cast=0 reach=21
+[21:24:36] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=20px）
+[21:24:36] [human] 换向 right（间隙 50ms）
+[21:24:36] [state] POSITION 走向 631（当前 586）
+[21:24:36] [state] IDLE 反应延迟 0.16s
+[21:24:36] [state] POSITION 走向 631（当前 586）
+[21:24:37] [skill] 统计 aoe=3 rear_aoe=0 single=4 rear_single=0（阈值 1）→ aoe：群攻 3 只 ≥ 1
+[21:24:37] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.72s
+[21:24:37] [state] ATTACK 白狼 dx=15
+[21:24:37] [state] APPROACH dx=86
+[21:24:37] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-832,2307]）
+[21:24:37] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.69s
+[21:24:37] [state] ATTACK 野狼 dx=67
+[21:24:37] [state] APPROACH dx=67
+[21:24:38] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.76s
+[21:24:38] [state] ATTACK 野狼 dx=58
+[21:24:38] [state] APPROACH dx=58
+[21:24:39] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:39] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.69s
+[21:24:39] [state] ATTACK 白狼 dx=58
+[21:24:39] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-899,2240]）
+[21:24:39] [state] APPROACH dx=58
+[21:24:39] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:24:39] [state] ATTACK 白狼 dx=-192
+[21:24:40] [vision] 均值/P95 capture=1.0/1.9ms  tracker=3.3/4.0ms  bars=0.7/1.5ms  anchor=254.8/501.2ms  loop=88.4/458.2ms  yolo=25.7/43.6ms  fill=3.3/5.3ms  probe=10.7/14.4ms  platform=10.7/14.4ms  death=4.1/4.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:40,none:27,nametag:6,yolo_guided:2 人物框=69  od锁=0 miss=2 兜底段=3 兜底tick=57 小地图=full_thumb
+[21:24:40] [state] APPROACH dx=-195
+[21:24:40] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:24:40] [state] ATTACK 白狼 dx=-194
+[21:24:40] [state] APPROACH dx=-217
+[21:24:41] [skill] 统计 aoe=0 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:41] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-889,2250]）
+[21:24:41] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.78s
+[21:24:41] [state] ATTACK 白狼 dx=-189
+[21:24:41] [state] APPROACH dx=-286
+[21:24:42] [chase] 换边 right→left（TTL 1.0s 已过，目标 野狼 dx=-251px）
+[21:24:42] [human] 换向 left（间隙 39ms）
+[21:24:42] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:24:42] [state] ATTACK 野狼 dx=-196
+[21:24:42] [state] APPROACH dx=-184
+[21:24:43] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:43] [control] tick 均值=1.39ms P95=2.30ms 最大=3.74ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=234 switch=4 abort=0 cd=0 cast=0 reach=29
+[21:24:43] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1000,2139]）
+[21:24:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:24:43] [state] ATTACK 野狼 dx=-184
+[21:24:43] [state] APPROACH dx=-136
+[21:24:44] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:24:44] [state] ATTACK 野狼 dx=-106
+[21:24:44] [state] APPROACH dx=-106
+[21:24:44] [human] 长距追怪偶发短跳（left dx=-185px）
+[21:24:44] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:44] [state] ATTACK 野狼 dx=-185
+[21:24:44] [state] APPROACH dx=-185
+[21:24:45] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:45] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-950,2189]）
+[21:24:45] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.78s
+[21:24:45] [state] ATTACK 野狼 dx=-188
+[21:24:46] [state] APPROACH dx=-206
+[21:24:46] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:46] [state] ATTACK 野狼 dx=-168
+[21:24:46] [state] APPROACH dx=-174
+[21:24:47] [skill] 统计 aoe=1 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:47] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-975,2164]）
+[21:24:47] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:47] [state] ATTACK 野狼 dx=-174
+[21:24:47] [state] APPROACH dx=-228
+[21:24:48] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.77s
+[21:24:48] [state] ATTACK 野狼 dx=-212
+[21:24:48] [state] APPROACH dx=-218
+[21:24:49] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:24:49] [state] ATTACK 野狼 dx=-190
+[21:24:49] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:49] [state] APPROACH dx=-196
+[21:24:49] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-947,2192]）
+[21:24:49] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.75s
+[21:24:49] [state] ATTACK 野狼 dx=-168
+[21:24:49] [state] APPROACH dx=-143
+[21:24:50] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:24:50] [state] ATTACK 野狼 dx=-140
+[21:24:50] [state] APPROACH dx=-172
+[21:24:50] [control] tick 均值=1.36ms P95=2.11ms 最大=4.21ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=234 switch=4 abort=0 cd=0 cast=0 reach=39
+[21:24:51] [skill] 统计 aoe=0 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:51] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:51] [state] ATTACK 野狼 dx=193
+[21:24:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-819,2320]）
+[21:24:51] [state] APPROACH dx=-278
+[21:24:51] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.77s
+[21:24:51] [state] ATTACK 野狼 dx=-60
+[21:24:52] [state] APPROACH dx=-255
+[21:24:53] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=235px）
+[21:24:53] [human] 换向 right（间隙 46ms）
+[21:24:53] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:24:53] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-764,2375]）
+[21:24:53] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:53] [state] ATTACK 野狼 dx=188
+[21:24:53] [state] APPROACH dx=168
+[21:24:54] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:24:54] [state] ATTACK 野狼 dx=166
+[21:24:54] [state] APPROACH dx=144
+[21:24:54] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:24:54] [state] ATTACK 野狼 dx=78
+[21:24:55] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:24:55] [state] APPROACH dx=78
+[21:24:55] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-733,2406]）
+[21:24:56] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.70s
+[21:24:56] [state] ATTACK 白狼 dx=130
+[21:24:56] [state] APPROACH dx=130
+[21:24:56] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:24:56] [state] ATTACK 白狼 dx=68
+[21:24:57] [state] APPROACH dx=104
+[21:24:57] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-749,2390]）
+[21:24:57] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[21:24:57] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:57] [state] ATTACK 白狼 dx=82
+[21:24:58] [state] APPROACH dx=36
+[21:24:58] [control] tick 均值=1.53ms P95=2.57ms 最大=5.21ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=234 switch=5 abort=0 cd=0 cast=0 reach=47
+[21:24:58] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:24:58] [state] ATTACK 白狼 dx=197
+[21:24:59] [state] APPROACH dx=158
+[21:24:59] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-866,2273]）
+[21:24:59] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.73s
+[21:24:59] [state] ATTACK 野狼 dx=168
+[21:24:59] [state] APPROACH dx=168
+[21:24:59] [skill] 统计 aoe=1 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:00] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:00] [state] ATTACK 野狼 dx=167
+[21:25:00] [state] APPROACH dx=138
+[21:25:01] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[21:25:01] [state] ATTACK 白狼 dx=142
+[21:25:01] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-893,2246]）
+[21:25:01] [state] APPROACH dx=139
+[21:25:01] [potion] MP 16% -> 按 2
+[21:25:01] [human] 换向 left（间隙 63ms）
+[21:25:03] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-946,2193]）
+[21:25:04] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:25:04] [vision] 均值/P95 yolo=25.2/41.8ms  bars=0.6/1.4ms  probe=8.9/12.5ms  platform=8.4/12.4ms  loop=76.3/456.9ms  capture=1.1/2.0ms  tracker=2.9/4.2ms  fill=3.4/5.1ms  anchor=214.3/521.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:54,none:18,nametag:3 人物框=76  od锁=0 miss=57 兜底段=5 兜底tick=115 小地图=full_thumb
+[21:25:04] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:25:04] [state] ATTACK 野狼 dx=-168
+[21:25:05] [state] APPROACH dx=-168
+[21:25:05] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-724,2415]）
+[21:25:05] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:25:05] [state] ATTACK 野狼 dx=-132
+[21:25:05] [state] APPROACH dx=-132
+[21:25:06] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.76s
+[21:25:06] [state] ATTACK 野狼 dx=-167
+[21:25:06] [control] tick 均值=1.39ms P95=2.16ms 最大=4.34ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=274 switch=5 abort=0 cd=0 cast=0 reach=54
+[21:25:06] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:06] [state] APPROACH dx=-167
+[21:25:06] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.66s
+[21:25:06] [state] ATTACK 野狼 dx=-142
+[21:25:07] [state] APPROACH dx=-148
+[21:25:07] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-663,2476]）
+[21:25:07] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.70s
+[21:25:07] [state] ATTACK 野狼 dx=-120
+[21:25:07] [state] APPROACH dx=-120
+[21:25:08] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.70s
+[21:25:08] [state] ATTACK 野狼 dx=-98
+[21:25:08] [skill] 统计 aoe=2 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:08] [state] APPROACH dx=-86
+[21:25:08] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.65s
+[21:25:08] [state] ATTACK 野狼 dx=-84
+[21:25:09] [state] APPROACH dx=163
+[21:25:09] [human] 换向 right（间隙 48ms）
+[21:25:09] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-502,2637]）
+[21:25:09] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:09] [state] ATTACK 野狼 dx=163
+[21:25:09] [state] APPROACH dx=14
+[21:25:10] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.79s
+[21:25:10] [state] ATTACK 野狼 dx=16
+[21:25:10] [skill] 统计 aoe=2 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:10] [state] APPROACH dx=168
+[21:25:10] [human] 换向 left（间隙 22ms）
+[21:25:11] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-472,2667]）
+[21:25:11] [state] POSITION 走向 631（当前 660）
+[21:25:11] [state] APPROACH dx=-299
+[21:25:12] [skill] 统计 aoe=2 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 2 只 ≥ 1
+[21:25:12] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.66s
+[21:25:12] [state] ATTACK 野狼 dx=-82
+[21:25:12] [state] APPROACH dx=-12
+[21:25:13] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.80s
+[21:25:13] [state] ATTACK 白狼 dx=-178
+[21:25:13] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-381,2758]）
+[21:25:13] [state] APPROACH dx=30
+[21:25:13] [control] tick 均值=1.43ms P95=2.43ms 最大=3.82ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=293 switch=5 abort=0 cd=0 cast=0 reach=62
+[21:25:14] [human] 换向 right（间隙 58ms）
+[21:25:14] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.67s
+[21:25:14] [state] ATTACK 野狼 dx=52
+[21:25:14] [state] APPROACH dx=62
+[21:25:14] [skill] 统计 aoe=2 rear_aoe=0 single=3 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:14] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:25:14] [state] ATTACK 野狼 dx=99
+[21:25:15] [state] APPROACH dx=264
+[21:25:15] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-246,2893]）
+[21:25:15] [human] 长距追怪偶发短跳（right dx=+256px）
+[21:25:16] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:16] [state] ATTACK 白狼 dx=140
+[21:25:16] [fence] 目标 白狼 在右围栏外（-22 > -99，角色 -110）→ 不追，先回安全区
+[21:25:16] [state] POSITION 走向 378（当前 664）
+[21:25:16] [fence] 目标 白狼 在右围栏外（-22 > -99，角色 -110）→ 不追，先回安全区
+[21:25:16] [fence] 目标 白狼 在右围栏外（-22 > -99，角色 -110）→ 不追，先回安全区
+[21:25:16] [fence] 目标 白狼 在右围栏外（-22 > -99，角色 -110）→ 不追，先回安全区
+[21:25:16] [state] APPROACH dx=364
+[21:25:16] [human] 换向 right（间隙 42ms）
+[21:25:16] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:16] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:25:16] [state] ATTACK 白狼 dx=44
+[21:25:16] [state] APPROACH dx=44
+[21:25:17] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:25:17] [state] ATTACK 白狼 dx=-190
+[21:25:17] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-256,2883]）
+[21:25:17] [state] APPROACH dx=236
+[21:25:18] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.72s
+[21:25:18] [state] ATTACK 白狼 dx=-16
+[21:25:18] [state] APPROACH dx=-18
+[21:25:18] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:18] [human] 换向 left（间隙 30ms）
+[21:25:18] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:25:18] [state] ATTACK 白狼 dx=-124
+[21:25:19] [state] APPROACH dx=-349
+[21:25:19] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-230,2909]）
+[21:25:19] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:19] [state] ATTACK 野狼 dx=-184
+[21:25:19] [state] APPROACH dx=-184
+[21:25:20] [potion] MP 16% -> 按 2
+[21:25:20] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:25:20] [state] ATTACK 野狼 dx=-178
+[21:25:20] [state] APPROACH dx=-158
+[21:25:20] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:21] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.77s
+[21:25:21] [state] ATTACK 野狼 dx=-158
+[21:25:21] [state] APPROACH dx=326
+[21:25:21] [control] tick 均值=1.48ms P95=2.55ms 最大=4.33ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=336 switch=5 abort=0 cd=0 cast=0 reach=72
+[21:25:21] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-208,2931]）
+[21:25:21] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:25:21] [state] ATTACK 野狼 dx=-142
+[21:25:22] [state] APPROACH dx=-123
+[21:25:22] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[21:25:22] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:25:22] [state] ATTACK 野狼 dx=-160
+[21:25:22] [state] APPROACH dx=-160
+[21:25:23] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-202,2937]）
+[21:25:24] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:25:24] [state] ATTACK 白狼 dx=70
+[21:25:24] [state] APPROACH dx=70
+[21:25:24] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:24] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[21:25:24] [state] ATTACK 白狼 dx=84
+[21:25:25] [state] APPROACH dx=-56
+[21:25:25] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-160,2979]）
+[21:25:25] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:25:25] [state] ATTACK 白狼 dx=160
+[21:25:26] [state] APPROACH dx=288
+[21:25:26] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:25:26] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=214px）
+[21:25:26] [human] 换向 right（间隙 59ms）
+[21:25:27] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[21:25:27] [state] ATTACK 白狼 dx=200
+[21:25:27] [state] APPROACH dx=362
+[21:25:27] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-40,3099]）
+[21:25:28] [human] 长距追怪偶发短跳（right dx=+490px）
+[21:25:29] [control] tick 均值=1.98ms P95=3.54ms 最大=4.77ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=384 switch=6 abort=0 cd=0 cast=0 reach=78
+[21:25:29] [recover] 平台 #2 ≠ #1 → PathFSM 回位（第 1 次） cur_pid=2 home_pid=1 world=(-250,-223) path=True cands=[残差全部超限（accept=60/hold=110）：#1(y=-26,r=159) #2(y=-277,r=92) #9(y=-577,r=392)]
+[21:25:29] [recover] 开始回位 #2→#1 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[21:25:29] [state] RECOVER PathFSM 回 #1
+[21:25:29] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[21:25:29] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[21:25:29] [pathfsm] 启动 → 目标平台 #1
+[21:25:30] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）
+[21:25:30] [vision] 均值/P95 yolo=26.1/41.9ms  bars=0.7/1.8ms  probe=10.7/12.7ms  platform=11.3/13.6ms  loop=81.5/461.2ms  capture=1.1/2.0ms  fill=3.4/5.6ms  anchor=230.6/467.7ms  tracker=3.0/4.5ms  death=2.5/2.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:60,none:15 人物框=81  od锁=0 miss=132 兜底段=5 兜底tick=177 小地图=full_thumb
+[21:25:32] [pathfsm] PLAN 等待世界坐标…（已等 3.0s）
+[21:25:34] [pathfsm] PLAN 等待世界坐标…（已等 5.1s）
+[21:25:35] [pathfsm] 中止 规划阶段拿不到世界坐标
+[21:25:35] [pathfsm] 结束 ok=False
+[21:25:35] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-23,3116]）
+[21:25:35] [recover] 已回到原平台 #1，清理方向键/追击锁/目标锁 → 恢复巡逻
+[21:25:35] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[21:25:35] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:25:35] [state] ATTACK 白狼 dx=70
+[21:25:35] [state] CHASE_CD right 冷却中
+[21:25:36] [state] APPROACH dx=439
+[21:25:36] [chase] 换边 right→left（TTL 1.0s 已过，目标 野狼 dx=-340px）
+[21:25:36] [human] 换向 left（间隙 25ms）
+[21:25:36] [control] tick 均值=1.53ms P95=3.25ms 最大=6.68ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=385 switch=7 abort=2 cd=25 cast=0 reach=78
+[21:25:36] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[21:25:36] [state] ATTACK 白狼 dx=76
+[21:25:37] [state] APPROACH dx=76
+[21:25:37] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-102,3037]）
+[21:25:37] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:37] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:25:37] [state] ATTACK 白狼 dx=114
+[21:25:37] [state] APPROACH dx=110
+[21:25:39] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=22px）
+[21:25:39] [human] 换向 right（间隙 50ms）
+[21:25:39] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-52,3087]）
+[21:25:40] [human] 换向 left（间隙 36ms）
+[21:25:40] [skill] 统计 aoe=2 rear_aoe=0 single=3 rear_single=0（阈值 1）→ aoe：群攻 2 只 ≥ 1
+[21:25:40] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.66s
+[21:25:40] [state] ATTACK 野狼 dx=-64
+[21:25:40] [state] APPROACH dx=-64
+[21:25:40] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.65s
+[21:25:40] [state] ATTACK 野狼 dx=-80
+[21:25:41] [state] APPROACH dx=-196
+[21:25:41] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-45,3094]）
+[21:25:41] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.75s
+[21:25:41] [state] ATTACK 野狼 dx=-196
+[21:25:41] [state] APPROACH dx=280
+[21:25:41] [human] 长距追怪偶发短跳（left dx=+280px）
+[21:25:41] [human] 换向 right（间隙 52ms）
+[21:25:42] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:42] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[21:25:42] [state] ATTACK 白狼 dx=124
+[21:25:42] [state] APPROACH dx=124
+[21:25:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:25:43] [state] ATTACK 白狼 dx=124
+[21:25:43] [bounds] 长平台 3140px 超屏 → 裁到可见范围 [26,1366]（原 [26,3166]）
+[21:25:43] [state] APPROACH dx=124
+[21:25:43] [human] 换向 left（间隙 26ms）
+[21:25:43] [human] 换向 right（间隙 33ms）
+[21:25:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:25:43] [state] ATTACK 白狼 dx=184
+[21:25:44] [state] APPROACH dx=176
+[21:25:44] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:44] [control] tick 均值=2.54ms P95=4.47ms 最大=6.15ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=430 switch=9 abort=2 cd=25 cast=0 reach=86
+[21:25:44] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:25:44] [state] ATTACK 白狼 dx=179
+[21:25:44] [potion] MP 16% -> 按 2
+[21:25:44] [state] APPROACH dx=528
+[21:25:44] [teleport] 暂停 → 已清零瞬移冷却/settle
+[21:25:44] [pause] 检测到 F10：已暂停
+[21:25:47] [teleport] F10 恢复 → 已清零瞬移冷却/settle
+[21:25:47] [pause] 检测到 F10：已恢复
+[21:25:47] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-57,3082]）
+[21:25:47] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[21:25:47] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.73s
+[21:25:47] [state] ATTACK 野狼 dx=-46
+[21:25:47] [state] APPROACH dx=-46
+[21:25:47] [chase] 施法锁定中 → 拒绝反向 right→left（累计 1 次，lock=433 switch=9 abort=2 cd=25 cast=1 reach=88）
+[21:25:47] [human] 换向 left（间隙 52ms）
+[21:25:48] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[21:25:48] [state] ATTACK 野狼 dx=134
+[21:25:48] [state] APPROACH dx=134
+[21:25:48] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.79s
+[21:25:48] [state] ATTACK 野狼 dx=-70
+[21:25:49] [state] APPROACH dx=-70
+[21:25:49] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-74,3065]）
+[21:25:49] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[21:25:49] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[21:25:49] [state] ATTACK 野狼 dx=-68
+[21:25:49] [state] APPROACH dx=-68
+[21:25:50] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:50] [state] ATTACK 白狼 dx=-87
+[21:25:50] [state] APPROACH dx=-87
+[21:25:51] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.70s
+[21:25:51] [state] ATTACK 野狼 dx=-96
+[21:25:51] [state] APPROACH dx=-96
+[21:25:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-29,3110]）
+[21:25:53] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[21:25:53] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-52,3087]）
+[21:25:53] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 3 次）
+[21:25:53] [state] PATROL chase_budget_exceeded
+[21:25:53] [state] CHASE_CD left 冷却中
+[21:25:54] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[21:25:54] [state] ATTACK 野狼 dx=-176

@@ -1672,9 +1672,29 @@ class ControlWorker(threading.Thread):
         self.grind_mode = str(cfg.get("mode") or "patrol").lower()
         _sw = (cfg.get("auto_switch") or {})
         self.auto_switch_enabled = bool(_sw.get("enabled", False)) and self.grind_mode == "map"
-        self.auto_switch_idle = float((cfg.get("auto_switch") or {}).get("idle_sec", 12.0) or 12.0)
-        self.auto_switch_platforms = [int(x) for x in ((cfg.get("auto_switch") or {}).get("platforms") or [])]
+        self.auto_switch_idle = float(_sw.get("idle_sec", 12.0) or 12.0)
+        self.auto_switch_fast_leave = float(
+            _sw["fast_leave_sec"] if _sw.get("fast_leave_sec") is not None else 3.0)
+        self.auto_switch_revisit_cd = max(0.0, float(
+            _sw["revisit_cooldown_sec"] if _sw.get("revisit_cooldown_sec") is not None else 6.0))
+        self.auto_switch_fail_backoff = max(0.0, float(
+            _sw["fail_backoff_sec"] if _sw.get("fail_backoff_sec") is not None else 20.0))
+        self.auto_switch_starve_cap = max(1.0, float(
+            _sw["starve_cap_sec"] if _sw.get("starve_cap_sec") is not None else 30.0))
+        self.auto_switch_w_mob = float(
+            _sw["w_mob"] if _sw.get("w_mob") is not None else 2.0)
+        self.auto_switch_w_starve = float(
+            _sw["w_starve"] if _sw.get("w_starve") is not None else 0.25)
+        self.auto_switch_w_cost = float(
+            _sw["w_cost"] if _sw.get("w_cost") is not None else 1.0)
+        self.auto_switch_platforms = [int(x) for x in (_sw.get("platforms") or [])]
         self._sw_index = 0
+        self._sw_init_ts: float = time.perf_counter() - self.auto_switch_starve_cap
+        self._sw_last_visited_ts: Dict[int, float] = {}
+        self._sw_cooldown_until: Dict[int, float] = {}
+        self._sw_fail_backoff_until: Dict[int, float] = {}
+        self._sw_fail_counts: Dict[int, int] = {}
+        self._sw_target_pid: Optional[int] = None
         self._last_target_at = time.perf_counter()
         # 参考 03：最优目标锁定 + 防抖保持（Hold Latch）
         self._target_lock = None
@@ -3427,6 +3447,7 @@ class ControlWorker(threading.Thread):
         """掉到别的平台 → 用**非阻塞** PathFSM 自动跨层走回原平台。
 
         规则（全部时间戳驱动，禁止 time.sleep）：
+          0. C-321：`grind.mode == "map"`（全图寻怪）禁止按初始 `home_pid` 强制拉回；
           1. 平台不一致需持续 0.35s 才认为是"真掉层"（防抖）；
           2. 有 graph + 可信 world → `start_path(home_pid)`，由 40Hz 主循环推进；
           3. 失败冷却 2s；**连续失败 3 次 → 8s 长冷却并清零计数，之后仍用 PathFSM**
@@ -3434,6 +3455,10 @@ class ControlWorker(threading.Thread):
           4. 世界坐标暂时丢失 → 原地等待恢复，**不消耗失败次数**；
           5. 只有完全没有拓扑（graph is None）时才用视口兜底。
         """
+        if str(getattr(self, "grind_mode", "patrol") or "patrol").lower() == "map":
+            self._recover_active = False
+            self._recover_since = None
+            return False
         now = time.perf_counter()
         cur = self._platform_now(snap)
         _on_ladder_start = False
@@ -4078,7 +4103,7 @@ class ControlWorker(threading.Thread):
         self._set_state("POSITION", f"走向 {target}（当前 {px}）")
 
 
-    # ---------------- 全图模式：自动切层（C-175） ----------------
+    # ---------------- 全图模式：多因子评分切层调度（C-175 / C-321） ----------------
     def _switch_platforms(self):
         """可切换平台列表：显式配置优先，否则取图里够长的平台（按 id 升序）。"""
         plats = [int(x) for x in (self.auto_switch_platforms or [])]
@@ -4091,17 +4116,147 @@ class ControlWorker(threading.Thread):
         except Exception:
             return []
 
-    def _next_switch_platform(self, cur):
-        """轮转选下一个平台；只有一个平台时返回 None（不再原地打转）。"""
+    def _visible_mobs_by_platform(self, snap: Snapshot, cand_pids: List[int]) -> Dict[int, int]:
+        """按当前帧角色锚点差分将视野内活怪归属到候选平台（严格世界坐标差分，不混算视口坐标）。"""
+        counts: Dict[int, int] = {int(pid): 0 for pid in cand_pids}
+        anchor = getattr(snap, "player_anchor", None)
+        if anchor is None or not getattr(snap, "locate_ok", False):
+            return counts
+        nodes = getattr(self.graph, "nodes", None) or {}
+        if not nodes:
+            return counts
+        try:
+            ax, ay = float(anchor[0]), float(anchor[1])
+            pwx = float(snap.world_x)
+            cur = self._platform_now(snap)
+            cur_nd = nodes.get(int(cur)) if cur is not None else None
+            p_surface = (float(cur_nd.surface_y_at(pwx)) if cur_nd is not None
+                         else float(snap.world_y))
+        except Exception:
+            return counts
+
+        cand_nodes = [(int(pid), nodes[int(pid)]) for pid in cand_pids if int(pid) in nodes]
+        if not cand_nodes:
+            return counts
+
+        for m in (getattr(snap, "monsters", None) or []):
+            try:
+                if self._is_dead_mob(m) or self._is_filtered_mob(m):
+                    continue
+                if self._monster_in_ui(m.bbox):
+                    continue
+                bx, by, bw, bh = m.bbox
+                mwx = pwx + (float(m.center[0]) - ax)
+                mwy = p_surface + (float(by) + float(bh) - ay)
+            except Exception:
+                continue
+            best_pid, best_dy = None, None
+            for pid, nd in cand_nodes:
+                try:
+                    if not (float(nd.x_min) - 20.0 <= mwx <= float(nd.x_max) + 20.0):
+                        continue
+                    sy = float(nd.surface_y_at(mwx))
+                except Exception:
+                    sy = float(getattr(nd, "y", 0.0))
+                dy = abs(sy - mwy)
+                if dy <= 55.0 and (best_dy is None or dy < best_dy):
+                    best_pid, best_dy = pid, dy
+            if best_pid is not None:
+                counts[best_pid] = counts.get(best_pid, 0) + 1
+        return counts
+
+    def _switch_path_cost(self, cur: Optional[int], target_pid: int) -> Optional[float]:
+        """调用 `graph.find_path(cur, p)` 估算 A* 切层代价；无可行路径返回 None。"""
+        if cur is None or self.graph is None:
+            return 0.0
+        find_fn = getattr(self.graph, "find_path", None)
+        if not callable(find_fn):
+            return 0.0
+        try:
+            edges = find_fn(
+                int(cur), int(target_pid),
+                allow_portal=bool(self.cfg.get("path_allow_portal", False)),
+            )
+        except TypeError:
+            try:
+                edges = find_fn(int(cur), int(target_pid))
+            except Exception:
+                return None
+        except Exception:
+            return None
+        if not edges:
+            return None
+        total = 0.0
+        for e in edges:
+            try:
+                total += float(getattr(e, "cost", 1.0) or 1.0)
+            except (TypeError, ValueError):
+                total += 1.0
+        return total
+
+    def _record_switch_failure(self, pid: Optional[int], now: float, why: str = "") -> None:
+        """切层 PathFSM 失败/超时 → 对该平台施加失败退避并递增失败计数。"""
+        if pid is None:
+            return
+        pid = int(pid)
+        cnt = int(self._sw_fail_counts.get(pid, 0)) + 1
+        self._sw_fail_counts[pid] = cnt
+        backoff = float(getattr(self, "auto_switch_fail_backoff", 20.0) or 20.0)
+        self._sw_fail_backoff_until[pid] = float(now) + backoff
+        self.log(f"[switch] 前往平台 #{pid} 失败（第 {cnt} 次，{why or 'PathFSM 失败'}）"
+                 f"→ 退避 {backoff:.1f}s")
+
+    def _score_switch_candidates(self, cur: Optional[int], snap: Optional[Snapshot],
+                                 now: float) -> List[Tuple[float, int, Dict[str, float]]]:
+        """对候选平台按 `w_mob*mobs + w_starve*min(now-last, cap) - w_cost*cost` 评分并降序返回。"""
         pool = [p for p in self._switch_platforms() if p != cur]
         if not pool:
+            return []
+        cd_map = getattr(self, "_sw_cooldown_until", {})
+        fb_map = getattr(self, "_sw_fail_backoff_until", {})
+        last_map = getattr(self, "_sw_last_visited_ts", {})
+        init_ts = float(getattr(self, "_sw_init_ts", now - float(self.auto_switch_starve_cap)))
+
+        # 1) 优先取既不在短期冷却也不在失败退避中的平台；
+        # 2) 若全在冷却中，优先取不在失败退避中的（仅短期防回头）；
+        # 3) 若全在失败退避中，取退避最早结束的平台（不死等）。
+        cands = [p for p in pool if now >= float(cd_map.get(p, 0.0)) and now >= float(fb_map.get(p, 0.0))]
+        if not cands:
+            cands = [p for p in pool if now >= float(fb_map.get(p, 0.0))]
+        if not cands:
+            earliest = min(float(fb_map.get(p, 0.0)) for p in pool)
+            cands = [p for p in pool if float(fb_map.get(p, 0.0)) <= earliest + 1e-6]
+
+        mob_map = self._visible_mobs_by_platform(snap, cands) if snap is not None else {}
+        cap = float(getattr(self, "auto_switch_starve_cap", 30.0) or 30.0)
+        w_mob = float(getattr(self, "auto_switch_w_mob", 2.0))
+        w_starve = float(getattr(self, "auto_switch_w_starve", 0.25))
+        w_cost = float(getattr(self, "auto_switch_w_cost", 1.0))
+
+        scored: List[Tuple[float, int, Dict[str, float]]] = []
+        for p in cands:
+            cost = self._switch_path_cost(cur, p)
+            if cost is None:
+                continue                        # 无可行路径 → 跳过
+            mobs = int(mob_map.get(p, 0))
+            last_ts = float(last_map.get(p, init_ts))
+            starve = min(max(0.0, float(now) - last_ts), cap)
+            score = w_mob * mobs + w_starve * starve - w_cost * cost
+            scored.append((score, int(p), {"mobs": float(mobs), "starve": starve, "cost": cost}))
+        scored.sort(key=lambda it: (-it[0], it[2]["cost"], it[1]))
+        return scored
+
+    def _next_switch_platform(self, cur, snap: Optional[Snapshot] = None,
+                              now: Optional[float] = None):
+        """多因子评分选下一目标平台；无可切候选返回 None（兼容旧签名 `_next_switch_platform(cur)`）。"""
+        t_now = time.perf_counter() if now is None else float(now)
+        scored = self._score_switch_candidates(cur, snap, t_now)
+        if not scored:
             return None
-        idx = int(getattr(self, "_sw_index", 0)) % len(pool)
-        self._sw_index = idx + 1
-        return pool[idx]
+        return scored[0][1]
 
     def _maybe_auto_switch(self, snap: Snapshot, now: float):
-        """map 模式下久无目标 → 启动 PathFSM 去下一个平台（非阻塞）。
+        """map 模式下同层无怪达 `fast_leave_sec` → 评分选层并启动 PathFSM（非阻塞）。
 
         返回 True 表示本 tick 已经切走了，调用方必须直接 return，不要再走打怪逻辑。
         """
@@ -4123,22 +4278,35 @@ class ControlWorker(threading.Thread):
         if last is None:
             last = now
         idle = now - float(last)
-        if idle < float(self.auto_switch_idle):
+        _fast = float(getattr(self, "auto_switch_fast_leave", 3.0) or 0.0)
+        _idle = float(getattr(self, "auto_switch_idle", 12.0) or 12.0)
+        leave_thr = min(_idle, _fast) if _fast > 0.0 else _idle
+        if idle < leave_thr:
             return False
         cur = self._platform_now(snap)
-        nxt = self._next_switch_platform(cur)
-        if nxt is None or nxt == cur:
+        scored = self._score_switch_candidates(cur, snap, now)
+        if not scored:
             if not getattr(self, "_switch_warned", False):
                 self._switch_warned = True
                 self.log(f"[switch] 无可切换平台（当前 #{cur}，候选 "
                          f"{self._switch_platforms()}）→ 保持巡逻")
             return False
+        best_score, nxt, detail = scored[0]
+        if nxt == cur:
+            return False
         self._last_target_at = now
         self._release_moves()
-        self.log(f"[switch] {idle:.1f}s 无目标（平台 #{cur}）→ 走 PathFSM 去 #{nxt}")
+        if cur is not None:
+            self._sw_last_visited_ts[int(cur)] = float(now)
+            self._sw_cooldown_until[int(cur)] = float(now) + float(self.auto_switch_revisit_cd)
+        self.log(f"[switch] {idle:.1f}s 无同层目标（平台 #{cur}）→ 评分最高 #{nxt}"
+                 f"（score={best_score:.2f} mob={int(detail['mobs'])} "
+                 f"starve={detail['starve']:.1f}s cost={detail['cost']:.1f}）")
         if self.start_path(int(nxt)):
-            self._set_state("SWITCH", f"#{cur} → #{nxt}")
+            self._sw_target_pid = int(nxt)
+            self._set_state("SWITCH", f"#{cur} → #{nxt} ({best_score:.1f})")
             return True
+        self._record_switch_failure(int(nxt), now, "start_path 返回 False")
         return False
 
     def _refresh_potion_human(self, now: float, pot: dict) -> bool:
@@ -4440,8 +4608,30 @@ class ControlWorker(threading.Thread):
                     _key = "pf/" + str(_pk)
                     self._prof[_key] = self._prof.get(_key, 0.0) + float(_pv)
             if self.path_fsm.done:
-                self.log(f"[pathfsm] 结束 ok={self.path_fsm.ok}")
+                _pf_ok = bool(self.path_fsm.ok)
+                _pf_tgt = getattr(self.path_fsm, "target_pid", None)
+                _sw_tgt = getattr(self, "_sw_target_pid", None)
+                self.log(f"[pathfsm] 结束 ok={_pf_ok}")
                 self.path_fsm = None
+                self._sw_target_pid = None
+                # C-321：map 模式切层到达后同步更新 home_pid（防被 _recover_step 拉回初始平台）；
+                # 切层失败则记录失败退避，避免死磕同一根绳梯。
+                if _sw_tgt is not None:
+                    if _pf_ok:
+                        self._sw_fail_counts.pop(int(_sw_tgt), None)
+                        self._sw_fail_backoff_until.pop(int(_sw_tgt), None)
+                        if self.grind_mode == "map":
+                            self.home_pid = int(_sw_tgt)
+                            self._home_bounds = None
+                            self._recover_active = False
+                            self._recover_since = None
+                    else:
+                        self._record_switch_failure(int(_sw_tgt), now, "PathFSM 未到达/超时")
+                elif _pf_ok and self.grind_mode == "map" and _pf_tgt is not None:
+                    self.home_pid = int(_pf_tgt)
+                    self._home_bounds = None
+                    self._recover_active = False
+                    self._recover_since = None
                 # 切层刚结束：重置静默计时，避免立刻又判定"无目标"再触发一次
                 self._last_target_at = now
             return
@@ -4510,7 +4700,18 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
         if _pid_now is not None and (_world_ok or self._world_fn is not None):
-            if self.home_pid is None:
+            if self.grind_mode == "map":
+                # C-321：全图巡怪模式跟随当前平台，禁用基于初始 home_pid 的强制拉回
+                if self.home_pid != int(_pid_now):
+                    self.home_pid = int(_pid_now)
+                    self._home_bounds = None
+                self._recover_active = False
+                self._recover_since = None
+                _hb = getattr(snap, "platform_bounds", None)
+                if _hb and self._bounds_sane(int(_hb[0]), int(_hb[1]), snap):
+                    self._home_bounds = (int(_hb[0]), int(_hb[1]))
+                    self._home_bounds_at = time.perf_counter()
+            elif self.home_pid is None:
                 # 连续稳定 0.5s 才锁定，避免出生帧/跳跃瞬间误锁
                 if self._home_candidate != _pid_now:
                     self._home_candidate = _pid_now

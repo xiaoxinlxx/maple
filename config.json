@@ -171,6 +171,13 @@
     "auto_switch": {
       "enabled": false,
       "idle_sec": 12.0,
+      "fast_leave_sec": 3.0,
+      "revisit_cooldown_sec": 6.0,
+      "fail_backoff_sec": 20.0,
+      "starve_cap_sec": 30.0,
+      "w_mob": 2.0,
+      "w_starve": 0.25,
+      "w_cost": 1.0,
       "platforms": []
     },
     "attack_mode": "hold",
@@ -359,8 +366,8 @@
     "fourcc": "MJPG",
     "auto_crop": false,
     "crop": [
-      108,
-      125,
+      129,
+      190,
       1229,
       768
     ],
@@ -471,5 +478,5 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "101000000"
+  "last_map_id": "211030000"
 }
