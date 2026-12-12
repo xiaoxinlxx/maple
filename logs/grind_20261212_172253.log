@@ -1,0 +1,10 @@
+[2026-12-12 17:22:53] ===== 启动 tools\run_grind.py --dry-run --seconds 4 --no-preview --record-keys =====
+[17:22:53] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[17:22:53] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[17:22:53] [按键] 攻击=q 跳跃=alt
+[17:22:53] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[17:22:53] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=10020
+[17:22:56] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(119, 123, 1229, 768) out=(1366, 768) 首帧=1366x768 输出=serial
+[17:22:56] [帧源] 首帧自动找游戏框未命中（尝试 5 帧），回退 crop=(119, 123, 1229, 768)
+[17:22:58] 小地图标题: ['化电脑', 'UU远程']
+[17:22:58] [失败] 无法识别地图，请用 --map 指定

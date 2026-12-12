@@ -381,6 +381,13 @@
     "stale_sec": 1.0,
     "note": "C-306：capture_source=uvc 时默认 auto_crop=true，首帧自动定位游戏客户区框（免疫游戏窗口位置变化），未命中时回退 crop=[345,208,1229,768]，并按 output_size=[1366,768] 还原标准分辨率。"
   },
+  "key_audit": {
+    "enabled": false,
+    "dir": "logs",
+    "queue_max": 8192,
+    "flush_ms": 200,
+    "note": "C-324：独立按键审计。默认关；--record-keys 或 enabled=true 开启，写 logs/key_audit_YYYYMMDD_HHMMSS.jsonl（不入库）。只记键盘，不含任何文本输入。"
+  },
   "serial": {
     "port": "COM3",
     "baud": 921600,

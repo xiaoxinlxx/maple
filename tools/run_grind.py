@@ -39,6 +39,7 @@ from src.core.input_driver import InputDriver
 from src.core.player_profiles import resolve_profile, profile_names
 from src.core.live_telemetry import PreviewLease, TelemetryWriter
 from src.core.override_alert import OverrideAlert
+from src.core.key_audit import KeyAuditSink
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector, DualDetector
@@ -523,6 +524,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
     ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
     ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
+    # C-324：独立按键审计（默认关；开启后本次运行写 logs/key_audit_*.jsonl）
+    ap.add_argument("--record-keys", action="store_true",
+                    help="记录本次运行的真实按键序列到 logs/key_audit_*.jsonl（默认关，见 config.key_audit）")
+    ap.add_argument("--key-audit-dir", default="",
+                    help="按键审计输出目录（默认取 config.key_audit.dir，缺省 logs）")
     ap.add_argument("--no-yolo", action="store_true", help="只跑定位+巡逻，不做怪物检测")
     ap.add_argument("--home-pid", type=int, default=0,
                     help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
@@ -1061,6 +1067,27 @@ def main():
     if driver is None:
         driver = InputDriver(hwnd, input_mode=args.input_mode)
 
+    # ---------------- C-324：独立按键审计（透明包装，零驱动改动） ----------------
+    _ka_cfg = dict((cfg or {}).get("key_audit") or {})
+    _ka_enabled = bool(getattr(args, "record_keys", False)) or bool(_ka_cfg.get("enabled", False))
+    _ka_sink = None
+    if _ka_enabled:
+        try:
+            _ka_dir = (getattr(args, "key_audit_dir", "") or str(_ka_cfg.get("dir") or "logs")).strip() or "logs"
+            _ka_path = os.path.join(_ka_dir, "key_audit_%s.jsonl" % time.strftime("%Y%m%d_%H%M%S"))
+            _ka_sink = KeyAuditSink(
+                driver, _ka_path,
+                queue_max=int(_ka_cfg.get("queue_max", 8192) or 8192),
+                flush_ms=int(_ka_cfg.get("flush_ms", 200) or 200),
+                log=log,
+            )
+            driver = _ka_sink              # 之后 ControlWorker / vision._tap_driver / finally 全都走这里
+            driver_kind = f"{driver_kind}+key-audit"
+            log(f"[按键审计] 已开启 → {_ka_path}")
+        except Exception as exc:           # noqa: BLE001
+            _ka_sink = None
+            log(f"[按键审计] 启动失败（不影响挂机）：{exc}")
+
     log(f"[输入] driver={driver_kind} mode={getattr(driver, 'input_mode', args.input_mode)} "
         f"dry_run={args.dry_run}")
     if driver_kind == "interception" and not args.dry_run:
@@ -1113,6 +1140,8 @@ def main():
     else:
         log("[人物] 铭牌文字验证=关（回退整块灰度匹配）")
     control = ControlWorker(vision, driver, graph, grind, dry_run=args.dry_run, log=log)
+    if _ka_sink is not None:
+        _ka_sink.state_fn = lambda: getattr(control, "state", "")
     _pot = getattr(control, "potions", {}) or {}
     if not _pot.get("enabled", True):
         log("[药水] 自动加血/加蓝=挂起（potions.enabled=false）："
