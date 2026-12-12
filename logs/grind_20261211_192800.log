@@ -1,0 +1,230 @@
+[2026-12-11 19:28:00] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[19:28:00] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[19:28:00] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[19:28:00] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[19:28:00] [按键] 攻击=q 跳跃=alt
+[19:28:00] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[19:28:00] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=3312
+[19:28:02] [帧源] 首帧自动定位游戏框 crop=(282, 120, 1224, 767) → 还原 1366x768
+[19:28:02] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(282, 120, 1224, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[19:28:02] [地图] 211040000
+[19:28:02] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[19:28:02] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[19:28:02] [地图数据] 来源=WZ img 211040000.img
+[19:28:02] [拓扑] 平台=14 梯绳=11
+[19:28:02] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[19:28:02] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[19:28:03] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[19:28:03] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[19:28:03] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[19:28:03] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[19:28:03] [输入] driver=serial mode=serial-hid dry_run=False
+[19:28:03] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[19:28:03] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[19:28:03] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[19:28:03] [state] WAIT 快照过期 23570.00s(>0.75)
+[19:28:03] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[19:28:03] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[19:28:03] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[19:28:03] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[19:28:03] [locate] 小地图形态=scrolled inner=197x58 canvas=203x95 x_offset=-11.6
+[19:28:04] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[19:28:04] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[19:28:04] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1448，平台 #14，安全区 [1602,1631]）
+[19:28:04] [wfence] world x=1448 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:04] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[19:28:04] [state] FENCE 世界围栏 #14 1448→1616
+[19:28:05] [wfence] 已退回安全区（x=1591，需 ≤1602 或 ≥1631，或距中心 ≤70px）→ 解除围栏
+[19:28:05] [recover] 巡逻平台锁定 = #14（pid_now=14 vision=14 world=(1591,-808) locate_ok=True）
+[19:28:05] [human] 换向 left（间隙 57ms）
+[19:28:05] [state] POSITION 走向 789（当前 824）
+[19:28:05] [state] IDLE 反应延迟 0.11s
+[19:28:05] [state] APPROACH dx=118
+[19:28:06] [human] 换向 left（间隙 38ms）
+[19:28:07] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=38px）
+[19:28:07] [human] 换向 right（间隙 50ms）
+[19:28:08] [human] 换向 left（间隙 42ms）
+[19:28:09] [human] 换向 right（间隙 53ms）
+[19:28:10] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-34px）
+[19:28:10] [human] 换向 left（间隙 68ms）
+[19:28:10] [fence] 贴崖（x=1710 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:10] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1710，平台 #14，安全区 [1594,1639]）
+[19:28:10] [wfence] world x=1710 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:10] [state] FENCE 世界围栏 #14 1710→1616
+[19:28:11] [control] tick 均值=2.97ms P95=3.06ms 最大=408.33ms >30ms=1/300  sensor=0.0ms/0次  换向被挡=0  lock=11 switch=3 abort=0 cd=0 cast=0 reach=0  最慢tick=408ms[无可分段]
+[19:28:11] [wfence] 已退回安全区（x=1667，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:11] [state] APPROACH dx=-31
+[19:28:11] [human] 换向 right（间隙 48ms）
+[19:28:13] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1770，平台 #14，安全区 [1594,1639]）
+[19:28:13] [wfence] world x=1770 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:13] [state] FENCE 世界围栏 #14 1770→1616
+[19:28:14] [wfence] 已退回安全区（x=1612，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:14] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[19:28:14] [state] PATROL chase_budget_exceeded
+[19:28:14] [state] CHASE_CD right 冷却中
+[19:28:15] [state] APPROACH dx=111
+[19:28:16] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-20px）
+[19:28:16] [human] 换向 left（间隙 32ms）
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:17] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1726，平台 #14，安全区 [1594,1639]）
+[19:28:17] [wfence] world x=1726 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:17] [state] FENCE 世界围栏 #14 1726→1616
+[19:28:18] [wfence] 已退回安全区（x=1657，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:18] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=18px）
+[19:28:18] [state] APPROACH dx=18
+[19:28:18] [human] 换向 right（间隙 35ms）
+[19:28:19] [control] tick 均值=1.40ms P95=2.42ms 最大=4.57ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=11 switch=6 abort=1 cd=31 cast=0 reach=0
+[19:28:19] [human] 换向 left（间隙 33ms）
+[19:28:20] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=24px）
+[19:28:20] [human] 换向 right（间隙 37ms）
+[19:28:22] [human] 换向 left（间隙 29ms）
+[19:28:22] [fence] 贴崖（x=1717 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:22] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1717，平台 #14，安全区 [1594,1639]）
+[19:28:22] [wfence] world x=1717 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:22] [state] FENCE 世界围栏 #14 1717→1616
+[19:28:23] [wfence] 已退回安全区（x=1627，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:23] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=12px）
+[19:28:23] [state] APPROACH dx=12
+[19:28:23] [human] 换向 right（间隙 21ms）
+[19:28:25] [human] 换向 left（间隙 41ms）
+[19:28:25] [vision] 均值/P95 capture=1.0/1.9ms  tracker=3.0/4.5ms  bars=0.7/1.7ms  anchor=174.5/447.3ms  loop=66.4/420.2ms  yolo=28.7/70.7ms  fill=1.9/3.1ms  probe=11.0/14.5ms  platform=11.8/17.3ms  death=1.8/1.6ms  fast=62 slow=1 慢路径占比=2%  锚点源=yolo:66,none:9 人物框=87  od锁=0 miss=77 兜底段=1 兜底tick=56 小地图=scrolled
+[19:28:25] [fence] 贴崖（x=1718 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:25] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1718，平台 #14，安全区 [1594,1639]）
+[19:28:25] [wfence] world x=1718 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:25] [state] FENCE 世界围栏 #14 1718→1616
+[19:28:26] [wfence] 已退回安全区（x=1673，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:26] [state] APPROACH dx=-16
+[19:28:26] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=42px）
+[19:28:26] [human] 换向 right（间隙 31ms）
+[19:28:26] [control] tick 均值=1.71ms P95=3.13ms 最大=5.57ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=15 switch=11 abort=1 cd=31 cast=0 reach=0
+[19:28:27] [human] 换向 left（间隙 51ms）
+[19:28:28] [human] 换向 right（间隙 44ms）
+[19:28:29] [human] 换向 left（间隙 61ms）
+[19:28:30] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=34px）
+[19:28:30] [human] 换向 right（间隙 34ms）
+[19:28:31] [human] 换向 left（间隙 49ms）
+[19:28:32] [fence] 贴崖（x=1709 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:32] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1709，平台 #14，安全区 [1594,1639]）
+[19:28:32] [wfence] world x=1709 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:32] [state] FENCE 世界围栏 #14 1709→1616
+[19:28:32] [wfence] 已退回安全区（x=1675，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:32] [state] APPROACH dx=-25
+[19:28:32] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=48px）
+[19:28:32] [human] 换向 right（间隙 41ms）
+[19:28:34] [human] 换向 left（间隙 21ms）
+[19:28:34] [control] tick 均值=1.69ms P95=2.76ms 最大=5.55ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=23 switch=16 abort=1 cd=31 cast=0 reach=0
+[19:28:34] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:34] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [fence] 贴崖（x=1705 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:35] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=8px）
+[19:28:36] [human] 换向 left（间隙 56ms）
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [fence] 贴崖（x=1708 越界于 [1532,1701]）且朝向崖外 right → 本 tick 不追击
+[19:28:36] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1736，平台 #14，安全区 [1594,1639]）
+[19:28:36] [wfence] world x=1736 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:36] [state] FENCE 世界围栏 #14 1736→1616
+[19:28:37] [wfence] 已退回安全区（x=1666，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:37] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=34px）
+[19:28:37] [state] APPROACH dx=34
+[19:28:37] [human] 换向 right（间隙 51ms）
+[19:28:38] [human] 换向 left（间隙 44ms）
+[19:28:40] [chase] 换边 left→right（TTL 1.0s 已过，目标 白狼 dx=38px）
+[19:28:40] [human] 换向 right（间隙 37ms）
+[19:28:41] [human] 换向 left（间隙 29ms）
+[19:28:41] [control] tick 均值=1.85ms P95=3.21ms 最大=7.84ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=27 switch=21 abort=1 cd=31 cast=0 reach=0
+[19:28:42] [human] 换向 right（间隙 42ms）
+[19:28:44] [vision] 均值/P95 yolo=27.3/57.0ms  bars=0.6/1.5ms  probe=10.4/12.9ms  platform=11.3/16.9ms  loop=59.0/416.5ms  capture=0.9/1.5ms  fill=1.8/3.0ms  anchor=151.7/441.0ms  tracker=2.6/3.9ms  death=1.7/1.7ms  fast=123 slow=1 慢路径占比=1%  锚点源=yolo:68,none:7 人物框=88  od锁=0 miss=152 兜底段=1 兜底tick=112 小地图=scrolled
+[19:28:45] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1711，平台 #14，安全区 [1594,1639]）
+[19:28:45] [wfence] world x=1711 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:45] [state] FENCE 世界围栏 #14 1711→1616
+[19:28:46] [wfence] 已退回安全区（x=1664，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:46] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-34px）
+[19:28:46] [state] APPROACH dx=-34
+[19:28:46] [human] 换向 right（间隙 32ms）
+[19:28:48] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1725，平台 #14，安全区 [1594,1639]）
+[19:28:48] [wfence] world x=1725 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:48] [state] FENCE 世界围栏 #14 1725→1616
+[19:28:49] [control] tick 均值=1.48ms P95=2.57ms 最大=4.48ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=35 switch=22 abort=1 cd=31 cast=0 reach=0
+[19:28:50] [wfence] 已退回安全区（x=1633，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:50] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 2 次）
+[19:28:50] [state] PATROL chase_budget_exceeded
+[19:28:50] [state] CHASE_CD right 冷却中
+[19:28:50] [state] APPROACH dx=112
+[19:28:52] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-32px）
+[19:28:52] [human] 换向 left（间隙 52ms）
+[19:28:52] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1713，平台 #14，安全区 [1594,1639]）
+[19:28:52] [wfence] world x=1713 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:52] [state] FENCE 世界围栏 #14 1713→1616
+[19:28:53] [wfence] 已退回安全区（x=1678，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:53] [state] APPROACH dx=-8
+[19:28:53] [human] 换向 right（间隙 29ms）
+[19:28:54] [chase] 换边 right→left（TTL 1.0s 已过，目标 白狼 dx=-16px）
+[19:28:54] [human] 换向 left（间隙 54ms）
+[19:28:55] [human] 换向 right（间隙 24ms）
+[19:28:57] [control] tick 均值=1.58ms P95=2.77ms 最大=5.37ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=35 switch=26 abort=2 cd=62 cast=0 reach=0
+[19:28:57] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1779，平台 #14，安全区 [1594,1639]）
+[19:28:57] [wfence] world x=1779 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[19:28:57] [state] FENCE 世界围栏 #14 1779→1616
+[19:28:59] [wfence] 已退回安全区（x=1613，需 ≤1594 或 ≥1639，或距中心 ≤70px）→ 解除围栏
+[19:28:59] [chase] 追击 right 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 3 次）
+[19:28:59] [state] PATROL chase_budget_exceeded
+[19:28:59] [state] CHASE_CD right 冷却中

@@ -1,0 +1,164 @@
+[2026-12-11 20:16:33] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[20:16:33] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[20:16:33] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[20:16:33] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[20:16:33] [按键] 攻击=q 跳跃=alt
+[20:16:33] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[20:16:33] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=22144
+[20:16:35] [帧源] 首帧自动定位游戏框 crop=(282, 120, 1224, 767) → 还原 1366x768
+[20:16:35] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(282, 120, 1224, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[20:16:35] [地图] 211040000
+[20:16:35] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[20:16:35] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[20:16:35] [地图数据] 来源=WZ img 211040000.img
+[20:16:35] [拓扑] 平台=14 梯绳=11
+[20:16:35] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[20:16:35] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[20:16:36] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[20:16:36] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[20:16:36] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[20:16:36] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[20:16:36] [输入] driver=serial mode=serial-hid dry_run=False
+[20:16:36] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[20:16:36] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[20:16:36] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[20:16:36] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[20:16:36] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[20:16:36] [state] WAIT 快照过期 26482.96s(>0.75)
+[20:16:36] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[20:16:36] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[20:16:36] [locate] 小地图形态=scrolled inner=197x58 canvas=203x95 x_offset=-11.6
+[20:16:37] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[20:16:37] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[20:16:37] [state] PATROL dir=right
+[20:16:37] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[20:16:37] [state] APPROACH dx=-316
+[20:16:37] [human] 换向 left（间隙 33ms）
+[20:16:37] [recover] 巡逻平台锁定 = #13（pid_now=13 vision=None world=(247,-807) locate_ok=True）
+[20:16:38] [fence] 目标 野狼 世界 x=-108 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 0 次同类拦截已省略）
+[20:16:38] [human] 换向 right（间隙 54ms）
+[20:16:38] [human] 长距离走动中短跳一次
+[20:16:38] [state] POSITION 走向 897（当前 654）
+[20:16:38] [state] APPROACH dx=-212
+[20:16:38] [human] 长距追怪偶发短跳（left dx=-212px）
+[20:16:38] [human] 换向 left（间隙 27ms）
+[20:16:39] [path] 世界坐标不可用 → 平台回退视觉值 #13
+[20:16:39] [fence] x=654 越过围栏[700,1049] -> 撤向 977
+[20:16:39] [state] FENCE 回撤中 654 -> 977
+[20:16:39] [fence] 目标 野狼 在左围栏外（68 < 92，角色 87）→ 不追，先回安全区
+[20:16:39] [state] POSITION 走向 1049（当前 586）
+[20:16:39] [fence] 目标 野狼 在左围栏外（68 < 92，角色 87）→ 不追，先回安全区
+[20:16:39] [fence] 目标 野狼 在左围栏外（68 < 92，角色 87）→ 不追，先回安全区
+[20:16:39] [state] APPROACH dx=66
+[20:16:40] [human] 换向 left（间隙 30ms）
+[20:16:41] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=30，平台 #13，安全区 [162,371]）
+[20:16:41] [wfence] world x=30 越过平台 #13 硬边界 [-78,611] → 朝中心 266 走
+[20:16:41] [state] FENCE 世界围栏 #13 30→266
+[20:16:43] [wfence] 已退回安全区（x=162，需 ≤162 或 ≥371，或距中心 ≤70px）→ 解除围栏
+[20:16:43] [fence] 目标 白狼 世界 x=-163 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 0 次同类拦截已省略）
+[20:16:43] [human] 长距离走动中短跳一次
+[20:16:43] [state] POSITION 走向 1022（当前 744）
+[20:16:43] [state] APPROACH dx=-364
+[20:16:43] [human] 换向 left（间隙 39ms）
+[20:16:43] [state] FENCE 回撤中 758 -> 977
+[20:16:44] [state] POSITION 走向 1124（当前 782）
+[20:16:44] [control] tick 均值=2.91ms P95=2.80ms 最大=238.07ms >30ms=2/300  sensor=0.3ms/0次  换向被挡=0  lock=20 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=212ms[无可分段]
+[20:16:44] [state] APPROACH dx=-416
+[20:16:44] [human] 换向 left（间隙 62ms）
+[20:16:47] [human] 换向 right（间隙 53ms）
+[20:16:47] [state] POSITION 走向 897（当前 602）
+[20:16:48] [state] APPROACH dx=-40
+[20:16:48] [human] 换向 left（间隙 52ms）
+[20:16:49] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=90，平台 #13，安全区 [162,371]）
+[20:16:49] [wfence] world x=90 越过平台 #13 硬边界 [-78,611] → 朝中心 266 走
+[20:16:49] [state] FENCE 世界围栏 #13 90→266
+[20:16:50] [wfence] 已退回安全区（x=185，需 ≤162 或 ≥371，或距中心 ≤70px）→ 解除围栏
+[20:16:50] [chase] 追击 left 超预算 2.5s 未进入攻击盒 → 放弃，该方向冷却 800ms（累计 1 次）
+[20:16:50] [state] PATROL chase_budget_exceeded
+[20:16:50] [state] CHASE_CD left 冷却中
+[20:16:51] [state] APPROACH dx=-251
+[20:16:51] [human] 长距追怪偶发短跳（left dx=-251px）
+[20:16:51] [state] PATROL 接近目标但到平台边缘
+[20:16:51] [state] APPROACH dx=-282
+[20:16:51] [state] PATROL 接近目标但到平台边缘
+[20:16:51] [state] APPROACH dx=-282
+[20:16:51] [state] PATROL 接近目标但到平台边缘
+[20:16:51] [state] APPROACH dx=-282
+[20:16:51] [state] PATROL 接近目标但到平台边缘
+[20:16:51] [control] tick 均值=1.51ms P95=2.52ms 最大=4.17ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=20 switch=0 abort=1 cd=31 cast=0 reach=0
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-282
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-280
+[20:16:52] [state] PATROL 接近目标但到平台边缘
+[20:16:52] [state] APPROACH dx=-228
+[20:16:52] [human] 换向 left（间隙 49ms）
+[20:16:53] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=91，平台 #13，安全区 [162,371]）
+[20:16:53] [wfence] world x=91 越过平台 #13 硬边界 [-78,611] → 朝中心 266 走
+[20:16:53] [state] FENCE 世界围栏 #13 91→266
+[20:16:55] [wfence] 已退回安全区（x=169，需 ≤162 或 ≥371，或距中心 ≤70px）→ 解除围栏
+[20:16:55] [state] APPROACH dx=-162
+[20:16:55] [human] 换向 left（间隙 37ms）
+[20:16:55] [vision] 均值/P95 capture=0.8/1.3ms  tracker=3.0/3.8ms  bars=0.6/1.4ms  anchor=150.6/428.1ms  loop=58.9/414.8ms  yolo=28.2/68.6ms  fill=2.5/3.6ms  probe=8.5/11.5ms  platform=9.3/12.7ms  death=1.3/1.3ms  fast=55 slow=1 慢路径占比=2%  锚点源=yolo:71,none:3,yolo_guided:1 人物框=97  od锁=0 miss=77 兜底段=1 兜底tick=52 小地图=scrolled
+[20:16:56] [fence] 目标 野狼 世界 x=-134 在本平台 #13 [-78,611] 外（跨台）→ 不追（1.5s 内另有 46 次同类拦截已省略）
+[20:16:56] [human] 换向 right（间隙 56ms）
+[20:16:56] [state] POSITION 走向 944（当前 716）
+[20:16:56] [human] 长距离走动中短跳一次
+[20:16:57] [state] APPROACH dx=-266
+[20:16:57] [human] 换向 left（间隙 41ms）
+[20:16:57] [human] 换向 right（间隙 36ms）
+[20:16:57] [state] POSITION 走向 912（当前 614）
+[20:16:57] [state] APPROACH dx=-279
+[20:16:57] [human] 换向 left（间隙 21ms）
+[20:16:57] [human] 换向 right（间隙 21ms）
+[20:16:57] [state] POSITION 走向 912（当前 642）
+[20:16:57] [state] APPROACH dx=-378
+[20:16:57] [human] 换向 left（间隙 30ms）
+[20:16:57] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-689,2450]）
+[20:16:57] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[20:16:57] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[20:16:57] [state] ATTACK 白狼 dx=8
+[20:16:58] [state] APPROACH dx=-336
+[20:16:58] [recover] 平台 #1 ≠ #13 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=13 world=(341,-208) path=True cands=[残差全部超限（accept=60/hold=110）：#1(y=-86,r=84) #13(y=-757,r=587)]
+[20:16:58] [recover] 开始回位 #1→#13 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[20:16:58] [state] RECOVER PathFSM 回 #13
+[20:16:58] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[20:16:58] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[20:16:58] [pathfsm] 启动 → 目标平台 #13

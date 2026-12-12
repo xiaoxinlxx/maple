@@ -1,0 +1,96 @@
+[2026-12-11 10:15:13] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --home-pid 6 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[10:15:13] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[10:15:13] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[10:15:13] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[10:15:13] [按键] 攻击=q 跳跃=alt
+[10:15:13] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[10:15:13] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=20396
+[10:15:15] [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+[10:15:15] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(347, 167, 1227, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[10:15:15] [地图] 211040000
+[10:15:15] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[10:15:15] [拓扑] 瞬移边生成=关（键 x，距离 150px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[10:15:15] [地图数据] 来源=WZ img 211040000.img
+[10:15:15] [拓扑] 平台=14 梯绳=11
+[10:15:15] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[10:15:15] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[10:15:16] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[10:15:16] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[10:15:17] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[10:15:17] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[10:15:17] [输入] driver=serial mode=serial-hid dry_run=False
+[10:15:17] [人物] 模式=fusion（生效=fusion） 类别=['player', 'hero'] conf=0.50
+[10:15:17] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[10:15:17] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[10:15:17] [巡逻] 平台固定为 #6（y=-457 x=[372,1061] len=689）；走不到就先 PathFSM 过去
+[10:15:17] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[10:15:17] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[10:15:17] [state] WAIT 快照过期 95830.57s(>0.75)
+[10:15:17] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[10:15:17] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[10:15:17] [locate] 小地图形态=full_thumb inner=213x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[10:15:18] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[10:15:18] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[10:15:18] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1520，平台 #14，安全区 [1602,1631]）
+[10:15:18] [wfence] world x=1520 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[10:15:18] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[10:15:18] [state] FENCE 世界围栏 #14 1520→1616
+[10:15:19] [wfence] 已退回安全区（x=1591，需 ≤1602 或 ≥1631，或距中心 ≤70px）→ 解除围栏
+[10:15:19] [recover] 平台 #14 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=14 home_pid=6 world=(1591,-832) path=True cands=[#14(y=-757,r=37) #12(y=-716,r=78) #5(y=-416,r=378) #1(y=-86,r=708)]
+[10:15:19] [recover] 开始回位 #14→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[10:15:19] [state] RECOVER PathFSM 回 #6
+[10:15:19] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 150px，冷却 0.55s，settle 0.39s）
+[10:15:19] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[10:15:19] [pathfsm] 启动 → 目标平台 #6
+[10:15:19] [pathfsm] 规划 #14→#6：3 步 WALK_LEFT_DROP | WALK_LEFT_DROP | JUMP_CLIMB_ROPE_UP
+[10:15:21] [pathfsm] 走出边缘（x=1354）→ VERIFY 核对落点
+[10:15:23] [pathfsm] 边失败 (14, 4, 'WALK_LEFT_DROP', None)：落点不符（期望 #4，实际 #None）（wx=1330 wy=-833 残差=379px Y幅度=?）（累计 1 次）→ 重规划
+[10:15:24] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）
+[10:15:25] [control] tick 均值=2.35ms P95=2.77ms 最大=308.39ms >30ms=1/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=1 cd=0 cast=0 reach=0  最慢tick=308ms[无可分段]
+[10:15:26] [pathfsm] PLAN 等待世界坐标…（已等 3.0s）
+[10:15:28] [pathfsm] PLAN 等待世界坐标…（已等 5.1s）
+[10:15:29] [pathfsm] 中止 规划阶段拿不到世界坐标
+[10:15:29] [pathfsm] 结束 ok=False
+[10:15:29] [path] 世界坐标不可用 → 平台回退视觉值 #14
+[10:15:29] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[10:15:29] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=1339，平台 #14，安全区 [1602,1631]）
+[10:15:29] [wfence] world x=1339 越过平台 #14 硬边界 [1362,1871] → 朝中心 1616 走
+[10:15:29] [state] FENCE 世界围栏 #14 1339→1616
+[10:15:31] [wfence] 已退回安全区（x=1573，需 ≤1602 或 ≥1631，或距中心 ≤70px）→ 解除围栏
+[10:15:31] [recover] 平台 #14 ≠ #6 → PathFSM 回位（第 2 次） cur_pid=14 home_pid=6 world=(1573,-832) path=True cands=[#14(y=-757,r=37) #12(y=-716,r=78) #5(y=-416,r=378) #1(y=-86,r=708)]
+[10:15:31] [recover] 开始回位 #14→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[10:15:31] [state] RECOVER PathFSM 回 #6
+[10:15:31] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[10:15:31] [pathfsm] 启动 → 目标平台 #6
+[10:15:31] [pathfsm] 规划 #14→#6：3 步 WALK_LEFT_DROP | WALK_LEFT_DROP | JUMP_CLIMB_ROPE_UP
+[10:15:32] [control] tick 均值=1.28ms P95=2.82ms 最大=6.20ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=0 switch=0 abort=2 cd=0 cast=0 reach=0
+[10:15:33] [pathfsm] WALK_DROP 未真正越过边缘（真实 x=1359 边缘=1358 pid=#14）→ 继续走，不提前松键
+[10:15:34] [pathfsm] 边失败 (14, 4, 'WALK_LEFT_DROP', None)：走位期间无坐标（累计 1 次）→ 重规划
+[10:15:34] [locate] PLAN 宽限：黄点丢失 0.1s，沿用最近 matched 坐标 (1359,-835)（宽限 ≤2.0s）
+[10:15:34] [pathfsm] 规划 #14→#6：4 步 DOWN_JUMP | DOWN_JUMP | WALK_RIGHT_DROP | JUMP_CLIMB_ROPE_UP
+[10:15:36] [pathfsm] 边失败 (14, 12, 'DOWN_JUMP', None)：走位期间无坐标（累计 1 次）→ 重规划
+[10:15:37] [vision] 均值/P95 capture=1.0/2.0ms  tracker=2.7/3.5ms  bars=0.7/1.5ms  anchor=173.0/468.0ms  loop=62.9/453.1ms  yolo=19.2/33.0ms  probe=10.4/12.7ms  platform=11.2/14.3ms  fill=2.7/4.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:71,none:2,nametag:1,yolo_guided:1 人物框=98  od锁=0 miss=13 兜底段=2 兜底tick=54 小地图=full_thumb
+[10:15:37] [pathfsm] PLAN 等待世界坐标…（已等 1.0s）
+[10:15:40] [pathfsm] PLAN 等待世界坐标…（已等 3.0s）
+[10:15:40] [control] tick 均值=1.17ms P95=2.62ms 最大=3.86ms >30ms=0/300  sensor=0.1ms/0次  换向被挡=0  lock=0 switch=0 abort=2 cd=0 cast=0 reach=0
+[10:15:42] [pathfsm] PLAN 等待世界坐标…（已等 5.0s）
+[10:15:42] [pathfsm] 中止 规划阶段拿不到世界坐标
+[10:15:42] [pathfsm] 结束 ok=False
+[10:15:43] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1359,1780]）
+[10:15:43] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[10:15:43] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[10:15:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[10:15:43] [state] ATTACK 白狼 dx=-126
+[10:15:43] [state] APPROACH dx=-126
+[10:15:43] [state] RECOVER 世界坐标丢失 0.0s，等待恢复（不计失败）
+[10:15:45] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1294,1845]）
+[10:15:47] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1213,1926]）
+[10:15:47] [recover] 无世界坐标 → 清小地图快路径缓存，强制全图重匹配
+[10:15:47] [recover] 世界坐标丢失 4.0s → 脱困 left 150ms（第 1/5 轮）
+[10:15:47] [recover] 世界坐标丢失 4.6s → 脱困 left+跳 240ms（第 2/5 轮）
+[10:15:48] [control] tick 均值=1.12ms P95=2.13ms 最大=4.83ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=0 switch=0 abort=2 cd=0 cast=0 reach=0
+[10:15:48] [recover] 世界坐标丢失 5.2s → 脱困 up（脱挂） 250ms（第 3/5 轮）
+[10:15:49] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1218,1921]）
+[10:15:49] [recover] 世界坐标丢失 5.9s → 脱困 left+跳 240ms（第 4/5 轮）
+[10:15:49] [recover] 世界坐标丢失 6.6s → 脱困 down+跳 240ms（第 5/5 轮）
+[10:15:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-1278,1861]）

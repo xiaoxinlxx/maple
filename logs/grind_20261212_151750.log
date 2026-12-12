@@ -1,0 +1,7 @@
+[2026-12-12 15:17:50] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --home-pid 6 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 =====
+[15:17:50] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[15:17:50] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[15:17:50] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[15:17:50] [按键] 攻击=q 跳跃=alt
+[15:17:50] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[15:17:50] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=22460

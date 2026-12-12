@@ -38,6 +38,7 @@ from src.core.window import WindowManager
 from src.core.input_driver import InputDriver
 from src.core.player_profiles import resolve_profile, profile_names
 from src.core.live_telemetry import PreviewLease, TelemetryWriter
+from src.core.override_alert import OverrideAlert
 from src.vision.tracker import MinimapTracker
 from src.vision.minimap_locator import MinimapLocator
 from src.vision.yolo_detector import YoloDetector, DualDetector
@@ -511,6 +512,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="本机回环接管 NDJSON 服务端口（默认 24910；0=禁用）")
     ap.add_argument("--no-override-server", action="store_true",
                     help="禁用 127.0.0.1:24910 测谎/小游戏接管服务")
+    # C-320：接管瞬间的提示音（三态 CLI 覆盖 config.override_server.alert_enabled）
+    _alert_grp = ap.add_mutually_exclusive_group()
+    _alert_grp.add_argument("--override-alert", dest="override_alert", action="store_true",
+                            default=None, help="进入接管时响提示音（覆盖配置为开）")
+    _alert_grp.add_argument("--no-override-alert", dest="override_alert", action="store_false",
+                            default=None, help="静音：进入接管时不再响")
+    ap.add_argument("--override-alert-wav", default="",
+                    help="自定义提示音 .wav（绝对路径或相对项目根；留空=系统 Beep 三连）")
     ap.add_argument("--attack-key", default="", help="攻击键（任意单键名，如 w / ctrl / a）")
     ap.add_argument("--jump-key", default="", help="跳跃键（默认 alt）")
     ap.add_argument("--list-keys", action="store_true", help="列出支持的键名后退出")
@@ -1201,7 +1210,21 @@ def main():
         try:
             from src.net.override_server import OverrideServer
 
+            # C-320：提示音参数 —— CLI 三态优先，其次 config.override_server.{alert_enabled,alert_wav}
+            _ov_cfg = dict((cfg or {}).get("override_server") or {})
+            _alert_enabled = (bool(args.override_alert) if args.override_alert is not None
+                              else bool(_ov_cfg.get("alert_enabled", True)))
+            _alert_wav = (args.override_alert_wav or str(_ov_cfg.get("alert_wav") or "")).strip()
+            _alert = OverrideAlert(enabled=_alert_enabled, wav_path=_alert_wav, log=log)
+            log(f"[接管] 提示音={'开' if _alert_enabled else '关'}"
+                f"（{'wav: ' + _alert_wav if _alert_wav else '系统 Beep 三连'}）")
+
             def _on_override_change(active: bool, meta: dict) -> None:
+                # 只做边沿判断 + 起 daemon 线程（微秒级），绝不在这里发声/阻塞
+                try:
+                    _alert.on_change(bool(active), meta)
+                except Exception:
+                    pass
                 try:
                     vision.set_paused(bool(active))
                 except Exception:

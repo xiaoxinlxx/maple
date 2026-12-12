@@ -8,7 +8,7 @@
   "player_hat_to_feet": 38.0,
   "player_nametag_masked": true,
   "player_nametag_masked_thr": 0.6,
-  "player_detector_mode": "fusion",
+  "player_detector_mode": "yolo",
   "player_class_names": [
     "player",
     "hero"
@@ -167,7 +167,7 @@
       "cast_lock_ms": 220,
       "switch_margin_px": 90
     },
-    "mode": "map",
+    "mode": "patrol",
     "rope_sensor_hz": 10.0,
     "auto_switch": {
       "enabled": false,
@@ -219,15 +219,15 @@
       1
     ],
     "rest": {
-      "enabled": true,
+      "enabled": false,
       "grind_minutes_range": [
-        60.0,
-        90.0
+        90.0,
+        120.0
       ],
-      "exp_gain_target_pct": 30.0,
+      "exp_gain_target_pct": 0.0,
       "rest_minutes_range": [
-        10.0,
-        20.0
+        5.0,
+        15.0
       ],
       "spot_preference": "auto",
       "seek_timeout_sec": 30.0
@@ -295,14 +295,14 @@
   "path_walk_off_sec": 0.18,
   "path_verify_wrong_sec": 0.28,
   "path_landing_x_tol": 22.0,
-  "mode": "map",
+  "mode": "patrol",
   "ui_theme": "cyberpunk",
   "retro_client_root": "D:/MXD",
   "unity_client_root": "D:/MXD/冒险岛online",
   "map_prefer_unity": false,
   "physics": {
-    "teleport_distance": 150.0,
-    "speed_pct": 100.0
+    "teleport_distance": 0.0,
+    "speed_pct": 105.0
   },
   "skills": {
     "aoe": {
@@ -367,8 +367,8 @@
     "fourcc": "MJPG",
     "auto_crop": true,
     "crop": [
-      129,
-      190,
+      119,
+      123,
       1229,
       768
     ],
@@ -385,6 +385,11 @@
     "port": "COM3",
     "baud": 921600,
     "note": "C-299：input_sink=serial 时，键鼠经串口交给 ESP32-S3 HID 桥（firmware/esp32s3_hid）。板子右侧 UART/COM 接控制机、OTG 接游戏机；固件看门狗 1500ms 未收到任何指令自动全松。"
+  },
+  "override_server": {
+    "alert_enabled": true,
+    "alert_wav": "",
+    "note": "C-320：进入接管（测谎/小游戏）瞬间响提示音。alert_enabled=false 静音；alert_wav 留空=系统 Beep 三连；本段故意不写 enabled 键，保留“双机模式默认开启服务”的既有判定。"
   },
   "net": {
     "host": "",
@@ -479,5 +484,5 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "211030000"
+  "last_map_id": "211040000"
 }
