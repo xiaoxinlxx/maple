@@ -1,0 +1,241 @@
+[2026-12-12 18:28:29] ===== 启动 C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\tools\run_grind.py --map 211040000 --seconds 0 --grind-mode patrol --no-preview --input-driver interception --input-mode foreground --attack-front 150 --attack-back 150 --attack-up 100 --attack-down 100 --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 --input-sink serial --serial-port COM3 --serial-baud 921600 --control-stdin =====
+[18:28:29] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[18:28:29] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[18:28:29] [攻击盒] CLI 覆盖：front=150 back=150 up=100 down=100（其余取 config.json）
+[18:28:29] [按键] 攻击=q 跳跃=alt
+[18:28:29] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[18:28:29] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=26600
+[18:28:31] [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+[18:28:31] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(347, 167, 1227, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[18:28:31] [地图] 211040000
+[18:28:31] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[18:28:31] [拓扑] 瞬移边生成=关（键 x，距离 0px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[18:28:31] [地图数据] 来源=WZ img 211040000.img
+[18:28:31] [拓扑] 平台=14 梯绳=11
+[18:28:31] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[18:28:31] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[18:28:32] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[18:28:32] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[18:28:32] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[18:28:32] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[18:28:32] [输入] driver=serial mode=serial-hid dry_run=False
+[18:28:32] [人物] 模式=yolo（生效=yolo） 类别=['player', 'hero'] conf=0.50
+[18:28:32] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[18:28:32] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[18:28:32] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[18:28:32] [state] WAIT 快照过期 28975.89s(>0.75)
+[18:28:32] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[18:28:32] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[18:28:32] [接管] 提示音=开（系统 Beep 三连）
+[18:28:32] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[18:28:32] [locate] 小地图形态=full_thumb inner=213x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[18:28:33] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[18:28:33] [path] 世界坐标不可用 → 平台回退视觉值 #None
+[18:28:33] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[18:28:33] [state] PATROL dir=right
+[18:28:33] [focus] 自动鼠标点击已关闭（grind.focus_click_mode=off）→ 请人工确保游戏窗口在前台并已点进画面；本进程不再抢鼠标
+[18:28:33] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=971，平台 #6，安全区 [612,821]）
+[18:28:33] [wfence] world x=971 越过 #6 围栏 [542,891] → 朝中点 716 走
+[18:28:33] [state] FENCE 世界围栏 #6 971→716
+[18:28:35] [wfence] 已退回安全区（x=789，需 ≤612 或 ≥821，或距中心 ≤70px）→ 解除围栏
+[18:28:35] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=6 world=(789,-549) locate_ok=True）
+[18:28:35] [skill] 统计 aoe=2 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 2 只 ≥ 1
+[18:28:35] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.71s
+[18:28:35] [state] ATTACK 野狼 dx=57
+[18:28:35] [state] APPROACH dx=97
+[18:28:36] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.68s
+[18:28:36] [state] ATTACK 野狼 dx=126
+[18:28:36] [state] APPROACH dx=113
+[18:28:36] [fence] 目标 白狼 世界 x=123 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 0 次同类拦截已省略）
+[18:28:36] [human] 换向 left（间隙 47ms）
+[18:28:36] [state] POSITION 走向 453（当前 633）
+[18:28:36] [state] IDLE 反应延迟 0.05s
+[18:28:36] [state] POSITION 走向 486（当前 647）
+[18:28:36] [state] APPROACH dx=36
+[18:28:36] [human] 换向 right（间隙 50ms）
+[18:28:37] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[18:28:37] [state] ATTACK 白狼 dx=101
+[18:28:37] [state] APPROACH dx=117
+[18:28:37] [human] 换向 left（间隙 31ms）
+[18:28:37] [state] POSITION 走向 470（当前 676）
+[18:28:37] [human] 长距离走动中短跳一次
+[18:28:37] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[18:28:37] [state] APPROACH dx=50
+[18:28:37] [human] 换向 right（间隙 70ms）
+[18:28:37] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.69s
+[18:28:37] [state] ATTACK 白狼 dx=50
+[18:28:38] [state] APPROACH dx=5
+[18:28:38] [human] 换向 left（间隙 59ms）
+[18:28:38] [state] POSITION 走向 476（当前 673）
+[18:28:38] [skill] 群攻 w：盒内 2 只（≥1）→ 冷却 0.67s
+[18:28:38] [state] ATTACK 野狼 dx=50
+[18:28:38] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[18:28:39] [state] APPROACH dx=112
+[18:28:39] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.66s
+[18:28:39] [state] ATTACK 白狼 dx=68
+[18:28:39] [state] APPROACH dx=68
+[18:28:39] [skill] 统计 aoe=2 rear_aoe=0 single=2 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[18:28:39] [human] 换向 left（间隙 32ms）
+[18:28:40] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[18:28:40] [state] ATTACK 野狼 dx=-68
+[18:28:40] [state] APPROACH dx=-115
+[18:28:40] [vision] 均值/P95 capture=1.5/2.5ms  tracker=10.5/4.8ms  bars=0.7/1.6ms  anchor=0.1/0.1ms  loop=18.6/53.4ms  yolo=20.9/39.7ms  fill=2.5/3.8ms  probe=11.2/13.5ms  platform=11.4/13.4ms  death=2.0/1.5ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:50,none:25 人物框=74  od锁=0 miss=77 兜底段=1 兜底tick=49 小地图=full_thumb
+[18:28:40] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=905，平台 #6，安全区 [612,821]）
+[18:28:40] [wfence] world x=905 越过 #6 围栏 [542,891] → 朝中点 716 走
+[18:28:40] [state] FENCE 世界围栏 #6 905→716
+[18:28:40] [control] tick 均值=3.42ms P95=3.05ms 最大=532.27ms >30ms=1/300  sensor=0.4ms/0次  换向被挡=0  lock=4 switch=0 abort=0 cd=0 cast=0 reach=17  最慢tick=532ms[无可分段]
+[18:28:42] [wfence] 已退回安全区（x=809，需 ≤612 或 ≥821，或距中心 ≤70px）→ 解除围栏
+[18:28:42] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[18:28:42] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.76s
+[18:28:42] [state] ATTACK 野狼 dx=-159
+[18:28:42] [state] APPROACH dx=-120
+[18:28:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[18:28:43] [state] ATTACK 野狼 dx=-103
+[18:28:43] [state] APPROACH dx=-95
+[18:28:43] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.74s
+[18:28:43] [state] ATTACK 野狼 dx=-129
+[18:28:43] [state] APPROACH dx=-108
+[18:28:44] [state] POSITION 走向 485（当前 603）
+[18:28:44] [skill] 统计 aoe=1 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：群攻冷却中（aoe_only 不回落单体）
+[18:28:44] [state] APPROACH dx=-16
+[18:28:44] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.71s
+[18:28:44] [state] ATTACK 野狼 dx=-25
+[18:28:44] [state] APPROACH dx=-59
+[18:28:45] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.68s
+[18:28:45] [state] ATTACK 野狼 dx=-68
+[18:28:45] [state] APPROACH dx=-47
+[18:28:45] [fence] 目标 野狼 世界 x=75 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 13 次同类拦截已省略）
+[18:28:45] [state] POSITION 走向 534（当前 606）
+[18:28:45] [state] APPROACH dx=6
+[18:28:45] [human] 换向 right（间隙 52ms）
+[18:28:45] [human] 换向 left（间隙 40ms）
+[18:28:45] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[18:28:45] [state] ATTACK 野狼 dx=71
+[18:28:46] [state] APPROACH dx=35
+[18:28:46] [human] 换向 right（间隙 60ms）
+[18:28:46] [state] POSITION 走向 564（当前 610）
+[18:28:46] [human] 换向 left（间隙 38ms）
+[18:28:47] [fence] 目标 野狼 世界 x=46 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 28 次同类拦截已省略）
+[18:28:47] [state] DWELL 到达 x=606，停留 6.7s
+[18:28:48] [state] APPROACH dx=334
+[18:28:48] [state] DWELL 停留至 6.0s
+[18:28:48] [control] tick 均值=1.70ms P95=3.14ms 最大=5.36ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=12 switch=0 abort=0 cd=0 cast=0 reach=23
+[18:28:48] [fence] 目标 野狼 世界 x=-9 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 80 次同类拦截已省略）
+[18:28:48] [vision] 均值/P95 yolo=26.4/43.4ms  bars=0.8/2.0ms  probe=12.7/15.6ms  platform=12.8/17.9ms  loop=20.5/61.7ms  capture=1.7/3.3ms  fill=2.6/4.4ms  anchor=0.0/0.1ms  tracker=3.4/4.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:58,none:17 人物框=88  od锁=0 miss=152 兜底段=1 兜底tick=99 小地图=full_thumb
+[18:28:49] [state] APPROACH dx=-214
+[18:28:49] [state] DWELL 停留至 5.2s
+[18:28:49] [state] APPROACH dx=18
+[18:28:49] [state] DWELL 停留至 4.8s
+[18:28:50] [state] APPROACH dx=-121
+[18:28:50] [fence] 目标 白狼 世界 x=119 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 129 次同类拦截已省略）
+[18:28:50] [state] DWELL 停留至 4.1s
+[18:28:50] [state] IDLE 摸鱼停顿 1.31s
+[18:28:50] [human] 非阻塞摸鱼停顿 1.31s
+[18:28:51] [skill] 统计 aoe=1 rear_aoe=0 single=2 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[18:28:51] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.67s
+[18:28:51] [state] ATTACK 野狼 dx=71
+[18:28:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-955,2184]）
+[18:28:51] [state] APPROACH dx=-14
+[18:28:52] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=6 world=(581,-235) path=True cands=[残差全部超限（accept=60/hold=110）：#1(y=-113,r=83) #6(y=-457,r=260) #13(y=-757,r=560)]
+[18:28:52] [recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[18:28:52] [state] RECOVER PathFSM 回 #6
+[18:28:52] [pathfsm] 瞬移执行：关闭（开关=关 → 全部瞬移边过滤）（键 -，距离 180px，冷却 0.55s，settle 0.39s）
+[18:28:52] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[18:28:52] [pathfsm] 启动 → 目标平台 #6
+[18:28:53] [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(540,-217) 但未匹配到平台（anchor_pid=None））
+[18:28:55] [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(515,-220) 但未匹配到平台（anchor_pid=None））
+[18:28:56] [control] tick 均值=2.62ms P95=2.91ms 最大=332.74ms >30ms=1/300  sensor=0.2ms/0次  换向被挡=0  lock=12 switch=0 abort=1 cd=0 cast=0 reach=23  最慢tick=333ms[]
+[18:28:57] [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(540,-206) 但未匹配到平台（anchor_pid=None））
+[18:28:57] [locate] 检测到世界坐标冻结，重置小地图缓存（锚点位移=107px(横向) 画面滚动帧=1 冻结=1.6s y固=1 锚点=有 指令=无，第 1 次）
+[18:28:58] [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(541,-217) 但未匹配到平台（anchor_pid=None））
+[18:28:58] [pathfsm] 结束 ok=False
+[18:28:58] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-864,2275]）
+[18:28:58] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[18:28:58] [skill] 统计 aoe=1 rear_aoe=0 single=3 rear_single=0（阈值 1）→ aoe：群攻 1 只 ≥ 1
+[18:28:58] [skill] 群攻 w：盒内 1 只（≥1）→ 冷却 0.65s
+[18:28:58] [state] ATTACK 野狼 dx=-34
+[18:28:58] [state] APPROACH dx=-34
+[18:28:58] [state] RECOVER 回位冷却 1.6s
+[18:28:58] [state] WAIT 快照过期 0.77s(>0.75)
+[18:28:58] [接管] 客户端 #1 已连接
+[18:28:58] [接管] 激活 {'session_seq': 1, 'game_type': 'LocalKVM-SHM', 'phase': 'COUNTDOWN', 'ttl_ms': 2000}
+[18:28:58] [state] OVERRIDE 小游戏接管中：控制与采集/推理已冻结
+[18:28:58] [override] 小游戏接管 → 已松键并休眠控制/采集/视觉/OCR
+[18:29:01] [接管] 激活 {'session_seq': 2, 'game_type': 'LocalKVM-SHM', 'phase': 'ACTIVE', 'ttl_ms': 2000}
+[18:29:22] [接管] 结束 {'reason': 'end', 'session_seq': 2, 'moves': 961, 'clicks': 0}
+[18:29:22] [接管] 客户端 #1 已断开
+[18:29:22] [teleport] 接管恢复 → 已清零瞬移冷却/settle
+[18:29:22] [override] 接管结束 → 采集/视觉/OCR 已恢复，残留按键/施法锁/瞬移 settle 已清零
+[18:29:22] [state] WAIT 快照过期 23.54s(>0.75)
+[18:29:22] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-864,2275]）
+[18:29:22] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 2 次） cur_pid=1 home_pid=6 world=(508,-207) path=True cands=[残差全部超限（accept=60/hold=110）：#1(y=-86,r=83) #6(y=-457,r=288) #13(y=-757,r=588)]
+[18:29:22] [recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[18:29:22] [state] RECOVER PathFSM 回 #6
+[18:29:22] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[18:29:22] [pathfsm] 启动 → 目标平台 #6
+[18:29:23] [vision] 均值/P95 tracker=3.1/5.0ms  yolo=24.1/37.8ms  bars=0.7/1.9ms  probe=9.8/12.2ms  platform=11.1/15.6ms  loop=30.2/58.4ms  capture=1.2/2.3ms  fill=4.2/6.2ms  anchor=0.0/0.1ms  death=1119.1/1203.8ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:66,none:9 人物框=91  od锁=0 miss=227 兜底段=1 兜底tick=151 小地图=full_thumb
+[18:29:23] [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(438,-207) 但未匹配到平台（anchor_pid=None））
+[18:29:25] [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(500,-207) 但未匹配到平台（anchor_pid=None））
+[18:29:27] [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(562,-222) 但未匹配到平台（anchor_pid=None））
+[18:29:28] [control] tick 均值=1.26ms P95=2.88ms 最大=5.61ms >30ms=0/300  sensor=0.0ms/0次  换向被挡=0  lock=12 switch=0 abort=2 cd=0 cast=0 reach=23
+[18:29:28] [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(573,-222) 但未匹配到平台（anchor_pid=None））
+[18:29:28] [pathfsm] 结束 ok=False
+[18:29:28] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-893,2246]）
+[18:29:28] [recover] PathFSM 回位失败（第 2 次），冷却 2s
+[18:29:28] [skill] 统计 aoe=3 rear_aoe=0 single=5 rear_single=0（阈值 1）→ aoe：群攻 3 只 ≥ 1
+[18:29:28] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.67s
+[18:29:28] [state] ATTACK 野狼 dx=34
+[18:29:29] [state] APPROACH dx=107
+[18:29:29] [state] RECOVER 回位冷却 1.6s
+[18:29:30] [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+[18:29:30] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-885,2254]）
+[18:29:30] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 3 次） cur_pid=1 home_pid=6 world=(572,-222) path=True cands=[残差全部超限（accept=60/hold=110）：#1(y=-107,r=77) #6(y=-457,r=273) #13(y=-757,r=573)]
+[18:29:30] [recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[18:29:30] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[18:29:30] [pathfsm] 启动 → 目标平台 #6
+[18:29:31] [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(479,-205) 但未匹配到平台（anchor_pid=None））
+[18:29:33] [vision] 均值/P95 tracker=3.4/5.7ms  yolo=25.7/39.2ms  bars=0.8/2.1ms  probe=10.6/15.6ms  platform=10.5/20.0ms  loop=25.5/63.2ms  capture=1.5/2.8ms  fill=4.8/7.8ms  anchor=0.1/0.1ms  death=697.0/2.2ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:55,none:20 人物框=76  od锁=0 miss=302 兜底段=1 兜底tick=202 小地图=full_thumb
+[18:29:33] [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(528,-206) 但未匹配到平台（anchor_pid=None））
+[18:29:35] [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(544,-237) 但未匹配到平台（anchor_pid=None））
+[18:29:35] [control] tick 均值=1.26ms P95=2.53ms 最大=6.04ms >30ms=0/300  sensor=0.3ms/0次  换向被挡=0  lock=12 switch=0 abort=3 cd=0 cast=0 reach=23
+[18:29:36] [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(509,-205) 但未匹配到平台（anchor_pid=None））
+[18:29:36] [pathfsm] 结束 ok=False
+[18:29:36] [state] WAIT 快照过期 1.00s(>0.75)
+[18:29:37] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-906,2233]）
+[18:29:37] [recover] PathFSM 连续失败 3 次 → 长冷却 8s（之后仍用 PathFSM 回位）
+[18:29:37] [skill] 统计 aoe=3 rear_aoe=0 single=3 rear_single=0（阈值 1）→ aoe：群攻 3 只 ≥ 1
+[18:29:37] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.74s
+[18:29:37] [state] ATTACK 野狼 dx=-16
+[18:29:37] [state] APPROACH dx=26
+[18:29:37] [state] RECOVER 回位冷却 7.6s
+[18:29:39] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-847,2292]）
+[18:29:41] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-724,2415]）
+[18:29:43] [vision] 均值/P95 yolo=24.4/39.3ms  bars=0.8/1.9ms  probe=9.5/13.2ms  death=580.1/1099.3ms  platform=9.7/13.0ms  loop=27.1/56.6ms  capture=1.4/2.2ms  tracker=3.1/4.3ms  fill=4.2/5.7ms  anchor=0.1/0.1ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:60,none:15 人物框=82  od锁=0 miss=377 兜底段=1 兜底tick=254 小地图=full_thumb
+[18:29:43] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-612,2527]）
+[18:29:43] [platform] pid 6→1 held=N world=(153,-163) resid=57 cands=[#1(y=-68,r=57) #9(y=-577,r=452) #13(y=-757,r=632)]
+[18:29:43] [control] tick 均值=1.30ms P95=2.44ms 最大=5.63ms >30ms=0/300  sensor=0.2ms/0次  换向被挡=0  lock=12 switch=0 abort=3 cd=0 cast=0 reach=23
+[18:29:45] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 1 次） cur_pid=1 home_pid=6 world=(55,-145) path=True cands=[#1(y=-26,r=81) #2(y=-277,r=170) #9(y=-577,r=470) #13(y=-757,r=650)]
+[18:29:45] [recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[18:29:45] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[18:29:45] [pathfsm] 启动 → 目标平台 #6
+[18:29:45] [pathfsm] PLAN 检测到挂在梯绳上 world=(21,-145) → 按住 up 爬离梯绳
+[18:29:46] [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-37,-146) 但未匹配到平台（anchor_pid=None））
+[18:29:48] [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(-127,-146) 但未匹配到平台（anchor_pid=None））
+[18:29:50] [vision] 均值/P95 yolo=23.3/42.4ms  bars=0.7/1.8ms  probe=9.1/13.0ms  platform=9.6/13.5ms  loop=19.6/50.2ms  capture=1.3/2.0ms  fill=5.6/7.3ms  anchor=0.1/0.1ms  tracker=3.1/4.1ms  death=2.9/2.9ms  fast=0 slow=0 慢路径占比=0%  锚点源=yolo:69,none:6 人物框=92  od锁=0 miss=452 兜底段=1 兜底tick=304 小地图=full_thumb
+[18:29:50] [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(-45,-162) 但未匹配到平台（anchor_pid=None））
+[18:29:51] [control] tick 均值=1.14ms P95=2.17ms 最大=4.01ms >30ms=0/300  sensor=0.4ms/0次  换向被挡=0  lock=12 switch=0 abort=4 cd=0 cast=0 reach=23
+[18:29:51] [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(-122,-146) 但未匹配到平台（anchor_pid=None））
+[18:29:51] [pathfsm] 结束 ok=False
+[18:29:51] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-266,2873]）
+[18:29:51] [recover] PathFSM 回位失败（第 1 次），冷却 2s
+[18:29:51] [skill] 统计 aoe=3 rear_aoe=0 single=5 rear_single=0（阈值 1）→ aoe：群攻 3 只 ≥ 1
+[18:29:51] [skill] 群攻 w：盒内 3 只（≥1）→ 冷却 0.75s
+[18:29:51] [state] ATTACK 白狼 dx=28
+[18:29:52] [state] APPROACH dx=-53
+[18:29:52] [state] RECOVER 回位冷却 1.6s
+[18:29:53] [bounds] 长平台 3139px 超屏 → 裁到可见范围 [0,1366]（原 [-194,2945]）
+[18:29:53] [recover] 平台 #1 ≠ #6 → PathFSM 回位（第 2 次） cur_pid=1 home_pid=6 world=(-191,-147) path=True cands=[#1(y=-26,r=83) #2(y=-277,r=168) #9(y=-577,r=468)]
+[18:29:53] [recover] 开始回位 #1→#6 → 已松攻击/方向键、清追击锁与目标锁（回位期间不打怪）
+[18:29:53] [pathfsm] patrol 模式 → 锁定直达回位路线（主爬绳不因失败被绕开）
+[18:29:53] [pathfsm] 启动 → 目标平台 #6
+[18:29:54] [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-181,-147) 但未匹配到平台（anchor_pid=None））

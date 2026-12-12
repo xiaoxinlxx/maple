@@ -195,6 +195,10 @@ class PathFSM:
     # C-291：WALK 停滞提前止损。连续停滞 3 次且距目标仍 >120px 时，硬耗满
     # `WALK_TIMEOUT=12s` 毫无意义（实机一条边走过去要 12s，整段链路就卡死），
     # 提前交回 PLAN 换路；单边最多 `WALK_REPLAN_TRIES_MAX` 次。
+    # C-327：WALK 期间的"坐标漂移 / 越走越远"保护
+    WALK_MAX_SPEED_PX_S = 700.0      # 角色实测 110~180px/s；超过这个量级只能是定位跳图
+    WALK_WRONG_WAY_SEC = 2.5         # 单向按住多久算"执迷不悟"
+    WALK_WRONG_WAY_PX = 40.0         # 且离目标反而更远这么多
     WALK_STALL_REPLAN_N = 3
     WALK_STALL_REPLAN_PX = 120.0
     WALK_REPLAN_TRIES_MAX = 2
@@ -1140,6 +1144,10 @@ class PathFSM:
         self._walk_mode = "drive"
         self._walk_stalls = 0
         self._walk_best_d = None
+        self._drift_last = None          # C-327：漂移检测基线（每段走位重起算）
+        self._drift_fast = 0
+        self._wrong_way_at = None
+        self._wrong_way_dir = None
         self._walk_off_pid = None
         self._walk_off_since = None
         # C-207：新边 → 辨识抖动日志与"起跳重按"计数都归零
@@ -1405,6 +1413,9 @@ class PathFSM:
             else:
                 self._stable_pid = int(pid)
         self._note_wx(now, wp[0])
+        # C-327：坐标漂移/越走越远 → 松键 + 请求重定位 + 交回 PLAN（绝不单向死走撞墙）
+        if self._walk_drift_guard(now, wp):
+            return
         # C-207：观测滞后补偿。方向键按住时真实位置比 `wp[0]` 超前 v*obs_lag，
         # 而"到位→起跳"之间还有 0.16s 停稳 + 按键下发延迟。真机 JUMP_UP 的
         # 起跳点系统性偏 31~48px（#1→#5 计划 331 实际 289），就是拿滞后坐标
@@ -2157,6 +2168,77 @@ class PathFSM:
             self._walk_dir = direction
         self._last_walk_dir = direction
 
+    def _request_relocate(self, reason: str) -> None:
+        """C-327：请上层做一次全局重定位（换黄点/清缓存），异常只记日志。"""
+        fn = getattr(self, "on_loc_freeze", None)
+        if not callable(fn):
+            return
+        try:
+            fn(f"pathfsm {reason}")
+        except Exception as exc:            # noqa: BLE001
+            self.log(f"[pathfsm] 定位重置回调异常（忽略）：{exc}")
+
+    def _walk_drift_guard(self, now: float, wp) -> bool:
+        """C-327：WALK 期间识别「坐标漂移」与「越走越远」，返回 True 表示本 tick 已处理。
+
+        触发（任一）：
+          · 物理不可能的速度：|Δx|/Δt > `WALK_MAX_SPEED_PX_S`(700) 连续 2 次；
+          · 单向按住 ≥ `WALK_WRONG_WAY_SEC`(2.5s) 而离目标**反而更远** ≥ `WALK_WRONG_WAY_PX`(40px)。
+        处理顺序固定为：**松方向键 → 请求全局重定位 → `_fail_edge` 交回 PLAN**，
+        杜绝"按着单方向键一路撞墙"。
+        """
+        try:
+            x = float(wp[0])
+        except (TypeError, ValueError, IndexError):
+            return False
+        last = getattr(self, "_drift_last", None)
+        self._drift_last = (x, float(now))
+        # ---- ① 物理不可能的速度 ----
+        if last is not None:
+            _dx = abs(x - float(last[0]))
+            _dt = max(1e-3, float(now) - float(last[1]))
+            _v = _dx / _dt
+            if _v > float(self.WALK_MAX_SPEED_PX_S):
+                self._drift_fast = int(getattr(self, "_drift_fast", 0)) + 1
+            else:
+                self._drift_fast = 0
+            if int(getattr(self, "_drift_fast", 0)) >= 2:
+                self._drift_fast = 0
+                self._release_walk_key()
+                self._request_relocate("走位坐标漂移")
+                self.log(f"[pathfsm] WALK 世界坐标速度异常 {_v:.0f}px/s"
+                         f"（> {self.WALK_MAX_SPEED_PX_S:.0f}）→ 松键+重定位+重规划")
+                self._fail_edge(now, "走位坐标漂移")
+                return True
+        # ---- ② 越走越远 ----
+        _tt = getattr(self, "_walk_target", None)
+        if self._walk_dir is not None and _tt is not None:
+            try:
+                _d = abs(float(_tt) - x)
+            except (TypeError, ValueError):
+                _d = None
+            if _d is not None:
+                _since = getattr(self, "_wrong_way_at", None)
+                if (_since is None
+                        or getattr(self, "_wrong_way_dir", None) != self._walk_dir):
+                    self._wrong_way_at = float(now)
+                    self._wrong_way_dir = self._walk_dir
+                    self._wrong_way_d = _d
+                elif (now - float(_since) >= float(self.WALK_WRONG_WAY_SEC)
+                      and _d > float(getattr(self, "_wrong_way_d", _d))
+                      + float(self.WALK_WRONG_WAY_PX)):
+                    self._release_walk_key()
+                    self._request_relocate("走位越走越远")
+                    self.log(f"[pathfsm] 单向按住 {now - float(_since):.1f}s 而离目标更远"
+                             f"（{float(getattr(self, '_wrong_way_d', _d)):.0f}→{_d:.0f}px）"
+                             f"→ 松键+重定位+重规划")
+                    self._wrong_way_at = None
+                    self._fail_edge(now, "走位越走越远")
+                    return True
+        else:
+            self._wrong_way_at = None
+        return False
+
     def _release_walk_key(self):
         if self._walk_dir is not None:
             self.rc.drv.key_up(self._walk_dir)
@@ -2511,6 +2593,10 @@ class PathFSM:
                         self._walk_mode = "drive"
                         self._walk_stalls = 0
                         self._walk_best_d = None
+                        self._drift_last = None      # C-327：退回 WALK 时漂移基线重起算
+                        self._drift_fast = 0
+                        self._wrong_way_at = None
+                        self._wrong_way_dir = None
                         self._walk_last_x = None
                         self._walk_progress_at = now
                         self.log(f"[pathfsm] 已在{aim}台沿外（余量 {_edge_room:.0f}px，"

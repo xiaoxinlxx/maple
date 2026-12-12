@@ -222,6 +222,8 @@ class VisionWorker(threading.Thread):
         self.last_move_cmd_at = 0.0
         # C-326：跨层跳变二次确认（世界 px；0=关闭）
         self.jump_guard_y_px = float(getattr(self, "jump_guard_y_px", 600.0) or 0.0)
+        # C-327：X 方向"物理不可能"跳变阈值（角色 110~180px/s，0.5s 横移 500px 只能是匹配跳图）
+        self.jump_guard_x_px = float(getattr(self, "jump_guard_x_px", 500.0) or 0.0)
         self._pending_jump = None
         self._last_pub_world = None
         self._jump_log_at = 0.0
@@ -1480,7 +1482,8 @@ class VisionWorker(threading.Thread):
                     if _jy > 0.0 and _pv is not None:
                         _need, _pend = jump_needs_confirm(
                             _pv[0], _pv[1], (_pub_wx, _pub_wy), time.perf_counter(),
-                            y_px=_jy, pending=getattr(self, "_pending_jump", None))
+                            y_px=_jy, x_px=float(getattr(self, "jump_guard_x_px", 500.0) or 0.0),
+                            pending=getattr(self, "_pending_jump", None))
                         self._pending_jump = _pend
                         if _need:
                             _pub_ok = False          # 本帧不采信（沿用旧坐标）

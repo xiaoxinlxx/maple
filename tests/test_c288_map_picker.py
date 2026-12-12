@@ -299,6 +299,12 @@ class EngineMapStateTest(unittest.TestCase):
         self._p_save = mock.patch.object(RE, "save_config", self._save_cfg)
         self._p_load.start()
         self._p_save.start()
+        # C-327：**必须屏蔽真实遥测合并**。`snapshot()` 会读 `logs/live_telemetry.json`
+        # 覆盖 `map_id/map_name`，仓库里只要有一份实机跑出来的遥测，这两个用例就会
+        # 变成"看心情红"（实测被 18:29 那轮实跑的 map_id=211040000 污染）。
+        self._p_tm = mock.patch.object(RE.RuntimeEngine, "_merge_telemetry",
+                                       lambda self, st: None)
+        self._p_tm.start()
         self.eng = RE.RuntimeEngine({"web_hotkey_enabled": False,
                                      "last_map_id": "211040000",
                                      "monster_models": {"211040000": "x"}})
@@ -306,6 +312,7 @@ class EngineMapStateTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._p_load.stop()
         self._p_save.stop()
+        self._p_tm.stop()
 
     def _load_cfg(self):
         with open(self._cfg_path, encoding="utf-8") as fp:
@@ -349,6 +356,8 @@ class EngineMapStateTest(unittest.TestCase):
         self.assertEqual(self.eng.state["map_street"], "明珠港")
 
     def test_unknown_map_not_fabricated(self):
+        # C-327：清掉真实 config.json 里的 last_map_id，避免"上一个图"污染本用例
+        self.eng.cfg["last_map_id"] = ""
         with mock.patch.object(OM, "list_offline_maps", return_value=[]), \
                 mock.patch.object(OM, "map_meta", return_value={}):
             res = self.eng.command("set_map", {"map_id": "999999999"})
@@ -360,6 +369,7 @@ class EngineMapStateTest(unittest.TestCase):
 
     def test_switch_map_drops_stale_name(self):
         # 先认识 A，再切到 B（B 无名） → 旧名字必须作废，不能挂在 B 上
+        self.eng.cfg["last_map_id"] = ""      # C-327：隔离真实 config 的 last_map_id
         with mock.patch.object(OM, "map_meta",
                                side_effect=lambda mid, *a, **kw: next(
                                    (dict(m) for m in self.FAKE if m["id"] == str(mid)), {})):

@@ -172,7 +172,7 @@ def _top_peaks(res: np.ndarray, thr: float, nms_px: int,
 
 
 def jump_needs_confirm(prev_world, prev_ts, new_world, now, *,
-                       y_px: float = 600.0, x_px: float = 1200.0,
+                       y_px: float = 600.0, x_px: float = 500.0,
                        pending=None, pend_window: float = 1.5,
                        tol_px: float = 120.0):
     """C-326：跨层跳变二次确认（纯函数，便于单测）。
@@ -191,10 +191,15 @@ def jump_needs_confirm(prev_world, prev_ts, new_world, now, *,
         if prev_ts is None or (now - float(prev_ts)) > 3.0:
             return False, pending          # 旧值太老：不做连续性判断
         dy = abs(float(new_world[1]) - float(prev_world[1]))
-        # 只用 Y 跨度判定：#1/#2/#9/#13 这些层的 X 几乎一样（掉层时 X 也基本不变），
-        # 用 X 当必要条件会把真掉层漏掉。`x_px` 仅保留作诊断口径。
-        if dy <= float(y_px):
-            return False, pending          # 不是"跨层量级"的跳变
+        dx = abs(float(new_world[0]) - float(prev_world[0]))
+        dt = max(1e-3, float(now) - float(prev_ts))
+        # ① 跨层量级：只看 Y 跨度（#1/#2/#9/#13 的 X 几乎一样，用 X 当必要条件会漏判）。
+        # ② C-327：X 方向"物理不可能"的瞬移 —— 角色速度约 110~180px/s，
+        #    0.5s 内横移 >x_px（默认 500）只能是匹配跳到地图另一侧的相似纹理上。
+        _cross_layer = dy > float(y_px)
+        _x_drift = (dx > float(x_px)) and (dt <= 0.5)
+        if not (_cross_layer or _x_drift):
+            return False, pending          # 连续且幅度在物理可达范围内
         if pending is not None:
             try:
                 if ((now - float(pending[2])) <= float(pend_window)

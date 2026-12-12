@@ -209,9 +209,9 @@
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
-    "patrol_range_mode": "platform",
-    "patrol_left_range_px": 220,
-    "patrol_right_range_px": 220,
+    "patrol_range_mode": "anchor_center",
+    "patrol_left_range_px": 150,
+    "patrol_right_range_px": 150,
     "anchor_lock_stable_sec": 0.4,
     "anchor_lock_eps_px": 12,
     "world_stale_grace_plan_sec": 6.0,
@@ -259,8 +259,11 @@
     },
     "211040000": {
       "x_offset": -11.6,
+      "y_offset": -54.0,
       "mode": "full_thumb",
-      "calibrated_at": "2026-12-05"
+      "calibrated_at": "2026-12-05",
+      "y_calibrated_at": "2026-12-12",
+      "y_note": "C-327 纵向标定：用 logs/grind_20261212_182829.log 的 5 个采样点对 assets/maps/211040000.json 拟合得 surface ≈ world_y + 92（含 foot_offset=38），故 world_y 需 +54 → y_offset=-54.0（_thumb_world 里是 `- resolve_y_offset()`）。修前残差 77~83px 卡在 accept=60 之外；修后 0~29px，同时让拓扑面板角色点落回平台上。"
     }
   },
   "recognition_exclusion_base_size": [

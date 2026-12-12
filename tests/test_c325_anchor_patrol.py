@@ -385,10 +385,15 @@ def group_h():
     import json
     cfg = json.loads(open(os.path.join(ROOT, "config.json"), encoding="utf-8").read())
     g = cfg.get("grind") or {}
-    check("H1 config 有模式键且默认 platform", g.get("patrol_range_mode") == "platform",
+    # 注（C-327）：这两个键是**所有者可改的运行时配置**（网页可切换），
+    # 测试只校验"取值合法"，不写死默认值（同 D-270 的口径）。
+    check("H1 config 的巡逻范围模式取值合法",
+          str(g.get("patrol_range_mode")) in ("platform", "anchor_center"),
           str(g.get("patrol_range_mode")))
-    check("H2 config 左右半径默认 220",
-          int(g.get("patrol_left_range_px", 0)) == 220 and int(g.get("patrol_right_range_px", 0)) == 220)
+    check("H2 config 左右半径在 40~1200px",
+          40 <= int(g.get("patrol_left_range_px", 0)) <= 1200
+          and 40 <= int(g.get("patrol_right_range_px", 0)) <= 1200,
+          f"{g.get('patrol_left_range_px')},{g.get('patrol_right_range_px')}")
 
     rg = open(os.path.join(ROOT, "tools", "run_grind.py"), encoding="utf-8").read()
     check("H3 run_grind 有 --anchor-request-file", "--anchor-request-file" in rg)
