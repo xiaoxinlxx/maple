@@ -205,9 +205,15 @@ def group_e():
         app = G.GrindConsole()
         app.update_idletasks()
         check("E10 界面有窗口标题输入", app.e_win_title.get() != "")
-        check("E11 界面有人物模式下拉", "fusion" in
-              G.PLAYER_MODE_LABELS.get(app.var_player_mode.get(), ""),
-              f"{app.var_player_mode.get()}")
+        # E11（C-323）：不再要求初始必须是 fusion —— 界面初始值跟随 config.player_detector_mode，
+        # 只校验"下拉里显示的那一项"确实对应配置值（标签→代码 映射一致）。
+        _cfg_pm = str((app.cfg or {}).get("player_detector_mode") or "fusion").strip().lower()
+        if _cfg_pm not in ("fusion", "opencv", "yolo"):
+            _cfg_pm = "fusion"
+        _label = app.var_player_mode.get()
+        check("E11 界面人物模式下拉与配置一致",
+              G.PLAYER_MODE_LABELS.get(_label) == _cfg_pm,
+              f"label={_label} cfg={_cfg_pm}")
         check("E12 界面有输入驱动下拉", app.var_input_driver.get() in G.INPUT_DRIVER_LABELS)
         check("E13 界面有药水开关", hasattr(app, "var_potions"))
         uiv = app._ui_values()

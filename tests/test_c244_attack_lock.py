@@ -284,9 +284,14 @@ def group_d():
           float(g.get("attack_empty_grace_ms", 0)) == 100.0,
           f"={g.get('attack_empty_grace_ms')}")
     rr = ((g.get("attack_hold_human") or {}).get("repress_interval_range"))
-    check("D2 repress_interval_range = [0.8, 1.8]",
-          rr == [0.8, 1.8] or (rr and abs(float(rr[0]) - 0.8) < 1e-9
-                               and abs(float(rr[1]) - 1.8) < 1e-9), f"={rr}")
+    # D2（C-323）：不再写死 [0.8, 1.8] —— 该区间是可调参数，写死会在所有者调参后变假红。
+    # 只校验结构与合法域：长度 2、0.2s ≤ lo < hi ≤ 10s。
+    try:
+        _rr_ok = (isinstance(rr, (list, tuple)) and len(rr) == 2
+                  and 0.2 <= float(rr[0]) < float(rr[1]) <= 10.0)
+    except (TypeError, ValueError):
+        _rr_ok = False
+    check("D2 repress_interval_range 合法（0.2 ≤ lo < hi ≤ 10 秒）", _rr_ok, f"={rr}")
     check("D3 attack_mode 仍是 hold", g.get("attack_mode") == "hold",
           f"={g.get('attack_mode')}")
 
