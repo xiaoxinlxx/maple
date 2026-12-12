@@ -171,6 +171,43 @@ def _top_peaks(res: np.ndarray, thr: float, nms_px: int,
     return out
 
 
+def jump_needs_confirm(prev_world, prev_ts, new_world, now, *,
+                       y_px: float = 600.0, x_px: float = 1200.0,
+                       pending=None, pend_window: float = 1.5,
+                       tol_px: float = 120.0):
+    """C-326：跨层跳变二次确认（纯函数，便于单测）。
+
+    `#1/#2/#9/#13` 这些层 X 几乎一样、只有 Y 差几百 px，小地图匹配在黄点咬错点时会单帧
+    跳到别的层。这里不直接采信**单帧**的大跳变：先记 `pending`，下一帧若落在 pending 的
+    `tol_px` 内就接受（真掉层/真传送 1 帧就确认掉了），否则继续挂起。
+
+    返回 `(needs_confirm, new_pending)`：
+      · `needs_confirm=True` → 本帧不采信新坐标（调用方沿用旧坐标、`locate_ok=False`）；
+      · `new_pending=(wx, wy, ts)` 供下一帧比对，确认通过时为 None。
+    """
+    try:
+        if new_world is None or prev_world is None:
+            return False, pending
+        if prev_ts is None or (now - float(prev_ts)) > 3.0:
+            return False, pending          # 旧值太老：不做连续性判断
+        dy = abs(float(new_world[1]) - float(prev_world[1]))
+        # 只用 Y 跨度判定：#1/#2/#9/#13 这些层的 X 几乎一样（掉层时 X 也基本不变），
+        # 用 X 当必要条件会把真掉层漏掉。`x_px` 仅保留作诊断口径。
+        if dy <= float(y_px):
+            return False, pending          # 不是"跨层量级"的跳变
+        if pending is not None:
+            try:
+                if ((now - float(pending[2])) <= float(pend_window)
+                        and abs(float(new_world[0]) - float(pending[0])) <= float(tol_px)
+                        and abs(float(new_world[1]) - float(pending[1])) <= float(tol_px)):
+                    return False, None      # 第二帧一致 → 接受
+            except (TypeError, ValueError, IndexError):
+                pass
+        return True, (float(new_world[0]), float(new_world[1]), float(now))
+    except (TypeError, ValueError, IndexError):
+        return False, pending
+
+
 class LocateFreezeWatchdog:
     """「移动-坐标一致性」看门狗：角色明显在动、世界 X 却纹丝不动 → 判定位冻结。
 
@@ -202,7 +239,8 @@ class LocateFreezeWatchdog:
     def __init__(self, hold_sec: float = 1.5, move_px: float = 40.0,
                  eps_px: float = 1.0, cooldown_sec: float = 3.0,
                  scene_move_diff: float = 8.0, scene_hits: int = 3,
-                 move_y_px: float = 20.0) -> None:
+                 move_y_px: float = 20.0,
+                 min_scene_anchor_px: float = 10.0) -> None:
         self.hold_sec = float(hold_sec)
         self.move_px = float(move_px)
         self.eps_px = float(eps_px)
@@ -210,6 +248,10 @@ class LocateFreezeWatchdog:
         self.scene_move_diff = float(scene_move_diff)
         self.scene_hits = int(scene_hits)
         self.move_y_px = float(move_y_px)
+        # C-326：锚点净位移小于这个值时，**画面差分不得单独作为冻结证据**
+        # （怪物走动/技能特效同样会让 scene_diff 升高）。
+        self.min_scene_anchor_px = float(min_scene_anchor_px)
+        self.last_block_reason = ""
         self.reset()
 
     def reset(self) -> None:
@@ -242,7 +284,8 @@ class LocateFreezeWatchdog:
                anchor_x: Optional[float] = None,
                scene_diff: Optional[float] = None,
                world_y: Optional[float] = None,
-               anchor_y: Optional[float] = None) -> bool:
+               anchor_y: Optional[float] = None,
+               actively_moving: bool = True) -> bool:
         """喂一帧（时间戳 + 世界 X + 主视口锚点 + 画面差分 + 世界 Y），返回是否检测到冻结。
 
         `anchor_y` 是 C-189 新增的**可选**参数（旧调用方不传也能跑）：超高地图上角色
@@ -319,14 +362,32 @@ class LocateFreezeWatchdog:
         if now < self._cooldown_until:
             return False
         anchor_moved = max(self._moved_px, self._moved_y_px) >= self.move_px
-        scene_moved = self._scene_n >= self.scene_hits
-        if (now - self._frozen_since) >= self.hold_sec and (anchor_moved or scene_moved) and y_frozen:
+        # C-326：**原地站立时画面差分不能单独定罪**
+        #   · 锚点存在且净位移 < min_scene_anchor_px（默认 10px）→ 这波滚动更可能来自
+        #     怪物走动/技能特效，只允许"锚点明显位移"这一路证据；
+        #   · 控制层没有主动输出移动/爬绳指令（actively_moving=False）→ 同样不采信纯差分。
+        _anchor_seen = (self._anchor0 is not None
+                        and (self._anchor_x is not None or self._anchor_y is not None))
+        _micro = max(self._moved_px, self._moved_y_px)
+        scene_allowed = (self._scene_n >= self.scene_hits)
+        if _anchor_seen and _micro < self.min_scene_anchor_px:
+            scene_allowed = False
+            if self._scene_n >= self.scene_hits:
+                self.last_block_reason = (f"原地差分被拒：锚点净位移 {_micro:.0f}px "
+                                          f"< {self.min_scene_anchor_px:.0f}px")
+        elif not actively_moving:
+            scene_allowed = False
+            if self._scene_n >= self.scene_hits:
+                self.last_block_reason = "原地差分被拒：本轮无移动/爬绳指令"
+        if (now - self._frozen_since) >= self.hold_sec and (anchor_moved or scene_allowed) and y_frozen:
             self.triggers += 1
             _axis = "纵" if self._moved_y_px > self._moved_px else "横"
             self.last_evidence = (f"锚点位移={max(self._moved_px, self._moved_y_px):.0f}px"
                                   f"({_axis}向) 画面滚动帧={self._scene_n}"
                                   f" 冻结={now - self._frozen_since:.1f}s"
-                                  f" y固={int(y_frozen)}")
+                                  f" y固={int(y_frozen)}"
+                                  f" 锚点={'有' if _anchor_seen else '无'}"
+                                  f" 指令={'有' if actively_moving else '无'}")
             self._cooldown_until = now + self.cooldown_sec
             self._clear_freeze(now, anchor_x, anchor_y)
             return True

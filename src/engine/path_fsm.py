@@ -969,16 +969,26 @@ class PathFSM:
                     if _py0 is not None and abs(float(wp[1]) - float(_py0)) >= 8.0:
                         self._plan_rope_y = float(wp[1])
                         self.t_state = now
+            # C-326：把"为什么拿不到平台"分开讲清楚——`wp is None`（视觉没给坐标）
+            # 与 `wp` 有值但 `platform_of` 认不出平台，排查方向完全不同。
+            try:
+                if wp is None:
+                    _pdet = "wp=None（视觉未提供世界坐标）"
+                else:
+                    _pdet = (f"wp=({float(wp[0]):.0f},{float(wp[1]):.0f}) 但未匹配到平台"
+                             f"（anchor_pid={getattr(self, '_stable_pid', None)}）")
+            except Exception:
+                _pdet = "wp=?"
             if now - self.t_state > 6.0:
                 if getattr(self, "_plan_rope_key", None):
                     self._release_all()
-                self.abort("规划阶段拿不到世界坐标")
+                self.abort(f"规划阶段拿不到世界坐标（{_pdet}）")
             elif now - self.t_state > 1.0 \
                     and now >= getattr(self, "_plan_wait_log_at", 0.0):
                 # C-286：PLAN 等待期节流播报（2s 一次），操作员能看到"在等定位"，
                 # 不再是静默 6s 后一条中止——配合 _snapshot_world 的 PLAN 宽限。
                 self._plan_wait_log_at = now + 2.0
-                self.log(f"[pathfsm] PLAN 等待世界坐标…（已等 {now - self.t_state:.1f}s）")
+                self.log(f"[pathfsm] PLAN 等待世界坐标…（已等 {now - self.t_state:.1f}s，{_pdet}）")
             return
         if getattr(self, "_plan_rope_key", None):
             try:

@@ -26,7 +26,7 @@ import cv2
 from src.core.window import WindowManager
 from src.vision.capture import ScreenCapture
 from src.vision.tracker import MinimapTracker
-from src.vision.minimap_locator import MinimapLocator, LocateFreezeWatchdog, LocateResult
+from src.vision.minimap_locator import MinimapLocator, jump_needs_confirm, LocateFreezeWatchdog, LocateResult
 from src.vision.player_dot import find_player_dot, StaticBgFilter
 from src.vision.yolo_detector import YoloDetector, Detection
 from src.vision.player_locator import (PlayerLocator, AnchorTracker, AnchorResult,
@@ -218,6 +218,13 @@ class VisionWorker(threading.Thread):
         self._relocate_reason = ""
         self._relocate_log_n = 0
         self._prefer_scrolled_until = 0.0     # 冻结后的一段时间内优先用"滚动视口匹配"
+        # C-326：控制层最近一次真正按住方向/爬绳的时刻（看门狗判"是否在主动移动"）
+        self.last_move_cmd_at = 0.0
+        # C-326：跨层跳变二次确认（世界 px；0=关闭）
+        self.jump_guard_y_px = float(getattr(self, "jump_guard_y_px", 600.0) or 0.0)
+        self._pending_jump = None
+        self._last_pub_world = None
+        self._jump_log_at = 0.0
         self._scrolled_hits = 0
         self._scrolled_y_logged = False       # C-189：纵向可滚动提示只打一次
         self._last_frame = None               # C-173：给 RopeSensor 复用的最新帧
@@ -1372,13 +1379,18 @@ class VisionWorker(threading.Thread):
                              or float(getattr(self, "_scene_diff", 0.0) or 0.0) > 0.0)
             if (_fresh_now and _has_evidence
                     and _loc_now is not None and getattr(_loc_now, "matched", False)):
-                if self._loc_watchdog.update(time.perf_counter(),
+                # C-326：控制层最近 1.2s 有没有真的按着方向/在爬绳 → 决定"画面差分"能不能当证据
+                _now_wd = time.perf_counter()
+                _moving_now = ((_now_wd - float(getattr(self, "last_move_cmd_at", 0.0))) <= 1.2
+                               or getattr(self, "_vision_climb", None) is not None)
+                if self._loc_watchdog.update(_now_wd,
                                              float(_loc_now.world_x),
                                              (float(anchor[0]) if anchor is not None else None),
                                              scene_diff=getattr(self, "_scene_diff", 0.0),
                                              world_y=float(_loc_now.world_y),
                                              anchor_y=(float(anchor[1]) if anchor is not None
-                                                       else None)):
+                                                       else None),
+                                             actively_moving=bool(_moving_now)):
                     self.locator.invalidate_offset_cache()
                     self._loc_cache = None
                     self._loc_cache_ts = 0.0          # 下一帧立刻重新定位（慢路径）
@@ -1456,17 +1468,42 @@ class VisionWorker(threading.Thread):
                     self._visual_facing = None
             dead = self._snapshot.dead
             self._vision_stage("loop", (time.perf_counter() - _loop_t0) * 1000)
+            # C-326：跨层跳变二次确认（#1/#2/#9/#13 的 X 几乎一样，单帧跳层会让
+            # PathFSM 规划出"从别的层出发"的无效路线）。第一帧挂起、第二帧一致才采信。
+            _pub_ok = bool(loc is not None and getattr(loc, "matched", False))
+            _pub_wx = float(loc.world_x) if _pub_ok else None
+            _pub_wy = float(loc.world_y) if _pub_ok else None
+            if _pub_ok:
+                try:
+                    _jy = float(getattr(self, "jump_guard_y_px", 0.0) or 0.0)
+                    _pv = getattr(self, "_last_pub_world", None)
+                    if _jy > 0.0 and _pv is not None:
+                        _need, _pend = jump_needs_confirm(
+                            _pv[0], _pv[1], (_pub_wx, _pub_wy), time.perf_counter(),
+                            y_px=_jy, pending=getattr(self, "_pending_jump", None))
+                        self._pending_jump = _pend
+                        if _need:
+                            _pub_ok = False          # 本帧不采信（沿用旧坐标）
+                            _nowj = time.perf_counter()
+                            if _nowj - float(getattr(self, "_jump_log_at", 0.0)) >= 1.0:
+                                self._jump_log_at = _nowj
+                                self.log(f"[locate] 抑制跨层跳变 → ({_pub_wx:.0f},{_pub_wy:.0f})"
+                                         f"（旧 ({_pv[0][0]:.0f},{_pv[0][1]:.0f})）等下一帧确认")
+                except Exception:
+                    pass
+            if _pub_ok:
+                self._last_pub_world = ((_pub_wx, _pub_wy), time.perf_counter())
             with self._lock:
                 self._snapshot = Snapshot(
                     ts=time.perf_counter(),
-                    world_x=float(loc.world_x) if (loc and loc.matched) else self._snapshot.world_x,
-                    world_y=float(loc.world_y) if (loc and loc.matched) else self._snapshot.world_y,
+                    world_x=_pub_wx if _pub_ok else self._snapshot.world_x,
+                    world_y=_pub_wy if _pub_ok else self._snapshot.world_y,
                     platform_id=(loc.platform_id if (loc and loc.matched) else self._snapshot.platform_id),
                     monsters=list(last_dets),
                     infer_ms=float(self.detector.last_infer_ms) if self.detector is not None else 0.0,
                     frame_hw=(h, w),
                     dot_norm=dot_norm,
-                    locate_ok=bool(loc is not None and loc.matched),
+                    locate_ok=bool(_pub_ok),
                     dead=dead,
                     player_anchor=anchor,
                     anchor_score=ascore,
@@ -2540,11 +2577,21 @@ class ControlWorker(threading.Thread):
     def _hold_dir(self, direction: str):
         """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。
 
+        C-326：同时把"我正在主动移动"记到视觉线程（`last_move_cmd_at`），
+        供 `_loc_watchdog` 区分"人在走但坐标冻结"与"原地站着被怪/特效刷差分"。
+        
+
         C-178：换向额外受 `ChaseLock.can_turn()` 约束 —— 出招后的施法锁定窗内
         不允许反向移动（否则刚按出的攻击会被下一 tick 的方向翻转打断，
         技能前摇直接丢失，游戏里表现为"手在抖但打不出伤害"）。
         """
         now = time.perf_counter()
+        try:
+            _v = getattr(self, "vision", None)
+            if _v is not None and direction in ("left", "right"):
+                _v.last_move_cmd_at = now
+        except Exception:
+            pass
         # C-294：点画面/恢复焦点期间游戏收不到键 → 先不发（保留意图，下个 tick 再按）。
         # 只挡"按下"，不挡 `_release_moves` 的松开：急停/切状态时该松的必须松。
         if self._focus_settle_active(now):
@@ -4621,10 +4668,13 @@ class ControlWorker(threading.Thread):
         _g = getattr(self, "_last_matched_world", None)
         if _g is None:
             return None
+        # C-326：PLAN 阶段单独给更宽的宽限（默认 6s）——"规划"只需要知道大概在哪一层，
+        # 不需要像素级实时；WALK/VERIFY/_world_fence 仍走实时口径（上面已 `return None`）。
         try:
-            _grace = float(self.cfg.get("world_stale_grace_sec", 2.0) or 0.0)
+            _grace = float(self.cfg.get("world_stale_grace_plan_sec",
+                                        self.cfg.get("world_stale_grace_sec", 2.0)) or 0.0)
         except Exception:
-            _grace = 2.0
+            _grace = 6.0
         if _grace <= 0.0 or now - _g[1] > _grace:
             return None
         if not getattr(self, "_world_stale_logged", False):
@@ -4645,7 +4695,21 @@ class ControlWorker(threading.Thread):
             self.log(f"[locate] 请求重置定位失败（忽略）：{exc}")
 
     def start_path(self, target_pid: int):
-        """由上层触发：启动非阻塞跨层路径（不会阻塞控制循环）。"""
+        """由上层触发：启动非阻塞跨层路径（不会阻塞控制循环）。
+
+        C-326：启动前**先把当前有效世界坐标刷进 `_last_matched_world`**。
+        掉层瞬间 `_recover_step()` 往往拿到的正是刚算出来的新坐标，但视觉线程下一次
+        发布可能已经是 `locate_ok=False`；不刷的话 PathFSM 的 PLAN 首帧只能吃到
+        2s 宽限里的旧值（或直接 None）→ 6s 后 `中止 规划阶段拿不到世界坐标`。
+        """
+        try:
+            _snap = self.vision.snapshot()
+            if _snap is not None and getattr(_snap, "locate_ok", False):
+                self._last_matched_world = ((float(_snap.world_x), float(_snap.world_y)),
+                                            time.perf_counter())
+                self._world_stale_logged = False
+        except Exception:
+            pass
         rc = self._ensure_climber()
         if rc is None:
             self.log("[pathfsm] 未配置 climber，忽略")

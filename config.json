@@ -214,6 +214,8 @@
     "patrol_right_range_px": 220,
     "anchor_lock_stable_sec": 0.4,
     "anchor_lock_eps_px": 12,
+    "world_stale_grace_plan_sec": 6.0,
+    "locate_jump_guard_y_px": 600,
     "job": "ice_lightning",
     "teleport_enabled": false,
     "teleport_key": "x",
