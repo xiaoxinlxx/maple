@@ -370,5 +370,43 @@ class ReportToolTest(unittest.TestCase):
         self.assertIn("`q`", md)
 
 
+class WebConsoleSwitchTest(unittest.TestCase):
+    """C-328：按键审计开关搬到网页控制台（状态回显 / 白名单持久化 / 命令行下发）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "web", "runtime_engine.py"), encoding="utf-8") as fp:
+            cls.rt = fp.read()
+        with open(os.path.join(ROOT, "web", "static", "index.html"), encoding="utf-8") as fp:
+            cls.hp = fp.read()
+        with open(os.path.join(ROOT, "web", "static", "app.js"), encoding="utf-8") as fp:
+            cls.js = fp.read()
+
+    def test_f1_backend_wiring(self):
+        self.assertIn('k == "key_audit_enabled"', self.rt, "update_params 白名单")
+        self.assertIn('st["key_audit"]', self.rt, "snapshot 状态回显")
+        self.assertIn("key_audit_*.jsonl", self.rt, "状态里要能列出最近一份审计文件")
+
+    def test_f2_ui_markup(self):
+        self.assertIn('id="inKeyAudit"', self.hp, "启动卡片要有勾选框")
+        self.assertIn("keyAuditLast", self.hp, "要显示最近一份文件名")
+
+    def test_f3_ui_logic(self):
+        self.assertIn("key_audit_enabled", self.js, "勾选即持久化")
+        self.assertIn("record_keys", self.js, "启动 payload 要带上")
+        self.assertIn("st.key_audit", self.js, "要按状态回显")
+
+    def test_f4_run_args(self):
+        from tools import grind_ui as G
+        on = {"key_audit": {"enabled": True}}
+        off = {"key_audit": {"enabled": False}}
+        base = {"map_id": "1", "seconds": "0"}
+        self.assertIn("--record-keys", G.build_run_args(on, dict(base)))
+        self.assertNotIn("--record-keys", G.build_run_args(off, dict(base)))
+        # UI 显式勾选也要生效（即使 config 里是关的）
+        self.assertIn("--record-keys",
+                      G.build_run_args(off, dict(base, record_keys=True)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

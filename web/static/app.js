@@ -1060,6 +1060,16 @@ function fillCombat(st) {
     set('#inPatrolLeft', fc.patrol_left_range_px != null ? fc.patrol_left_range_px : 220);
     set('#inPatrolRight', fc.patrol_right_range_px != null ? fc.patrol_right_range_px : 220);
   }
+  // C-324：按键审计开关回显 + 最近一份文件名
+  if ($('#inKeyAudit')) {
+    const _ka = (st.key_audit || {});
+    if (!APP.keyAuditTouched) { $('#inKeyAudit').checked = !!_ka.enabled; }
+    if ($('#keyAuditLast')) {
+      $('#keyAuditLast').textContent = _ka.last_file
+        ? (_ka.last_file + '（' + (_ka.last_size_kb != null ? _ka.last_size_kb : 0) + ' KB）')
+        : '还没有生成过';
+    }
+  }
   // C-325：锚点锁定状态（不受 fenceTouched 影响，始终回显）
   if ($('#anchorState')) {
     const _pm = st.patrol_range_mode || (st.fence_cfg || {}).patrol_range_mode || 'platform';
@@ -1173,6 +1183,18 @@ if ($('#btnFenceSave')) {
         {[mapId]: {[pid]: bounds}}});          // null = 恢复该平台默认
     }
     APP.fenceTouched = false;
+    await pullState();
+  });
+}
+
+if ($('#inKeyAudit')) {
+  $('#inKeyAudit').addEventListener('change', async () => {
+    APP.keyAuditTouched = true;
+    const on = !!$('#inKeyAudit').checked;
+    await cmd('update_params', {key_audit_enabled: on});
+    toast(on ? '已开启按键审计：下次运行写 logs/key_audit_*.jsonl'
+             : '已关闭按键审计');
+    APP.keyAuditTouched = false;
     await pullState();
   });
 }
@@ -1620,6 +1642,7 @@ $('#btnStart').addEventListener('click', async () => {
     map_id: pickMap,
     home_pid: ($('#inHome').value || '').trim(),
     dry_run: $('#inDry').checked,
+    record_keys: $('#inKeyAudit') ? $('#inKeyAudit').checked : undefined,
   };
   await cmd('start', params);
   // C-295：**开始运行 = 明确选了这张图**，两端记忆一起写。

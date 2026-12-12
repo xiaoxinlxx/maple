@@ -381,138 +381,157 @@ class RuntimeEngine:
             st["uptime"] = round(time.time() - self.started_at, 1)
             # C-280：把主程序遥测合并进快照（文件读 + mtime 判活，不做任何 IPC）
             self._merge_telemetry(st)
-            # C-288：map_name/map_street 为空时按离线元数据（退而拓扑缓存）回填，
-            # 让顶部 pill 不再只显示一串编号；查不到就保持空（前端显示编号）。
-            mid_now = str(st.get("map_id") or self._map_id or "")
-            if mid_now != self._map_name_id:
-                self._map_name_id = mid_now       # 换图 → 上一张的名字/地区作废
-                st["map_name"] = ""
-                st["map_street"] = ""
-            if not st.get("map_name") or not st.get("map_street"):
-                meta = self.map_meta(mid_now)
-                if not meta:
-                    topo_cached = self._topology_cache.get(mid_now) or {}
-                    if topo_cached:
-                        meta = {"name": topo_cached.get("name") or "",
-                                "street": topo_cached.get("street") or "",
-                                "street_src": "street"}
-                if meta:
-                    if not st.get("map_name"):
-                        st["map_name"] = str(meta.get("name") or "")
-                    if not st.get("map_street"):
-                        st["map_street"] = str(meta.get("street") or "")
-                        st["map_street_src"] = str(meta.get("street_src") or "")
-                    # 回写 state，下一次快照直接命中，不必再查（同一把 RLock）
-                    self.state["map_name"] = str(st.get("map_name") or "")
-                    self.state["map_street"] = str(st.get("map_street") or "")
-            # C-259：YOLO 推理设备（顶层 compute_device）
-            st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
-            # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
-            st["skills"] = self._skills_snapshot()
-            # C-261：职业（冰雷 / 弓手）
-            st["job"] = str((self.cfg.get("grind") or {}).get("job") or "ice_lightning")
-            # C-263：与桌面端对齐的挂机/技能/攻击模式回显
-            _g = self.cfg.get("grind") or {}
-            st["grind_mode"] = str(_g.get("mode") or "patrol")
-            st["attack_mode"] = str(_g.get("attack_mode") or "tap")
-            st["attack_hold_human"] = dict(_g.get("attack_hold_human") or {})
-            st["skills_mode"] = str((self.cfg.get("skills") or {}).get("mode") or "coexist")
-            # C-264：把整段 grind / physics / vision / 巡逻平台回显给前端初始化
-            st["auto_switch"] = bool((_g.get("auto_switch") or {}).get("enabled", False))
-            st["potions"] = bool((_g.get("potions") or {}).get("enabled", False))
-            _ph = self.cfg.get("physics") or {}
-            st["physics"] = {"speed_pct": _ph.get("speed_pct", 100),
-                             "teleport_distance": _ph.get("teleport_distance", 0),
-                             "feet_offset": _ph.get("feet_offset", 45)}
-            _vi = self.cfg.get("vision") or {}
-            st["vision"] = {"model": _vi.get("model", "best"),
-                            "stride": _vi.get("stride", 1),
-                            "facing_detect": bool(_vi.get("facing_detect", True))}
-            st["patrol_platforms"] = list(_g.get("patrol_platforms") or [])
-            # C-285：虚拟围栏设置回显（通用/左右独立边距、滞回释放余量、
-            # 按图按平台的自定义区间；左右为 null = 跟随通用边距）
-            st["fence_cfg"] = {
-                "fence_margin_px": int(_g.get("fence_margin_px", 80) or 80),
-                "fence_left_margin_px": _g.get("fence_left_margin_px"),
-                "fence_right_margin_px": _g.get("fence_right_margin_px"),
-                "fence_release_extra_px": int(_g.get("fence_release_extra_px", 70) or 70),
-                "custom_fence_bounds": dict(_g.get("custom_fence_bounds") or {}),
-            "patrol_range_mode": str(_g.get("patrol_range_mode") or "platform"),
-            "patrol_left_range_px": int(_g.get("patrol_left_range_px", 220) or 220),
-            "patrol_right_range_px": int(_g.get("patrol_right_range_px", 220) or 220),
-                "map_id": str(self.cfg.get("last_map_id") or ""),
-            }
-            # C-265：统一键位 + 瞬移参数
-            st["jump_key"] = str(_g.get("jump_key") or "alt")
-            # C-290：瞬移统一开关（false → 无论键位如何都不生成/不执行瞬移边）
-            st["teleport_enabled"] = bool(_g.get("teleport_enabled", True))
-            st["teleport_key"] = str(_g.get("teleport_key") or "")
-            st["teleport_trigger_dist"] = float(_g.get("teleport_trigger_dist", 260) or 260)
-            st["teleport_cooldown_sec"] = float(_g.get("teleport_cooldown_sec", 0.55) or 0.55)
-            st["teleport_distance"] = float(_ph.get("teleport_distance", 0) or 0)
-            # C-266：窗口绑定 / 人物识别 / 输入驱动 / 药水 / 角色预设
-            st["window_title"] = str(self.cfg.get("window_title") or "冒险岛怀旧服")
-            st["window_process"] = str(self.cfg.get("window_process")
-                                       or "Maplestory_Classic.exe")
-            st["window_hwnd"] = int(self.cfg.get("window_hwnd") or 0)
-            st["player_detector_mode"] = str(self.cfg.get("player_detector_mode") or "fusion")
-            st["player_hat_to_feet"] = float(self.cfg.get("player_hat_to_feet", 62.0) or 62.0)
-            st["player_yolo_confidence"] = float(self.cfg.get("player_yolo_confidence", 0.5) or 0.5)
-            st["player_nametag_masked"] = bool(self.cfg.get("player_nametag_masked", True))
-            st["player_profile"] = str(self.cfg.get("player_profile") or "default")
-            # C-278：角色下拉框 = config.player_profiles ∪ assets/players/ 目录扫描结果
-            try:
-                _dirs = scan_player_dirs()
-                _merged = merge_profiles(self.cfg.get("player_profiles") or {}, _dirs)
-            except Exception as _exc:            # noqa: BLE001 - 扫描失败不能拖垮状态接口
-                self.push_log(f"[人物] 角色目录扫描失败：{_exc}", "warn")
-                _dirs, _merged = {}, {n: {} for n in (self.cfg.get("player_profiles") or {})}
-            st["player_profiles"] = list(_merged.keys())
-            st["player_profile_meta"] = {
-                str(n): {"template_dir": str(e.get("template_dir") or ""),
-                         "template_dir_exists": bool(e.get("template_dir_exists", False)),
-                         "model": str(e.get("model") or ""),
-                         "job": str(e.get("job") or ""),
-                         "player_hat_to_feet": e.get("player_hat_to_feet"),
-                         "source": str(e.get("source") or "")}
-                for n, e in _merged.items()}
-            if st["player_profile"] not in _merged and _merged:
-                st["player_profile"] = next(iter(_merged))
-            st["input_driver"] = str(self.cfg.get("input_driver") or "auto")
-            st["input_mode"] = str(self.cfg.get("input_mode") or "foreground")
-            _pot = _g.get("potions") or {}
-            st["potions_cfg"] = {"enabled": bool(_pot.get("enabled", False)),
-                                 "hp_key": str(_pot.get("hp_key", "1")),
-                                 "mp_key": str(_pot.get("mp_key", "2")),
-                                 "hp_threshold": _pot.get("hp_threshold", 0.55),
-                                 "mp_threshold": _pot.get("mp_threshold", 0.30),
-                                 # C-280：冷却与 10Hz 评估节拍也走配置/控件
-                                 "cooldown_sec": _pot.get("cooldown_sec", 0.6),
-                                 "eval_hz": _pot.get("eval_hz", 10.0)}
-            # C-314：定期休息（Rest Mode）配置回显
-            _rst = _g.get("rest") or {}
-            st["rest_cfg"] = {
-                "enabled": bool(_rst.get("enabled", False)),
-                "grind_minutes_range": list(_rst.get("grind_minutes_range") or [25.0, 45.0]),
-                "exp_gain_target_pct": float(_rst.get("exp_gain_target_pct", 30.0) or 0.0),
-                "rest_minutes_range": list(_rst.get("rest_minutes_range") or [3.0, 8.0]),
-                "spot_preference": str(_rst.get("spot_preference") or "auto"),
-                "seek_timeout_sec": float(_rst.get("seek_timeout_sec", 15.0) or 15.0),
-            }
-            # C-280：EXP OCR 配置回显（网页只读展示，改 ROI 请走 config）
-            _ocr = self.cfg.get("status_bar_ocr") or {}
-            st["status_bar_ocr"] = {"enabled": bool(_ocr.get("enabled", True)),
-                                    "hz": _ocr.get("hz", 1.0),
-                                    "roi": bool(_ocr.get("roi")),
-                                    "window_sec": _ocr.get("window_sec", 300.0)}
-            # C-300：双机帧源/输出配置只读回显（含 UVC 采集卡与串口 HID）
-            st["capture_source"] = str(self.cfg.get("capture_source") or "local")
-            st["input_sink"] = str(self.cfg.get("input_sink") or "local")
-            _uvc_st = dict(self.cfg.get("uvc") or {})
-            _uvc_st["auto_crop"] = bool(_uvc_st.get("auto_crop", False))
-            st["uvc"] = _uvc_st
-            st["serial"] = dict(self.cfg.get("serial") or {})
-            return st
+        # C-288：map_name/map_street 为空时按离线元数据（退而拓扑缓存）回填，
+        # 让顶部 pill 不再只显示一串编号；查不到就保持空（前端显示编号）。
+        mid_now = str(st.get("map_id") or self._map_id or "")
+        if mid_now != self._map_name_id:
+            self._map_name_id = mid_now       # 换图 → 上一张的名字/地区作废
+            st["map_name"] = ""
+            st["map_street"] = ""
+        if not st.get("map_name") or not st.get("map_street"):
+            meta = self.map_meta(mid_now)
+            if not meta:
+                topo_cached = self._topology_cache.get(mid_now) or {}
+                if topo_cached:
+                    meta = {"name": topo_cached.get("name") or "",
+                            "street": topo_cached.get("street") or "",
+                            "street_src": "street"}
+            if meta:
+                if not st.get("map_name"):
+                    st["map_name"] = str(meta.get("name") or "")
+                if not st.get("map_street"):
+                    st["map_street"] = str(meta.get("street") or "")
+                    st["map_street_src"] = str(meta.get("street_src") or "")
+                # 回写 state，下一次快照直接命中，不必再查（同一把 RLock）
+                self.state["map_name"] = str(st.get("map_name") or "")
+                self.state["map_street"] = str(st.get("map_street") or "")
+        # C-259：YOLO 推理设备（顶层 compute_device）
+        st["compute_device"] = str(self.cfg.get("compute_device") or "auto")
+        # C-260：单攻 / 群攻技能槽（只读回显；缺省由 grind.attack 推导 single）
+        st["skills"] = self._skills_snapshot()
+        # C-261：职业（冰雷 / 弓手）
+        st["job"] = str((self.cfg.get("grind") or {}).get("job") or "ice_lightning")
+        # C-263：与桌面端对齐的挂机/技能/攻击模式回显
+        _g = self.cfg.get("grind") or {}
+        st["grind_mode"] = str(_g.get("mode") or "patrol")
+        st["attack_mode"] = str(_g.get("attack_mode") or "tap")
+        st["attack_hold_human"] = dict(_g.get("attack_hold_human") or {})
+        st["skills_mode"] = str((self.cfg.get("skills") or {}).get("mode") or "coexist")
+        # C-264：把整段 grind / physics / vision / 巡逻平台回显给前端初始化
+        st["auto_switch"] = bool((_g.get("auto_switch") or {}).get("enabled", False))
+        st["potions"] = bool((_g.get("potions") or {}).get("enabled", False))
+        _ph = self.cfg.get("physics") or {}
+        st["physics"] = {"speed_pct": _ph.get("speed_pct", 100),
+                         "teleport_distance": _ph.get("teleport_distance", 0),
+                         "feet_offset": _ph.get("feet_offset", 45)}
+        _vi = self.cfg.get("vision") or {}
+        st["vision"] = {"model": _vi.get("model", "best"),
+                        "stride": _vi.get("stride", 1),
+                        "facing_detect": bool(_vi.get("facing_detect", True))}
+        st["patrol_platforms"] = list(_g.get("patrol_platforms") or [])
+        # C-285：虚拟围栏设置回显（通用/左右独立边距、滞回释放余量、
+        # 按图按平台的自定义区间；左右为 null = 跟随通用边距）
+        st["fence_cfg"] = {
+            "fence_margin_px": int(_g.get("fence_margin_px", 80) or 80),
+            "fence_left_margin_px": _g.get("fence_left_margin_px"),
+            "fence_right_margin_px": _g.get("fence_right_margin_px"),
+            "fence_release_extra_px": int(_g.get("fence_release_extra_px", 70) or 70),
+            "custom_fence_bounds": dict(_g.get("custom_fence_bounds") or {}),
+        "patrol_range_mode": str(_g.get("patrol_range_mode") or "platform"),
+        "patrol_left_range_px": int(_g.get("patrol_left_range_px", 220) or 220),
+        "patrol_right_range_px": int(_g.get("patrol_right_range_px", 220) or 220),
+            "map_id": str(self.cfg.get("last_map_id") or ""),
+        }
+        # C-265：统一键位 + 瞬移参数
+        st["jump_key"] = str(_g.get("jump_key") or "alt")
+        # C-290：瞬移统一开关（false → 无论键位如何都不生成/不执行瞬移边）
+        st["teleport_enabled"] = bool(_g.get("teleport_enabled", True))
+        st["teleport_key"] = str(_g.get("teleport_key") or "")
+        st["teleport_trigger_dist"] = float(_g.get("teleport_trigger_dist", 260) or 260)
+        st["teleport_cooldown_sec"] = float(_g.get("teleport_cooldown_sec", 0.55) or 0.55)
+        st["teleport_distance"] = float(_ph.get("teleport_distance", 0) or 0)
+        # C-266：窗口绑定 / 人物识别 / 输入驱动 / 药水 / 角色预设
+        st["window_title"] = str(self.cfg.get("window_title") or "冒险岛怀旧服")
+        st["window_process"] = str(self.cfg.get("window_process")
+                                   or "Maplestory_Classic.exe")
+        st["window_hwnd"] = int(self.cfg.get("window_hwnd") or 0)
+        st["player_detector_mode"] = str(self.cfg.get("player_detector_mode") or "fusion")
+        st["player_hat_to_feet"] = float(self.cfg.get("player_hat_to_feet", 62.0) or 62.0)
+        st["player_yolo_confidence"] = float(self.cfg.get("player_yolo_confidence", 0.5) or 0.5)
+        st["player_nametag_masked"] = bool(self.cfg.get("player_nametag_masked", True))
+        st["player_profile"] = str(self.cfg.get("player_profile") or "default")
+        # C-278：角色下拉框 = config.player_profiles ∪ assets/players/ 目录扫描结果
+        try:
+            _dirs = scan_player_dirs()
+            _merged = merge_profiles(self.cfg.get("player_profiles") or {}, _dirs)
+        except Exception as _exc:            # noqa: BLE001 - 扫描失败不能拖垮状态接口
+            self.push_log(f"[人物] 角色目录扫描失败：{_exc}", "warn")
+            _dirs, _merged = {}, {n: {} for n in (self.cfg.get("player_profiles") or {})}
+        st["player_profiles"] = list(_merged.keys())
+        st["player_profile_meta"] = {
+            str(n): {"template_dir": str(e.get("template_dir") or ""),
+                     "template_dir_exists": bool(e.get("template_dir_exists", False)),
+                     "model": str(e.get("model") or ""),
+                     "job": str(e.get("job") or ""),
+                     "player_hat_to_feet": e.get("player_hat_to_feet"),
+                     "source": str(e.get("source") or "")}
+            for n, e in _merged.items()}
+        if st["player_profile"] not in _merged and _merged:
+            st["player_profile"] = next(iter(_merged))
+        st["input_driver"] = str(self.cfg.get("input_driver") or "auto")
+        st["input_mode"] = str(self.cfg.get("input_mode") or "foreground")
+        _pot = _g.get("potions") or {}
+        st["potions_cfg"] = {"enabled": bool(_pot.get("enabled", False)),
+                             "hp_key": str(_pot.get("hp_key", "1")),
+                             "mp_key": str(_pot.get("mp_key", "2")),
+                             "hp_threshold": _pot.get("hp_threshold", 0.55),
+                             "mp_threshold": _pot.get("mp_threshold", 0.30),
+                             # C-280：冷却与 10Hz 评估节拍也走配置/控件
+                             "cooldown_sec": _pot.get("cooldown_sec", 0.6),
+                             "eval_hz": _pot.get("eval_hz", 10.0)}
+        # C-314：定期休息（Rest Mode）配置回显
+        _rst = _g.get("rest") or {}
+        st["rest_cfg"] = {
+            "enabled": bool(_rst.get("enabled", False)),
+            "grind_minutes_range": list(_rst.get("grind_minutes_range") or [25.0, 45.0]),
+            "exp_gain_target_pct": float(_rst.get("exp_gain_target_pct", 30.0) or 0.0),
+            "rest_minutes_range": list(_rst.get("rest_minutes_range") or [3.0, 8.0]),
+            "spot_preference": str(_rst.get("spot_preference") or "auto"),
+            "seek_timeout_sec": float(_rst.get("seek_timeout_sec", 15.0) or 15.0),
+        }
+        # C-280：EXP OCR 配置回显（网页只读展示，改 ROI 请走 config）
+        _ocr = self.cfg.get("status_bar_ocr") or {}
+        st["status_bar_ocr"] = {"enabled": bool(_ocr.get("enabled", True)),
+                                "hz": _ocr.get("hz", 1.0),
+                                "roi": bool(_ocr.get("roi")),
+                                "window_sec": _ocr.get("window_sec", 300.0)}
+        # C-300：双机帧源/输出配置只读回显（含 UVC 采集卡与串口 HID）
+        st["capture_source"] = str(self.cfg.get("capture_source") or "local")
+        st["input_sink"] = str(self.cfg.get("input_sink") or "local")
+        _uvc_st = dict(self.cfg.get("uvc") or {})
+        _uvc_st["auto_crop"] = bool(_uvc_st.get("auto_crop", False))
+        st["uvc"] = _uvc_st
+        st["serial"] = dict(self.cfg.get("serial") or {})
+        # C-328：按键审计开关 + 最近一份文件（5s TTL 扫目录，不每秒 glob）
+        try:
+            _ka = dict(self.cfg.get("key_audit") or {})
+            _now_ka = time.time()
+            if (_now_ka - float(getattr(self, "_ka_scan_at", 0.0)) >= 5.0):
+                self._ka_scan_at = _now_ka
+                _fp = sorted(glob.glob(os.path.join(ROOT, "logs", "key_audit_*.jsonl")))
+                self._ka_last = os.path.basename(_fp[-1]) if _fp else ""
+                try:
+                    self._ka_last_kb = (round(os.path.getsize(_fp[-1]) / 1024.0, 1)
+                                        if _fp else 0.0)
+                except OSError:
+                    self._ka_last_kb = 0.0
+            st["key_audit"] = {"enabled": bool(_ka.get("enabled", False)),
+                               "dir": str(_ka.get("dir") or "logs"),
+                               "last_file": str(getattr(self, "_ka_last", "") or ""),
+                               "last_size_kb": float(getattr(self, "_ka_last_kb", 0.0) or 0.0)}
+        except Exception:
+            st["key_audit"] = {"enabled": False, "dir": "logs", "last_file": "", "last_size_kb": 0.0}
+        return st
 
     # ---------------- C-280：实时遥测 ----------------
     def telemetry(self, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
@@ -1077,6 +1096,10 @@ class RuntimeEngine:
                     _sec = "0"                     # C-261：空 = 一直运行
                 ui = {"dry_run": bool(params.get("dry_run", False)),
                       "preview": bool(params.get("preview", False)),
+            # C-328：按键审计（UI 显式给了就听 UI，否则跟 config.key_audit.enabled）
+            "record_keys": bool(params.get("record_keys")
+                                if params.get("record_keys") is not None
+                                else ((cfg.get("key_audit") or {}).get("enabled", False))),
                       "seconds": str(_sec),
                       "map_id": str(params.get("map_id") or self._map_id),
                       "home_pid": str(params.get("home_pid") or ""),
@@ -1274,6 +1297,10 @@ class RuntimeEngine:
                 phys = cfg.setdefault("physics", {})
                 phys[k] = fv
                 changed.append("physics." + k)
+            elif k == "key_audit_enabled":   # C-328：按键审计开关（网页勾选即持久化）
+                ka = cfg.setdefault("key_audit", {})
+                ka["enabled"] = bool(v)
+                changed.append("key_audit.enabled")
             elif k == "patrol_range_mode":       # C-325：锚点巡逻范围模式
                 mv = str(v or "").strip().lower()
                 if mv in ("platform", "anchor_center"):
@@ -1289,7 +1316,6 @@ class RuntimeEngine:
                     changed.append(k)
             elif k == "map_id":
                 cfg["last_map_id"] = v
-                changed.append("last_map_id")
                 changed.append("last_map_id")
             elif k == "mode":         # C-263：挂机模式（map / patrol，兼容旧值 full）
                 mv = str(v).strip().lower()

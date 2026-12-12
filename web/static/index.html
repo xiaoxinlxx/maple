@@ -69,7 +69,14 @@
           </select>
         </label>
         <label class="switch"><input type="checkbox" id="inDry"/><span>试运行（不发按键）</span></label>
+        <!-- C-324：按键审计（拟人度）开关；开一次运行写一份 logs/key_audit_*.jsonl -->
+        <label class="switch"><input type="checkbox" id="inKeyAudit"/><span>记录按键（拟人度审计）</span></label>
       </div>
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
+        按键审计：开启后本次运行写 <b>logs/key_audit_YYYYMMDD_HHMMSS.jsonl</b>（不入库），
+        跑完用 <code>tools/key_audit_report.py</code> 出 hold/gap 分布与周期性判定。
+        最近一份：<span id="keyAuditLast">—</span>
+      </p>
       <div class="row" style="margin-top:12px">
         <button class="act" id="btnStart">开始运行</button>
         <button class="act ghost" id="btnStop">停止运行</button>

@@ -389,6 +389,13 @@ def build_run_args(cfg: Dict[str, Any], ui: Dict[str, Any]) -> List[str]:
     if "preview" in ui and ui["preview"] is not None:
         args.append("--preview" if ui["preview"] else "--no-preview")
 
+    # C-328：按键审计（UI 勾了或 config.key_audit.enabled=true → 本次运行记录）
+    if ui.get("record_keys") or bool((cfg.get("key_audit") or {}).get("enabled", False)):
+        args.append("--record-keys")
+        _ka_dir = str((cfg.get("key_audit") or {}).get("dir") or "").strip()
+        if _ka_dir and _ka_dir != "logs":
+            args += ["--key-audit-dir", _ka_dir]
+
     if ui.get("no_yolo"):
         args.append("--no-yolo")
     if ui.get("input_driver"):
