@@ -1723,6 +1723,18 @@ class ControlWorker(threading.Thread):
         self._patrol_target = None
         self._patrol_variant = 0
         self._variant_left = 0
+        # —— C-325：锚点巡逻范围（以当前位置为中点 / 虚拟围栏）——
+        # 只在 grind.mode == "patrol" 生效（见 `_anchor_mode()`），避免与 map 模式切层改 home_pid 冲突。
+        self.patrol_range_mode = str(cfg.get("patrol_range_mode") or "platform").strip().lower()
+        self.patrol_left_range_px = max(40, int(cfg.get("patrol_left_range_px", 220) or 220))
+        self.patrol_right_range_px = max(40, int(cfg.get("patrol_right_range_px", 220) or 220))
+        self.anchor_lock_stable_sec = max(0.1, float(cfg.get("anchor_lock_stable_sec", 0.4) or 0.4))
+        self.anchor_lock_eps_px = max(2.0, float(cfg.get("anchor_lock_eps_px", 12) or 12.0))
+        self._anchor_center_x: Optional[float] = None   # 锁定的中点（world x）
+        self._anchor_pid: Optional[int] = None          # 中点绑定平台（= home_pid）
+        self._anchor_cand_x: Optional[float] = None     # 稳定判定的候选坐标
+        self._anchor_cand_since = 0.0
+        self._anchor_reset_req = False                  # 网页/CLI「以当前位置设为中点」请求
         self._fence_jitter = 0
         self._edge_margin_rand = 70.0
         self._dwell_until = 0.0
@@ -3853,6 +3865,97 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
 
+    # ---------------- C-325：锚点巡逻范围（以当前位置为中点，虚拟围栏） ----------------
+    def _anchor_mode(self) -> bool:
+        """锚点模式是否生效：必须是 patrol 模式（map 模式会切层改 home_pid，语义冲突）。"""
+        return (str(getattr(self, "patrol_range_mode", "platform") or "platform").strip().lower()
+                == "anchor_center" and str(getattr(self, "grind_mode", "")).strip().lower() == "patrol")
+
+    def request_anchor_reset(self) -> None:
+        """线程安全地请求「以当前位置重设中点」（网页文件请求 / stdin 指令共用）。"""
+        self._anchor_reset_req = True
+
+    def _consume_anchor_reset(self) -> None:
+        """消费重设请求：清中点 → 下一帧重新锁定当前 world_x。"""
+        if not getattr(self, "_anchor_reset_req", False):
+            return
+        self._anchor_reset_req = False
+        self._anchor_center_x = None
+        self._anchor_pid = None
+        self._anchor_cand_x = None
+        self._anchor_cand_since = 0.0
+
+    def _update_anchor_center(self, snap) -> bool:
+        """锁定中点。返回 True 表示已锁定。
+
+        条件：home_pid 已锁定 + `locate_ok` + 当前平台 == home_pid + 有角色锚点，
+        且 `world_x` 在 `anchor_lock_eps_px` 内稳定 `anchor_lock_stable_sec` 秒。
+        未满足时**绝不**写中点，调用方负责原地停稳（WAIT_ANCHOR）。
+        """
+        if self._anchor_center_x is not None:
+            return True
+        if self.home_pid is None or not getattr(snap, "locate_ok", False):
+            return False
+        if getattr(snap, "player_anchor", None) is None:
+            return False
+        cur = self._platform_now(snap)
+        if cur is None or int(cur) != int(self.home_pid):
+            return False
+        wx = float(snap.world_x)
+        eps = float(getattr(self, "anchor_lock_eps_px", 12.0))
+        now = time.perf_counter()
+        if self._anchor_cand_x is None or abs(wx - float(self._anchor_cand_x)) > eps:
+            self._anchor_cand_x = wx
+            self._anchor_cand_since = now
+            return False
+        if now - float(self._anchor_cand_since) < float(getattr(self, "anchor_lock_stable_sec", 0.4)):
+            return False
+        self._anchor_center_x = wx
+        self._anchor_pid = int(self.home_pid)
+        self._anchor_cand_x = None
+        self.log(f"[锚点] 巡逻中点已锁定 x={wx:.0f}（平台 #{self._anchor_pid}，"
+                 f"半径 左{int(self.patrol_left_range_px)}/右{int(self.patrol_right_range_px)}px）")
+        return True
+
+    def _anchor_bounds(self, node, pid):
+        """锚点区间 `[center-left, center+right]` ∩ 平台安全边界。
+
+        返回 `(lo, hi, src)`（src = `anchor` / `anchor_span`），不适用时返回 None。
+        **不加 `_fence_jitter`**：中点语义要求区间稳定，抖动会让锚点漂移。
+        """
+        try:
+            if not self._anchor_mode() or self._anchor_center_x is None or node is None:
+                return None
+            if self.home_pid is None or int(pid) != int(self.home_pid):
+                return None
+            c = float(self._anchor_center_x)
+            lo = c - float(getattr(self, "patrol_left_range_px", 220))
+            hi = c + float(getattr(self, "patrol_right_range_px", 220))
+            margin = max(20.0, float(getattr(self, "fence_margin", 65) or 65))
+            s_lo = float(node.x_min) + margin
+            s_hi = float(node.x_max) - margin
+            if s_hi < s_lo:                       # 窄台：退到 20px 安全距
+                s_lo = float(node.x_min) + 20.0
+                s_hi = float(node.x_max) - 20.0
+            n_lo, n_hi = max(lo, s_lo), min(hi, s_hi)
+            if n_hi - n_lo >= 40.0:
+                return n_lo, n_hi, "anchor"
+            if s_hi - s_lo >= 40.0:
+                # 中点贴近崖边（或被安全边界吃掉）→ 用整段安全区，保证区间非退化
+                self.log(f"[锚点] 锚点区间 [{lo:.0f},{hi:.0f}] 与安全边界相交过窄 "
+                         f"({n_hi - n_lo:.0f}px) → 回退整段安全区 [{s_lo:.0f},{s_hi:.0f}]")
+                return s_lo, s_hi, "anchor_span"
+        except Exception:
+            return None
+        return None
+
+    def _fence_center_x(self, pid, node) -> float:
+        """回撤目标：锚点模式用锚点区间中点，否则用整条平台中点（C-325）。"""
+        _b = self._anchor_bounds(node, pid)
+        if _b is not None:
+            return 0.5 * (float(_b[0]) + float(_b[1]))
+        return 0.5 * (float(node.x_min) + float(node.x_max))
+
     def _resolve_world_fence_bounds(self, node, pid):
         """C-246：统一解析世界围栏的 `[lo, hi]`（世界坐标）。
 
@@ -3862,6 +3965,10 @@ class ControlWorker(threading.Thread):
 
         返回 `(lo, hi, src)`，`src` 用于预览标注（`custom` / `asym` / `default`）。
         """
+        # C-325：锚点模式优先（「pid == home_pid 时优先返回钳位后的自定义 [lo, hi]」）
+        _ab = self._anchor_bounds(node, pid)
+        if _ab is not None:
+            return _ab
         margin = max(20, int(getattr(self, "fence_margin", 65) or 65))
         _j = int(getattr(self, "_fence_jitter", 0) or 0)
         m_l = int(getattr(self, "fence_left_margin", 0) or 0) or (margin + _j)
@@ -3948,6 +4055,11 @@ class ControlWorker(threading.Thread):
             # 世界围栏与屏幕 band（dbg["band"]，画面像素）严格解耦。
             self.dbg["fence_pid"] = int(pid)
             self.dbg["fence_world_at"] = time.perf_counter()
+            # C-325：锚点中点状态（网页/拓扑展示）
+            self.dbg["anchor_center_x"] = (round(float(self._anchor_center_x), 1)
+                                           if self._anchor_center_x is not None else None)
+            self.dbg["anchor_locked"] = bool(self._anchor_center_x is not None)
+            self.dbg["patrol_range_mode"] = str(getattr(self, "patrol_range_mode", "platform"))
         except Exception:
             pass
         wx = float(snap.world_x)
@@ -3965,12 +4077,19 @@ class ControlWorker(threading.Thread):
         # C-245：**回撤滞回**。越界后必须退回 `margin + fence_release_extra_px` 才算安全，
         # 否则"刚退回 1px 就解围栏 → 又在崖边吃击退/obs_lag 掉下去"（真机 #1 边缘反复掉层）。
         _extra = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
+        # C-325：窄锚点区间不能让滞回带宽超过区间本身，否则“退回后仍在带内”会永久锁死。
+        try:
+            _band_w = float(hi) - float(lo)
+            if _band_w > 0:
+                _extra = min(_extra, max(10.0, 0.4 * _band_w))
+        except Exception:
+            pass
         # C-246：滞回带必须基于**解析后的真实围栏 lo/hi**（含左右不对称 margin 与自定义区间），
         # 否则不对称配置下滞回带会算错（实测 B6/B12 用例）。
         _lo2 = float(lo) + _extra
         _hi2 = float(hi) - _extra
         if getattr(self, "_wfence_active", False):
-            _center = (float(node.x_min) + float(node.x_max)) / 2.0
+            _center = self._fence_center_x(pid, node)
             _safe = (_lo2 <= wx <= _hi2) or (abs(wx - _center) <= max(1.0, _extra))
             if _safe:
                 self._wfence_active = False
@@ -3994,12 +4113,11 @@ class ControlWorker(threading.Thread):
             self.log(f"[wfence] 越过硬边界需退回 {_extra_v:.0f}px 缓冲才解除"
                      f"（x={wx:.0f}，平台 #{pid}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
             self._fence_enter_reset(pid)
-        center = (float(node.x_min) + float(node.x_max)) / 2.0
+        center = self._fence_center_x(pid, node)      # C-325：锚点模式朝自定义区间中点回撤
         direction = "right" if center > wx else "left"
         if self._wfence_dir != direction:
             self._wfence_dir = direction
-            self.log(f"[wfence] world x={wx:.0f} 越过平台 #{pid} 硬边界 "
-                     f"[{node.x_min:.0f},{node.x_max:.0f}] → 朝中心 {center:.0f} 走")
+            self.log(f"[wfence] world x={wx:.0f} 越过 #{pid} 围栏 [{lo:.0f},{hi:.0f}] → 朝中点 {center:.0f} 走")
         self._release_moves()
         self._hold_dir(direction)
         self._set_state("FENCE", f"世界围栏 #{pid} {wx:.0f}→{center:.0f}")
@@ -4020,6 +4138,15 @@ class ControlWorker(threading.Thread):
         if _ck is not None:
             _ck.idle_clear(now, after=getattr(self, "chase_lock_ttl", 1.0))
         px = int(snap.player_anchor[0])
+        # C-325：锚点模式但中点还没锁 → 在 home_pid 上原地停稳等待（禁止盲目乱走）；
+        # 人已不在 home_pid 时这里**不拦**（回层由前面的 `_recover_step()` 负责）。
+        if self._anchor_mode() and self._anchor_center_x is None:
+            _cur_pid = self._platform_now(snap)
+            if self.home_pid is None or _cur_pid is None or int(_cur_pid) == int(self.home_pid):
+                self._release_moves()
+                self._patrol_target_norm = None
+                self._set_state("WAIT_ANCHOR", "等待有效坐标锁定巡逻中点（原地停稳）")
+                return
         span = self._span_of(snap)
         if span is None:
             # 平台边界不可信（当帧没量到、缓存也过期）→ 原地停稳，绝不按整屏宽度乱走
@@ -4031,6 +4158,36 @@ class ControlWorker(threading.Thread):
         span_len = max(1.0, float(right - left))
         band = self._safe_band(snap)
         lo, hi = band if band is not None else (left, right)
+        # C-325：锚点模式下折返点必须落在自定义世界区间内（与实际围栏对齐）。
+        # 换算走「相机 1:1 平移假设」：screen_x = player_anchor_x + (world_x - snap.world_x)。
+        # **不与 `_safe_band()` 叠加**（那会再吃一次 `_edge_margin_rand`，贴边区间会被二次压缩甚至倒置）；
+        # 只与平台 span 留 20px 安全距求交。
+        _anchor_band = None
+        _target_base_lo, _target_base_len = float(left), span_len
+        if self._anchor_mode():
+            _nd = None
+            try:
+                _nodes = getattr(self.graph, "nodes", None) or {}
+                _pid = self._platform_now(snap)
+                _nd = _nodes.get(int(_pid)) if _pid is not None else None
+            except Exception:
+                _nd = None
+            if _nd is not None:
+                _ab = self._anchor_bounds(_nd, int(_pid))
+                if _ab is not None:
+                    _wx = float(snap.world_x)
+                    _scr_lo = float(px) + (float(_ab[0]) - _wx)
+                    _scr_hi = float(px) + (float(_ab[1]) - _wx)
+                    _alo = max(_scr_lo, float(left) + 20.0)
+                    _ahi = min(_scr_hi, float(right) - 20.0)
+                    if _ahi - _alo >= 40.0:
+                        _anchor_band = (_alo, _ahi)
+                    elif _scr_hi - _scr_lo >= 40.0:
+                        # 与 span 求交过窄（相机贴边/长平台被裁）→ 用锚点区间本身，别把折返点压成一条线
+                        _anchor_band = (_scr_lo, _scr_hi)
+        if _anchor_band is not None:
+            lo, hi = int(round(_anchor_band[0])), int(round(_anchor_band[1]))
+            _target_base_lo, _target_base_len = float(lo), max(1.0, float(hi - lo))
 
         # ---- 反应延迟未到：原地不动（非阻塞） ----
         if now < self._move_ready_at:
@@ -4073,7 +4230,7 @@ class ControlWorker(threading.Thread):
             # 起步反应延迟
             self._move_ready_at = now + float(self.human.reaction())
 
-        target = int(left + span_len * self._patrol_target_norm)
+        target = int(_target_base_lo + _target_base_len * self._patrol_target_norm)
         target = max(lo, min(hi, target))
 
         # ---- 到位 ----
@@ -4682,6 +4839,13 @@ class ControlWorker(threading.Thread):
         # 必须放在快照校验之后：坐标不可信时切层只会把角色带沟里。
         if self._maybe_auto_switch(snap, now):
             return
+
+        # ---------------- C-325：锚点巡逻中点（虚拟围栏）----------------
+        # 先消费"重设中点"请求，再尝试锁定；必须排在 `_world_fence` 之前，
+        # 这样重设后的第一帧就用新的 [lo,hi] 判定（否则会拿旧区间白撤一次）。
+        self._consume_anchor_reset()
+        if self._anchor_mode():
+            self._update_anchor_center(snap)
 
         # C-249：**围栏激活期间最高优先级**。实机 `_run_wolf_c249_calib.log` 84~93 行：
         # #6 右边缘触发围栏后 `_platform_now` 一帧跳到 #1，先被"平台≠home → RECOVER"抢走，

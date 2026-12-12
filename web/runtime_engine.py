@@ -256,6 +256,7 @@ class RuntimeEngine:
         self.cfg = cfg if cfg is not None else load_config()
         self.started_at = time.time()
         self.proc: Optional[subprocess.Popen] = None
+        self._stdin_lock = threading.Lock()      # C-325：写 proc.stdin 必须串行 + flush
         self._logs: Deque[dict] = deque(maxlen=400)
         self._map_id = str(self.cfg.get("last_map_id") or "211040000")
         self._topology_cache: Dict[str, dict] = {}
@@ -436,6 +437,9 @@ class RuntimeEngine:
                 "fence_right_margin_px": _g.get("fence_right_margin_px"),
                 "fence_release_extra_px": int(_g.get("fence_release_extra_px", 70) or 70),
                 "custom_fence_bounds": dict(_g.get("custom_fence_bounds") or {}),
+            "patrol_range_mode": str(_g.get("patrol_range_mode") or "platform"),
+            "patrol_left_range_px": int(_g.get("patrol_left_range_px", 220) or 220),
+            "patrol_right_range_px": int(_g.get("patrol_right_range_px", 220) or 220),
                 "map_id": str(self.cfg.get("last_map_id") or ""),
             }
             # C-265：统一键位 + 瞬移参数
@@ -553,6 +557,11 @@ class RuntimeEngine:
             st["exp_per_hour"] = tm.get("avg_exp_per_hour")
         st["map_id"] = str(tm.get("map_id") or st.get("map_id") or "")
         st["attack_box"] = tm.get("attack_box")
+        # C-325：锚点巡逻状态（中点 / 是否已锁 / 模式）
+        st["anchor_center_x"] = tm.get("anchor_center_x")
+        st["anchor_locked"] = bool(tm.get("anchor_locked"))
+        st["patrol_range_mode"] = str(tm.get("patrol_range_mode") or
+                                      (st.get("fence_cfg") or {}).get("patrol_range_mode") or "platform")
         st["fence_lo"] = tm.get("fence_lo")
         st["fence_hi"] = tm.get("fence_hi")
         st["targets_seen"] = tm.get("targets")
@@ -988,6 +997,8 @@ class RuntimeEngine:
             return {"ok": True, "windows": self.list_windows()}
         if action in ("pause", "resume", "toggle_pause"):
             return self._set_paused(action)
+        if action == "reset_patrol_anchor":     # C-325：以当前位置重设锚点巡逻中点
+            return self._reset_patrol_anchor()
         if action == "set_map":
             # C-288：切换地图时同步 map_name / map_street（顶部 pill 与下拉框回显）
             mid = str(params.get("map_id") or self._map_id).strip()
@@ -1111,8 +1122,10 @@ class RuntimeEngine:
                         if _dk in self.cfg and self.cfg[_dk] not in (None, ""):
                             _dual_cfg[_dk] = self.cfg[_dk]
                 args += build_dual_machine_args(_dual_cfg, params)
+                args += ["--control-stdin"]    # C-325：stdin NDJSON 控制通道（EOF 静默退出）
                 self.proc = subprocess.Popen(
                     [py, RUN_GRIND] + args, cwd=ROOT,
+                    stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                     encoding="utf-8", errors="replace", env=env, creationflags=flags)
             except Exception as e:                          # noqa: BLE001
@@ -1210,6 +1223,37 @@ class RuntimeEngine:
         self.push_log("已停止打怪主程序", "warn")
         return {"ok": True}
 
+    def _reset_patrol_anchor(self) -> dict:
+        """C-325：请求挂机进程「以当前位置重设巡逻中点」。
+
+        双通道（互为兜底，都只置标志位，不重启进程）：
+          1. 请求文件 `logs/anchor_reset.req`（与 `logs/pause_request.txt` 同机制，挂机侧 5Hz 轮询消费后删除）；
+          2. stdin NDJSON `{"cmd":"anchor_reset"}`（进程以 `--control-stdin` 启动时；加锁 + flush + 异常兜底）。
+        """
+        wrote_file = False
+        try:
+            os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+            with open(os.path.join(ROOT, "logs", "anchor_reset.req"), "w",
+                      encoding="utf-8") as fp:
+                fp.write("anchor_reset\n")
+            wrote_file = True
+        except Exception as e:              # noqa: BLE001
+            self.push_log(f"[锚点] 写请求文件失败：{e}", "warn")
+        sent_stdin = False
+        proc = self.proc
+        if proc is not None and getattr(proc, "stdin", None) is not None:
+            with self._stdin_lock:
+                try:
+                    proc.stdin.write(json.dumps({"cmd": "anchor_reset"}) + "\n")
+                    proc.stdin.flush()
+                    sent_stdin = True
+                except Exception as e:      # noqa: BLE001  — 管道断开/进程已退出：不抛，靠文件兜底
+                    self.push_log(f"[锚点] stdin 通道不可用（靠请求文件兜底）：{e}", "warn")
+        if not wrote_file and not sent_stdin:
+            return {"ok": False, "error": "两条通道都不可用"}
+        self.push_log("[锚点] 已请求以当前位置重设巡逻中点", "info")
+        return {"ok": True, "via_file": wrote_file, "via_stdin": sent_stdin}
+
     def _update_params(self, params: dict) -> dict:
         cfg = load_config()
         grind = cfg.setdefault("grind", {})
@@ -1230,8 +1274,22 @@ class RuntimeEngine:
                 phys = cfg.setdefault("physics", {})
                 phys[k] = fv
                 changed.append("physics." + k)
+            elif k == "patrol_range_mode":       # C-325：锚点巡逻范围模式
+                mv = str(v or "").strip().lower()
+                if mv in ("platform", "anchor_center"):
+                    grind["patrol_range_mode"] = mv
+                    changed.append("patrol_range_mode")
+            elif k in ("patrol_left_range_px", "patrol_right_range_px"):   # C-325：左右半径
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(fv) and 40.0 <= fv <= 1200.0:
+                    grind[k] = int(round(fv))
+                    changed.append(k)
             elif k == "map_id":
                 cfg["last_map_id"] = v
+                changed.append("last_map_id")
                 changed.append("last_map_id")
             elif k == "mode":         # C-263：挂机模式（map / patrol，兼容旧值 full）
                 mv = str(v).strip().lower()

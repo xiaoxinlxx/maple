@@ -389,6 +389,24 @@
         <button class="act ghost" id="btnFenceSave">保存围栏</button>
         <button class="act ghost" id="btnFenceClear">清除当前图自定义</button>
       </div>
+      <!-- C-325：以当前位置为中点的自定义巡逻范围（虚拟围栏） -->
+      <div class="row">
+        <label class="f">巡逻范围模式
+          <select id="selPatrolRange">
+            <option value="platform">整台（默认）</option>
+            <option value="anchor_center">以当前位置为中点</option>
+          </select>
+        </label>
+        <label class="f">左半径(px)<input id="inPatrolLeft" placeholder="220" size="6"/></label>
+        <label class="f">右半径(px)<input id="inPatrolRight" placeholder="220" size="6"/></label>
+        <button class="act ghost" id="btnPatrolSave">保存巡逻范围</button>
+        <button class="act" id="btnAnchorSet">以当前位置设为中点</button>
+      </div>
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
+        锚点模式：开局在角色稳定锁定平台且坐标可信时，自动以当时位置为中点；范围 = <b>中点 ±(左/右半径)</b>，
+        并与平台真实安全边界取交集（贴崖会被自动压缩）。点「以当前位置设为中点」可随时热重设，不用重启。
+        <span id="anchorState">锚点：未启用</span>
+      </p>
       <p style="margin:6px 0 0;color:var(--dim);font-size:12px;line-height:1.6">
         边距 = 平台两端各向内收缩的世界像素（左右留空时跟随通用边距）；滞回释放余量 =
         越界后往外走这么多 px 才放行回中。自定义区间按「当前地图 + 平台」生效，

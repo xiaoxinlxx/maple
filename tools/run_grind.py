@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from typing import Optional
 
@@ -171,6 +172,9 @@ def _telemetry_payload(*, snap, control, fps, elapsed, map_id, lease_state,
         # C-286：世界坐标围栏（拓扑图专用）+ 归属平台 + 新鲜度（秒）。
         # fence_lo/hi 保持屏幕 band 口径（视频叠加层/兼容旧字段）。
         "fence_world_lo": extra.get("fence_world_lo"),
+        "anchor_center_x": extra.get("anchor_center_x"),
+        "anchor_locked": extra.get("anchor_locked"),
+        "patrol_range_mode": extra.get("patrol_range_mode"),
         "fence_world_hi": extra.get("fence_world_hi"),
         "fence_pid": extra.get("fence_pid"),
         "fence_world_age": extra.get("fence_world_age"),
@@ -529,6 +533,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="记录本次运行的真实按键序列到 logs/key_audit_*.jsonl（默认关，见 config.key_audit）")
     ap.add_argument("--key-audit-dir", default="",
                     help="按键审计输出目录（默认取 config.key_audit.dir，缺省 logs）")
+    # C-325：锚点巡逻中点的热重设入口（文件请求 / stdin 指令，两者都只置标志位）
+    ap.add_argument("--anchor-request-file", default="",
+                    help="重设巡逻中点的请求文件（默认 logs/anchor_reset.req；网页写、挂机消费后删除）")
+    ap.add_argument("--control-stdin", action="store_true",
+                    help="从 stdin 读 NDJSON 控制指令（网页端 Popen 时使用；EOF 自动静默退出）")
     ap.add_argument("--no-yolo", action="store_true", help="只跑定位+巡逻，不做怪物检测")
     ap.add_argument("--home-pid", type=int, default=0,
                     help="把巡逻平台固定为指定 id（不填=按出生位置自动锁定）。"
@@ -1285,12 +1294,61 @@ def main():
             or (_override_srv is not None and _override_srv.override_active)
         )
 
+    # ---------------- C-325：锚点中点重设入口 ----------------
+    # 两条入口都只做一件事：给控制线程置一个标志位（不阻塞、不触碰状态机）。
+    _anchor_req = {"path": os.path.abspath(getattr(args, "anchor_request_file", "")
+                                           or os.path.join("logs", "anchor_reset.req")),
+                   "at": 0.0}
+
+    def _poll_anchor_request(now_ts: float) -> None:
+        """读请求文件（网页点「以当前位置设为中点」时写）。消费后立即删除。"""
+        if now_ts - _anchor_req["at"] < 0.2:      # 5Hz 足够，避免 40Hz 下每帧 stat
+            return
+        _anchor_req["at"] = now_ts
+        _p = _anchor_req["path"]
+        try:
+            if not os.path.isfile(_p):
+                return
+            try:
+                os.remove(_p)
+            except OSError:
+                pass
+            control.request_anchor_reset()
+            log("[锚点] 收到请求文件 → 以当前位置重设巡逻中点")
+        except Exception:
+            pass
+
+    if bool(getattr(args, "control_stdin", False)):
+        def _ctl_stdin_reader() -> None:
+            """读 stdin NDJSON 指令；EOF / 管道断开 → 静默退出（绝不刷日志）。"""
+            try:
+                for _line in sys.stdin:
+                    _line = (_line or "").strip()
+                    if not _line:
+                        continue
+                    try:
+                        _msg = json.loads(_line)
+                    except Exception:
+                        continue
+                    _cmd = str((_msg or {}).get("cmd") or "").strip().lower()
+                    if _cmd in ("anchor_reset", "reset_anchor", "set_anchor_center"):
+                        try:
+                            control.request_anchor_reset()
+                            log("[锚点] 收到 stdin 指令 → 以当前位置重设巡逻中点")
+                        except Exception:
+                            pass
+            except Exception:
+                return
+
+        threading.Thread(target=_ctl_stdin_reader, name="ctl-stdin", daemon=True).start()
+
     t0 = time.time()
     samples = []
     try:
         _unlimited = float(args.seconds) <= 0.0
         _arrived_at = None
         while control.is_alive():
+            _poll_anchor_request(time.time())
             if not _unlimited and (time.time() - t0) >= float(args.seconds):
                 log(f"[停止] 到达时长上限 {args.seconds:.0f}s")
                 break
@@ -1341,6 +1399,10 @@ def main():
                     # fence_lo/hi（屏幕 band，画面像素，视频叠加层用）严格解耦，
                     # 网页拓扑 px() 投影只许吃世界坐标，杜绝 77~1289 画到 #1 偏左。
                     "fence_world_lo": _dbg.get("fence_world_lo"),
+            # C-325：锚点巡逻中点（拓扑/网页显示用）
+            "anchor_center_x": _dbg.get("anchor_center_x"),
+            "anchor_locked": _dbg.get("anchor_locked"),
+            "patrol_range_mode": _dbg.get("patrol_range_mode"),
                     "fence_world_hi": _dbg.get("fence_world_hi"),
                     "fence_pid": _dbg.get("fence_pid"),
                     "fence_world_age": (round(time.perf_counter() - float(_fw_at), 2)

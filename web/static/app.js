@@ -1055,6 +1055,27 @@ function fillCombat(st) {
     set('#inFenceLeft', fc.fence_left_margin_px != null ? fc.fence_left_margin_px : '');
     set('#inFenceRight', fc.fence_right_margin_px != null ? fc.fence_right_margin_px : '');
     set('#inFenceRelease', fc.fence_release_extra_px != null ? fc.fence_release_extra_px : 70);
+    // C-325：锚点巡逻范围回显
+    set('#selPatrolRange', fc.patrol_range_mode || 'platform');
+    set('#inPatrolLeft', fc.patrol_left_range_px != null ? fc.patrol_left_range_px : 220);
+    set('#inPatrolRight', fc.patrol_right_range_px != null ? fc.patrol_right_range_px : 220);
+  }
+  // C-325：锚点锁定状态（不受 fenceTouched 影响，始终回显）
+  if ($('#anchorState')) {
+    const _pm = st.patrol_range_mode || (st.fence_cfg || {}).patrol_range_mode || 'platform';
+    const _fl = Number((st.fence_cfg || {}).patrol_left_range_px != null
+      ? (st.fence_cfg || {}).patrol_left_range_px : 220);
+    const _fr = Number((st.fence_cfg || {}).patrol_right_range_px != null
+      ? (st.fence_cfg || {}).patrol_right_range_px : 220);
+    if (_pm !== 'anchor_center') {
+      $('#anchorState').textContent = '锚点：未启用（整台巡逻）';
+    } else if (st.anchor_locked && st.anchor_center_x != null) {
+      $('#anchorState').textContent = '锚点：x=' + st.anchor_center_x
+        + ' 区间 [' + Math.round(st.anchor_center_x - _fl) + ', '
+        + Math.round(st.anchor_center_x + _fr) + ']';
+    } else {
+      $('#anchorState').textContent = '锚点：已启用，等待锁定中点（角色站稳后自动锁）';
+    }
   }
   // C-314：定期休息设置回显
   if (!APP.restTouched) {
@@ -1107,7 +1128,9 @@ if ($('#btnCombat')) {
 /* ---------------- 虚拟围栏（C-285） ---------------- */
 [['#inFenceMargin', 'fenceTouched'], ['#inFenceLeft', 'fenceTouched'],
  ['#inFenceRight', 'fenceTouched'], ['#inFenceRelease', 'fenceTouched'],
- ['#inFencePid', 'fenceTouched'], ['#inFenceBounds', 'fenceTouched']].forEach(
+ ['#inFencePid', 'fenceTouched'], ['#inFenceBounds', 'fenceTouched'],
+ ['#selPatrolRange', 'fenceTouched'], ['#inPatrolLeft', 'fenceTouched'],
+ ['#inPatrolRight', 'fenceTouched']].forEach(
   (p) => markTouched(p[0], p[1]));
 
 function fenceNum(sel, fallback) {
@@ -1151,6 +1174,35 @@ if ($('#btnFenceSave')) {
     }
     APP.fenceTouched = false;
     await pullState();
+  });
+}
+
+if ($('#btnPatrolSave')) {
+  $('#btnPatrolSave').addEventListener('click', async () => {
+    const mode = String($('#selPatrolRange').value || 'platform');
+    const l = fenceNum('#inPatrolLeft', 220);
+    const r = fenceNum('#inPatrolRight', 220);
+    if (l != null && (l < 40 || l > 1200)) { alert('左半径需在 40~1200px'); return; }
+    if (r != null && (r < 40 || r > 1200)) { alert('右半径需在 40~1200px'); return; }
+    await cmd('update_params', {
+      patrol_range_mode: mode,
+      patrol_left_range_px: l == null ? 220 : l,
+      patrol_right_range_px: r == null ? 220 : r,
+    });
+    APP.fenceTouched = false;
+    toast('巡逻范围已保存（下次开局生效；中点可点「以当前位置设为中点」热重设）');
+    await pullState();
+  });
+}
+
+if ($('#btnAnchorSet')) {
+  $('#btnAnchorSet').addEventListener('click', async () => {
+    const res = await cmd('reset_patrol_anchor');
+    if (res && res.ok) {
+      toast('已请求：以当前位置重设巡逻中点（约 0.4s 后锁定）');
+    } else {
+      toast((res && res.error) || '重设失败（主程序未运行？）');
+    }
   });
 }
 
