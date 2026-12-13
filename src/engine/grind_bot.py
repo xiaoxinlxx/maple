@@ -2720,6 +2720,14 @@ class ControlWorker(threading.Thread):
         return False
 
     def _release_moves(self):
+        # C-354：进入 RECOVER/切向时**必须连调度器里的挂起移动键一起取消**，
+        # 否则上一方向排队中的 down 会在新方向之后补上 → 反向狂奔（18:22:40 wx 765→206）。
+        try:
+            _cm = getattr(self.driver, "cancel_moves", None)
+            if callable(_cm):
+                _cm()
+        except Exception:
+            pass
         for k in ("left", "right"):
             if self._held_dir == k:
                 self._key_up(k)

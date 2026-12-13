@@ -484,8 +484,37 @@ class ClimbSession:
             pass
         return cx
 
+    HEAD_VIS_TTL = 0.6       # C-354：头顶 ROI 命中结果的有效期
+
+    def _sensor_head_ok(self, now: float) -> Optional[bool]:
+        """C-354：传感器头顶 ROI 命中且分数够 → 直接判定"绳在头顶"。"""
+        sens = getattr(self.rc, "sensor", None)
+        if sens is None:
+            return None
+        hh = getattr(sens, "last_head", None)
+        if not hh:
+            return None
+        try:
+            score, _dx, ts = hh
+        except (TypeError, ValueError):
+            return None
+        if (now - float(ts)) > self.HEAD_VIS_TTL:
+            return None
+        if float(score) >= float(getattr(sens, "HEAD_SCORE_OK", 0.70)):
+            try:
+                self.dbg["head_roi_score"] = round(float(score), 3)
+                self.dbg["head_roi_dx"] = round(float(_dx), 1)
+            except Exception:
+                pass
+            return True
+        return False
+
     def _rope_above(self, now: float, expect_x) -> Optional[bool]:
         hit = getattr(self, "_ra_cache", None)
+        _head_ok = self._sensor_head_ok(now)
+        if _head_ok is not None:
+            self._rope_above_cache = (now, _head_ok)
+            return _head_ok
         if hit is not None and (now - hit[0]) < self.ROPE_ABOVE_TTL:
             return hit[1]
         # C-219：有后台 sensor 时**绝不**同步抓帧（实测 140ms/次，直接卡死控制环）。
@@ -761,7 +790,24 @@ class ClimbSession:
         self.rc.drv.key_down(key)
         self.st.held_dir = key
 
+    def _reset_air_press(self) -> None:
+        """C-354：清空"空中延迟补按"状态（切相位/重进 JUMP 时必须清零）。"""
+        self._air_press_key = None
+        self._air_press_at = 0.0
+        self._air_press_hold = 0.0
+        self._air_release_at = 0.0
+        try:
+            self._air_key = None
+        except Exception:
+            pass
+
     def _goto(self, phase: str, now: float):
+        # C-354：**每次切相位都清空中补按残留** —— 上一跳的延迟补按绝不能串到
+        # 下一跳/下一相位里（18:23:56 的"左右互搏"就是它）。
+        try:
+            self._reset_air_press()
+        except Exception:
+            pass
         self.st.phase = phase
         self.st.t_phase = now
 

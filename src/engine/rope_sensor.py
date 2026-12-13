@@ -42,6 +42,8 @@ class RopeSensor(threading.Thread):
         self.map_id_fn = map_id_fn
         # C-340：当前目标绳 id（精确映射时只匹配那 1 张模板）
         self.rope_id_fn = rope_id_fn
+        # C-354：头顶安全 ROI 的最近一次匹配结果 (score, delta_x, ts)
+        self.last_head = None
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -122,7 +124,9 @@ class RopeSensor(threading.Thread):
                             cols_head = None
                         if cols_head is None:
                             cols_head = []
-                    self.latest = (time.perf_counter(), anchor, rope, world, cols_head)
+                    # 第 6 项：头顶 ROI 的 (score, ΔX)（C-354）
+                    self.latest = (time.perf_counter(), anchor, rope, world, cols_head,
+                                   self.last_head)
                     self._prev_anchor = anchor
                     self._prev_world = world
                     self.samples += 1
@@ -163,6 +167,42 @@ class RopeSensor(threading.Thread):
         except (TypeError, ValueError, IndexError):
             return None
 
+    HEAD_SCORE_OK = 0.70      # ≥ 此分 → 认为"已用主视口确认在绳下"
+
+    def head_roi_match(self, frame, anchor, expect_x=None):
+        """C-354：**只在头顶安全 ROI 里**做掩码匹配（不再扫远处 x=150 的杆子）。
+
+        返回 `(score, delta_x)`；`delta_x = ladder_vp_x - feet_x`。
+        """
+        if frame is None or anchor is None:
+            return None
+        try:
+            from src.vision.masked_template import match_head_roi, templates_for
+            _mid = None
+            if self.map_id_fn is not None:
+                try:
+                    _mid = int(self.map_id_fn())
+                except Exception:
+                    _mid = None
+            _rid = None
+            if self.rope_id_fn is not None:
+                try:
+                    _rid = self.rope_id_fn()
+                except Exception:
+                    _rid = None
+            tpls = templates_for(_mid, rope_id=_rid, limit=3)
+            if not tpls:
+                return None
+            hit = match_head_roi(frame, tpls, (float(anchor[0]), float(anchor[1])),
+                                 expected_x=expect_x, threshold=0.0)
+            if hit is None:
+                return None
+            score, _cx, ddx = hit
+            self.last_head = (float(score), float(ddx), time.perf_counter())
+            return float(score), float(ddx)
+        except Exception:
+            return None
+
     def _rope_near_anchor(self, frame, anchor):
         """用复用的锚点扫一次上方绳列（局部 ROI + 该图专属模板）。"""
         try:
@@ -181,6 +221,11 @@ class RopeSensor(threading.Thread):
                     _rid = self.rope_id_fn()
                 except Exception:
                     _rid = None
+            # C-354：先做**头顶安全 ROI** 掩码匹配（贴图模板），命中即用；
+            # 未命中再退回原来的"锚点上方整列扫描"（保旧地图兼容）。
+            _head = self.head_roi_match(frame, anchor, expect_x=int(float(anchor[0])))
+            if _head is not None and _head[0] >= self.HEAD_SCORE_OK:
+                return _head            # (score, delta_x) —— 由调用方写进 latest
             cols = list(self._find_cols(frame, 40, y2, expect_x=int(float(anchor[0])),
                                         map_id=_mid, rope_id=_rid))
             if not cols:

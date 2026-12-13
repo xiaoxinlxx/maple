@@ -363,6 +363,37 @@ class KeyScheduler:
                 self._held[k] = when
         self._push(when, "down", k)
 
+    def cancel_moves(self, keys=("left", "right")) -> int:
+        """C-354：**取消挂起的移动键**（入队未派发的 down/up 一并丢弃），并立刻松开已按住的。
+
+        进入 RECOVER/切向时，调度器里可能还躺着上一方向排队的 `down`（延迟补按/重按），
+        不取消就会在"新方向 right"之后又把 left 按下 → 屏幕上是反向狂奔。
+        返回被取消的挂起事件数。
+        """
+        if not self.enabled:
+            return 0
+        _ks = {str(k) for k in keys}
+        n = 0
+        with self._cond:
+            keep = []
+            for item in self._heap:
+                if str(item[3]) in _ks:
+                    n += 1
+                    continue
+                keep.append(item)
+            if n:
+                self._heap[:] = keep
+                import heapq as _hq
+                _hq.heapify(self._heap)
+        for k in _ks:
+            try:
+                if k in self._held:
+                    self.key_up(k)
+            except Exception:
+                pass
+        self.cancelled_moves = int(getattr(self, "cancelled_moves", 0)) + n
+        return n
+
     def release_all_keys(self) -> None:
         """清空待办 + 立刻松开所有持仓（急停/退出用，绕过最小脉宽）。"""
         with self._cond:
