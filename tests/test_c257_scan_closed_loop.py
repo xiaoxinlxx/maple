@@ -289,14 +289,20 @@ def group_d():
     check("D5 位移<3px 不更新增益", abs(float(s2._scan_gain) - g0) < 1e-9,
           f"{g0:.2f}→{s2._scan_gain:.2f}")
 
-    # 反向 → 按最大增益处理
+    # C-332 改契约：反号/超界测量视为**不可信**，不放大增益（旧实现按 2.5× 会来回震荡）
     s3 = make_session(world=(738.0, -216.0), rope_world_x=660.0, anchor_x=738.0, rope_x=660.0)
     force_stuck(s3)
     drive_until_recede(s3)
     exp3 = float(s3._scan_expect_px)
+    g_before = float(s3._scan_gain)
     s3._world = lambda: (float(s3._scan_start_wx) - exp3 * 1.0, -216.0)   # 走反了
     s3._recede_measure_gain(time.perf_counter())
-    check("D6 反向时增益上调", float(s3._scan_gain) > 1.0, f"{s3._scan_gain:.2f}")
+    check("D6 反向时不放大增益（本次不采信）",
+          abs(float(s3._scan_gain) - g_before) < 1e-9,
+          f"{g_before:.2f}->{s3._scan_gain:.2f}")
+    check("D6b 日志写明不采信",
+          any("不采信" in str(m) for m in getattr(s3, "logs", [])),
+          f"{getattr(s3, 'logs', [])[-1:]}")
 
     # 期望位移太小 → 跳过
     s4 = make_session()

@@ -136,6 +136,12 @@ class ClimbSession:
         self._recede_hold = 0.12
         # C-257：扫绳闭环状态
         self._scan_gain = 1.0        # 实测位移 / 期望位移（EMA 平滑）
+        # C-332：扫绳闭环的"延迟采样 + 异常不采信"状态
+        self._scan_measure_at = 0.0
+        self._scan_sign_flips = 0
+        # C-332：ALIGN 起跳前的世界 X 稳定计数
+        self._align_wx_prev = None
+        self._align_stable_n = 0
         self._scan_expect_px = 0.0   # 本轮期望位移（带符号）
         self._scan_start_wx = None   # 本轮起点世界 x
         self._scan_gain_used = 1.0
@@ -815,6 +821,14 @@ class ClimbSession:
     # ---------------- 主 tick ----------------
     def tick(self, now: Optional[float] = None) -> str:
         now = now or time.perf_counter()
+        # C-332：扫绳闭环的**延迟采样**（等落地滑行与 5Hz 小地图刷新完成再算位移）
+        _sm_at = float(getattr(self, "_scan_measure_at", 0.0) or 0.0)
+        if _sm_at > 0.0 and now >= _sm_at:
+            self._scan_measure_at = 0.0
+            try:
+                self._recede_measure_gain(now)
+            except Exception:
+                pass
         ph = self.st.phase
         if ph in ("IDLE", "DONE", "FAIL"):
             return ph
@@ -949,13 +963,16 @@ class ClimbSession:
                 self._clear_wx_history()
                 self._settle_done = False
                 self._settle_started_at = 0.0
-                self._walk_settle_until = now + float(self.WALK_ARRIVE_SETTLE_SEC)
+                # C-332：停稳时间改成 220~280ms 随机（雪地/冰面惯性滑行实测 150~250ms）
+                self._align_wx_prev = None
+                self._align_stable_n = 0
+                self._walk_settle_until = now + self._align_settle_sec()
                 self._walk_overshoot_clears = int(
                     getattr(self, "_walk_overshoot_clears", 0) or 0) + 1
             self.log(f"[climb] 横移到位 残差={d:.0f}"
                      f"{'' if _eff is None else f'/补偿后 {d_eff:+.0f}'} → ALIGN"
                      + (f"（高速横移 vx={float(_vx):+.0f}px/s → 清过冲历史 + "
-                        f"停稳 {float(self.WALK_ARRIVE_SETTLE_SEC) * 1000:.0f}ms）"
+                        f"停稳 {self._align_settle_sec() * 1000:.0f}ms）"
                         if _fast else ""))
             self._goto("ALIGN", now)
             return
@@ -1086,6 +1103,49 @@ class ClimbSession:
             return
         self._hold("right" if d > 0 else "left")
 
+    def _align_settle_sec(self) -> float:
+        """C-332：ALIGN 停稳时长（220~280ms 连续采样，均值 250ms）。"""
+        try:
+            return float(self._rv(self.ALIGN_SETTLE_LO, self.ALIGN_SETTLE_HI))
+        except Exception:
+            return (self.ALIGN_SETTLE_LO + self.ALIGN_SETTLE_HI) / 2.0
+
+    def _scan_measure_delay_sec(self) -> float:
+        """C-332：扫绳位移采样的预热时长（180~240ms）。"""
+        try:
+            return float(self._rv(self.SCAN_MEASURE_DELAY_LO, self.SCAN_MEASURE_DELAY_HI))
+        except Exception:
+            return (self.SCAN_MEASURE_DELAY_LO + self.SCAN_MEASURE_DELAY_HI) / 2.0
+
+    def _rv(self, lo: float, hi: float) -> float:
+        """区间随机（优先用 humanize 的 gauss，缺失时均匀分布）。"""
+        fn = getattr(self, "rng", None)
+        try:
+            h = getattr(self, "human", None)
+            if h is not None and hasattr(h, "gauss_range"):
+                return float(h.gauss_range(lo, hi))
+            if fn is not None and hasattr(fn, "uniform"):
+                return float(fn.uniform(lo, hi))
+        except Exception:
+            pass
+        import random as _r
+        return _r.uniform(lo, hi)
+
+    def _align_wx_stable(self, now: float, wx: Optional[float]) -> bool:
+        """C-332：世界 X 连续 ALIGN_STABLE_FRAMES 帧不再明显漂移（±2px）。"""
+        try:
+            if wx is None:
+                return False
+            prev = getattr(self, "_align_wx_prev", None)
+            if prev is not None and abs(float(wx) - float(prev)) <= self.ALIGN_STABLE_PX:
+                self._align_stable_n = int(getattr(self, "_align_stable_n", 0)) + 1
+            else:
+                self._align_stable_n = 0
+            self._align_wx_prev = float(wx)
+            return int(getattr(self, "_align_stable_n", 0)) >= self.ALIGN_STABLE_FRAMES
+        except (TypeError, ValueError):
+            return False
+
     def _tick_align(self, now: float):
         """精对齐：**用世界残差驱动**（页面坐标会因镜头跟随而自洽不收敛）。
 
@@ -1103,6 +1163,16 @@ class ClimbSession:
         _wx = self._wx(wp)
         if _wx is None:
             return
+        # C-332：**起跳前必须确认已停稳** —— 世界 X 连续 2 帧不再漂移；
+        # 但最多等 2.0s，超时仍按"残差达标即走"兜底（避免冰面永久滑行卡死）。
+        _stable_ok = self._align_wx_stable(now, _wx)
+        # C-332：视野已确认绳在正中（|near| ≤ 6px）时不必再等两帧 —— 视觉是更硬的证据
+        try:
+            _near_probe = self._visual_dx(anchor, rope, wp)
+        except Exception:
+            _near_probe = None
+        if _near_probe is not None and abs(float(_near_probe)) <= 6.0:
+            _stable_ok = True
         # C-213：收敛判据改用**夹紧后的目标点**（绳在台外时，绳坐标永远到不了）
         _target_x = getattr(self, "_clamped_target_x", None)
         if _target_x is None:
@@ -1147,6 +1217,15 @@ class ClimbSession:
                 # C-256：**盲跳必须清掉旧视野差**。否则 JUMP 阶段仍按 `near`（可能 ±60px）
                 # 做起跳前横向微修正，把人从已对齐的位置推偏（实机 Δx 反号即此因）。
                 near = None
+            # C-332：**起跳前才等停稳** —— 放在"绳不在视野→先走近"的判定之后，
+            # 否则会把这个更重要的分支挡住（c213 B2 回归）。
+            if (not _stable_ok) and (now - self.st.t_phase) < 2.0:
+                self._release_all()
+                if now - float(getattr(self, "_align_wait_log_at", 0.0)) >= 1.0:
+                    self._align_wait_log_at = now
+                    self.log(f"[climb] 残差已达标但世界 X 仍在漂移 → 等停稳"
+                             f"（已等 {now - self.st.t_phase:.1f}s）")
+                return
             self._jump_screen_diff = near
             self._jump_world_resid = resid
             self.log(f"[climb] 精对齐完成 世界残差={resid:+.0f} 屏幕差={near if near is None else round(near)} → JUMP")
@@ -1457,7 +1536,22 @@ class ClimbSession:
 
     # ---- C-298：到位后的"清过冲 / 短停稳"口径 ----
     WALK_ARRIVE_FAST_PX_S = 60.0        # 到达时横向速度 ≥ 此值 → 判"刚经历高速横移"
-    WALK_ARRIVE_SETTLE_SEC = 0.12       # 高速到位后的短停稳（ALIGN 相位内生效）
+    WALK_ARRIVE_SETTLE_SEC = 0.12       # 高速到位后的短停稳（保底下限，C-332 起随机 220~280ms）
+    # ---------------- C-332：本轮四项精修 ----------------
+    # ① 首跳「16px 量化容差」：ALIGN 已对齐、但进 JUMP 那一帧现量残差会被小地图
+    #    整格量化 + 余速带成 13~30px。此时若判"未对齐"就会走 200ms 大斜跳把人甩飞。
+    FIRST_JUMP_QUANT_TOL = 28.0
+    # ② ALIGN 停稳：雪地/冰面惯性滑行实测 150~250ms，120ms 不够 → 随机 220~280ms
+    ALIGN_SETTLE_LO = 0.22
+    ALIGN_SETTLE_HI = 0.28
+    ALIGN_STABLE_FRAMES = 1             # "连续 2 帧不动" = 1 个确认对（差一修正）
+    ALIGN_STABLE_PX = 2.0
+    # ③ 扫绳闭环：采样前先等 180~240ms（落地滑行 + 小地图刷新）
+    SCAN_MEASURE_DELAY_LO = 0.18
+    SCAN_MEASURE_DELAY_HI = 0.24
+    SCAN_UNRELIABLE_RATIO = 3.0         # |实测| > 3×|期望| 视为不可信
+    # ④ 抓空后离绳超过这个距离就别原地跳了，直接走回去
+    FAR_RESID_WALK_PX = 45.0
     SHORT_SWEEP_PX = 24.0               # 斜跳目标位移 ≤ 此值 → 按"短距"缩放保持时长
     SHORT_HOLD_MIN = 0.08               # 短距斜跳的空中保持下限
     SHORT_HOLD_MAX = 0.13               # 短距斜跳的空中保持上限
@@ -1926,12 +2020,28 @@ class ClimbSession:
                     _jd = getattr(self, "_jump_screen_diff", None)
                     _wr = getattr(self, "_jump_world_resid", None)
                     _tol = max(8.0, float(self.cfg.walk_tol))
-                    _aligned_here = (_jd is not None and abs(float(_jd)) <= 6.0
-                                     and _wr is not None and abs(float(_wr)) <= _tol
-                                     and abs(_off) <= 15.0)
+                    # C-332：ALIGN 已确认对齐时，**没有视野**也算"已对准"（16px 量化不该翻案）
+                    _aligned_here = ((_jd is not None and abs(float(_jd)) <= 6.0
+                                      and _wr is not None and abs(float(_wr)) <= _tol
+                                      and abs(_off) <= 15.0)
+                                     or (_jd is None and _wr is not None
+                                         and abs(float(_wr)) <= _tol
+                                         and abs(_off) <= 15.0))
+                    # C-332：首跳硬守卫（首次 + ALIGN 已对齐 + 无视野）→ 任何横向动作都禁
+                    _c332_force_vertical = False
+                    try:
+                        _c332_force_vertical = bool(
+                            int(getattr(self, "_grab_retry", 0) or 0) == 0
+                            and _wr is not None and abs(float(_wr)) <= _tol
+                            and _jd is None)
+                    except (TypeError, ValueError):
+                        _c332_force_vertical = False
                     if _aligned_here:
-                        self.log(f"[climb] ALIGN 已对准且绳在头顶（屏幕差 {float(_jd):+.0f}、"
-                                 f"世界 {float(_wr):+.0f}）→ 纯垂直 ↑+跳")
+                        # C-332：`_jd` 可能为 None（无视野但 ALIGN 已对齐）→ 格式化要容错
+                        _jd_txt = "无" if _jd is None else format(float(_jd), "+.0f")
+                        _wr_txt = "?" if _wr is None else format(float(_wr), "+.0f")
+                        self.log(f"[climb] ALIGN 已对准且绳在头顶（屏幕差 {_jd_txt}、"
+                                 f"世界 {_wr_txt}）→ 纯垂直 ↑+跳")
                     # C-251：**统一抛物线入口**。只要视觉不可信（`None`）或偏得
                     # 明显（|Δ|>10），就不再依赖"世界残差 ≤12 就算对齐"的赌命垂直跳，
                     # 改用 30~45px 跨度的抛物线横穿绳轴（容错窗口从点变段）。
@@ -1961,20 +2071,42 @@ class ClimbSession:
                         if _e3 is not None and self.st.rope_world_x is not None:
                             _resid3 = float(self.st.rope_world_x) - float(_e3)
                         _resid_live = _resid3 if _resid3 is not None else _wr_now
+                        # C-332：ALIGN 那一刻已确认对齐（`_jump_world_resid` 在 tol 内）
+                        try:
+                            _align_confirmed = (_wr_now is not None
+                                                and abs(float(_wr_now)) <= _wtol_now)
+                        except (TypeError, ValueError):
+                            _align_confirmed = False
+                        # ① 余量：无视觉时，16px 量化把 12px 带成 13~30px 仍算"在绳下"
+                        _quant_ok = bool(
+                            _align_confirmed
+                            and _pd is None and _jd_now is None
+                            and _resid_live is not None
+                            and abs(float(_resid_live)) <= float(self.FIRST_JUMP_QUANT_TOL))
                         try:
                             _first_overhead_aligned = bool(
                                 int(getattr(self, "_grab_retry", 0) or 0) == 0
                                 and abs(float(getattr(self, "_off_edge_dx", 0.0))) <= 15.0
                                 and not self._grab_missed()
                                 and _resid_live is not None
-                                and abs(float(_resid_live)) <= _wtol_now)
+                                and (abs(float(_resid_live)) <= _wtol_now or _quant_ok))
                         except (TypeError, ValueError):
                             _first_overhead_aligned = False
+                        # ② 硬守卫：**首次起跳 + ALIGN 已对齐 + 无视觉** → 永远不许大斜跳
+                        _first_jump_vertical = bool(
+                            int(getattr(self, "_grab_retry", 0) or 0) == 0
+                            and _align_confirmed
+                            and _pd is None and _jd_now is None)
                         _need_par = (
                             int(getattr(self, "_grab_retry", 0) or 0) > 0
                             or (_pd is not None and abs(float(_pd)) > 10.0)
                             or (_pd is None and _jd_now is None and not _first_overhead_aligned)
                         )
+                        if _first_jump_vertical and not _first_overhead_aligned:
+                            # 极端兜底：即便上面因 off_edge 等原因没判定对齐，首跳也不甩
+                            self.log("[climb] 首次起跳且 ALIGN 已对齐（无视觉）→ 强制纯垂直 ↑+跳")
+                            _need_par = False
+                            _first_overhead_aligned = True
                         if _need_par:
                             _pk2, _pw3, _psrc3 = self._parabola_sweep_side(
                                 _pd, _resid3, _pw2)
@@ -2018,7 +2150,8 @@ class ClimbSession:
                     _rng = self._plat_x_range(_w)
                     _plat_w = None if _rng is None else (float(_rng[1]) - float(_rng[0]))
                     if (not _aligned_here) and _resid_eff is not None \
-                            and abs(_resid_eff) > 12.0 and _w is not None:
+                            and abs(_resid_eff) > 12.0 and _w is not None \
+                            and not _c332_force_vertical:
                         key = "right" if _resid_eff > 0 else "left"
                         _room = None
                         if _rng is not None:
@@ -2771,8 +2904,12 @@ class ClimbSession:
             self._recede_released = False
             self._align_fail = 0
             self._recede_done_at = now          # C-227：扫绳收尾时刻（停稳窗起点）
-            self._recede_measure_gain(now)      # C-257：闭环增益标定
-            self._goto(self._next_after_recede(), now)
+            # C-332：**延迟采样** —— 落地滑行 + 5Hz 小地图刷新要 180~240ms，
+            # 立刻采样会把上一跳的滞后位移算成本次移动（"往右走测出左移"的根因）。
+            self._scan_measure_at = now + self._scan_measure_delay_sec()
+            self.log(f"[climb] 扫绳收尾 → 等 "
+                     f"{(self._scan_measure_at - now) * 1000:.0f}ms 再采样位移")
+            self._goto(self._next_after_recede(now), now)
 
     def _recede_measure_gain(self, now: float) -> None:
         """C-257：扫绳闭环测量 —— 实测位移 / 期望位移 → 修正 `_scan_gain`。
@@ -2806,8 +2943,19 @@ class ClimbSession:
             if abs(actual) < 3.0:               # 几乎没动：观测不可信，不改增益
                 return
             ratio = actual / exp
-            if ratio <= 0.0:                    # 反向：按最大增益处理，下轮大幅缩短
-                ratio = 2.5
+            # C-332：**反号或超界 → 本次测量不可信，不放大增益**。
+            # 旧实现把反号当作 2.5×（下轮大幅缩短），遇到"往右走测出左移"就会
+            # 让增益在 0.4↔2.5 之间来回震荡，越扫越乱。
+            if ratio <= 0.0 or abs(float(actual)) > abs(float(exp)) * float(self.SCAN_UNRELIABLE_RATIO):
+                self._scan_sign_flips = int(getattr(self, "_scan_sign_flips", 0) or 0) + 1
+                self.log(f"[climb] 扫绳闭环：期望 {exp:+.0f}px / 实测 {actual:+.0f}px → "
+                         f"反号或超界，本次不采信（连续 {self._scan_sign_flips} 次）")
+                if self._scan_sign_flips >= 2:
+                    self._scan_sign_flips = 0
+                    self._scan_gain = 1.0
+                    self.log("[climb] 扫绳闭环连续 2 次异常 → 增益重置为 1.00")
+                return
+            self._scan_sign_flips = 0
             ratio = max(0.4, min(2.5, ratio))
             old = float(getattr(self, "_scan_gain", 1.0) or 1.0)
             new = max(0.4, min(2.5, 0.5 * old + 0.5 * ratio))
@@ -2817,7 +2965,7 @@ class ClimbSession:
         except Exception:
             pass
 
-    def _next_after_recede(self) -> str:
+    def _next_after_recede(self, now: Optional[float] = None) -> str:
         """扫绳后去哪：**跳过 WALK/ALIGN 直接重抓**。
 
         扫绳的整个前提就是"世界 x 此刻不可信"（跳起时小地图偏移会跳 5 格）。
@@ -2825,6 +2973,36 @@ class ClimbSession:
         所以扫过的位置就是新的起抓点，直接重新起跳；跳跃标志要全清，
         否则会以为"已经按过 UP / 已经跳过"而空转。
         """
+        # C-332：**离绳太远就不要再原地跳**（越跳越远）。实测抓空后残差常被甩到
+        # 60~150px，原地斜跳只会把角色带得更偏；这里直接回 WALK 重新走到绳下。
+        _now = float(now if now is not None else time.perf_counter())
+        try:
+            _wp = self._world()
+            _e = self._eff_wx(_wp) if _wp is not None else None
+            _far = (None if (_e is None or self.st.rope_world_x is None)
+                    else abs(float(self.st.rope_world_x) - float(_e)))
+        except Exception:
+            _far = None
+        # C-332：只有「离绳很远 **且** 这轮扫绳没把距离拉近」才回 WALK。
+        # 否则正常扫绳（本来就要从 60~100px 外靠近）会被误判成"越扫越远"。
+        _prev_far = getattr(self, "_scan_world_resid", None)
+        # "越扫越远"的判据：本轮残差比上一轮**明显更大**（+3px 容差）；
+        # 静态世界/正常靠近都算"没变差"，继续原地重抓。
+        _worse = (_prev_far is not None
+                  and abs(float(_far or 0.0)) > abs(float(_prev_far)) + 3.0)
+        if (_far is not None and float(_far) > float(self.FAR_RESID_WALK_PX)
+                and _worse):
+            self.log(f"[climb] 抓空后离绳 {float(_far):.0f}px > "
+                     f"{self.FAR_RESID_WALK_PX:.0f}px 且本轮没靠近"
+                     f"（上轮 {abs(float(_prev_far or 0.0)):.0f}px）→ 放弃原地再跳，回 WALK 走近")
+            self._settle_done = False
+            self._up_pressed = False
+            self._jump_screen_diff = None
+            self._jump_world_resid = None
+            self._align_wx_prev = None
+            self._align_stable_n = 0
+            self._align_fail = 0
+            return "WALK"
         if getattr(self, "_grab_retry", 0) > 0:
             self._settle_done = False
             self._up_pressed = False

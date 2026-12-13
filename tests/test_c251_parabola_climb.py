@@ -144,22 +144,29 @@ def prep_jump(p, now, vis=None, jd=None, wr=0.0):
 
 # ---------------------------------------------------------------- A
 def group_a():
-    print("\n--- A. 宽台 + 视觉 None → 抛物线斜跳 ---")
+    print("\n--- A. 首跳：ALIGN 已对齐 + 无视觉 → 纯垂直（C-332 契约）---")
+    # C-332 改契约：首次起跳 + ALIGN 已确认对齐（wr=0）+ 无视野（vis/jd 都是 None）
+    # 时一律纯垂直，不再因 16px 量化抖动作抛物线斜跳把自己甩离绳轴。
     s = make_session()
     now = time.perf_counter()
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     s._tick_jump(now)
     key = s._pending_air_key
-    check("A1 不再纯垂直（挂了方向键）", key in ("left", "right"), f"key={key}")
-    check("A2 air_hold_sec 落在 [0.12, 0.28]",
-          0.12 <= float(s._air_hold_sec) <= 0.28, f"{s._air_hold_sec:.3f}s")
-    check("A3 打了抛物线日志",
-          any("抛物线斜跳" in m for m in s.logs), f"{s.logs[-1:]}")
+    check("A1 首跳不再挂方向键（纯垂直）", key is None, f"key={key}")
+    check("A2 走的是纯垂直或首次起跳分支",
+          any(("纯垂直" in m) or ("首次起跳" in m) for m in s.logs), f"{s.logs[-1:]}")
+    check("A3 不再打抛物线斜跳日志",
+          not any("抛物线斜跳" in m for m in s.logs), f"{s.logs[-1:]}")
     check("A4 已排起跳时刻", s._up_pressed is True)
 
-    # 朝向：世界已对齐（wr=0）→ 选平台更宽敞一侧作起点，仍是合法方向
-    check("A5 方向是平台内侧（#6 中心 716，角色 700 → right）",
-          key == "right", f"key={key}")
+    # 对照：抓空后的扫绳轮次（retry>0）仍然允许抛物线斜跳
+    s_retry = make_session()
+    prep_jump(s_retry, now, vis=None, jd=None, wr=0.0)
+    s_retry._grab_retry = 1
+    s_retry._tick_jump(now)
+    check("A5 抓空轮次（retry>0）仍挂方向键扫绳",
+          s_retry._pending_air_key in ("left", "right"),
+          f"key={s_retry._pending_air_key}")
 
     # 视觉可信且偏得多 → 朝视觉方向扫
     s2 = make_session()
