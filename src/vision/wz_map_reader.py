@@ -416,6 +416,62 @@ class WzMapReader:
             "_source_path": os.path.abspath(source_path),
         }
 
+    # ---------------- C-342：Obj 放置（真值来源：客户端 .img） ----------------
+    OBJ_LAYERS = ("0", "1", "2", "3", "4", "5", "6", "7")
+    OBJ_KEYS = ("oS", "l0", "l1", "l2", "x", "y")
+
+    def load_objects(self, map_id: int) -> List[Dict[str, Any]]:
+        """读该图的 Obj 放置：``[{oS,l0,l1,l2,x,y,layer,index}]``（**只读** .img）。
+
+        路径：`<img>/<layer>/obj/<idx>/{oS,l0,l1,l2,x,y}`。
+        与 `ladderRope` 一样走 `parse_partial` 的按需解析，不做全图展开。
+        """
+        map_id = int(map_id)
+        path = self.map_path(map_id)
+        try:
+            os.stat(path)
+        except OSError as exc:
+            raise FileNotFoundError(f"缺少本地地图 IMG：{path}") from exc
+        key = ("objs", map_id, int(os.stat(path).st_mtime_ns))
+        cached = self.__dict__.get("_obj_cache", {})
+        if key in cached:
+            return cached[key]
+        WzKey, WzImage, _decode_canvas = self._load_backend()
+        with open(path, "rb") as stream:
+            data = stream.read()
+        image = WzImage.from_bytes(data, key=WzKey(self.iv), name=os.path.basename(path))
+        root = image.parse_partial(only=self.OBJ_LAYERS)
+        out: List[Dict[str, Any]] = []
+        for layer_name in self.OBJ_LAYERS:
+            layer_node = self._child(root, layer_name)
+            if layer_node is None:
+                continue
+            obj_node = self._child(layer_node, "obj")
+            if obj_node is None:
+                continue
+            for entry in self._sorted_children(obj_node):
+                rec: Dict[str, Any] = {"layer": int(layer_name)}
+                for k in self.OBJ_KEYS:
+                    v = self._value(entry, k, None)
+                    rec[k] = v
+                try:
+                    rec["index"] = int(str(self._value(entry, "name", "") or 0))
+                except (TypeError, ValueError):
+                    rec["index"] = 0
+                if rec.get("oS") in (None, ""):
+                    continue
+                for k in ("x", "y"):
+                    try:
+                        rec[k] = int(rec.get(k) or 0)
+                    except (TypeError, ValueError):
+                        rec[k] = 0
+                for k in ("oS", "l0", "l1", "l2"):
+                    rec[k] = "" if rec.get(k) is None else str(rec.get(k))
+                out.append(rec)
+        cached = self.__dict__.setdefault("_obj_cache", {})
+        cached[key] = out
+        return out
+
     def load_map(self, map_id: int) -> Dict[str, Any]:
         map_id = int(map_id)
         path = self.map_path(map_id)

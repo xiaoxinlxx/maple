@@ -320,9 +320,22 @@ def _templates_from_png_dir(png_dir: str, map_id: int) -> List[Dict]:
 
 
 def _obj_list_for(map_id: int, trust: bool) -> tuple:
-    """取该图的 Obj 放置（**默认不采信**：WZJS 值编码未验证，见 D-288）。"""
+    """取该图的 Obj 放置。
+
+    C-342：**优先真实 .wz / .img**（`WzMapReader.load_objects()`，字段与地图同源，可信）；
+    只有拿不到 .img 时才考虑 Unity WZJS 那条未验证路径（需要 `--trust-obj`）。
+    """
+    for root in candidate_map_roots():
+        try:
+            from src.vision.wz_map_reader import WzMapReader
+            rd = WzMapReader(root)
+            objs = rd.load_objects(int(map_id))
+            if objs:
+                return objs, "wz"
+        except Exception:
+            continue
     if not trust:
-        return [], "未启用 --trust-obj（WZJS 值编码未验证）→ 不做 Obj 绑定"
+        return [], "无可用 .img Obj（WZJS 值编码未验证，需 --trust-obj）→ 不做 Obj 绑定"
     try:
         from src.vision.offline_maps import first_unity_root, _make_unity_reader
         rd = _make_unity_reader(first_unity_root())
@@ -390,6 +403,7 @@ def extract_map(map_id: int, out_dir: str, synthetic: bool = False,
                                 "map_ids": [int(map_id)],
                                 "source": "synthetic",
                                 "size": [int(seg.shape[1]), int(seg.shape[0])]})
+    _ = GEO_BEST.clear()
     if not entries:
         print("  [失败] 没有产出任何模板")
         return 2
@@ -424,6 +438,10 @@ def template_key_from_name(name: str) -> str:
 def region_of(map_id: int) -> str:
     s = str(int(map_id))
     return s[:3] if len(s) >= 3 else s
+
+
+LAST_BIND_DETAIL: List[Dict] = []
+GEO_BEST: Dict[int, Dict] = {}
 
 
 def bind_ropes_to_templates(map_id: int, ropes: List[Dict],
@@ -465,12 +483,22 @@ def bind_ropes_to_templates(map_id: int, ropes: List[Dict],
             _parts = [str(o.get(k) or "") for k in ("oS", "l0", "l1", "l2")]
             _cands = ["_".join(_parts), "oS_" + "_".join(_parts)]
             _tid = next((c for c in _cands if c in by_key), None)
-            if _tid is None:
-                continue
+            # 几何匹配（Obj ↔ 绳梯）单独记一份：即使没有贴图，也要能把
+            # "真实对应关系"打印出来核对（C-342 验证要求）。
             if best_dx is None or dx < best_dx:
-                best, best_dx = by_key[_tid], dx
+                GEO_BEST[int(idx)] = {"rope": idx, "rope_x": rx,
+                                      "key": "_".join(_parts), "dx": dx,
+                                      "oy": int(o.get("y") or 0),
+                                      "has_tpl": _tid is not None}
+                if _tid is not None:
+                    best, best_dx = by_key[_tid], dx
         if best is not None:
             mapping[str(idx)] = str(best["template_id"])
+            try:
+                LAST_BIND_DETAIL.append({"rope": idx, "rope_x": rx, "dx": best_dx,
+                                         "key": best["template_id"]})
+            except Exception:
+                pass
     return mapping
 
 
@@ -519,11 +547,24 @@ def build_tiered_index(out_dir: str, per_map: Dict[int, List[Dict]],
             _objs = []                       # 没给 Obj 数据 → 不绑定（留空）
         ropes_bind = bind_ropes_to_templates(map_id, ladder_ropes_of(map_id), entries,
                                              obj_list=_objs)
-        print(f"  [绑定] 平台 {map_id}: Obj {len(_objs)} 条，绳梯 {len(ladder_ropes_of(map_id))} 根"
+        _nrope = len(ladder_ropes_of(map_id))
+        print(f"  [绑定] 平台 {map_id}: Obj {len(_objs)} 条，绳梯 {_nrope} 根"
               f" → 真实匹配 {len(ropes_bind)} 根" +
               ("（缺 Obj 放置数据 → 留空，运行时走兜底）" if not _objs else ""))
+        for _d in LAST_BIND_DETAIL[-min(6, max(1, len(LAST_BIND_DETAIL))):]:
+            print(f"    · rope#{_d['rope']} x={_d['rope_x']} ← {_d['key']}"
+                  f"（Δx={_d['dx']}px）")
+        LAST_BIND_DETAIL.clear()
+        _geo = [GEO_BEST[k] for k in sorted(GEO_BEST)]
+        if _geo:
+            print(f"  [几何] Obj↔绳梯 几何命中 {len(_geo)} 根（贴图是否可得见下）：")
+            for _g in _geo[:8]:
+                print(f"    · rope#{_g['rope']} x={_g['rope_x']} ← {_g['key']}"
+                      f"  Δx={_g['dx']}px  obj_y={_g['oy']}")
         data["maps"][str(map_id)] = {
             "ropes": ropes_bind,
+            "obj_bind": {str(k): {"key": v["key"], "dx": v["dx"], "obj_y": v["oy"]}
+                         for k, v in sorted(GEO_BEST.items())},
             "default_ladders": ladd_ids[:3],
             "default_ropes": rope_ids[:3],
         }

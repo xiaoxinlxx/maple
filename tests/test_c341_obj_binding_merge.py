@@ -115,7 +115,12 @@ def group_e():
     print("\n--- E. CLI 默认不采信未验证 Obj ---")
     import extract_rope_templates as ET
     objs, why = ET._obj_list_for(211040000, trust=False)
-    check("E1 默认 trust=False → 空 + 说明原因", objs == [] and "trust-obj" in why, why[:60])
+    # C-342 起：默认**优先真实 .wz**（WzMapReader.load_objects），拿不到才留空。
+    # 因此这里只校验"要么真实 Obj、要么空+原因"，绝不允许假数据。
+    check("E1 默认可得真实 .wz Obj 或空+原因（无假数据）",
+          (why == "wz" and len(objs) > 0)
+          or (objs == [] and why),
+          f"n={len(objs)} why={why[:40]}")
     src = open(os.path.join(ROOT, "tools", "extract_rope_templates.py"), encoding="utf-8").read()
     check("E2 CLI 有 --trust-obj 与 --overwrite",
           '"--trust-obj"' in src and '"--overwrite"' in src)
