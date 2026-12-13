@@ -22,11 +22,19 @@
   "compute_device": "auto",
   "monster_backend": "yolo",
   "monster_models": {
-    "105040304": "models/105040304/best.onnx",
-    "104040000": "models/104040000/best.onnx",
     "101040001": "models/101040001/best.onnx",
+    "104040000": "models/104040000/best.onnx",
+    "105040304": "models/105040304/best.onnx",
+    "105040306": "models/105040306/best.onnx",
+    "200010000": "models/200010000/best.onnx",
+    "200020000": "models/200020000/best.onnx",
+    "200040000": "models/200040000/best.onnx",
+    "200050000": "models/200050000/best.onnx",
+    "200070000": "models/200070000/best.onnx",
+    "200080000": "models/200080000/best.onnx",
     "211030000": "models/211030000/best.onnx",
-    "211040000": "models/211040000/best.onnx"
+    "211040000": "models/211040000/best.onnx",
+    "211050000": "models/211050000/best.onnx"
   },
   "monster_model_path": "models/105040304/best.onnx",
   "monster_infer_interval_frames": 3,
@@ -236,7 +244,7 @@
       ],
       "note": "C-329：毫秒级发键调度器。min_pulse_ms=同键最小按住；min_repress_ms=同键 up→down 最小间隔；stagger_ms=同毫秒多键微交错；jitter_ms=释放时刻微随机。enabled=false 完全退回旧直发。"
     },
-    "patrol_range_mode": "platform",
+    "patrol_range_mode": "anchor_center",
     "patrol_left_range_px": 150,
     "patrol_right_range_px": 150,
     "anchor_lock_stable_sec": 0.4,
@@ -419,7 +427,7 @@
     "note": "C-306：capture_source=uvc 时默认 auto_crop=true，首帧自动定位游戏客户区框（免疫游戏窗口位置变化），未命中时回退 crop=[345,208,1229,768]，并按 output_size=[1366,768] 还原标准分辨率。"
   },
   "key_audit": {
-    "enabled": false,
+    "enabled": true,
     "dir": "logs",
     "queue_max": 8192,
     "flush_ms": 200,

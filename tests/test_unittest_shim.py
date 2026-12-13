@@ -21,6 +21,7 @@ PY = sys.executable
 # (显示名, 脚本相对路径)
 SUITES = [
     ("tests/test_c341_obj_binding_merge", "tests/test_c341_obj_binding_merge.py"),
+    ("tests/test_c356_monster_models_wiring", "tests/test_c356_monster_models_wiring.py"),
     ("tests/test_c354_recover_direction", "tests/test_c354_recover_direction.py"),
     ("tests/test_c351_head_roi", "tests/test_c351_head_roi.py"),
     ("tests/test_c340_rope_index_tiers", "tests/test_c340_rope_index_tiers.py"),
