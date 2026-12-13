@@ -28,6 +28,17 @@ DEFAULT_INDEX = os.path.join(ROOT, "assets", "templates", "ropes", "index.json")
 SCALES = (0.92, 0.96, 1.0, 1.04, 1.08)
 DEFAULT_THRESHOLD = 0.55
 ALPHA_MIN = 128
+# C-351：《梯绳视觉对齐设计》——长条模板（180px）易被遮挡、得分低（0.41）。
+# 改为**短循环切片**（32~48px 高）+ **头顶安全 ROI**，露出一小段即可匹配。
+SHORT_SLICE_H = (32, 48)
+HEAD_ROI_W = 100          # 脚底左右各 50px
+HEAD_ROI_H = 70           # 脚底上方 120 → 50
+HEAD_ROI_DX = 50
+HEAD_ROI_TOP = 120
+HEAD_ROI_BOTTOM = 50
+HEAD_SCALES = (0.94, 1.0, 1.06)
+HEAD_SCORE_HIGH = 0.70    # ≥ 此分 → 直接用主视口 ΔX 微调
+HEAD_SCORE_LOW = 0.65     # < 此分 → 回退小地图对齐 + 微抛物线
 
 
 @dataclass
@@ -386,3 +397,89 @@ def match_columns(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
         if len(out) >= max_hits:
             break
     return out
+
+
+# ---------------------------------------------------------------- C-351：短循环切片 + 头顶安全 ROI
+def short_slice_bgra(img: np.ndarray, h_target: Optional[int] = None) -> np.ndarray:
+    """从长条模板里裁出**中段纯净的一节循环切片**（默认 40px 高）。
+
+    只做裁剪，不缩放、不改 Alpha：透明区仍为 0、实体区仍为 255。
+    """
+    if img is None or getattr(img, "size", 0) == 0:
+        return img
+    h = int(img.shape[0])
+    lo, hi = SHORT_SLICE_H
+    tgt = int(h_target or ((lo + hi) // 2))
+    tgt = max(8, min(tgt, h))
+    if h <= tgt:
+        return img
+    y0 = (h - tgt) // 2
+    return img[y0:y0 + tgt]
+
+
+def make_short_templates(tpls: Sequence[MaskedTemplate], h_target: Optional[int] = None,
+                         ) -> List[MaskedTemplate]:
+    """把一组长模板转成短切片版本（带 `anchor_x = w//2`、`is_short=True`）。"""
+    out: List[MaskedTemplate] = []
+    for t in tpls:
+        bgra = cv2.cvtColor(t.image, cv2.COLOR_BGR2BGRA)
+        bgra[:, :, 3] = t.alpha
+        seg = short_slice_bgra(bgra, h_target)
+        alpha = seg[:, :, 3].copy()
+        img = seg[:, :, :3].copy()
+        mask01 = np.where(alpha > ALPHA_MIN, 255, 0).astype(np.uint8)
+        st = MaskedTemplate(path=t.path, image=img, alpha=alpha,
+                            mask=cv2.cvtColor(mask01, cv2.COLOR_GRAY2BGR),
+                            is_ladder=t.is_ladder, map_ids=t.map_ids)
+        try:
+            st.is_short = True
+            st.anchor_x = int(img.shape[1] // 2)
+        except Exception:
+            pass
+        out.append(st)
+    return out
+
+
+def head_safe_roi(feet_x: float, feet_y: float,
+                  frame_shape: Optional[Tuple[int, ...]] = None,
+                  ) -> Tuple[int, int, int, int]:
+    """脚底上方的**头顶安全 ROI**：`[feet_x-50, feet_x+50] × [feet_y-120, feet_y-50]`。
+
+    避开头发/时装/披风（人物上半身）与脚下怪堆，只留绳梯穿过的那条窄带。
+    """
+    x0 = int(feet_x) - HEAD_ROI_DX
+    x1 = int(feet_x) + HEAD_ROI_DX
+    y0 = int(feet_y) - HEAD_ROI_TOP
+    y1 = int(feet_y) - HEAD_ROI_BOTTOM
+    if frame_shape is not None and len(frame_shape) >= 2:
+        h, w = int(frame_shape[0]), int(frame_shape[1])
+        x0 = max(0, min(w - 16, x0))
+        x1 = max(x0 + 16, min(w, x1))
+        y0 = max(0, min(h - 16, y0))
+        y1 = max(y0 + 16, min(h, y1))
+    return x0, x1, y0, y1
+
+
+def match_head_roi(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
+                   feet: Tuple[float, float],
+                   expected_x: Optional[float] = None,
+                   threshold: float = HEAD_SCORE_LOW,
+                   scales: Sequence[float] = HEAD_SCALES,
+                   short: bool = True) -> Optional[Tuple[float, float, float]]:
+    """在头顶安全 ROI 内做掩码匹配，返回 `(score, ladder_vp_x, delta_x)`。
+
+    `delta_x = ladder_vp_x - feet_x`（主视口像素，直接可用于非阻塞微步对齐）。
+    先用短切片（露出一小段即可命中）；`short=False` 时用原长模板。
+    """
+    if frame is None or frame.size == 0 or not tpls:
+        return None
+    use = make_short_templates(tpls) if short else list(tpls)
+    if not use:
+        return None
+    roi = head_safe_roi(feet[0], feet[1], frame.shape)
+    hit = match_best(frame, use, roi=roi, expect_x=int(expected_x) if expected_x else None,
+                     threshold=threshold, scales=scales)
+    if hit is None:
+        return None
+    score, cx, _cy, _s = hit
+    return float(score), float(cx), float(cx) - float(feet[0])
