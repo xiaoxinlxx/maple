@@ -535,6 +535,13 @@ class WzMapReader:
                             break
                         queue.append(ch)
                 node = found
+            if node is not None:
+                # decode 需要 canvas 绑定到 WzImage 才能读载荷字节
+                try:
+                    if getattr(node, "_wz_image", None) is None:
+                        node._wz_image = image
+                except Exception:
+                    pass
             out = decode_canvas(node) if (callable(decode_canvas) and node is not None) else None
         except Exception:
             out = None
