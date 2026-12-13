@@ -1736,6 +1736,14 @@ class ControlWorker(threading.Thread):
             _sw["w_starve"] if _sw.get("w_starve") is not None else 0.25)
         self.auto_switch_w_cost = float(
             _sw["w_cost"] if _sw.get("w_cost") is not None else 1.0)
+        # C-333：单台最长驻留（超过就强制换台，即使本台还在刷怪）
+        self.auto_switch_max_stay = max(0.0, float(
+            _sw["max_stay_sec"] if _sw.get("max_stay_sec") is not None else 30.0))
+        # C-333：评分里的"反往返"与"最近去过"惩罚权重
+        self.auto_switch_w_pingpong = max(0.0, float(
+            _sw["w_pingpong"] if _sw.get("w_pingpong") is not None else 2.5))
+        self.auto_switch_w_recency = max(0.0, float(
+            _sw["w_recency"] if _sw.get("w_recency") is not None else 1.5))
         self.auto_switch_platforms = [int(x) for x in (_sw.get("platforms") or [])]
         self._sw_index = 0
         self._sw_init_ts: float = time.perf_counter() - self.auto_switch_starve_cap
@@ -1745,6 +1753,11 @@ class ControlWorker(threading.Thread):
         self._sw_fail_counts: Dict[int, int] = {}
         self._sw_target_pid: Optional[int] = None
         self._last_target_at = time.perf_counter()
+        # C-333：单台驻留计时（平台变化即刷新）+ 换台公平性历史
+        self._stay_pid: Optional[int] = None
+        self._stay_since: float = 0.0
+        self._sw_prev_pid: Optional[int] = None
+        self._sw_history: List[int] = []
         # 参考 03：最优目标锁定 + 防抖保持（Hold Latch）
         self._target_lock = None
         self._target_hold = float(cfg.get("target_hold_sec", 0.8) or 0.8)
@@ -4595,8 +4608,14 @@ class ControlWorker(threading.Thread):
         except Exception:
             return []
 
-    def _visible_mobs_by_platform(self, snap: Snapshot, cand_pids: List[int]) -> Dict[int, int]:
-        """按当前帧角色锚点差分将视野内活怪归属到候选平台（严格世界坐标差分，不混算视口坐标）。"""
+    def _visible_mobs_by_platform(self, snap: Snapshot, cand_pids: List[int],
+                                  fence_lo: Optional[float] = None,
+                                  fence_hi: Optional[float] = None) -> Dict[int, int]:
+        """按当前帧角色锚点差分将视野内活怪归属到候选平台（严格世界坐标差分，不混算视口坐标）。
+
+        C-333：可选 `fence_lo/fence_hi`（**世界坐标**）—— 只统计围栏内的怪，
+        避免把"能看见但走不到"的围栏外怪算成"本台有怪"。
+        """
         counts: Dict[int, int] = {int(pid): 0 for pid in cand_pids}
         anchor = getattr(snap, "player_anchor", None)
         if anchor is None or not getattr(snap, "locate_ok", False):
@@ -4627,6 +4646,9 @@ class ControlWorker(threading.Thread):
                 bx, by, bw, bh = m.bbox
                 mwx = pwx + (float(m.center[0]) - ax)
                 mwy = p_surface + (float(by) + float(bh) - ay)
+                if fence_lo is not None and fence_hi is not None \
+                        and not (float(fence_lo) <= mwx <= float(fence_hi)):
+                    continue
             except Exception:
                 continue
             best_pid, best_dy = None, None
@@ -4685,6 +4707,87 @@ class ControlWorker(threading.Thread):
         self.log(f"[switch] 前往平台 #{pid} 失败（第 {cnt} 次，{why or 'PathFSM 失败'}）"
                  f"→ 退避 {backoff:.1f}s")
 
+    def _touch_stay(self, pid: Optional[int], now: float) -> None:
+        """C-333：平台变化 → 刷新驻留计时（`max_stay_sec` 的地基）。"""
+        if pid is None:
+            return
+        try:
+            pid = int(pid)
+        except (TypeError, ValueError):
+            return
+        if getattr(self, "_stay_pid", None) != pid:
+            self._stay_pid = pid
+            self._stay_since = float(now)
+
+    def _stay_sec(self, cur: Optional[int], now: float) -> float:
+        """当前平台已连续驻留多少秒（平台变了返回 0）。"""
+        if cur is None or getattr(self, "_stay_pid", None) != int(cur):
+            return 0.0
+        return max(0.0, float(now) - float(getattr(self, "_stay_since", 0.0) or 0.0))
+
+    def _in_cast_lock(self, now: float) -> bool:
+        """C-333：是否在施法锁（CAST_LOCK）内 —— 纯时间戳，不阻塞。"""
+        lk = getattr(self, "_chase", None)
+        if lk is None:
+            return False
+        try:
+            return float(now) < float(getattr(lk, "cast_until", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return False
+
+    def _fence_world_span(self, cur: Optional[int]):
+        """取当前平台最近一次的**世界坐标**围栏区间（没有就返回 (None, None)）。"""
+        if cur is None:
+            return None, None
+        try:
+            if self.dbg.get("fence_pid") != int(cur):
+                return None, None
+            lo = self.dbg.get("fence_world_lo")
+            hi = self.dbg.get("fence_world_hi")
+            if lo is None or hi is None:
+                return None, None
+            return float(lo), float(hi)
+        except Exception:
+            return None, None
+
+    def _cur_platform_has_targets(self, snap: Snapshot) -> Optional[bool]:
+        """C-333：本台是否**真的**有可打目标。
+
+        返回三态：
+          True  —— 本台（且围栏内）有活怪；
+          False —— 确认本台没有；
+          None  —— 观测不可用（未定位/无锚点/无图），调用方应保持原判据不动。
+
+        与旧实现的区别：**不再用 `_same_level_targets()` 的全屏兜底**
+        （`if not keep: keep = list(snap.monsters)`）—— 那会把上下层的怪、
+        围栏外走不到的怪也算成"本台有怪"，于是永远不换台。
+        """
+        cur = self._platform_now(snap)
+        if cur is None:
+            return None
+        # 视野里一只怪都没有 → 无论能否定位，都确定"本台无怪"（空列表是硬结论）
+        _mobs = list(getattr(snap, "monsters", None) or [])
+        if not _mobs:
+            try:
+                self.dbg["cur_platform_mobs"] = 0
+            except Exception:
+                pass
+            return False
+        if not getattr(snap, "locate_ok", False) or getattr(snap, "player_anchor", None) is None:
+            return None
+        lo, hi = self._fence_world_span(cur)
+        try:
+            counts = self._visible_mobs_by_platform(snap, [int(cur)], lo, hi)
+        except TypeError:
+            counts = self._visible_mobs_by_platform(snap, [int(cur)])
+        except Exception:
+            return None
+        try:
+            self.dbg["cur_platform_mobs"] = int(counts.get(int(cur), 0))
+        except Exception:
+            pass
+        return int(counts.get(int(cur), 0)) > 0
+
     def _score_switch_candidates(self, cur: Optional[int], snap: Optional[Snapshot],
                                  now: float) -> List[Tuple[float, int, Dict[str, float]]]:
         """对候选平台按 `w_mob*mobs + w_starve*min(now-last, cap) - w_cost*cost` 评分并降序返回。"""
@@ -4713,6 +4816,11 @@ class ControlWorker(threading.Thread):
         w_cost = float(getattr(self, "auto_switch_w_cost", 1.0))
 
         scored: List[Tuple[float, int, Dict[str, float]]] = []
+        w_ping = float(getattr(self, "auto_switch_w_pingpong", 2.5) or 0.0)
+        w_rec = float(getattr(self, "auto_switch_w_recency", 1.5) or 0.0)
+        prev_pid = getattr(self, "_sw_prev_pid", None)
+        hist = list(getattr(self, "_sw_history", []) or [])
+        rev_cd = max(1e-6, float(getattr(self, "auto_switch_revisit_cd", 6.0) or 6.0))
         for p in cands:
             cost = self._switch_path_cost(cur, p)
             if cost is None:
@@ -4720,8 +4828,22 @@ class ControlWorker(threading.Thread):
             mobs = int(mob_map.get(p, 0))
             last_ts = float(last_map.get(p, init_ts))
             starve = min(max(0.0, float(now) - last_ts), cap)
-            score = w_mob * mobs + w_starve * starve - w_cost * cost
-            scored.append((score, int(p), {"mobs": float(mobs), "starve": starve, "cost": cost}))
+            starve_n = (starve / cap) if cap > 0.0 else 1.0
+            # C-333：饥饿度归一化后作为满额奖励（w_starve 从"每秒"改成"满额分数"），
+            # 避免 starve 在 30s 尺度上压过其它一切（旧实现 0.25*30=7.5 分）。
+            bonus_starve = w_starve * starve_n * 10.0
+            # 反往返：刚从 prev 过来且它还不够饿 → 明显降权（防 A↔B 两点往返）
+            pen_ping = (w_ping * (1.0 - starve_n)
+                        if (prev_pid is not None and int(p) == int(prev_pid)) else 0.0)
+            # 最近去过（最多记 3 个）：按"还要等多久冷却"线性降权
+            pen_rec = 0.0
+            if int(p) in hist:
+                _left = max(0.0, float(cd_map.get(int(p), 0.0)) - float(now))
+                pen_rec = w_rec * (1.0 - min(1.0, _left / rev_cd))
+            score = w_mob * mobs + bonus_starve - w_cost * cost - pen_ping - pen_rec
+            scored.append((score, int(p), {"mobs": float(mobs), "starve": starve,
+                                           "starve_n": starve_n, "cost": cost,
+                                           "pen_ping": pen_ping, "pen_rec": pen_rec}))
         scored.sort(key=lambda it: (-it[0], it[2]["cost"], it[1]))
         return scored
 
@@ -4745,13 +4867,21 @@ class ControlWorker(threading.Thread):
             return False                       # 已在切层途中
         if getattr(snap, "dead", False):
             return False
-        try:
-            has_target = bool(self._same_level_targets(snap))
-        except Exception:
-            has_target = bool(getattr(snap, "monsters", None))
-        if has_target:
+        cur = self._platform_now(snap)
+        # C-333：看到"平台变了"就刷新驻留计时
+        self._touch_stay(cur, now)
+        # C-333：本台真判 —— 不再用 `_same_level_targets()` 的全屏兜底
+        # （上下层的怪 / 围栏外走不到的怪不该阻止换台）
+        has_tgt = self._cur_platform_has_targets(snap)
+        stay = self._stay_sec(cur, now)
+        _max_stay = float(getattr(self, "auto_switch_max_stay", 30.0) or 0.0)
+        _forced = bool(has_tgt is True and _max_stay > 0.0 and stay >= _max_stay
+                       and not self._in_cast_lock(now))
+        if has_tgt is True and not _forced:
             self._last_target_at = now
             return False
+        if has_tgt is None:
+            return False                    # 观测不可用：不动计时、不换台
         # 注意：不能用 `x or now` —— 初始值 0.0 是 falsy，会算成 idle=0 永不触发
         last = getattr(self, "_last_target_at", None)
         if last is None:
@@ -4760,9 +4890,8 @@ class ControlWorker(threading.Thread):
         _fast = float(getattr(self, "auto_switch_fast_leave", 3.0) or 0.0)
         _idle = float(getattr(self, "auto_switch_idle", 12.0) or 12.0)
         leave_thr = min(_idle, _fast) if _fast > 0.0 else _idle
-        if idle < leave_thr:
+        if not _forced and idle < leave_thr:
             return False
-        cur = self._platform_now(snap)
         scored = self._score_switch_candidates(cur, snap, now)
         if not scored:
             if not getattr(self, "_switch_warned", False):
@@ -4775,15 +4904,35 @@ class ControlWorker(threading.Thread):
             return False
         self._last_target_at = now
         self._release_moves()
+        if _forced:
+            # C-333：强制换台必须同时松攻击键（长按技能会跟着过图/落地吃键）
+            try:
+                self._release_attack()
+            except Exception:
+                pass
         if cur is not None:
             self._sw_last_visited_ts[int(cur)] = float(now)
             self._sw_cooldown_until[int(cur)] = float(now) + float(self.auto_switch_revisit_cd)
-        self.log(f"[switch] {idle:.1f}s 无同层目标（平台 #{cur}）→ 评分最高 #{nxt}"
+            if stay > 0.0:
+                self._sw_prev_pid = int(cur)
+            try:
+                self._sw_history = ([int(cur)] + [p for p in self._sw_history
+                                                  if int(p) != int(cur)])[:3]
+            except Exception:
+                self._sw_history = [int(cur)]
+        _why = (f"本台驻留 {stay:.1f}s ≥ max_stay {_max_stay:.1f}s（强制）"
+                if _forced else f"{idle:.1f}s 本台无目标")
+        self.log(f"[switch] {_why}（平台 #{cur}）→ 评分最高 #{nxt}"
                  f"（score={best_score:.2f} mob={int(detail['mobs'])} "
-                 f"starve={detail['starve']:.1f}s cost={detail['cost']:.1f}）")
+                 f"starve={detail['starve']:.1f}s cost={detail['cost']:.1f} "
+                 f"pen=({detail.get('pen_ping', 0.0):.1f}/"
+                 f"{detail.get('pen_rec', 0.0):.1f})）")
         if self.start_path(int(nxt)):
             self._sw_target_pid = int(nxt)
             self._set_state("SWITCH", f"#{cur} → #{nxt} ({best_score:.1f})")
+            # C-333：换台后驻留计时归零，到达时由 `_touch_stay` 重新起算
+            self._stay_pid = None
+            self._stay_since = 0.0
             return True
         self._record_switch_failure(int(nxt), now, "start_path 返回 False")
         return False
@@ -5118,6 +5267,7 @@ class ControlWorker(threading.Thread):
                         self._sw_fail_backoff_until.pop(int(_sw_tgt), None)
                         if self.grind_mode == "map":
                             self.home_pid = int(_sw_tgt)
+                            self._touch_stay(int(_sw_tgt), now)   # C-333：新平台起算
                             self._home_bounds = None
                             self._recover_active = False
                             self._recover_since = None
@@ -5125,6 +5275,7 @@ class ControlWorker(threading.Thread):
                         self._record_switch_failure(int(_sw_tgt), now, "PathFSM 未到达/超时")
                 elif _pf_ok and self.grind_mode == "map" and _pf_tgt is not None:
                     self.home_pid = int(_pf_tgt)
+                    self._touch_stay(int(_pf_tgt), now)           # C-333
                     self._home_bounds = None
                     self._recover_active = False
                     self._recover_since = None
@@ -5207,6 +5358,7 @@ class ControlWorker(threading.Thread):
                 # C-321：全图巡怪模式跟随当前平台，禁用基于初始 home_pid 的强制拉回
                 if self.home_pid != int(_pid_now):
                     self.home_pid = int(_pid_now)
+                    self._touch_stay(int(_pid_now), time.perf_counter())   # C-333
                     self._home_bounds = None
                 self._recover_active = False
                 self._recover_since = None

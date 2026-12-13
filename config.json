@@ -169,7 +169,10 @@
     },
     "mode": "patrol",
     "rope_sensor_hz": 10.0,
-    "auto_switch": {
+    "auto_switch": {      "max_stay_sec": 30.0,
+      "w_pingpong": 2.5,
+      "w_recency": 1.5,
+
       "enabled": false,
       "idle_sec": 12.0,
       "fast_leave_sec": 3.0,
