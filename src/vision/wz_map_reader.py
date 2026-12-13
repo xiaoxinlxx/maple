@@ -523,7 +523,13 @@ class WzMapReader:
                 found = None
                 while queue and found is None:
                     cur = queue.pop(0)
-                    for ch in self._children(cur):
+                    _kids = self._children(cur)
+                    if not _kids and hasattr(cur, "children"):
+                        try:
+                            _kids = list(cur.children())
+                        except Exception:
+                            _kids = []
+                    for ch in _kids:
                         if hasattr(ch, "format"):
                             found = ch
                             break
