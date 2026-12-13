@@ -52,14 +52,14 @@ def group_a():
         s._grab_retry = 0
         s._tick_jump(now)
         key = s._pending_air_key
-        hold = float(s._air_hold_sec or 0.0)
-        # C-335：16px 量化下纯垂直容错太窄 → 首跳改为朝绳轴的小跨度微抛物线
-        check(f"A1 残差 {resid:.0f}px（量化）→ 微抛物线补正（不甩飞）",
-              key == "right" and 0.073 <= hold <= 0.107,
-              f"key={key} hold={hold * 1000:.0f}ms")
-        check(f"A2 残差 {resid:.0f}px → 已排起跳（↑ 按下 + 微斜跳保持）",
-              bool(s._up_pressed) and key == "right",
-              f"up={s._up_pressed} key={key}")
+        # C-352：起跳瞬间**不得**已挂方向键；改为"空中延迟补按"。
+        press = getattr(s, "_air_press_key", None)
+        hold = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
+        check(f"A1 残差 {resid:.0f}px → 起跳瞬间不挂方向键（C-352）",
+              key is None, f"pending={key}")
+        check(f"A2 残差 {resid:.0f}px → 已排'延迟补按 right 75~105ms'",
+              press == "right" and 0.073 <= hold <= 0.107,
+              f"press={press} hold={hold * 1000:.0f}ms")
 
     # A3 C-335：首跳从"强制纯垂直"升级为"**小跨度微抛物线**"
     #    16px 量化下纯垂直容错太窄（133037 日志频繁抓空），改为朝绳轴 75~105ms 小斜跳。
@@ -72,11 +72,13 @@ def group_a():
         s._tick_jump(now)
         key = s._pending_air_key
         hold = float(s._air_hold_sec or 0.0)
-        check(f"A3 残差 {resid:.0f}px → 微抛物线（朝绳轴、75~105ms）",
-              key == "right" and 0.073 <= hold <= 0.107,
-              f"key={key} hold={hold * 1000:.0f}ms")
-        check(f"A3b 残差 {resid:.0f}px → 不触发 200ms 大斜跳", hold < 0.12,
-              f"hold={hold * 1000:.0f}ms")
+        _press = getattr(s, "_air_press_key", None)
+        _hold = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
+        check(f"A3 残差 {resid:.0f}px → 延迟补按 right（起跳不挂方向键）",
+              key is None and _press == "right" and 0.073 <= _hold <= 0.107,
+              f"pending={key} press={_press} hold={_hold * 1000:.0f}ms")
+        check(f"A3b 残差 {resid:.0f}px → 不触发 200ms 大斜跳", _hold < 0.12,
+              f"hold={_hold * 1000:.0f}ms")
 
     # A3c 完全居中（≤6px）→ 仍然纯垂直
     s_c = make_session()
@@ -85,8 +87,9 @@ def group_a():
     _force_live_resid(s_c, 3.0)
     s_c._grab_retry = 0
     s_c._tick_jump(now_c)
-    check("A3c 残差 3px（已居中）→ 纯垂直", s_c._pending_air_key is None,
-          f"key={s_c._pending_air_key}")
+    check("A3c 残差 3px（≤12px）→ 纯垂直且不排补按",
+          s_c._pending_air_key is None and getattr(s_c, "_air_press_key", None) is None,
+          f"pending={s_c._pending_air_key} press={getattr(s_c, '_air_press_key', None)}")
 
     # A3d 左侧偏差 → 朝左微抛物线
     s_l = make_session()
@@ -95,8 +98,9 @@ def group_a():
     _force_live_resid(s_l, -22.0)
     s_l._grab_retry = 0
     s_l._tick_jump(now_l)
-    check("A3d 残差 -22px → 朝左微抛物线", s_l._pending_air_key == "left",
-          f"key={s_l._pending_air_key}")
+    check("A3d 残差 -22px → 延迟补按 left",
+          s_l._pending_air_key is None and getattr(s_l, "_air_press_key", None) == "left",
+          f"pending={s_l._pending_air_key} press={getattr(s_l, '_air_press_key', None)}")
 
     # A3b 对照：ALIGN **没有**确认对齐（wr=40px）时，仍允许世界侧斜跳修正
     s2 = make_session()

@@ -226,10 +226,12 @@ class ScanDriftAbortTest(unittest.TestCase):
         self.assertIn("越扫越远", str(s.result.get("reason", "")))
 
     def test_b2_no_abort_when_under_threshold(self):
+        # C-352（所有者指令）：抓空后 |resid| > 45px 一律回 WALK 走近，不再原地扫绳；
+        # 但"中止(abort)"仍只在 >90px 的越扫越远时发生。
         s, now, _ = self._hold_session(prev_resid=-60.0, resid=-80.0)
         s._tick_hold(now)
         self.assertFalse(s.done, "|resid| 未超 90px 不该中止")
-        self.assertEqual(s.st.phase, "RECEDE", "应正常进入扫绳让位")
+        self.assertEqual(s.st.phase, "WALK", ">45px 应回 WALK 走近（C-352）")
 
 
 # ---------------------------------------------------------------- C

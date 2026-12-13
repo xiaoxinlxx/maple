@@ -209,6 +209,11 @@ class ClimbSession:
         self._narrow_walk = False
         self._air_key = None
         self._air_release_at = 0.0
+        # C-352：首跳微抛物线**不在起跳瞬间按方向键**（会以满水平速度飞 50~70px），
+        # 改为纯垂直离地、到顶点附近再短按一下。
+        self._air_press_key: Optional[str] = None
+        self._air_press_at: float = 0.0
+        self._air_press_hold: float = 0.0
         self._runup_jump = False
         self._pending_air_key = None
         self._air_hold_sec = 0.17
@@ -2179,19 +2184,27 @@ class ClimbSession:
                                     _src_dx = float(_resid_live)
                                     _vert_thr = 6.0
                                     _src_txt = f"世界残差 {_src_dx:+.0f}px"
-                                if abs(_src_dx) <= _vert_thr:
+                                # C-352：**12px 以内直接纯垂直**（不挂任何横向键）
+                                if abs(_src_dx) <= max(12.0, _vert_thr):
                                     self._air_hold_sec = 0.0
-                                    self.log("[climb] 首次起跳 + 已居中（"
+                                    self._pending_air_key = None
+                                    self.log("[climb] 首次起跳 + 偏差≤12px（"
                                              f"{_src_txt}）→ 纯垂直 ↑+跳")
                                 else:
+                                    # 需要 15~22px 微横穿：**先纯垂直离地**，
+                                    # 延迟 220~320ms（顶点附近）再短按方向键。
                                     _side = "right" if _src_dx > 0 else "left"
                                     _hold_ms = float(self._rv(75.0, 105.0))
-                                    self._pending_air_key = _side
-                                    self._air_hold_sec = _hold_ms / 1000.0
+                                    _delay = float(self._rv(0.22, 0.32))
+                                    self._pending_air_key = None      # 起跳瞬间不按方向
+                                    self._air_press_key = _side
+                                    self._air_press_hold = _hold_ms / 1000.0
+                                    self._air_press_at = now + prehold + _delay
+                                    self._air_hold_sec = self._air_press_hold
                                     self._runup_jump = False
-                                    self.log(f"[climb] 首次起跳（{_src_txt}）→ 微抛物线 {_side}"
-                                             f" {_hold_ms:.0f}ms（≈{_hold_ms * 0.21:.0f}px 横穿，"
-                                             f"非 200ms 大斜跳）")
+                                    self.log(f"[climb] 首次起跳（{_src_txt}）→ 先纯垂直离地，"
+                                             f"延迟 {_delay * 1000:.0f}ms 后再短按 {_side}"
+                                             f" {_hold_ms:.0f}ms（≈{_hold_ms * 0.21:.0f}px 横穿）")
                             except Exception:
                                 self._air_hold_sec = 0.0
                             self._jump_at = now + prehold
@@ -2317,6 +2330,18 @@ class ClimbSession:
                              f"（跳键 {_jh*1000:.0f}ms / 方向 "
                              f"{float(getattr(self, '_air_hold_sec', 0.17))*1000:.0f}ms）")
             return
+
+        # C-352：**空中延迟补按**（首跳微抛物线的第二阶段）。
+        # 纯垂直离地后，到顶点附近再短按方向键，只补 15~22px，不会一飞 50~70px。
+        _apk = getattr(self, "_air_press_key", None)
+        if _apk and now >= float(getattr(self, "_air_press_at", 0.0)):
+            self._air_press_key = None
+            self._hold(_apk)
+            self._air_key = _apk
+            self._air_release_at = now + max(0.035, float(self._air_press_hold))
+            self.log(f"[climb] 空中补按 {_apk}"
+                     f"（起跳后 {now - self.st.t_phase:.2f}s，"
+                     f"保持 {float(self._air_press_hold) * 1000:.0f}ms）")
 
         # 3) 各自到点释放：跳键 → 方向键 → 只剩 ↑ 进 HOLD
         if now >= float(getattr(self, "_jump_release_at", 0)):
@@ -2722,9 +2747,17 @@ class ClimbSession:
             #   · ≤45px：扫一次就能抓住，不值得走回去；
             #   · >90px：交给既有的"越扫越远 → abort"（c289 契约）；
             #   · 45~90px 且两次没进展 = 被撞飞/地形卡住，走回去比原地再跳划算。
+            # C-352：**只要 >45px 就回 WALK**（被怪击退/硬跳甩飞都算），不再要求"失败两次"；
+            # 只有 >90px 且从未抓空过的那种"越扫越远"仍交给既有 drift abort（保 c289 契约）。
+            _r_now = int(getattr(self, "_grab_retry", 0) or 0)
+            # C-352：**任何后续抓空**只要 >45px 就直接回 WALK（被怪击退的典型形态）。
+            # 但"越扫越远"（比上一轮又远了 >90px）仍交给既有 drift abort，保持其语义。
+            _prev_scan = getattr(self, "_scan_prev_resid", None)
+            _grew_far = (_prev_scan is not None
+                         and abs(float(_live or 0.0)) > abs(float(_prev_scan)) + 90.0)
             if (_live is not None
-                    and float(self.FAR_RESID_WALK_PX) < abs(float(_live)) <= 90.0
-                    and int(getattr(self, "_grab_retry", 0) or 0) >= 2):
+                    and abs(float(_live)) > float(self.FAR_RESID_WALK_PX)
+                    and _r_now >= 1 and not _grew_far):
                 self._grab_retry = getattr(self, "_grab_retry", 0) + 1
                 self.log(f"[climb] 抓空且离绳 {abs(float(_live)):.0f}px > "
                          f"{self.FAR_RESID_WALK_PX:.0f}px → 跳过原地斜跳/扫绳，直接回 WALK")

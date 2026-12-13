@@ -153,14 +153,16 @@ def group_d():
     check("D1 屏幕差 +5px（≤8）→ 纯垂直", s1._pending_air_key is None,
           f"key={s1._pending_air_key}")
     s2 = run(25.0)
-    check("D2 屏幕差 +25px → 朝右微抛物线（75~105ms）",
-          s2._pending_air_key == "right" and 0.073 <= float(s2._air_hold_sec) <= 0.107,
-          f"key={s2._pending_air_key} hold={float(s2._air_hold_sec) * 1000:.0f}ms")
+    _p2 = getattr(s2, "_air_press_key", None)
+    _h2 = float(getattr(s2, "_air_press_hold", 0.0) or 0.0)
+    check("D2 屏幕差 +25px → 延迟补按 right（起跳不挂方向键）",
+          s2._pending_air_key is None and _p2 == "right" and 0.073 <= _h2 <= 0.107,
+          f"pending={s2._pending_air_key} press={_p2} hold={_h2 * 1000:.0f}ms")
     s3 = run(-22.0)
-    check("D3 屏幕差 -22px → 朝左微抛物线",
-          s3._pending_air_key == "left", f"key={s3._pending_air_key}")
-    check("D4 视觉路径也不触发 200ms 大斜跳",
-          float(s2._air_hold_sec) < 0.12, f"{float(s2._air_hold_sec) * 1000:.0f}ms")
+    check("D3 屏幕差 -22px → 延迟补按 left",
+          s3._pending_air_key is None and getattr(s3, "_air_press_key", None) == "left",
+          f"pending={s3._pending_air_key} press={getattr(s3, '_air_press_key', None)}")
+    check("D4 视觉路径也不触发 200ms 大斜跳", _h2 < 0.12, f"{_h2 * 1000:.0f}ms")
 
 
 # ---------------------------------------------------------------- E
