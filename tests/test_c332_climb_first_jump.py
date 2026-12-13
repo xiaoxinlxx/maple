@@ -161,6 +161,22 @@ def group_b():
     s3._tick_hold(now3)
     check("B5 HOLD 抓空 + 残差 90px → 直接回 WALK（不原地斜跳）",
           s3.st.phase == "WALK", f"phase={s3.st.phase}")
+    # B7 C-353：**首次抓空（retry=0）** 但残差被撞飞突变 → 也直接回 WALK
+    s4 = make_session(rope_world=787.0)
+    now4 = time.perf_counter()
+    s4.st.phase = "HOLD"
+    s4.st.t_phase = now4 - 2.6
+    s4._grab_retry = 0
+    s4._jump_world_resid = 5.0          # 对齐时只有 5px
+    _force_live_resid(s4, 80.0)         # 落地后被撞到 80px
+    s4._world = lambda: (700.0, -216.0)
+    s4._scan_allowed = lambda *a, **k: True
+    s4._sense = lambda _n: (None, None, (700.0, -216.0))
+    s4._grab_missed = lambda: False
+    s4._tick_hold(now4)
+    check("B7 首次抓空 + 残差突变 5→80px → 直接回 WALK（不在远处跳）",
+          s4.st.phase == "WALK", f"phase={s4.st.phase}")
+
     check("B6 日志写明前置回退",
           any("跳过原地斜跳" in m for m in s3.logs), str(s3.logs[-1:]))
 

@@ -2755,9 +2755,21 @@ class ClimbSession:
             _prev_scan = getattr(self, "_scan_prev_resid", None)
             _grew_far = (_prev_scan is not None
                          and abs(float(_live or 0.0)) > abs(float(_prev_scan)) + 90.0)
+            # C-353：**首次抓空也算**，但只针对"被撞飞"这种**残差突然变大**的情形：
+            # 与起跳/对齐时的残差相比超出 25px → 判定为被击退/甩飞 → 直接回 WALK 走近；
+            # 若残差本来就有 45~90px（首跳没够着），仍先扫一次（保 c257/c292/climb_scan 契约）。
+            _base_resid = None
+            for _attr in ("_jump_world_resid", "_scan_world_resid", "_align_resid"):
+                _v = getattr(self, _attr, None)
+                if _v is not None:
+                    _base_resid = abs(float(_v))
+                    break
+            _knocked = (_base_resid is not None
+                        and abs(float(_live or 0.0)) - _base_resid > 25.0)
             if (_live is not None
                     and abs(float(_live)) > float(self.FAR_RESID_WALK_PX)
-                    and _r_now >= 1 and not _grew_far):
+                    and (_r_now >= 1 or _knocked)
+                    and not _grew_far):
                 self._grab_retry = getattr(self, "_grab_retry", 0) + 1
                 self.log(f"[climb] 抓空且离绳 {abs(float(_live)):.0f}px > "
                          f"{self.FAR_RESID_WALK_PX:.0f}px → 跳过原地斜跳/扫绳，直接回 WALK")
