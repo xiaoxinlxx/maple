@@ -472,6 +472,114 @@ class WzMapReader:
         cached[key] = out
         return out
 
+    # ---------------- C-343：Obj 贴图（Alpha PNG） ----------------
+    def obj_img_path(self, oS: str) -> str:
+        """`<map_root>/Obj/<oS>.img`（客户端 Map/Obj 目录）。"""
+        return os.path.join(self.map_root, "Obj", f"{oS}.img")
+
+    def load_obj_sprite(self, oS: str, l0: str, l1: str, l2: str):
+        """按 `oS/l0/l1/l2` 从 Obj.wz 解出一帧，返回 **BGRA ndarray** 或 None。
+
+        只读；路径任一层不存在就返回 None（**绝不拿相邻帧凑**，避免配错贴图）。
+        """
+        path = self.obj_img_path(oS)
+        if not os.path.isfile(path):
+            return None
+        key = ("sprite", os.path.abspath(path), int(os.stat(path).st_mtime_ns),
+               str(l0), str(l1), str(l2))
+        cache = self.__dict__.setdefault("_sprite_cache", {})
+        if key in cache:
+            return cache[key]
+        WzKey, WzImage, decode_canvas = self._load_backend()
+        try:
+            with open(path, "rb") as stream:
+                data = stream.read()
+            image = WzImage.from_bytes(data, key=WzKey(self.iv),
+                                       name=os.path.basename(path))
+            root = image.parse_partial(only=(str(l0),))
+            # 三种常见布局都试（不同版本 Obj.wz 的层级深度不一致）：
+            #   <l0>/<l1>/<l2>、<l0>/<l2>/<l1>、<l0>/<l1>/<l2>/0
+            node = None
+            # 本地实测布局：<l0>/<l1>/<l2>/0 → WzCanvasProperty（第 4 层才是画布）
+            for segs in ((str(l1), str(l2), "0"), (str(l1), str(l2)),
+                         (str(l2), str(l1), "0"), (str(l2), str(l1))):
+                cur = self._child(root, str(l0))
+                ok = cur is not None
+                for s in segs:
+                    if not ok:
+                        break
+                    cur = self._child(cur, s)
+                    ok = cur is not None
+                if ok:
+                    node = cur
+                    break
+            if node is None:
+                cache[key] = None
+                return None
+            # 若命中 SubProperty（帧容器），BFS 下探找**第一个真正的 canvas**
+            # （`rope/<i>/<j>` 下面还有 `0`(canvas)/`origin`/`delay`，不能直接取第一个子节点）
+            if node is not None and not hasattr(node, "format"):
+                queue = [node]
+                found = None
+                while queue and found is None:
+                    cur = queue.pop(0)
+                    for ch in self._children(cur):
+                        if hasattr(ch, "format"):
+                            found = ch
+                            break
+                        queue.append(ch)
+                node = found
+            out = decode_canvas(node) if (callable(decode_canvas) and node is not None) else None
+        except Exception:
+            out = None
+        img = None
+        if out is not None:
+            import numpy as _np
+            import cv2 as _cv2
+            try:
+                if isinstance(out, (bytes, bytearray)):
+                    img = _cv2.imdecode(_np.frombuffer(bytes(out), _np.uint8),
+                                        _cv2.IMREAD_UNCHANGED)
+                elif hasattr(out, "shape"):
+                    img = out
+            except Exception:
+                img = None
+            if img is not None:
+                if img.ndim == 2:
+                    img = _cv2.cvtColor(img, _cv2.COLOR_GRAY2BGRA)
+                elif img.shape[2] == 3:
+                    img = _cv2.cvtColor(img, _cv2.COLOR_BGR2BGRA)
+        cache[key] = img
+        return img
+
+    def obj_sprite_keys(self, oS: str) -> List[str]:
+        """列出某个 `oS` 在本地 Obj.wz 里实际存在的 `l0/l1/l2` 键（诊断用）。"""
+        path = self.obj_img_path(oS)
+        if not os.path.isfile(path):
+            return []
+        try:
+            WzKey, WzImage, _ = self._load_backend()
+            image = WzImage.from_bytes(open(path, "rb").read(), key=WzKey(self.iv),
+                                       name=os.path.basename(path))
+            root = image.parse_partial(only=None)
+        except Exception:
+            return []
+        out: List[str] = []
+
+        def walk(node, prefix: str, depth: int):
+            if depth > 3:
+                return
+            for ch in self._children(node):
+                nm = str(getattr(ch, "name", "") or "")
+                if not nm:
+                    continue
+                p2 = f"{prefix}/{nm}" if prefix else nm
+                out.append(p2)
+                walk(ch, p2, depth + 1)
+
+        walk(root, "", 0)
+        return out
+
     def load_map(self, map_id: int) -> Dict[str, Any]:
         map_id = int(map_id)
         path = self.map_path(map_id)
