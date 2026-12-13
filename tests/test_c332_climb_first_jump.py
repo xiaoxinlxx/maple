@@ -52,21 +52,51 @@ def group_a():
         s._grab_retry = 0
         s._tick_jump(now)
         key = s._pending_air_key
-        check(f"A1 残差 {resid:.0f}px（量化）→ 纯垂直（不挂方向键）", key is None, f"key={key}")
-        check(f"A2 残差 {resid:.0f}px → 有起跳意图（↑ 已按/待按）",
-              bool(s._up_pressed) or any("纯垂直" in m for m in s.logs),
-              f"up={s._up_pressed}")
+        hold = float(s._air_hold_sec or 0.0)
+        # C-335：16px 量化下纯垂直容错太窄 → 首跳改为朝绳轴的小跨度微抛物线
+        check(f"A1 残差 {resid:.0f}px（量化）→ 微抛物线补正（不甩飞）",
+              key == "right" and 0.073 <= hold <= 0.107,
+              f"key={key} hold={hold * 1000:.0f}ms")
+        check(f"A2 残差 {resid:.0f}px → 已排起跳（↑ 按下 + 微斜跳保持）",
+              bool(s._up_pressed) and key == "right",
+              f"up={s._up_pressed} key={key}")
 
-    # A3 首跳守卫的边界：ALIGN 已对齐但无视野时，即使现量漂到 35px 也**只做垂直**
-    #    （宁可垂直跳空、走扫绳轮次纠偏，也不在空中被斜跳甩飞）
-    s = make_session()
-    now = time.perf_counter()
-    prep_jump(s, now, vis=None, jd=None, wr=0.0)
-    _force_live_resid(s, 35.0)
-    s._grab_retry = 0
-    s._tick_jump(now)
-    check("A3 ALIGN 已对齐 + 无视野：35px 漂移同样垂直（安全侧）",
-          s._pending_air_key is None, f"key={s._pending_air_key}")
+    # A3 C-335：首跳从"强制纯垂直"升级为"**小跨度微抛物线**"
+    #    16px 量化下纯垂直容错太窄（133037 日志频繁抓空），改为朝绳轴 75~105ms 小斜跳。
+    for resid in (13.0, 20.0, 28.0, 35.0):
+        s = make_session()
+        now = time.perf_counter()
+        prep_jump(s, now, vis=None, jd=None, wr=0.0)
+        _force_live_resid(s, resid)
+        s._grab_retry = 0
+        s._tick_jump(now)
+        key = s._pending_air_key
+        hold = float(s._air_hold_sec or 0.0)
+        check(f"A3 残差 {resid:.0f}px → 微抛物线（朝绳轴、75~105ms）",
+              key == "right" and 0.073 <= hold <= 0.107,
+              f"key={key} hold={hold * 1000:.0f}ms")
+        check(f"A3b 残差 {resid:.0f}px → 不触发 200ms 大斜跳", hold < 0.12,
+              f"hold={hold * 1000:.0f}ms")
+
+    # A3c 完全居中（≤6px）→ 仍然纯垂直
+    s_c = make_session()
+    now_c = time.perf_counter()
+    prep_jump(s_c, now_c, vis=None, jd=None, wr=0.0)
+    _force_live_resid(s_c, 3.0)
+    s_c._grab_retry = 0
+    s_c._tick_jump(now_c)
+    check("A3c 残差 3px（已居中）→ 纯垂直", s_c._pending_air_key is None,
+          f"key={s_c._pending_air_key}")
+
+    # A3d 左侧偏差 → 朝左微抛物线
+    s_l = make_session()
+    now_l = time.perf_counter()
+    prep_jump(s_l, now_l, vis=None, jd=None, wr=0.0)
+    _force_live_resid(s_l, -22.0)
+    s_l._grab_retry = 0
+    s_l._tick_jump(now_l)
+    check("A3d 残差 -22px → 朝左微抛物线", s_l._pending_air_key == "left",
+          f"key={s_l._pending_air_key}")
 
     # A3b 对照：ALIGN **没有**确认对齐（wr=40px）时，仍允许世界侧斜跳修正
     s2 = make_session()
@@ -112,6 +142,23 @@ def group_b():
     _force_live_resid(s2, -30.0)         # 30px（比上轮更近）→ 仍允许原地重抓
     nxt2 = s2._next_after_recede(now)
     check("B4 残差 30px → 允许原地重抓（不误回 WALK）", nxt2 != "WALK", f"next={nxt2}")
+
+    # B5 C-335：**HOLD 抓空判定处**就要看残差（早于扫绳/原地斜跳）
+    s3 = make_session(rope_world=787.0)
+    now3 = time.perf_counter()
+    s3.st.phase = "HOLD"
+    s3.st.t_phase = now3 - 2.6          # 已过抓空判定期
+    s3._grab_retry = 2                  # 已经抓空两次（被撞飞/卡住的典型形态）
+    _force_live_resid(s3, 90.0)         # 被怪撞飞到 90px 外
+    s3._world = lambda: (700.0, -216.0)
+    s3._scan_allowed = lambda *a, **k: True
+    s3._sense = lambda _n: (None, None, (700.0, -216.0))
+    s3._grab_missed = lambda: False
+    s3._tick_hold(now3)
+    check("B5 HOLD 抓空 + 残差 90px → 直接回 WALK（不原地斜跳）",
+          s3.st.phase == "WALK", f"phase={s3.st.phase}")
+    check("B6 日志写明前置回退",
+          any("跳过原地斜跳" in m for m in s3.logs), str(s3.logs[-1:]))
 
 
 # ---------------------------------------------------------------- C

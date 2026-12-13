@@ -152,7 +152,10 @@ def group_a():
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     s._tick_jump(now)
     key = s._pending_air_key
-    check("A1 首跳不再挂方向键（纯垂直）", key is None, f"key={key}")
+    # C-335：首跳契约从"纯垂直"升级为"微抛物线"（75~105ms，≈15~22px 横穿）
+    check("A1 首跳走小跨度微抛物线（非 200ms 大斜跳）",
+          key in ("left", "right") and 0.073 <= float(s._air_hold_sec or 0.0) <= 0.107,
+          f"key={key} hold={float(s._air_hold_sec or 0.0) * 1000:.0f}ms")
     check("A2 走的是纯垂直或首次起跳分支",
           any(("纯垂直" in m) or ("首次起跳" in m) for m in s.logs), f"{s.logs[-1:]}")
     check("A3 不再打抛物线斜跳日志",

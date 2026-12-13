@@ -124,6 +124,19 @@ class VisionWorker(threading.Thread):
         self.frames = 0
         self.locate_fail = 0
         self._death = None
+        # C-335：**启动阶段**预热死亡检测 OCR（把 1.8~2.5s 模型加载挡在线程起转之前）。
+        # 运行期 `detect()` 只跑廉价门 + 异步 OCR，实测 p50 1.7ms / max 2.8ms。
+        if bool(cfg.get("death_warmup", True)):
+            try:
+                from src.vision.death_dialog_detector import DeathDialogDetector
+                self._death = DeathDialogDetector()
+                _t_w = time.perf_counter()
+                self._death.warmup(float(cfg.get("death_warmup_timeout_sec", 10.0) or 10.0))
+                log(f"[vision] 死亡检测 OCR 预热完成 "
+                    f"{(time.perf_counter() - _t_w) * 1000:.0f}ms")
+            except Exception as exc:            # noqa: BLE001
+                self._death = None
+                log(f"[vision] 死亡检测预热跳过：{exc}")
         # C-287：静态背景黄块过滤（任务灯泡/黄砖长期驻留的同色块）。
         # confirm=60 次 @5Hz ≈ 12s 驻留才判背景；观测框尺寸突变（换图）走 reset()。
         self._static_bg = StaticBgFilter(confirm_frames=60, ttl_sec=120.0)

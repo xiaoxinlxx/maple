@@ -1216,9 +1216,17 @@ class ClimbSession:
         if _near_probe is not None and abs(float(_near_probe)) <= 6.0:
             _stable_ok = True
         # C-213：收敛判据改用**夹紧后的目标点**（绳在台外时，绳坐标永远到不了）
-        _target_x = getattr(self, "_clamped_target_x", None)
-        if _target_x is None:
-            _target_x = self.st.rope_world_x
+        # C-335：ALIGN 残差口径优先对齐**绳轴中心**（`rope_world_x`），
+        # 而不是"夹紧到台沿 10px 的安全点"。夹紧点会让残差提前归零，
+        # 于是起跳时真实离绳还差 `_off_edge_dx`（10~25px），16px 量化再抖一下 → 抓空。
+        # 只有绳离台沿太远（>25px，走不过去）时才退回夹紧点，避免顶着边缘空转。
+        _rope_x0 = self.st.rope_world_x
+        _clamp_x0 = getattr(self, "_clamped_target_x", None)
+        _off0 = abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0))
+        if _rope_x0 is not None and (_clamp_x0 is None or _off0 <= 25.0):
+            _target_x = float(_rope_x0)
+        else:
+            _target_x = _clamp_x0 if _clamp_x0 is not None else self.st.rope_world_x
         resid = float(_target_x) - _wx
         # C-225：**近场视野优先**。真机 `_run_c224_23min.log` 14:24:30：
         # `横移到位 残差=0` → `精对齐完成 世界残差=+0 屏幕差=-17` → 起跳后 Δx 一路摆到 -245px。
@@ -2134,21 +2142,47 @@ class ClimbSession:
                                 and (abs(float(_resid_live)) <= _wtol_now or _quant_ok))
                         except (TypeError, ValueError):
                             _first_overhead_aligned = False
-                        # ② 硬守卫：**首次起跳 + ALIGN 已对齐 + 无视觉** → 永远不许大斜跳
+                        # ② C-335：首跳守卫从"强制纯垂直"升级为"小跨度微抛物线"。
+                        #    依据 `grind_20261213_133037.log`：16px 量化下纯垂直容错太窄，
+                        #    首跳频繁抓空（残差 13~28px 也要靠 200ms 大斜跳救，一救就甩飞）。
+                        #    现在：残差 ≤6px 纯垂直；否则朝绳轴做 **75~105ms** 的小斜跳
+                        #    （≈15~22px 横穿），既补量化误差又绝不到 200ms 大跨度的量级。
                         _first_jump_vertical = bool(
                             int(getattr(self, "_grab_retry", 0) or 0) == 0
                             and _align_confirmed
                             and _pd is None and _jd_now is None)
+                        _micro_span = abs(float(_resid_live)) if _resid_live is not None else 0.0
                         _need_par = (
                             int(getattr(self, "_grab_retry", 0) or 0) > 0
                             or (_pd is not None and abs(float(_pd)) > 10.0)
                             or (_pd is None and _jd_now is None and not _first_overhead_aligned)
                         )
-                        if _first_jump_vertical and not _first_overhead_aligned:
-                            # 极端兜底：即便上面因 off_edge 等原因没判定对齐，首跳也不甩
-                            self.log("[climb] 首次起跳且 ALIGN 已对齐（无视觉）→ 强制纯垂直 ↑+跳")
+                        if _first_jump_vertical:
+                            # 首跳一律不走"200ms 大斜跳"这条路
                             _need_par = False
                             _first_overhead_aligned = True
+                            try:
+                                self._pending_air_key = None
+                                self._scan_prev_vertical = True
+                                if _micro_span <= 6.0:
+                                    self._air_hold_sec = 0.0
+                                    self.log("[climb] 首次起跳 + 已居中（残差 "
+                                             f"{_micro_span:.0f}px）→ 纯垂直 ↑+跳")
+                                else:
+                                    _side = "right" if float(_resid_live) > 0 else "left"
+                                    _hold_ms = float(self._rv(75.0, 105.0))
+                                    self._pending_air_key = _side
+                                    self._air_hold_sec = _hold_ms / 1000.0
+                                    self._runup_jump = False
+                                    self.log(f"[climb] 首次起跳 + 无视觉（残差 "
+                                             f"{float(_resid_live):+.0f}px）→ 微抛物线 {_side}"
+                                             f" {_hold_ms:.0f}ms（≈{_hold_ms * 0.21:.0f}px 横穿，"
+                                             f"非 200ms 大斜跳）")
+                            except Exception:
+                                self._air_hold_sec = 0.0
+                            self._jump_at = now + prehold
+                            self._up_pressed = True
+                            return
                         if _need_par:
                             _pk2, _pw3, _psrc3 = self._parabola_sweep_side(
                                 _pd, _resid3, _pw2)
@@ -2657,6 +2691,39 @@ class ClimbSession:
             self.abort("起跳/扫绳掉层")
             return
         if self._scan_allowed(rise, rise_now, el, now):
+            # C-335：**抓空判定处就先看残差**。被怪撞飞到 60~144px 外时，
+            # 旧流程还要先原地斜跳一次（再扫绳）才发现"离太远"，
+            # 白白多一次甩飞。这里直接回 WALK 走近绳下重来。
+            _live = None
+            try:
+                if wp is not None and self.st.rope_world_x is not None:
+                    _e_live = self._eff_wx(wp)
+                    if _e_live is not None:
+                        _live = float(self.st.rope_world_x) - float(_e_live)
+            except Exception:
+                _live = None
+            # 只在**已经抓空过至少一次**时才前置回退：首跳抓空仍先扫一次
+            # （16px 量化下扫一次往往就抓住了）；被怪撞飞则是"第二次仍然很远"的形态。
+            # 区间 45~90px 且**已经失败两次**才前置回退：
+            #   · ≤45px：扫一次就能抓住，不值得走回去；
+            #   · >90px：交给既有的"越扫越远 → abort"（c289 契约）；
+            #   · 45~90px 且两次没进展 = 被撞飞/地形卡住，走回去比原地再跳划算。
+            if (_live is not None
+                    and float(self.FAR_RESID_WALK_PX) < abs(float(_live)) <= 90.0
+                    and int(getattr(self, "_grab_retry", 0) or 0) >= 2):
+                self._grab_retry = getattr(self, "_grab_retry", 0) + 1
+                self.log(f"[climb] 抓空且离绳 {abs(float(_live)):.0f}px > "
+                         f"{self.FAR_RESID_WALK_PX:.0f}px → 跳过原地斜跳/扫绳，直接回 WALK")
+                self._release_all()
+                self._up_pressed = False
+                self._settle_done = False
+                self._jump_screen_diff = None
+                self._jump_world_resid = None
+                self._align_wx_prev = None
+                self._align_stable_n = 0
+                self._align_fail = 0
+                self._goto("WALK", now)
+                return
             self._grab_retry = getattr(self, "_grab_retry", 0) + 1
             n = self._grab_retry
             # ---- C-208：扫绳残差优先用**视野** ----
