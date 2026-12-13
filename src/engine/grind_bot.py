@@ -1649,6 +1649,12 @@ class ControlWorker(threading.Thread):
         self._wfence_started_at = 0.0            # 本次 FENCE 进入时刻
         self._fence_off_since = None             # 稳定落在非锁定平台的起始时刻
         self._fence_fell_why = ""                # 判定理由（写日志用）
+        # C-334：战斗→追击过渡 + 同向点按去重
+        self._chase_gap_until: float = 0.0
+        self._chase_preroll_dir: Optional[str] = None
+        self._chase_preroll_at: float = 0.0
+        self._chase_preroll_done: bool = False
+        self._dir_tapped_at: float = 0.0
         self._fence_y_bias = None                # C-330：自校准"平台面-脚底"偏差
         self._fence_y_bias_n = 0                 # 基线样本数
         # C-331：ATTACK "段"计数 —— 300~420ms 连发下限只拦跨段补发，同段内尊重配置间隔
@@ -2508,7 +2514,17 @@ class ControlWorker(threading.Thread):
             _ck = getattr(self, "_chase", None)
             if _ck is None or _ck.can_turn(now, self.facing, want):
                 self._release_attack()
-                self._tap_nb(want)
+                # C-334：**同向冗余重拍**拦截 —— 已面向/正朝该方向动过，就不要再
+                # "松开方向键 + 短点同方向"（取证报告里的 up→down 同秒对指纹）。
+                _now_turn = time.perf_counter()
+                _facing_now = str(getattr(self, "facing", "") or "")
+                _need_tap = (str(want) != _facing_now)          # 需要转身 → 必点
+                if (not _need_tap) and self._held_dir != want \
+                        and (_now_turn - float(getattr(self, "_dir_tapped_at", 0.0) or 0.0)) > 0.45:
+                    _need_tap = True                            # 面向可能过期 → 隔久了补一次
+                if _need_tap:
+                    self._tap_nb(want)
+                    self._dir_tapped_at = _now_turn
                 self.facing = want
                 self._turn_guard_until = now + self._turn_guard_span()
             else:
@@ -5946,8 +5962,12 @@ class ControlWorker(threading.Thread):
         if want != self.facing:
             if _ck is None or _ck.can_turn(now, self.facing, want):
                 # C-240：转身前先松开攻击键（否则容易掐掉转身/判定丢失）
-                self._release_attack()
-                self._tap_nb(want)
+                # C-334：同向拦截 —— 只有"真的需要转身"才松手 + 点按
+                _now_turn2 = time.perf_counter()
+                if str(want) != str(getattr(self, "facing", "") or ""):
+                    self._release_attack()
+                    self._tap_nb(want)
+                    self._dir_tapped_at = _now_turn2
                 self.facing = want
                 # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要。
                 # C-329：改成 25~75ms 截断正态的随机保护窗，解除"转身→出招"的固定节拍。
@@ -6272,6 +6292,36 @@ class ControlWorker(threading.Thread):
         self.log(f"[human] 长距追怪偶发短跳（{direction} dx={float(dx):+.0f}px）")
         return True
 
+    # ---------------- C-334：战斗→追击过渡（打破 4~36ms 平顶盒状切换） ----------------
+    CHASE_GAP_LO = 0.025           # 对数正态下限 25ms
+    CHASE_GAP_HI = 0.110           # 上限 110ms
+    CHASE_PREROLL_P = 0.10         # 约 10% 提前抢跑
+    CHASE_PREROLL_MS = (0.0, 20.0)  # 抢跑提前量 0~20ms
+
+    def _chase_transition_sec(self) -> float:
+        """收招→追击过渡等待：对数正态（中位 50ms，夹在 25~110ms，右偏长尾）。"""
+        try:
+            import math as _m
+            import random as _r
+            _v = _r.lognormvariate(_m.log(0.050), 0.35)
+            return float(max(self.CHASE_GAP_LO, min(self.CHASE_GAP_HI, _v)))
+        except Exception:
+            return 0.055
+
+    def _arm_chase_transition(self, now: float, want_dir: Optional[str] = None) -> None:
+        """收招后安排拟人过渡：约 10% 把方向键**提前**压在松技能之前。"""
+        self._chase_gap_until = float(now) + self._chase_transition_sec()
+        try:
+            if want_dir and random.random() < self.CHASE_PREROLL_P:
+                _pre = random.uniform(*self.CHASE_PREROLL_MS) / 1000.0
+                self._chase_preroll_dir = str(want_dir)
+                self._chase_preroll_at = float(now) - _pre
+                self.dbg["chase_preroll_ms"] = round(_pre * 1000.0, 1)
+            else:
+                self._chase_preroll_dir = None
+        except Exception:
+            self._chase_preroll_dir = None
+
     def _approach(self, dx: float, snap: Snapshot, target: Optional[Detection] = None):
         """追击（APPROACH）——带时间锁、预算与放弃冷却（C-178）。
 
@@ -6280,6 +6330,19 @@ class ControlWorker(threading.Thread):
         现在改成：方向先过 `ChaseLock`，TTL 内不因对侧新怪折返；
         单目标追 `chase_budget_sec` 还没进攻击盒就放弃 + 该方向冷却。
         """
+        # C-334：收招→追击的拟人过渡（4~36ms 平顶盒状切换是取证指纹）。
+        try:
+            _now_p = time.perf_counter()
+            if _now_p < float(getattr(self, "_chase_gap_until", 0.0) or 0.0):
+                _pd = getattr(self, "_chase_preroll_dir", None)
+                if _pd and not getattr(self, "_chase_preroll_done", False):
+                    self._chase_preroll_done = True
+                    self._hold_dir(str(_pd))
+                return
+            self._chase_preroll_done = False
+            self._chase_preroll_dir = None
+        except Exception:
+            pass
         now = time.perf_counter()
         side = "right" if dx > 0 else "left"
         if target is not None:

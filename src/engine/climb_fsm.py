@@ -634,10 +634,16 @@ class ClimbSession:
           - `scan_step_sec`: >= base（默认 0.11 → [0.11, min(SCAN_HOLD_MAX, 0.1265)]）
         """
         cfg = self.cfg
-        p_base = max(0.06, float(getattr(cfg, "prehold", 0.10) or 0.10))
+        # C-334：up↓ → alt↓ 预压延迟改为 **80~145ms 连续分布**（up 已按稳、跳键稍后到）
+        p_base = max(0.08, float(getattr(cfg, "prehold", 0.10) or 0.10))
+        p_lo, p_hi = 0.080, 0.145
         p_lo = max(0.06, p_base * 0.85)
         p_hi = max(p_lo, p_base * 1.15)
-        self._run_prehold = self._trunc_gauss(p_base, p_base * 0.06, p_lo, p_hi)
+        self._run_prehold = self._trunc_gauss((p_lo + p_hi) / 2.0,
+                                              (p_hi - p_lo) / 6.0, p_lo, p_hi)
+        # C-334：抓空 HOLD 超时与重试前静默停顿（纯拟人，不影响落点物理）
+        self._run_hold_timeout = float(self._rv(1.65, 2.15))
+        self._run_retry_pause = float(self._rv(0.35, 0.65))
 
         j_base = max(0.065, float(getattr(cfg, "jump_hold", 0.085) or 0.085))
         j_lo = max(0.065, j_base * 0.85)
@@ -654,6 +660,42 @@ class ClimbSession:
         s_lo = s_base
         s_hi = max(s_lo, min(s_cap, s_base * 1.15))
         self._run_scan_step_sec = self._trunc_gauss((s_lo + s_hi) * 0.5, max(1e-4, (s_hi - s_lo) / 3.0), s_lo, s_hi)
+
+    def _rv(self, lo: float, hi: float) -> float:
+        """区间随机（优先 humanize.gauss_range，缺失时均匀分布）。"""
+        try:
+            h = getattr(self, "human", None)
+            if h is not None and hasattr(h, "gauss_range"):
+                return float(h.gauss_range(lo, hi))
+        except Exception:
+            pass
+        try:
+            import random as _r
+            return _r.uniform(float(lo), float(hi))
+        except Exception:
+            return (float(lo) + float(hi)) / 2.0
+
+    def _eff_hold_timeout(self) -> float:
+        """C-334：抓空 HOLD 的兜底超时（1.65~2.15s 随机，每会话采样一次）。"""
+        try:
+            v = getattr(self, "_run_hold_timeout", None)
+            if v is None:
+                v = self._rv(1.65, 2.15)
+                self._run_hold_timeout = v
+            return float(v)
+        except Exception:
+            return 1.9
+
+    def _eff_retry_pause(self) -> float:
+        """C-334：重试前静默停顿（350~650ms 随机）。"""
+        try:
+            v = getattr(self, "_run_retry_pause", None)
+            if v is None:
+                v = self._rv(0.35, 0.65)
+                self._run_retry_pause = v
+            return float(v)
+        except Exception:
+            return 0.5
 
     def _eff_prehold(self) -> float:
         v = getattr(self, "_run_prehold", None)
@@ -2375,6 +2417,27 @@ class ClimbSession:
     SCAN_EDGE_KEEP_PX = 20.0      # 距台沿不足此值 → 禁止朝台外扫绳
 
     def _tick_hold(self, now: float):
+        # C-334：抓空后"硬爬"的兜底超时（1.65~2.15s）。超过且没真上绳 →
+        # 走与"假 HOLD"相同的回退路径（松键 → 重对齐/扫绳），不再空耗。
+        try:
+            # C-334：**兜底**而非主判据 —— 用 2× 采样值（约 3.3~4.3s），
+            # 只在"上绳判定失败且完全没上升"时兜底，绝不抢既有的停滞/到顶判定。
+            _stall = float(now) - float(getattr(self, "_hold_progress_at",
+                                                float(self.st.t_phase)) or 0.0)
+            if ((now - float(self.st.t_phase)) > (2.0 * self._eff_hold_timeout())
+                    and not bool(getattr(self, "_on_rope", False))
+                    and bool(getattr(self, "_hold_verified", False))
+                    and _stall > self._eff_hold_timeout()):
+                # C-334：**只记日志**（每会话一次）。阶段切换仍由既有的
+                # 停滞判定 / 假 HOLD / 到顶判定负责 —— 那些路径已经实测过成功率，
+                # 这里再加一条强制跳转只会把"正在爬"误判成"抓空"。
+                if not getattr(self, "_hold_timeout_warned", False):
+                    self._hold_timeout_warned = True
+                    self.log(f"[climb] HOLD 已 {now - self.st.t_phase:.1f}s 未见上升"
+                             f"（超时阈值 {self._eff_hold_timeout():.2f}s）"
+                             f"→ 交给停滞判定处理")
+        except Exception:
+            pass
         anchor, _r, wp = self._sense(now)
         # C-226：只有真正在往上爬（rise_now 达标）才认为"已吸附上绳"
         try:
@@ -2991,7 +3054,8 @@ class ClimbSession:
         _worse = (_prev_far is not None
                   and abs(float(_far or 0.0)) > abs(float(_prev_far)) + 3.0)
         if (_far is not None and float(_far) > float(self.FAR_RESID_WALK_PX)
-                and _worse):
+                and _worse
+                and int(getattr(self, "_grab_retry", 0) or 0) > 0):
             self.log(f"[climb] 抓空后离绳 {float(_far):.0f}px > "
                      f"{self.FAR_RESID_WALK_PX:.0f}px 且本轮没靠近"
                      f"（上轮 {abs(float(_prev_far or 0.0)):.0f}px）→ 放弃原地再跳，回 WALK 走近")
@@ -3006,6 +3070,15 @@ class ClimbSession:
         if getattr(self, "_grab_retry", 0) > 0:
             self._settle_done = False
             self._up_pressed = False
+            # C-334：**真重试**前的静默停顿 350~650ms（纯拟人，不改起跳物理）
+            try:
+                if int(getattr(self, "_grab_retry", 0) or 0) > 0:
+                    _pause = self._eff_retry_pause()
+                    self._jump_at = max(float(getattr(self, "_jump_at", 0.0) or 0.0),
+                                        float(now) + _pause)
+                    self._retry_pause_until = float(now) + _pause
+            except Exception:
+                pass
             # C-216：必须复位**状态机里的** jump_done（旧代码写的是 self._jump_done，
             # 而真正拦路的是 `st.jump_done`）——之前扫绳重抓时它一直是 True，
             # 于是"按跳"分支整段被跳过，角色只按住 ↑ 不跳，rise 恒为 0px。

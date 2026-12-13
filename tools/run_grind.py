@@ -568,6 +568,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main():
+    # C-334：把系统定时器精度提到 1ms（Windows 默认 64Hz = 15.625ms 栅格，
+    # 会让所有 sleep/定时松键抬到整数倍上，成为取证指纹）；进程退出时自动还原。
+    try:
+        import atexit
+
+        from src.core.timer_res import TimerResolution
+
+        if TimerResolution.acquire(1):
+            atexit.register(TimerResolution.release)
+    except Exception:
+        pass
     args = build_parser().parse_args()
 
     cfg_path = os.path.join(ROOT, "config.json")

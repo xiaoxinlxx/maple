@@ -40,6 +40,11 @@ DEFAULT_STAGGER_MS = (5.0, 22.0)  # 跨键微错峰（C-331：<4ms 并发 → 5~
 DEFAULT_STAGGER_KEEP_P = 0.05     # 约 5% 保留 1~3ms 的自然同步
 DEFAULT_STAGGER_KEEP_MS = (1.0, 3.0)
 CROSS_KEY_MIN_GAP_MS = 4.0        # 小于这个间隔就算"并发碰撞"
+# C-334：唤醒精度 —— Windows 默认 64Hz（15.625ms）栅格会把定时松键抬到整数倍。
+# 改为"长段短睡 + 末段自旋"，配合 `timer_res.timeBeginPeriod(1)` 让派发时刻连续。
+WAKE_SLEEP_MARGIN_SEC = 0.0018    # 提前醒来的余量
+WAKE_SPIN_MAX_SEC = 0.0025        # 末段自旋上限（超过就再睡一轮，避免长忙等）
+SOCD_KEYS = ("left", "right")     # 必须互斥的方向键（禁止同时按下）
 DEFAULT_JITTER_MS = (0.0, 3.0)    # 释放时刻的微随机
 _TAP_MIN_MS = 20.0
 
@@ -86,6 +91,7 @@ class KeyScheduler:
         self._heap: list = []            # (due, seq, kind, key)
         self._seq = 0
         self._held: Dict[str, float] = {}       # key -> 实际按下时刻
+        self._disp_held: set = set()   # C-334：已派发按住的键
         self._released_at: Dict[str, float] = {}
         self._last_dispatch_at = 0.0
         self._stop = threading.Event()
@@ -141,11 +147,13 @@ class KeyScheduler:
                 try:
                     if kind == "down":
                         self._sink.key_down(key)
+                        self._disp_held.add(str(key))
                         with self._lock:
                             self._held[key] = now
                             self.dispatched_down += 1
                     else:
                         self._sink.key_up(key)
+                        self._disp_held.discard(str(key))
                         with self._lock:
                             self._held.pop(key, None)
                             self._released_at[key] = now
@@ -162,6 +170,24 @@ class KeyScheduler:
             self._push(at, kind, key)
             return
         if kind == "down":
+            # C-334：SOCD 的**最后一道收口** —— 派发前若反向键仍在按住，
+            # 就地先发它的 up（不排队），确保 sink 侧永不同时按住左右。
+            if str(key) in SOCD_KEYS:
+                for _opp in SOCD_KEYS:
+                    if _opp == str(key):
+                        continue
+                    if _opp not in self._disp_held:
+                        continue
+                    with self._dispatch_lock:
+                        try:
+                            self._sink.key_up(_opp)
+                        except Exception:
+                            pass
+                    self._disp_held.discard(_opp)
+                    with self._lock:
+                        self._held.pop(_opp, None)
+                        self._released_at[_opp] = now
+                    self.socd_released = int(getattr(self, "socd_released", 0)) + 1
             with self._lock:
                 rel = self._released_at.get(str(key))
                 need = self._sample_repress()
@@ -178,11 +204,13 @@ class KeyScheduler:
             try:
                 if kind == "down":
                     self._sink.key_down(key)
+                    self._disp_held.add(str(key))      # C-334：SOCD 记账
                     with self._lock:
                         self._held[key] = now
                         self.dispatched_down += 1
                 else:
                     self._sink.key_up(key)
+                    self._disp_held.discard(str(key))
                     with self._lock:
                         self._held.pop(key, None)
                         self._released_at[key] = now
@@ -198,6 +226,7 @@ class KeyScheduler:
     def _run(self) -> None:
         while not self._stop.is_set():
             item = None
+            spin_to = 0.0
             with self._cond:
                 if not self._heap:
                     self._cond.wait(0.2)
@@ -205,10 +234,23 @@ class KeyScheduler:
                 due, _seq, kind, key = self._heap[0]
                 now = self._clock()
                 if due > now:
-                    # 1ms 粒度：到点前最多睡 min(20ms, 剩余)
-                    self._cond.wait(min(0.02, max(0.001, due - now)))
-                    continue
-                item = heapq.heappop(self._heap)
+                    remain = float(due) - float(now)
+                    # C-334：长段短睡；最后几毫秒交给**锁外**自旋，避免被 64Hz 栅格抬走
+                    if remain > (WAKE_SLEEP_MARGIN_SEC + 0.002):
+                        self._cond.wait(min(0.02, max(0.001,
+                                                     remain - WAKE_SLEEP_MARGIN_SEC)))
+                        continue
+                    if remain > WAKE_SPIN_MAX_SEC:
+                        self._cond.wait(max(0.0, remain - WAKE_SPIN_MAX_SEC))
+                        continue
+                    spin_to = float(due)          # 出锁后自旋到 due
+                else:
+                    item = heapq.heappop(self._heap)
+            if spin_to > 0.0:
+                # **必须已经脱离 `_cond`**：持锁自旋会把所有 key_down/key_up 挡在门外
+                while self._clock() < spin_to and not self._stop.is_set():
+                    pass
+                continue
             if item is not None:
                 _due, _seq, kind, key = item
                 self._dispatch(kind, key, due=_due)
@@ -224,10 +266,22 @@ class KeyScheduler:
             return True
         now = self._clock()
         at = now
+        _socd_up: list = []
         with self._lock:
             if k in self._held:
                 self.dup_blocked += 1
                 return False
+            # C-334：SOCD 互斥 —— left/right 绝不允许同时处于按下状态。
+            # **记录**待松的反向键，出锁后再入队（`_push` 用的就是这把 Condition 锁，
+            # 在锁内调用会自锁）。
+            if k in SOCD_KEYS:
+                for _opp in SOCD_KEYS:
+                    if _opp == k or _opp not in self._held:
+                        continue
+                    _socd_up.append((float(at), _opp))
+                    self._held.pop(_opp, None)
+                    self._released_at[_opp] = float(at)
+                    self.socd_released = int(getattr(self, "socd_released", 0)) + 1
             rel = self._released_at.get(k)
             _need = self._sample_repress()      # C-331：每次动态采样（≥38ms）
             if rel is not None and (now - rel) < _need:
@@ -239,6 +293,8 @@ class KeyScheduler:
                 self.stagger_delayed += 1
             # 乐观登记：让紧跟着的 key_up 知道"已经按下"（在 at 时刻）
             self._held[k] = at
+        for _t, _opp in _socd_up:
+            self._push(_t, "up", _opp)          # 锁外入队
         if at <= now + 0.0005:
             with self._lock:
                 self._held.pop(k, None)      # 交给 _dispatch 记录真实时刻

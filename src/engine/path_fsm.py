@@ -60,7 +60,13 @@ class PathStats:
 class PathFSM:
     # 走位
     WALK_TOL = 8.0
-    WALK_STEP_MAX = 0.30          # 单次方向键最长按住
+    WALK_STEP_MAX = 0.30          # 脉冲微调时的单次按住上限（远距离不用它）
+    # ---------------- C-334：长走位连续按住（消灭 305ms 固定截止点与 24 拍抽搐） ----------------
+    WALK_PULSE_GATE_PX = 70.0      # 离目标 > 这个距离 → 连续按住，不做脉冲
+    WALK_HOLD_LONG = (0.90, 1.50)  # 连续按住的分段长度（到点只"续期"，不抬键）
+    WALK_MAX_CONTINUOUS = 2.60     # 连续按住的硬上限（超过就自然松一下手）
+    WALK_PULSE_HOLD = (0.06, 0.13)  # 近目标脉冲：每次独立采样
+    WALK_PULSE_GAP = (0.07, 0.16)   # 近目标脉冲：下一拍从**松键后**重新计时
     WALK_STEP_MIN = 0.05
     # 起跳点距出发平台边缘至少留这么多（C-205c）。真机 `logs/_run_c205d.log`
     # 15:15:51：`#5`（x∈[-475,359]）给的 takeoff_x=334 距右沿只剩 25px，而
@@ -1663,17 +1669,87 @@ class PathFSM:
             self._fail_edge(now, "走位超时")
             return
         # 差量按键：一次按住一段，靠时间戳收尾（绝不 sleep）
+        key = "right" if d > 0 else "left"
+        # C-334：**远距离连续按住**。旧实现无论多远都把 hold 夹在 0.30s
+        # （`abs(d)/140` 超过 42px 就是固定 300ms），于是长距离走位被切成
+        # "24 拍"碎步，且每拍都在固定 305ms 处抬键 —— 取证报告里的固定截止点指纹。
+        _far = abs(d) > float(self.WALK_PULSE_GATE_PX)
+        if _far:
+            _started = float(getattr(self, "_walk_long_since", 0.0) or 0.0)
+            if self._walk_dir is None:
+                _started = now
+                self._walk_long_since = now
+            elif (now - _started) >= float(self.WALK_MAX_CONTINUOUS):
+                # 按太久 → 自然松一下手（80~200ms），不停步、不换向
+                self.rc.drv.key_up(self._walk_dir)
+                self._walk_dir = None
+                self._walk_long_since = 0.0
+                self._hold_until = now + self._sample_walk_pause()
+                self.log(f"[pathfsm] 连续走位 {self.WALK_MAX_CONTINUOUS:.1f}s → 自然松手 "
+                         f"{(self._hold_until - now) * 1000:.0f}ms 再继续")
+                return
+            if self._walk_dir == key and now < getattr(self, "_hold_until", 0):
+                return
+            if self._walk_dir == key:
+                # 到点只**续期**，不抬键（连续按住，无 up→down 重拍）
+                self._hold_until = now + self._sample_walk_long()
+                return
+            if self._walk_dir is not None:
+                self.rc.drv.key_up(self._walk_dir)
+            self.rc.drv.key_down(key)
+            self._walk_dir = key
+            self._last_walk_dir = key
+            if _started <= 0.0:
+                self._walk_long_since = now
+            self._hold_until = now + self._sample_walk_long()
+            return
+        # —— 近目标：脉冲微调（每次独立采样，下一拍从松键后重新计时）——
         if self._walk_dir is not None and now < getattr(self, "_hold_until", 0):
             return
         if self._walk_dir is not None:
             self.rc.drv.key_up(self._walk_dir)
             self._walk_dir = None
-        key = "right" if d > 0 else "left"
-        hold = max(self.WALK_STEP_MIN, min(self.WALK_STEP_MAX, abs(d) / 140.0))
+            self._pulse_ready_at = now + self._sample_walk_gap()
+        if now < getattr(self, "_pulse_ready_at", 0.0):
+            return
+        hold = self._sample_walk_pulse(abs(d))
         self.rc.drv.key_down(key)
         self._walk_dir = key
         self._last_walk_dir = key
         self._hold_until = now + hold
+        self._walk_long_since = 0.0
+
+    # ---------------- C-334：走位时长采样（全部独立随机） ----------------
+    def _sample_walk_long(self) -> float:
+        try:
+            return float(self._rv(self.WALK_HOLD_LONG[0], self.WALK_HOLD_LONG[1]))
+        except Exception:
+            return 1.2
+
+    def _sample_walk_pulse(self, dist: float) -> float:
+        lo, hi = self.WALK_PULSE_HOLD
+        try:
+            v = float(self._rv(lo, hi))
+        except Exception:
+            v = 0.09
+        # 残差越大越允许久一点，但仍夹在采样区间内（不做固定 300ms）
+        return float(max(lo, min(hi, v * (1.0 + min(1.0, abs(dist) / 70.0) * 0.25))))
+
+    def _sample_walk_gap(self) -> float:
+        try:
+            return float(self._rv(self.WALK_PULSE_GAP[0], self.WALK_PULSE_GAP[1]))
+        except Exception:
+            return 0.10
+
+    def _sample_walk_pause(self) -> float:
+        try:
+            return float(self._rv(0.08, 0.20))
+        except Exception:
+            return 0.12
+
+    def _rv(self, lo: float, hi: float) -> float:
+        import random as _r
+        return _r.uniform(float(lo), float(hi))
 
     def _walk_tol_now(self, from_id=None, target_narrow=None) -> float:
         """C-235：**按平台宽度分级**的到位容差（`SKILL.md` Phase 3）。
