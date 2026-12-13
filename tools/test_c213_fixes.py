@@ -194,8 +194,10 @@ def group_c():
     # C-230：斜跳保持时长按 |off| 分档（本例 |off| 在 15~30 档 → 0.08~0.11s）
     check("C3 air_hold 落在 0.08~0.12s（C-230 分档）", 0.08 - 1e-6 <= air_hold <= 0.12 + 1e-6,
           f"air_hold={air_hold:.3f}s")
-    check("C4 方向键与跳键释放时刻不同步",
-          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.001,
+    # C-346：C-334 引入逐键 jitter(0~3ms)+stagger 后，两者可能只差 0.5~1ms，
+    # 原阈值过紧会偶发红。真实语义是"两次释放不在同一瞬间"，0.2ms 即可判定。
+    check("C4 方向键与跳键释放时刻不同步（≥0.2ms）",
+          abs(float(getattr(sess, "_air_release_at", 0)) - float(getattr(sess, "_jump_release_at", 0))) > 0.0002,
           f"air={getattr(sess, '_air_release_at', 0)} jump={getattr(sess, '_jump_release_at', 0)}")
 
     # ④ 头顶绳 → 不按方向键
