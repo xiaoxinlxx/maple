@@ -3379,8 +3379,15 @@ class ControlWorker(threading.Thread):
             age_fn = getattr(self.vision, "latest_frame_age", None)
             hz = float(self.cfg.get("rope_sensor_hz", 10.0) or 10.0)
             from src.engine.rope_sensor import RopeSensor
+            # C-338：快照回调必须取 **VisionWorker** 的 `snapshot` ——
+            # `ControlWorker` 自己**没有** `snapshot` 属性（C-337 误写成 self.snapshot，
+            # 直接 AttributeError → 被下面的 except 兜成"回退同步感知"，爬绳期又失明）。
+            _snap_fn = getattr(getattr(self, "vision", None), "snapshot", None)
+            if not callable(_snap_fn):
+                _snap_fn = None
+                self.log("[path] VisionWorker 无 snapshot 可复用 → 绳索感知退回 CV 铭牌")
             sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log,
-                          snapshot_fn=self.snapshot)   # C-337：复用视觉锚点
+                              snapshot_fn=_snap_fn)   # C-337：复用视觉锚点
             # 首帧未就绪时 sensor 会连续 miss；等视觉线程起来后自动转正常，无需重试逻辑。
             _ = age_fn
             sens.start()

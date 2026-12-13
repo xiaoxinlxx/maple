@@ -104,8 +104,11 @@ def group_b():
     check("B3 `_sense` 只读 sensor.latest，不同步抓帧",
           "latest" in sense and "capture_frame" not in sense)
     gsrc = open(os.path.join(ROOT, "src", "engine", "grind_bot.py"), encoding="utf-8").read()
-    check("B4 grind_bot 已把快照接给 sensor",
-          "snapshot_fn=self.snapshot" in gsrc)
+    # C-338：必须取自 VisionWorker.snapshot（ControlWorker 自己没这个属性）
+    check("B4 grind_bot 用 self.vision.snapshot 接给 sensor",
+          'getattr(getattr(self, "vision", None), "snapshot", None)' in gsrc
+          and "snapshot_fn=_snap_fn" in gsrc
+          and "snapshot_fn=self.snapshot" not in gsrc)
 
 
 # ---------------------------------------------------------------- C
@@ -160,6 +163,75 @@ def group_d():
           float(s2._air_hold_sec) < 0.12, f"{float(s2._air_hold_sec) * 1000:.0f}ms")
 
 
+# ---------------------------------------------------------------- E
+def group_e():
+    print("\n--- E. _ensure_rope_sensor 实例化（C-338）---")
+    from test_c321_map_switch_scheduler import _make_worker
+
+    cw, _drv = _make_worker(mode="map")
+    cw._focus_if_needed = lambda: None
+
+    # 视觉桩：有 latest_frame / snapshot（VisionWorker 的形状），但 ControlWorker 自己没有 snapshot
+    class _VisionStub:
+        def __init__(self):
+            self.calls = 0
+
+        def latest_frame(self):
+            return None
+
+        def latest_frame_age(self):
+            return 0.0
+
+        def snapshot(self):
+            self.calls += 1
+            return Snap((640.0, 280.0))
+
+    vis = _VisionStub()
+    cw.vision = vis
+    cw._world_fn = lambda: (100.0, 200.0)
+    check("E0 ControlWorker 本身没有 snapshot（重现 C-337 的误用条件）",
+          not hasattr(cw, "snapshot"), "has snapshot")
+
+    class _RC:
+        sensor = None
+        jump_key = "alt"
+        sensor = None
+
+    rc = _RC()
+    sens = cw._ensure_rope_sensor(rc)
+    check("E1 成功创建 sensor（不再因 AttributeError 回退）", sens is not None, str(sens))
+    check("E2 sensor 挂到了 rc.sensor", getattr(rc, "sensor", None) is sens)
+    _fn = getattr(sens, "snapshot_fn", None)
+    check("E3 快照回调确实是 VisionWorker.snapshot",
+          _fn is not None and getattr(_fn, "__self__", None) is vis
+          and getattr(_fn, "__func__", None) is type(vis).snapshot,
+          f"fn={_fn}")
+    # 回调能用：取一次快照
+    snap = sens.snapshot_fn()
+    check("E4 回调返回带 player_anchor 的快照", snap is not None and snap.player_anchor == (640.0, 280.0),
+          f"{None if snap is None else snap.player_anchor}")
+    check("E5 没有走'回退同步感知'日志",
+          not any("回退同步感知" in str(m) for m in getattr(cw, "_log_buf", []) or []))
+
+    # 复用：再次调用应返回同一个活着的 sensor
+    sens2 = cw._ensure_rope_sensor(rc)
+    sens.stop()
+    check("E6 已存在且存活时复用同一实例", sens2 is sens, f"{sens2 is sens}")
+
+    # 视觉对象没有 snapshot → 退回 None（但 sensor 仍能建，只是走 CV）
+    cw2, _ = _make_worker(mode="map")
+    cw2.vision = type("V", (), {"latest_frame": lambda self: None,
+                                "latest_frame_age": lambda self: 0.0})()
+    cw2._world_fn = lambda: None
+    rc2 = _RC()
+    sens3 = cw2._ensure_rope_sensor(rc2)
+    check("E7 视觉无 snapshot 时仍能建 sensor（snapshot_fn=None）",
+          sens3 is not None and getattr(sens3, "snapshot_fn", "x") is None,
+          f"fn={getattr(sens3, 'snapshot_fn', 'missing')}")
+    if sens3 is not None:
+        sens3.stop()
+
+
 def main():
     print("=" * 74)
     print("C-337 爬绳视觉对齐（anchor / rope_above / 首跳）")
@@ -168,6 +240,7 @@ def main():
     group_b()
     group_c()
     group_d()
+    group_e()
     print("\n" + "=" * 74)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("=" * 74)

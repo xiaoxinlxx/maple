@@ -1,0 +1,7 @@
+[2026-12-13 14:34:04] ===== 启动 tools\run_grind.py --map 211040000 --seconds 6 --grind-mode patrol --no-preview --dry-run --input-driver interception --window-title 冒险岛怀旧服 --window-process Maplestory.exe --player-profile 龙港守法市民 --capture-source uvc --uvc-index 0 --uvc-size 1920x1080 --uvc-fps 60 --uvc-fourcc MJPG --capture-crop auto --uvc-output-size 1366x768 =====
+[14:34:04] [预览] 实时双窗预览=关（来源：CLI --no-preview）
+[14:34:04] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[14:34:04] [按键] 攻击=q 跳跃=alt
+[14:34:04] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[14:34:04] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=22824
+[14:34:10] [失败] 打开采集卡失败 device=0（open: 无法打开采集卡 device=0 backend=700）
