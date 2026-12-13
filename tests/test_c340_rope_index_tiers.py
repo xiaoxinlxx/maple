@@ -120,10 +120,13 @@ def group_a():
               and "height" in data["templates"]["oS_211_0_0"],
               str({k: v.get("is_ladder") for k, v in data["templates"].items()}))
         _rb = data["maps"]["211040000"]["ropes"] or {}
-        check("A3 maps.ropes 是 {rope_id: template_id} 且 default_* 存在",
-              "0" in _rb and isinstance(_rb["0"], str)
+        # C-341：没有真实 Obj 放置数据时 ropes 必须为**空**（禁止序号假绑定）；
+        # 有绑定时值必须是 template_id 字符串。
+        _fmt_ok = all(isinstance(v, str) for v in _rb.values())
+        check("A3 maps.ropes 是 {rope_id: template_id}（可为空）且 default_* 存在",
+              isinstance(_rb, dict) and _fmt_ok
               and "default_ladders" in data["maps"]["211040000"],
-              f"ropes={dict(list(_rb.items())[:2])}")
+              f"ropes={dict(list(_rb.items())[:2])}（空=无 Obj 数据，按 C-341 合法）")
         check("A4 regions 按前缀聚合", "211" in data["regions"],
               f"regions={list(data['regions'])}")
         check("A5 模板键规范化", template_key_from_name("Obj/ladder/oS_123_0_1_2.png") == "oS_123_0_1_2",

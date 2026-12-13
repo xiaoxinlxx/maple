@@ -30,6 +30,7 @@
 """
 from __future__ import annotations
 
+import re
 import os
 import statistics
 import struct
@@ -551,6 +552,152 @@ class UnityMapReader:
                     payload["miniMap"]["canvas"] = canvas["png_b64"]
             self._cache[map_id] = payload
             return payload
+
+    # ---- C-341：Obj 放置（图层里的 oS/l0/l1/l2 + x/y/z）----
+    OBJ_KEYS = ("oS", "l0", "l1", "l2", "x", "y", "z")
+
+    def _record_children(self, records: List[Tuple[int, ...]], rid: int) -> List[int]:
+        """按 [父记录下标] 取子记录（records[i][7] == rid）。"""
+        out = []
+        for i, r in enumerate(records):
+            try:
+                if int(r[7]) == int(rid):
+                    out.append(i)
+            except (IndexError, TypeError, ValueError):
+                continue
+        return out
+
+    def _record_value(self, data: bytes, parsed: Dict[str, Any], rec) -> Any:
+        """把一条记录的"值槽位"解出来：能当短名索引就当字符串，否则按 int32 读。"""
+        names = parsed.get("names") or []
+        va = parsed.get("value_area") or (0, 0)
+        slot = int(rec[4])
+        if slot < 0:
+            return None
+        # ① 短名池索引（字符串值：oS / l0 / l1 / l2）
+        if 0 <= slot < len(names) and names[slot]:
+            return names[slot]
+        # ② 值区 int32（x / y / z）
+        try:
+            off = int(va[0]) + slot * 4
+            if 0 <= off <= len(data) - 4:
+                return struct.unpack_from("<i", data, off)[0]
+        except Exception:
+            return None
+        return None
+
+    def load_objects(self, map_id: int,
+                     bounds: Optional[Tuple[float, float, float, float]] = None
+                     ) -> List[Dict[str, Any]]:
+        """解析该图的 Obj 放置列表：``[{oS,l0,l1,l2,x,y,z,raw}]``。
+
+        只读 bundle 内存字节；节点树按 WZJS 记录的 `[名字索引] / [父记录下标]` 关系遍历。
+        解析不出 `oS/l0/l1/l2` 的条目会被丢弃（宁可留空也不猜）。
+        """
+        map_id = int(map_id)
+        obj = self._env_objects().get(str(map_id))
+        if obj is None:
+            return []
+        try:
+            data = bytes(obj.get_raw_data())
+            parsed = parse_wzjs(data)
+        except Exception:
+            return []
+        names = parsed.get("names") or []
+        records = parsed.get("records") or []
+        if "obj" not in names:
+            return []
+        obj_name_idx = names.index("obj")
+        # 取"子节点最多"的 obj 记录作为图层容器
+        cands = [ri for ri, r in enumerate(records) if int(r[3]) == obj_name_idx]
+        if not cands:
+            return []
+        cands.sort(key=lambda ri: int(records[ri][6]), reverse=True)
+        container = cands[0]
+        out: List[Dict[str, Any]] = []
+        for layer in self._record_children(records, container):
+            item: Dict[str, Any] = {}
+            # 图层节点自身的属性
+            for ch in self._record_children(records, layer):
+                try:
+                    nm = names[int(records[ch][3])]
+                except (IndexError, TypeError, ValueError):
+                    continue
+                if nm in self.OBJ_KEYS:
+                    item[nm] = self._record_value(data, parsed, records[ch])
+                elif nm in ("obj", "obj0", "obj1") and isinstance(item, dict):
+                    pass
+            # 没有 oS 的图层跳到下一层再找（obj 内可能再套一层）
+            if "oS" not in item:
+                for sub in self._record_children(records, layer):
+                    for ch in self._record_children(records, sub):
+                        try:
+                            nm = names[int(records[ch][3])]
+                        except (IndexError, TypeError, ValueError):
+                            continue
+                        if nm in self.OBJ_KEYS and nm not in item:
+                            item[nm] = self._record_value(data, parsed, records[ch])
+            if "oS" not in item:
+                continue
+            def _i(v, d=0):
+                try:
+                    return int(v)
+                except (TypeError, ValueError):
+                    return d
+            rec = {"oS": str(item.get("oS") or ""),
+                   "l0": str(item.get("l0") or ""),
+                   "l1": str(item.get("l1") or ""),
+                   "l2": str(item.get("l2") or ""),
+                   "x": _i(item.get("x")), "y": _i(item.get("y")),
+                   "z": _i(item.get("z")), "layer": int(layer)}
+            # C-341：**严格校验**。WZJS 的值编码还没完全解出来时，按名字索引猜出来的
+            # 字符串/整数看着"像模像样"但其实是错的（实测把地图 ID 当成 oS）。
+            # 宁可返回空（工具侧就留空走兜底），也绝不把错数据写进索引。
+            if not self._obj_record_sane(rec, map_id, bounds):
+                continue
+            out.append(rec)
+        if not out:
+            self._last_obj_error = ("WZJS 值编码未解：obj 记录的 oS/x 不通过合理性校验"
+                                    "（见 D-288，宁可留空）")
+        else:
+            self._last_obj_error = ""
+        return out
+
+    _OBJ_TOKEN_RE = re.compile(r"^[0-9A-Za-z_]{1,32}$")
+
+    def _obj_record_sane(self, rec: Dict[str, Any], map_id: int,
+                         bounds: Optional[Tuple[float, float, float, float]] = None) -> bool:
+        """Obj 记录合理性：键是短 token、坐标在合理范围、oS 不等于地图 ID。"""
+        try:
+            for k in ("oS", "l0", "l1", "l2"):
+                v = str(rec.get(k) or "")
+                if not self._OBJ_TOKEN_RE.fullmatch(v):
+                    return False
+                if v.isdigit() and int(v) >= 10_000_000:      # 地图 ID 被误当 oS/l*
+                    return False
+            if str(rec.get("oS")) == str(int(map_id)):
+                return False
+            x, y = int(rec.get("x") or 0), int(rec.get("y") or 0)
+            if not (-100_000 <= x <= 100_000 and -100_000 <= y <= 100_000):
+                return False
+            # 图上 Obj 的 x 分布应与 foothold 范围同量级（差太远说明解错）
+            if abs(x) > 20_000 and abs(x) > 10 * max(1, abs(y)):
+                return False
+            # C-341：**包围盒校验**（最有效的一条）。Obj 必须落在这张图梯绳的
+            # x/y 范围 ±400px 内；WZJS 值编码没解对时，解出来的坐标会散落在
+            # 完全无关的位置（实测把 y=105 塞进 y∈[-755,-419] 的雪地图）。
+            if bounds is not None:
+                x0, x1, y0, y1 = bounds
+                if not (x0 - 400 <= x <= x1 + 400):
+                    return False
+                if not (y0 - 400 <= y <= y1 + 400):
+                    return False
+            # 单字符 oS 基本是名字池错位（真实贴图键至少两位）
+            if len(str(rec.get("oS") or "")) < 2:
+                return False
+        except (TypeError, ValueError):
+            return False
+        return True
 
     # ---- 小地图贴图（图集里按 alpha 裁边）----
     def _canvas_objects_map(self) -> Dict[str, Any]:

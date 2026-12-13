@@ -319,8 +319,27 @@ def _templates_from_png_dir(png_dir: str, map_id: int) -> List[Dict]:
     return entries
 
 
+def _obj_list_for(map_id: int, trust: bool) -> tuple:
+    """取该图的 Obj 放置（**默认不采信**：WZJS 值编码未验证，见 D-288）。"""
+    if not trust:
+        return [], "未启用 --trust-obj（WZJS 值编码未验证）→ 不做 Obj 绑定"
+    try:
+        from src.vision.offline_maps import first_unity_root, _make_unity_reader
+        rd = _make_unity_reader(first_unity_root())
+        m = rd.load_map(map_id)
+        rops = m.get("ladderRopes") or []
+        xs = [int(r["x"]) for r in rops]
+        ys = [int(r["y1"]) for r in rops] + [int(r["y2"]) for r in rops]
+        bounds = (min(xs), max(xs), min(ys), max(ys)) if rops else None
+        objs = rd.load_objects(map_id, bounds=bounds)
+        return objs, getattr(rd, "_last_obj_error", "") or ""
+    except Exception as exc:                    # noqa: BLE001
+        return [], f"Obj 读取失败：{exc}"
+
+
 def extract_map(map_id: int, out_dir: str, synthetic: bool = False,
-                list_only: bool = False, png_dir: Optional[str] = None) -> int:
+                list_only: bool = False, png_dir: Optional[str] = None,
+                trust_obj: bool = False, overwrite: bool = False) -> int:
     ropes = ladder_ropes_of(map_id)
     print(f"[地图 {map_id}] ladderRope 落点 {len(ropes)} 条"
           + (f"：{[(r['x'], r['y1'], r['y2'], r['l']) for r in ropes[:6]]}" if ropes else ""))
@@ -375,7 +394,12 @@ def extract_map(map_id: int, out_dir: str, synthetic: bool = False,
         print("  [失败] 没有产出任何模板")
         return 2
     # C-340：写分级索引（templates / maps / regions），并去重到 imgs/
-    idx = build_tiered_index(out_dir, {int(map_id): entries})
+    _objs, _obj_why = _obj_list_for(int(map_id), trust_obj)
+    if not _objs and _obj_why:
+        print(f"  [Obj] {_obj_why} → ropes 留空（运行时走兜底）")
+    idx = build_tiered_index(out_dir, {int(map_id): entries},
+                             overwrite=overwrite,
+                             objs_by_map={int(map_id): _objs})
     print(f"  [完成] {len(entries)} 个模板（来源 {src_desc}）→ {idx}")
     for e in entries:
         print(f"    · {e['path']}  is_ladder={e['is_ladder']}  {e['size']}")
@@ -403,7 +427,8 @@ def region_of(map_id: int) -> str:
 
 
 def bind_ropes_to_templates(map_id: int, ropes: List[Dict],
-                            tmpl_entries: List[Dict]) -> Dict[str, Dict]:
+                            tmpl_entries: List[Dict],
+                            obj_list: Optional[List[Dict]] = None) -> Dict[str, str]:
     """把每根 ladderRope 绑到模板键（世界坐标交叉匹配的**可用近似**）。
 
     `WzMapReader` 目前不暴露 Obj 放置列表，因此按以下顺序推断：
@@ -411,27 +436,54 @@ def bind_ropes_to_templates(map_id: int, ropes: List[Dict],
       2. 否则按"梯/绳类型 + 序号"轮流分配（保证同图每根绳都有确定模板，可复现）；
       3. 都不满足时不写 `ropes` 映射（运行时走 default_*）。
     """
-    mapping: Dict[str, Dict] = {}
-    if not tmpl_entries:
+    # C-341：**取消"类型+序号"假绑定**。只做真实交叉匹配：
+    #   Obj 放置 ──(X 邻近 ≤ OBJ_X_TOL 且 Y 区间与 ladderRope[y1,y2] 重叠)──> 绳梯
+    #   匹配成功后再按 oS_l0_l1_l2 去对模板键；对不上就**留空**（运行时走兜底）。
+    mapping: Dict[str, str] = {}
+    if not ropes or not tmpl_entries or not obj_list:
         return mapping
-    ladders = [e for e in tmpl_entries if e.get("is_ladder")]
-    ropes_t = [e for e in tmpl_entries if not e.get("is_ladder")]
+    by_key = {str(e.get("template_id")): e for e in tmpl_entries if e.get("template_id")}
+    OBJ_X_TOL = 120          # 横向邻近阈值（客户端 Obj 锚点与绳心的常见偏差）
     for idx, r in enumerate(ropes):
-        want_ladder = int(r.get("l", 0) or 0) == 1
-        pool = ladders if want_ladder else ropes_t
-        if not pool:
-            pool = tmpl_entries
-        best = pool[idx % len(pool)]
-        # 规格：maps[map_id].ropes[rope_id] = template_id（字符串）
-        mapping[str(idx)] = best.get("template_id")
+        rx = int(r.get("x") or 0)
+        ry1, ry2 = int(r.get("y1") or 0), int(r.get("y2") or 0)
+        best = None
+        best_dx = None
+        for o in obj_list:
+            try:
+                ox, oy = int(o.get("x") or 0), int(o.get("y") or 0)
+            except (TypeError, ValueError):
+                continue
+            dx = abs(ox - rx)
+            if dx > OBJ_X_TOL:
+                continue
+            # Y 必须落在绳梯纵向区间附近（Obj 的 y 是顶部锚点，允许一个身位容差）
+            lo, hi = min(ry1, ry2) - 60, max(ry1, ry2) + 60
+            if not (lo <= oy <= hi):
+                continue
+            # 模板键两种写法都认：`<oS>_<l0>_<l1>_<l2>` 与 `oS_<oS>_<l0>_<l1>_<l2>`
+            _parts = [str(o.get(k) or "") for k in ("oS", "l0", "l1", "l2")]
+            _cands = ["_".join(_parts), "oS_" + "_".join(_parts)]
+            _tid = next((c for c in _cands if c in by_key), None)
+            if _tid is None:
+                continue
+            if best_dx is None or dx < best_dx:
+                best, best_dx = by_key[_tid], dx
+        if best is not None:
+            mapping[str(idx)] = str(best["template_id"])
     return mapping
 
 
-def build_tiered_index(out_dir: str, per_map: Dict[int, List[Dict]]) -> str:
+def build_tiered_index(out_dir: str, per_map: Dict[int, List[Dict]],
+                       overwrite: bool = False,
+                       objs_by_map: Optional[Dict[int, List[Dict]]] = None) -> str:
     """写分级索引：templates / maps / regions。"""
     idx_path = os.path.join(out_dir, "index.json")
     data = {"version": 2, "templates": {}, "maps": {}, "regions": {}, "common": []}
-    if os.path.exists(idx_path):
+    # C-341：**默认安全合并** —— 只更新本次提取到的地图/模板，不删已有映射与手动标定项。
+    if overwrite:
+        pass
+    elif os.path.exists(idx_path):
         try:
             with open(idx_path, encoding="utf-8") as fp:
                 old = json.load(fp)
@@ -462,7 +514,14 @@ def build_tiered_index(out_dir: str, per_map: Dict[int, List[Dict]]) -> str:
                                       "width": w, "height": h,
                                       "source": e.get("source", "")}
             (ladd_ids if e.get("is_ladder") else rope_ids).append(tid)
-        ropes_bind = bind_ropes_to_templates(map_id, ladder_ropes_of(map_id), entries)
+        _objs = (objs_by_map or {}).get(map_id)
+        if _objs is None:
+            _objs = []                       # 没给 Obj 数据 → 不绑定（留空）
+        ropes_bind = bind_ropes_to_templates(map_id, ladder_ropes_of(map_id), entries,
+                                             obj_list=_objs)
+        print(f"  [绑定] 平台 {map_id}: Obj {len(_objs)} 条，绳梯 {len(ladder_ropes_of(map_id))} 根"
+              f" → 真实匹配 {len(ropes_bind)} 根" +
+              ("（缺 Obj 放置数据 → 留空，运行时走兜底）" if not _objs else ""))
         data["maps"][str(map_id)] = {
             "ropes": ropes_bind,
             "default_ladders": ladd_ids[:3],
@@ -554,6 +613,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=str, default=DEFAULT_OUT)
     ap.add_argument("--list", action="store_true", help="只列出 ladderRope 落点，不写文件")
     ap.add_argument("--synthetic", action="store_true", help="生成测试用占位模板（无客户端时）")
+    ap.add_argument("--trust-obj", action="store_true",
+                    help="采信 Obj 放置解析结果做真实绑定（默认不采信，见 D-288）")
+    ap.add_argument("--overwrite", action="store_true",
+                    help="全量重建 index.json（默认安全合并，只更新本次地图）")
     ap.add_argument("--all", action="store_true",
                     help="全服批量：扫描客户端所有地图（配合 --from-png-dir / --synthetic）")
     ap.add_argument("--limit-maps", type=int, default=0, help="--all 时最多扫描多少张图")
@@ -583,7 +646,8 @@ def main(argv=None) -> int:
     rc = 0
     for mid in ids:
         rc = max(rc, extract_map(mid, args.out, synthetic=args.synthetic,
-                                 list_only=args.list, png_dir=args.from_png_dir))
+                                 list_only=args.list, png_dir=args.from_png_dir,
+                                 trust_obj=args.trust_obj, overwrite=args.overwrite))
     return rc
 
 
