@@ -1645,6 +1645,12 @@ class ControlWorker(threading.Thread):
             self._fence_override = None
         self._wfence_active: bool = False        # C-245：世界围栏回撤滞回
         self._wfence_pid = None                  # C-249：锁定触发围栏的平台
+        # C-330：围栏看门狗（掉层确认 / 最长持续时间）
+        self._wfence_started_at = 0.0            # 本次 FENCE 进入时刻
+        self._fence_off_since = None             # 稳定落在非锁定平台的起始时刻
+        self._fence_fell_why = ""                # 判定理由（写日志用）
+        self._fence_y_bias = None                # C-330：自校准"平台面-脚底"偏差
+        self._fence_y_bias_n = 0                 # 基线样本数
         # C-258：暂停（F9 边沿切换，可配置 VK）
         self.paused: bool = False
         # C-264：暂停/恢复热键统一为 F10（0x79）；F9 交给控制台做"启动"
@@ -4114,6 +4120,113 @@ class ControlWorker(threading.Thread):
             pass
         return lo, hi, src
 
+    # ---------------- C-330：围栏锁定期间的掉层 / 卡死看门狗 ----------------
+    # 阈值依据（见 D-277）：
+    #   · `FENCE_FELL_Y_PX = 90`：本图最小层距 64px（#6/#7），层内斜坡与 16~20px 的
+    #     小地图量化抖动加起来 ≤40px；90 = 64 + 26，既不会把"站在斜坡上"误判成掉层，
+    #     又能保证真掉一层必定越过；
+    #   · `FENCE_FELL_CONFIRM_SEC = 0.35`：小地图 5Hz（200ms/帧），0.35s ≈ 2 帧，
+    #     足以滤掉 C-249 记录过的"#6→#1 单帧跳变"，又不会在崖边磨蹭；
+    #   · `FENCE_MAX_SEC = 4.5`：正常一次回撤实测 1.2~2.8s（100~300px @ ~120px/s 加换向间隙），
+    #     4.5s ≈ 1.6× 上限，超过只可能是被地形/击退顶死。
+    FENCE_FELL_Y_PX = 90.0
+    # Y 判据只在「本图 y 标定可信」时启用：先在锁定平台上自校准 `_fence_y_bias`
+    # （= 平台面 - 脚底高度），只有 |bias| ≤ 60px（说明 world_y 与地图 y 同口径）
+    # 且样本 ≥2 帧，才允许用 Y 差判掉层。否则（如 101000000 这种未标定纵向的图）
+    # 只用"稳定切层 + 超时"两条判据，避免整张图都判成掉层。
+    FENCE_Y_BIAS_MAX_PX = 60.0
+    FENCE_FELL_CONFIRM_SEC = 0.35
+    FENCE_MAX_SEC = 4.5
+
+    def _fence_foot_offset(self) -> float:
+        """取"黄点→脚底"偏移（与 `platform_resolve` 同口径）。"""
+        v = getattr(self, "feet_offset_world", None)
+        if v is None:
+            v = self.cfg.get("minimap_feet_offset_world", 38.0)
+        try:
+            return float(v if v is not None else 38.0)
+        except (TypeError, ValueError):
+            return 38.0
+
+    def _fence_update_y_bias(self, snap, node) -> None:
+        """C-330：在锁定平台上自校准「平台面 - 脚底」偏差（EMA，防止把标定误差当掉层）。"""
+        try:
+            cur = self._platform_now(snap)
+            if cur is None or int(cur) != int(self._wfence_pid or -1):
+                return
+            raw_dy = (float(node.surface_y_at(float(snap.world_x)))
+                      - (float(snap.world_y) + self._fence_foot_offset()))
+        except Exception:
+            return
+        b = getattr(self, "_fence_y_bias", None)
+        # 已经明显偏离基线的那一帧不许污染基线（真掉层时 bias 会被带偏 → 判据失效）
+        if b is not None and abs(raw_dy - float(b)) > float(self.FENCE_FELL_Y_PX):
+            return
+        self._fence_y_bias = raw_dy if b is None else (0.85 * float(b) + 0.15 * raw_dy)
+        self._fence_y_bias_n = int(getattr(self, "_fence_y_bias_n", 0)) + 1
+
+    def _fence_fell(self, snap, pid: int, node, now: float) -> bool:
+        """C-330：围栏锁定期间判断"是否真的掉离了锁定平台"。
+
+        两条独立判据（任一成立即判定掉层，均带 1~2 帧抖动保护）：
+          ① **Y 高度差**：`|(world_y + foot_offset) - surface_y_at(world_x)| > 90px`；
+          ② **稳定切层**：`_platform_now()` 连续 ≥0.35s 都不是锁定平台。
+        单帧跳到别的平台**不算**（C-249 的 #6→#1 抖动），所以 ② 必须连续满足。
+        """
+        _bn = int(getattr(self, "_fence_y_bias_n", 0) or 0)
+        _bias = getattr(self, "_fence_y_bias", None)
+        _y_trusted = (_bn >= 2 and _bias is not None
+                      and abs(float(_bias)) <= float(self.FENCE_Y_BIAS_MAX_PX))
+        if _y_trusted:
+            try:
+                wx = float(snap.world_x)
+                wy = float(snap.world_y)
+                sy = float(node.surface_y_at(wx))
+                # 用自校准后的偏差比较：`raw_dy` 与基线之差才是"真的高低变化"
+                _dy = abs(((sy - (wy + self._fence_foot_offset())) - float(_bias)))
+                if _dy > float(self.FENCE_FELL_Y_PX):
+                    self._fence_fell_why = (f"Y 差 {_dy:.0f}px > "
+                                            f"{self.FENCE_FELL_Y_PX:.0f}px"
+                                            f"（bias {float(_bias):.0f}px）")
+                    return True
+            except Exception:
+                pass
+        cur = self._platform_now(snap)
+        if cur is None or int(cur) == int(pid):
+            self._fence_off_since = None
+            return False
+        since = getattr(self, "_fence_off_since", None)
+        if since is None:
+            self._fence_off_since = float(now)
+            self._fence_fell_why = f"单帧切到 #{int(cur)}（等确认）"
+            return False
+        if (float(now) - float(since)) >= float(self.FENCE_FELL_CONFIRM_SEC):
+            self._fence_fell_why = (f"稳定在 #{int(cur)} {float(now) - float(since):.2f}s "
+                                    f"≠ 锁定 #{int(pid)}")
+            return True
+        return False
+
+    def _fence_force_exit(self, reason: str, now: float) -> None:
+        """C-330：强制解除围栏 —— 松键 + 清锁定 + 告警，交回上层让 RECOVER 接管。"""
+        why = str(getattr(self, "_fence_fell_why", "") or "")
+        self._wfence_active = False
+        self._wfence_pid = None
+        self._wfence_dir = None
+        self._wfence_started_at = 0.0
+        self._fence_off_since = None
+        self._fence_y_bias = None
+        self._fence_y_bias_n = 0
+        self._stuck_mark = None
+        self._fence_released_at = float(now)
+        try:
+            self._release_moves()
+        except Exception:
+            pass
+        self.log(f"[wfence] 强制解除围栏：{reason}"
+                 + (f"（{why}）" if why else "")
+                 + " → 松键交回上层（RECOVER 可接管）")
+        self._fence_fell_why = ""
+
     def _world_fence(self, snap: Snapshot) -> bool:
         """世界坐标硬围栏：直接拿地图文件的平台边界 [x_min, x_max] 跟 world_x 比。
 
@@ -4124,6 +4237,7 @@ class ControlWorker(threading.Thread):
 
         返回 True 表示本 tick 已被接管。
         """
+        now = time.perf_counter()
         if self.graph is None or not getattr(snap, "locate_ok", False):
             return False
         nodes = getattr(self.graph, "nodes", None)
@@ -4188,12 +4302,29 @@ class ControlWorker(threading.Thread):
         _lo2 = float(lo) + _extra
         _hi2 = float(hi) - _extra
         if getattr(self, "_wfence_active", False):
+            # C-330：① 最长持续时间兜底（4.5s 还没回安全区 = 被顶死，不是还在走）
+            _fstart = float(getattr(self, "_wfence_started_at", 0.0) or 0.0)
+            if _fstart > 0.0 and (now - _fstart) > float(self.FENCE_MAX_SEC):
+                self._fence_force_exit(
+                    f"FENCE 持续 {now - _fstart:.1f}s 未回安全区", now)
+                return False
+            # C-330：② 先自校准 Y 基线（只在仍判在锁定平台上时），再判掉层
+            self._fence_update_y_bias(snap, node)
+            if self._fence_fell(snap, pid, node, now):
+                self._fence_force_exit("已掉离锁定平台", now)
+                return False
             _center = self._fence_center_x(pid, node)
             _safe = (_lo2 <= wx <= _hi2) or (abs(wx - _center) <= max(1.0, _extra))
             if _safe:
                 self._wfence_active = False
                 self._wfence_dir = None
                 self._wfence_pid = None
+                # C-330：正常回撤成功也要清看门狗状态（下次重新计时）
+                self._wfence_started_at = 0.0
+                self._fence_off_since = None
+                self._fence_fell_why = ""
+                self._fence_y_bias = None
+                self._fence_y_bias_n = 0
                 # C-246：刚出围栏要清 stuck 计时，否则"换向那 1.2s 没位移"会被误判下移自救
                 self._stuck_mark = None
                 self._fence_released_at = time.perf_counter()
@@ -4208,6 +4339,12 @@ class ControlWorker(threading.Thread):
         else:
             self._wfence_active = True
             self._wfence_pid = int(pid)      # C-249：锁定本次围栏的平台
+            # C-330：进入时刻 + 清掉上一轮的掉层判定状态
+            self._wfence_started_at = float(now)
+            self._fence_off_since = None
+            self._fence_fell_why = ""
+            self._fence_y_bias = None
+            self._fence_y_bias_n = 0
             _extra_v = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
             self.log(f"[wfence] 越过硬边界需退回 {_extra_v:.0f}px 缓冲才解除"
                      f"（x={wx:.0f}，平台 #{pid}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
