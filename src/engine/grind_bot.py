@@ -1651,6 +1651,9 @@ class ControlWorker(threading.Thread):
         self._fence_fell_why = ""                # 判定理由（写日志用）
         self._fence_y_bias = None                # C-330：自校准"平台面-脚底"偏差
         self._fence_y_bias_n = 0                 # 基线样本数
+        # C-331：ATTACK "段"计数 —— 300~420ms 连发下限只拦跨段补发，同段内尊重配置间隔
+        self._attack_episode = 0
+        self._skill_last_episode = -1
         # C-258：暂停（F9 边沿切换，可配置 VK）
         self.paused: bool = False
         # C-264：暂停/恢复热键统一为 F10（0x79）；F9 交给控制台做"启动"
@@ -2152,20 +2155,71 @@ class ControlWorker(threading.Thread):
             ms = int(self.human.dwell() * 1000)
         self.driver.press_key(key, duration_ms=ms)
 
+    # C-331：技能最短连发下限（300~420ms，截断高斯），基于**真实**的上次 down/up 时间戳
+    SKILL_MIN_GAP_LO = 0.30
+    SKILL_MIN_GAP_HI = 0.42
+
+    def _skill_floor_sec(self) -> float:
+        """本次技能连发下限（300~420ms 连续采样）。"""
+        h = getattr(self, "human", None)
+        fn = getattr(h, "gauss_range", None) if h is not None else None
+        if callable(fn):
+            try:
+                return max(self.SKILL_MIN_GAP_LO,
+                           min(self.SKILL_MIN_GAP_HI,
+                               float(fn(self.SKILL_MIN_GAP_LO, self.SKILL_MIN_GAP_HI))))
+            except Exception:
+                pass
+        return float(trunc_gauss(0.36, 0.02, self.SKILL_MIN_GAP_LO, self.SKILL_MIN_GAP_HI))
+
+    def _note_skill(self, key: str, kind: str, now: float) -> None:
+        """记录技能键的真实按下/松开时刻（供连发下限判定）。"""
+        try:
+            if str(key) != self._attack_key_now():
+                return
+        except Exception:
+            return
+        self._skill_last_episode = int(getattr(self, "_attack_episode", 0))
+        if kind == "down":
+            self._skill_last_down_at = float(now)
+        else:
+            self._skill_last_up_at = float(now)
+
+    def _skill_gate_ok(self, now: float) -> bool:
+        """技能是否允许再次触发。
+
+        C-331：**同一段 ATTACK 内**只受配置的 `attack_interval_sec` / 技能冷却约束
+        （长按循环和 tap 循环的既有节奏不能被 300ms 下限打断）；
+        **跨段**（切出再切回 ATTACK）才施加 300~420ms 的真实时间戳下限，
+        杜绝审计里 90~250ms 的异常短重触发。
+        """
+        if int(getattr(self, "_skill_last_episode", -1)) == int(getattr(self, "_attack_episode", 0)):
+            return True
+        floor = self._skill_floor_sec()
+        _ld = float(getattr(self, "_skill_last_down_at", 0.0) or 0.0)
+        _lu = float(getattr(self, "_skill_last_up_at", 0.0) or 0.0)
+        if _ld > 0.0 and (now - _ld) < floor:
+            return False
+        if _lu > 0.0 and (now - _lu) < 0.6 * floor:
+            return False
+        return now >= float(getattr(self, "_skill_next_at", 0.0) or 0.0)
+
     def _turn_guard_span(self) -> float:
         """C-329：转向后的"先别出招"保护窗（秒）。截断正态 25~75ms，均值 50ms。
 
         旧实现写死 30ms，且与换向点按绑定成一个固定模板（审计里 48~52ms 的
         "转身→攻击"节拍就是这么来的）。
         """
+        # C-331：28~78ms（均值 53ms）—— 旧 25~75ms 的低端仍会产出 3~12ms 的
+        # "转身→出招"超人类先导（审计 ⑤：421 次里 128 次 <28ms）。
         h = getattr(self, "human", None)
         fn = getattr(h, "gauss_range", None) if h is not None else None
         if callable(fn):
             try:
-                return max(0.025, min(0.075, float(fn(0.025, 0.075))))
+                return max(0.028, min(0.078, float(fn(0.028, 0.078))))
             except Exception:
                 pass
-        return float(trunc_gauss(0.050, 0.012, 0.025, 0.075))
+        return float(trunc_gauss(0.053, 0.0085, 0.028, 0.078))
 
     def _cd_extra(self) -> float:
         """C-310：技能/瞬移冷却额外拟人容差（50~200ms 对数正态，测试桩缺 human 时退回 0）。"""
@@ -2198,6 +2252,27 @@ class ControlWorker(threading.Thread):
                     pass
         return int(round(trunc_gauss((lo + hi) * 0.5, max(1.0, (hi - lo) / 6.0), float(lo), float(hi))))
 
+    # C-331：方向点按的目标按住时长（连续钟形 50~95ms）。
+    # 旧实现走 `_dwell_ms()`（50~120 偏斜分布）＋调度器 35ms 硬地板，
+    # 审计里堆积出 31/32ms 与 46~48ms 两个尖峰。
+    DIR_TAP_LO_MS = 50.0
+    DIR_TAP_HI_MS = 95.0
+
+    def _dir_tap_ms(self) -> int:
+        """方向键点按的驻留时长（50~95ms 截断高斯，均值 68ms）。"""
+        h = getattr(self, "human", None)
+        fn = getattr(h, "gauss_range", None) if h is not None else None
+        if callable(fn):
+            try:
+                return int(round(max(self.DIR_TAP_LO_MS,
+                                     min(self.DIR_TAP_HI_MS,
+                                         float(fn(self.DIR_TAP_LO_MS, self.DIR_TAP_HI_MS))))))
+            except Exception:
+                pass
+        return int(round(trunc_gauss(0.0 + (self.DIR_TAP_LO_MS + self.DIR_TAP_HI_MS) / 2.0,
+                                     (self.DIR_TAP_HI_MS - self.DIR_TAP_LO_MS) / 6.0,
+                                     self.DIR_TAP_LO_MS, self.DIR_TAP_HI_MS)))
+
     def _tap_nb(self, key: str, ms: Optional[int] = None):
         """非阻塞点按（C-197）：与 `_tap` 同语义（拟人驻留），但不 sleep。
 
@@ -2209,7 +2284,8 @@ class ControlWorker(threading.Thread):
         会跳过松开（见下），不会误杀持有中的方向键。
         """
         if ms is None:
-            ms = self._dwell_ms()
+            _k = str(key or "").strip().lower()
+            ms = self._dir_tap_ms() if _k in ("left", "right") else self._dwell_ms()
         self._tap_async(key, max(20, int(ms)))
 
     def _tap_async(self, key: str, ms: Optional[int] = None):
@@ -2446,8 +2522,8 @@ class ControlWorker(threading.Thread):
             return False
         if now < float(getattr(self, "_aoe_cd_until", 0.0)):
             return False
-        # C-329：切状态/重进 ATTACK 后 82~360ms 就再来一发的异常短间隔 → 统一加下限
-        if now < float(getattr(self, "_skill_next_at", 0.0) or 0.0):
+        # C-329/C-331：切状态/重进 ATTACK 后的异常短间隔 → 统一加下限
+        if not self._skill_gate_ok(now):
             return False
         key = str(aoe.get("key", "") or "").strip()
         if not key:
@@ -2481,8 +2557,10 @@ class ControlWorker(threading.Thread):
             cd = 0.6
         cd_total = max(0.15, cd) + self._cd_extra()
         self._aoe_cd_until = now + cd_total
-        # C-329：最短重触发下限（≥150ms 或冷却的 35%），杜绝状态闪切后的"补一发"
-        self._skill_next_at = now + max(0.15, 0.35 * cd_total)
+        # C-331：最短连发下限 300~420ms（基于真实 down/up 时间戳）
+        self._skill_next_at = now + self._skill_floor_sec()
+        self._note_skill(key, "down", now)
+        self._note_skill(key, "up", now + 0.06)
         self.dbg["skill_used"] = f"aoe({len(cand)}只, {key})"
         self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{_thr}）"
                  f"→ 冷却 {cd_total:.2f}s")
@@ -2569,8 +2647,11 @@ class ControlWorker(threading.Thread):
                 return True
             return False
         # ③ 尚未按住 → 按下并排下一次松手
+        #    注：长按循环自身的"松手→补按"是**同一次连续攻击**，不受 300ms 连发下限约束
+        #    （那条下限只拦"跨状态切回 ATTACK 后的补一发"，见 `_attack()`/`_maybe_aoe_attack()`）。
         if not getattr(self, "_holding_attack", False):
             self._key_down(key)
+            self._note_skill(key, "down", now)
             self._holding_attack = True
             self._held_attack_key = key
             _lo, _hi = hc["repress"]
@@ -2578,6 +2659,7 @@ class ControlWorker(threading.Thread):
             return True
         # ④ 正在按住且到点 → 拟人松手（非阻塞，不 sleep）
         if now >= float(getattr(self, "_attack_repress_at", 0.0)):
+            self._note_skill(key, "up", now)          # C-331：记真实松开时刻
             self._release_attack()
             rel = max(0.02, self.human.gauss_range(*hc["release_ms"]) / 1000.0)
             self._attack_resume_at = now + rel
@@ -2716,6 +2798,8 @@ class ControlWorker(threading.Thread):
             self.log(f"[state] {state} {why}")
             # C-240：**只要不是 ATTACK 状态就立刻松开攻击键**（防卡键）
             try:
+                if str(state) == "ATTACK":
+                    self._attack_episode = int(getattr(self, "_attack_episode", 0)) + 1
                 if str(state) != "ATTACK":
                     self._release_attack()
             except Exception:
@@ -5336,8 +5420,10 @@ class ControlWorker(threading.Thread):
                     cd = 0.6
                 cd_total = max(0.15, cd) + self._cd_extra()
                 self._aoe_cd_until = now + cd_total
-                # C-329：技能选择器这条路同样记最短重触发下限
-                self._skill_next_at = now + max(0.15, 0.35 * cd_total)
+                # C-331：技能选择器这条路同样记 300~420ms 下限 + 真实 down/up 时刻
+                self._skill_next_at = now + self._skill_floor_sec()
+                self._note_skill(ch.key, "down", now)
+                self._note_skill(ch.key, "up", now + 0.06)
                 self._attack_last_hit_at = now
                 self._attack_grace_extra_ms = self._sample_attack_finish_margin_ms()
                 self._attack_finish_swung = False
@@ -5736,12 +5822,13 @@ class ControlWorker(threading.Thread):
                                               and self.cfg.get("attack_use_range") else None)
         if (now - self._last_attack >= interval
                 and now >= getattr(self, "_turn_guard_until", 0.0)
-                and now >= float(getattr(self, "_skill_next_at", 0.0) or 0.0)):
+                and self._skill_gate_ok(now)):
             # C-173：攻击是高频动作，必须非阻塞（原来 press_key 会卡 50~120ms）
             self._tap_async(self._attack_key_now())
             self._last_attack = now
-            # C-329：单攻也记最短重触发下限
-            self._skill_next_at = now + max(0.15, 0.35 * float(interval))
+            # C-331：单攻同样记 300~420ms 下限 + 真实 down/up 时刻
+            self._skill_next_at = now + self._skill_floor_sec()
+            self._note_skill(self._attack_key_now(), "down", now)
             # C-178：开施法锁定窗（纯时间戳），窗内 `_hold_dir` 不会反向
             if _ck is not None:
                 _ck.note_attack(now)

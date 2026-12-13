@@ -1110,7 +1110,10 @@ def main():
                 driver,
                 min_pulse_ms=_mp,
                 min_repress_ms=_mr,
-                stagger_ms=tuple(_kt_cfg.get("stagger_ms") or (2, 12)),
+                pulse_range_ms=tuple(_kt_cfg.get("pulse_range_ms") or (38, 58)),
+                repress_range_ms=tuple(_kt_cfg.get("repress_range_ms") or (38, 58)),
+                stagger_keep_p=float(_kt_cfg.get("stagger_keep_p", 0.05) or 0.05),
+                stagger_ms=tuple(_kt_cfg.get("stagger_ms") or (5, 22)),
                 jitter_ms=tuple(_kt_cfg.get("jitter_ms") or (0, 3)),
                 log=log,
             )

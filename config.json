@@ -212,11 +212,20 @@
     "control_jitter_ratio": 0.06,
     "key_timing": {
       "enabled": true,
-      "min_pulse_ms": 35,
-      "min_repress_ms": 35,
+      "min_pulse_ms": 38,
+      "min_repress_ms": 38,
+      "pulse_range_ms": [
+        38,
+        58
+      ],
+      "repress_range_ms": [
+        38,
+        58
+      ],
+      "stagger_keep_p": 0.05,
       "stagger_ms": [
-        2,
-        12
+        5,
+        22
       ],
       "jitter_ms": [
         0,

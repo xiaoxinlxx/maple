@@ -32,9 +32,14 @@ import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
-DEFAULT_MIN_PULSE_MS = 35.0      # 同键最小按住时长（人类按键不可能 1~2ms）
-DEFAULT_MIN_REPRESS_MS = 35.0    # 同键 up → down 最小间隔
-DEFAULT_STAGGER_MS = (2.0, 12.0)  # 同毫秒多键的微交错
+DEFAULT_MIN_PULSE_MS = 38.0      # 同键最小按住时长的**采样下界**（人类不可能 1~2ms）
+DEFAULT_MIN_REPRESS_MS = 38.0    # 同键 up → down 最小间隔的**采样下界**
+DEFAULT_PULSE_RANGE_MS = (38.0, 58.0)    # 每次按键动态采样（C-331：不再固定 35ms 硬地板）
+DEFAULT_REPRESS_RANGE_MS = (38.0, 58.0)  # 每次重按动态采样
+DEFAULT_STAGGER_MS = (5.0, 22.0)  # 跨键微错峰（C-331：<4ms 并发 → 5~22ms）
+DEFAULT_STAGGER_KEEP_P = 0.05     # 约 5% 保留 1~3ms 的自然同步
+DEFAULT_STAGGER_KEEP_MS = (1.0, 3.0)
+CROSS_KEY_MIN_GAP_MS = 4.0        # 小于这个间隔就算"并发碰撞"
 DEFAULT_JITTER_MS = (0.0, 3.0)    # 释放时刻的微随机
 _TAP_MIN_MS = 20.0
 
@@ -46,7 +51,10 @@ class KeyScheduler:
                  enabled: bool = True,
                  min_pulse_ms: float = DEFAULT_MIN_PULSE_MS,
                  min_repress_ms: float = DEFAULT_MIN_REPRESS_MS,
+                 pulse_range_ms: Tuple[float, float] = DEFAULT_PULSE_RANGE_MS,
+                 repress_range_ms: Tuple[float, float] = DEFAULT_REPRESS_RANGE_MS,
                  stagger_ms: Tuple[float, float] = DEFAULT_STAGGER_MS,
+                 stagger_keep_p: float = DEFAULT_STAGGER_KEEP_P,
                  jitter_ms: Tuple[float, float] = DEFAULT_JITTER_MS,
                  clock=time.perf_counter, rng: Optional[random.Random] = None,
                  log=None) -> None:
@@ -54,8 +62,18 @@ class KeyScheduler:
         self.enabled = bool(enabled)
         self.min_pulse = max(0.0, float(min_pulse_ms)) / 1000.0
         self.min_repress = max(0.0, float(min_repress_ms)) / 1000.0
+        # C-331：每次按键动态采样的阈值区间（下界不小于 min_pulse/min_repress）
+        _lp = max(self.min_pulse, float(pulse_range_ms[0]) / 1000.0)
+        _hp = max(_lp, float(pulse_range_ms[1]) / 1000.0)
+        self.pulse_range = (_lp, _hp)
+        _lr = max(self.min_repress, float(repress_range_ms[0]) / 1000.0)
+        _hr = max(_lr, float(repress_range_ms[1]) / 1000.0)
+        self.repress_range = (_lr, _hr)
         self.stagger = (max(0.0, float(stagger_ms[0])) / 1000.0,
                         max(0.0, float(stagger_ms[1])) / 1000.0)
+        self.stagger_keep_p = max(0.0, min(1.0, float(stagger_keep_p)))
+        self.stagger_keep = (DEFAULT_STAGGER_KEEP_MS[0] / 1000.0,
+                             DEFAULT_STAGGER_KEEP_MS[1] / 1000.0)
         self.jitter = (max(0.0, float(jitter_ms[0])) / 1000.0,
                        max(0.0, float(jitter_ms[1])) / 1000.0)
         self._clock = clock
@@ -90,6 +108,20 @@ class KeyScheduler:
         lo, hi = rng_pair
         return lo if hi <= lo else self._rng.uniform(lo, hi)
 
+    def _sample_pulse(self) -> float:
+        """本次按键的"最小按住时长"阈值（38~58ms 连续采样）。"""
+        return self._uniform(self.pulse_range)
+
+    def _sample_repress(self) -> float:
+        """本次重按的"up→down 最小间隔"阈值（38~58ms 连续采样）。"""
+        return self._uniform(self.repress_range)
+
+    def _cross_key_delay(self) -> float:
+        """跨键微错峰：约 5% 保留 1~3ms 自然同步，其余 5~22ms。"""
+        if self._rng.random() < float(self.stagger_keep_p):
+            return self._uniform(self.stagger_keep)
+        return self._uniform(self.stagger)
+
     def _push(self, at: float, kind: str, key: str) -> None:
         with self._cond:
             self._seq += 1
@@ -97,8 +129,47 @@ class KeyScheduler:
             self._cond.notify()
 
     def _dispatch(self, kind: str, key: str, due: Optional[float] = None) -> None:
-        """真正调用下层 sink；调用方必须已脱离 `_lock`（避免重入）。"""
+        """真正调用下层 sink；调用方必须已脱离 `_lock`（避免重入）。
+
+        C-331：同键 `down` 在**最终派发前**再校验一次 `last_up_ts`（防止排队期间
+        被别的路径抢先松/按造成的短间隔漏网）；不满足就把本次重新推回队列。
+        """
         now = self._clock()
+        if not self.enabled:
+            # disabled = 纯透传：没有调度线程，任何 re-push 都会丢键
+            with self._dispatch_lock:
+                try:
+                    if kind == "down":
+                        self._sink.key_down(key)
+                        with self._lock:
+                            self._held[key] = now
+                            self.dispatched_down += 1
+                    else:
+                        self._sink.key_up(key)
+                        with self._lock:
+                            self._held.pop(key, None)
+                            self._released_at[key] = now
+                            self.dispatched_up += 1
+                except Exception:
+                    pass
+            self._last_dispatch_at = now
+            return
+        # C-331：**派发前**统一做跨键微错峰 —— 出队路径（`_run`）和直发路径都经过这里，
+        # 保证任意两个普通按键事件的间隔不小于 4ms（约 5% 保留 1~3ms 自然同步）。
+        if (now - float(self._last_dispatch_at)) < (CROSS_KEY_MIN_GAP_MS / 1000.0):
+            at = float(self._last_dispatch_at) + self._cross_key_delay()
+            self.stagger_delayed += 1
+            self._push(at, kind, key)
+            return
+        if kind == "down":
+            with self._lock:
+                rel = self._released_at.get(str(key))
+                need = self._sample_repress()
+            if rel is not None and (now - float(rel)) < need:
+                at = float(rel) + need + self._uniform(self.jitter)
+                self.repress_delayed += 1
+                self._push(at, "down", key)
+                return
         if due is not None:
             lag = (now - float(due)) * 1000.0
             if lag > self.max_lag_ms:
@@ -158,12 +229,13 @@ class KeyScheduler:
                 self.dup_blocked += 1
                 return False
             rel = self._released_at.get(k)
-            if rel is not None and (now - rel) < self.min_repress:
-                at = max(at, rel + self.min_repress + self._uniform(self.jitter))
+            _need = self._sample_repress()      # C-331：每次动态采样（≥38ms）
+            if rel is not None and (now - rel) < _need:
+                at = max(at, rel + _need + self._uniform(self.jitter))
                 self.repress_delayed += 1
-            if (now - self._last_dispatch_at) < 0.002:
-                # 同毫秒多键：错开 2~12ms，避免"同时按下"
-                at = max(at, self._last_dispatch_at + self._uniform(self.stagger))
+            if (now - self._last_dispatch_at) < CROSS_KEY_MIN_GAP_MS / 1000.0:
+                # C-331：跨键并发（<4ms）→ 5~22ms 微错峰（约 5% 保留 1~3ms）
+                at = max(at, self._last_dispatch_at + self._cross_key_delay())
                 self.stagger_delayed += 1
             # 乐观登记：让紧跟着的 key_up 知道"已经按下"（在 at 时刻）
             self._held[k] = at
@@ -190,7 +262,7 @@ class KeyScheduler:
                 self.orphan_up += 1
                 return False
             at = now
-            earliest = pressed + self.min_pulse
+            earliest = pressed + self._sample_pulse()   # C-331：38~58ms 连续采样
             if now < earliest:
                 at = earliest + self._uniform(self.jitter)
                 self.pulse_extended += 1
@@ -214,7 +286,7 @@ class KeyScheduler:
         with self._lock:
             pressed = self._held.get(k)
             if pressed is not None:
-                up_at = max(up_at, pressed + self.min_pulse)
+                up_at = max(up_at, pressed + self._sample_pulse())
         self._push(up_at, "up", k)
         return ok
 

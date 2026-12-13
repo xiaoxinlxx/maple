@@ -285,7 +285,7 @@ def group_b():
     # B6 转向保护窗随机化
     w3 = make_bot()
     spans = [w3._turn_guard_span() for _ in range(60)]
-    check("B6 转向窗落在 25~75ms", all(0.024 <= s <= 0.076 for s in spans),
+    check("B6 转向窗落在 28~78ms（C-331 放宽下界）", all(0.027 <= s <= 0.079 for s in spans),
           f"min={min(spans)*1000:.1f} max={max(spans)*1000:.1f}")
     check("B7 转向窗是随机分布（std ≥ 5ms）",
           statistics.pstdev(spans) * 1000.0 >= 5.0,
@@ -317,8 +317,8 @@ def group_c():
     cfg = json.loads(open(os.path.join(ROOT, "config.json"), encoding="utf-8").read())
     kt = (cfg.get("grind") or {}).get("key_timing") or {}
     check("C1 config 有 key_timing.enabled", kt.get("enabled") is True, str(kt.get("enabled")))
-    check("C2 最小脉宽/重按默认 35ms",
-          float(kt.get("min_pulse_ms", 0)) == 35.0 and float(kt.get("min_repress_ms", 0)) == 35.0,
+    check("C2 最小脉宽/重按下界 38ms（C-331）",
+          float(kt.get("min_pulse_ms", 0)) == 38.0 and float(kt.get("min_repress_ms", 0)) == 38.0,
           f"{kt.get('min_pulse_ms')}/{kt.get('min_repress_ms')}")
     check("C3 控制环抖动比例已配置",
           float(cfg.get("grind", {}).get("control_jitter_ratio", 0) or 0) > 0.0,
@@ -330,8 +330,9 @@ def group_c():
     gb = open(os.path.join(ROOT, "src", "engine", "grind_bot.py"), encoding="utf-8").read()
     check("C5 FENCE 改为差量发键", "if self._held_dir != direction:" in gb)
     check("C6 转身窗已随机化", "_turn_guard_span()" in gb and "now + 0.03" not in gb)
-    check("C7 技能最短重触发下限已接入",
-          "_skill_next_at" in gb and "0.35 * cd_total" in gb)
+    check("C7 技能连发下限已接入（C-331 改为 300~420ms 真实时间戳）",
+          "_skill_gate_ok" in gb and "_skill_floor_sec" in gb
+          and "SKILL_MIN_GAP_LO = 0.30" in gb)
 
 
 def main():
