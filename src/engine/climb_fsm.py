@@ -2147,10 +2147,12 @@ class ClimbSession:
                         #    首跳频繁抓空（残差 13~28px 也要靠 200ms 大斜跳救，一救就甩飞）。
                         #    现在：残差 ≤6px 纯垂直；否则朝绳轴做 **75~105ms** 的小斜跳
                         #    （≈15~22px 横穿），既补量化误差又绝不到 200ms 大跨度的量级。
+                        # C-337：首跳**不再要求"无视觉"** —— 屏幕差有效时优先用它：
+                        #   |屏幕差| ≤ 8px → 纯垂直；> 8px → 按视觉方向微抛物线。
+                        #   屏幕差为 None 时退回世界残差（C-335 的 75~105ms 微抛物线）。
                         _first_jump_vertical = bool(
                             int(getattr(self, "_grab_retry", 0) or 0) == 0
-                            and _align_confirmed
-                            and _pd is None and _jd_now is None)
+                            and _align_confirmed)
                         _micro_span = abs(float(_resid_live)) if _resid_live is not None else 0.0
                         _need_par = (
                             int(getattr(self, "_grab_retry", 0) or 0) > 0
@@ -2164,18 +2166,30 @@ class ClimbSession:
                             try:
                                 self._pending_air_key = None
                                 self._scan_prev_vertical = True
-                                if _micro_span <= 6.0:
-                                    self._air_hold_sec = 0.0
-                                    self.log("[climb] 首次起跳 + 已居中（残差 "
-                                             f"{_micro_span:.0f}px）→ 纯垂直 ↑+跳")
+                                # C-337：视觉优先（屏幕差）→ 阈值 8px；无视觉才用世界残差（6px）
+                                if _pd is not None:
+                                    _src_dx = float(_pd)
+                                    _vert_thr = 8.0
+                                    _src_txt = f"屏幕差 {_src_dx:+.0f}px"
+                                elif _jd_now is not None:
+                                    _src_dx = float(_jd_now)
+                                    _vert_thr = 8.0
+                                    _src_txt = f"屏幕差 {_src_dx:+.0f}px"
                                 else:
-                                    _side = "right" if float(_resid_live) > 0 else "left"
+                                    _src_dx = float(_resid_live)
+                                    _vert_thr = 6.0
+                                    _src_txt = f"世界残差 {_src_dx:+.0f}px"
+                                if abs(_src_dx) <= _vert_thr:
+                                    self._air_hold_sec = 0.0
+                                    self.log("[climb] 首次起跳 + 已居中（"
+                                             f"{_src_txt}）→ 纯垂直 ↑+跳")
+                                else:
+                                    _side = "right" if _src_dx > 0 else "left"
                                     _hold_ms = float(self._rv(75.0, 105.0))
                                     self._pending_air_key = _side
                                     self._air_hold_sec = _hold_ms / 1000.0
                                     self._runup_jump = False
-                                    self.log(f"[climb] 首次起跳 + 无视觉（残差 "
-                                             f"{float(_resid_live):+.0f}px）→ 微抛物线 {_side}"
+                                    self.log(f"[climb] 首次起跳（{_src_txt}）→ 微抛物线 {_side}"
                                              f" {_hold_ms:.0f}ms（≈{_hold_ms * 0.21:.0f}px 横穿，"
                                              f"非 200ms 大斜跳）")
                             except Exception:

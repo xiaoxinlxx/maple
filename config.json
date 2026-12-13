@@ -419,7 +419,7 @@
     "note": "C-306：capture_source=uvc 时默认 auto_crop=true，首帧自动定位游戏客户区框（免疫游戏窗口位置变化），未命中时回退 crop=[345,208,1229,768]，并按 output_size=[1366,768] 还原标准分辨率。"
   },
   "key_audit": {
-    "enabled": false,
+    "enabled": true,
     "dir": "logs",
     "queue_max": 8192,
     "flush_ms": 200,

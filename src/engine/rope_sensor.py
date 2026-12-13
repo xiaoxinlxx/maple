@@ -25,17 +25,24 @@ from typing import Callable, Optional
 
 
 class RopeSensor(threading.Thread):
+    # C-337：快照锚点的最大允许时差（VisionWorker 5Hz → 0.6s 覆盖 3 帧）
+    SNAP_ANCHOR_TTL_SEC = 0.6
+
     def __init__(self, rc, frame_fn: Callable, world_fn: Optional[Callable] = None,
-                 hz: float = 10.0, log=print):
+                 hz: float = 10.0, log=print, snapshot_fn: Optional[Callable] = None):
         super().__init__(daemon=True, name="rope-sensor")
         self.rc = rc
         self.frame_fn = frame_fn
         self.world_fn = world_fn or getattr(rc, "world_fn", None)
+        # C-337：`snapshot_fn()` → VisionWorker 的最新 Snapshot（含 player_anchor）。
+        self.snapshot_fn = snapshot_fn
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
         self.samples = 0
         self.misses = 0
+        self.hits_from_snapshot = 0     # C-337：复用快照锚点的次数
+        self.hits_from_cv = 0           # 回退 OpenCV 铭牌的次数
         self.cost_ms = 0.0
         self._stopped = threading.Event()
 
@@ -44,6 +51,7 @@ class RopeSensor(threading.Thread):
 
     def run(self):
         from src.vision.rope_vision import find_rope_columns
+        self._find_cols = find_rope_columns
         self._prev_anchor = None
         self._prev_world = None
         self._force_global = False
@@ -66,7 +74,18 @@ class RopeSensor(threading.Thread):
                     if t0 - self._last_global_at > 3.0:
                         self._force_global = True
                     use_prev = not self._force_global
-                    _f, anchor, rope = self.rc._frame_anchor_rope(frame=f, use_prev=use_prev)
+                    # C-337：**优先复用 VisionWorker 的 player_anchor**。
+                    # 爬绳期间 OpenCV 铭牌在雪地/滚动视口下经常整段检不到（anchor=None），
+                    # 而 VisionWorker 的玩家模型一直有锚点 —— 直接用它的，省一次整帧检测。
+                    anchor = self._anchor_from_snapshot(t0)
+                    if anchor is not None:
+                        self.hits_from_snapshot += 1
+                        # 仍要拿"绳列"：用复用到的锚点裁上方区域，成本与原来一致
+                        rope = self._rope_near_anchor(f, anchor)
+                    else:
+                        _f, anchor, rope = self.rc._frame_anchor_rope(
+                            frame=f, use_prev=use_prev)
+                        self.hits_from_cv += 1
                     if use_prev:
                         # 锁死检测：世界坐标在动（角色在走/在爬），锚点却像素级不动
                         # → 这次命中的是静态假目标，下一帧强制全局。
@@ -112,7 +131,48 @@ class RopeSensor(threading.Thread):
             if rest > 0:
                 time.sleep(rest)
 
+    # ------------------------------------------------------------ C-337 助手
+    def _anchor_from_snapshot(self, now: float) -> Optional[tuple]:
+        """从 VisionWorker 最新快照取 `player_anchor`（新鲜度不足则返回 None）。"""
+        fn = self.snapshot_fn
+        if fn is None:
+            return None
+        try:
+            snap = fn()
+        except Exception:
+            return None
+        if snap is None:
+            return None
+        pa = getattr(snap, "player_anchor", None)
+        if pa is None:
+            return None
+        try:
+            ts = float(getattr(snap, "ts", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if ts > 0.0 and (now - ts) > self.SNAP_ANCHOR_TTL_SEC:
+            return None
+        try:
+            return (float(pa[0]), float(pa[1]))
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _rope_near_anchor(self, frame, anchor):
+        """用复用的锚点扫一次上方绳列（与原来的 ROI 口径一致）。"""
+        try:
+            if frame is None or anchor is None:
+                return None
+            y2 = max(120, int(float(anchor[1]) - 40.0))
+            cols = list(self._find_cols(frame, 40, y2))
+            if not cols:
+                return None
+            ax = float(anchor[0])
+            return min(cols, key=lambda c: abs(float(getattr(c, "x", ax)) - ax))
+        except Exception:
+            return None
+
     def stats(self) -> str:
         hit = 0.0 if not self.samples else (1.0 - self.misses / max(1, self.samples)) * 100.0
         return (f"[sensor] 绳索感知 {self.samples} 次 命中={hit:.0f}% "
+                f"锚点来源=快照{self.hits_from_snapshot}/CV{self.hits_from_cv} "
                 f"本帧耗时={self.cost_ms:.1f}ms 周期={self.interval * 1000:.0f}ms")

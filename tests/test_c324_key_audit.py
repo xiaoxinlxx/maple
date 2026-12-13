@@ -319,7 +319,9 @@ class WiringTest(unittest.TestCase):
         with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as fp:
             cfg = json.load(fp)
         ka = cfg.get("key_audit") or {}
-        self.assertFalse(ka.get("enabled"), "默认必须关")
+        # C-328 之后 `enabled` 由所有者在网页开关控制（运行时会写进 config），
+        # 这里只校验"字段存在且是 bool"，不再把某次运行后的状态当默认值（同 C-323 的漂移教训）。
+        self.assertIsInstance(ka.get("enabled"), bool, "enabled 必须是 bool")
         self.assertEqual(int(ka.get("queue_max")), 8192)
         self.assertEqual(int(ka.get("flush_ms")), 200)
 

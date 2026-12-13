@@ -3379,7 +3379,8 @@ class ControlWorker(threading.Thread):
             age_fn = getattr(self.vision, "latest_frame_age", None)
             hz = float(self.cfg.get("rope_sensor_hz", 10.0) or 10.0)
             from src.engine.rope_sensor import RopeSensor
-            sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log)
+            sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log,
+                          snapshot_fn=self.snapshot)   # C-337：复用视觉锚点
             # 首帧未就绪时 sensor 会连续 miss；等视觉线程起来后自动转正常，无需重试逻辑。
             _ = age_fn
             sens.start()

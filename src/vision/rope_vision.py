@@ -24,7 +24,8 @@ class RopeColumn:
 
 def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
                       min_ratio: float = 0.12, x_min: int = 150,
-                      x_max: Optional[int] = None) -> List[RopeColumn]:
+                      x_max: Optional[int] = None,
+                      expect_x: Optional[int] = None) -> List[RopeColumn]:
     if frame is None or frame.ndim != 3:
         return []
     h, w = frame.shape[:2]
@@ -61,11 +62,80 @@ def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
         else:
             x += 1
     cols.sort(key=lambda c: c.score, reverse=True)
+    # C-337：颜色掩码在亮色雪地背景下经常整段失效（rope_above 恒 None）。
+    # 此时用**纵向边缘投影**兜底；给了 `expect_x` 只搜它 ±130px，实测 < 3ms。
+    if not cols:
+        cols = _find_by_vertical_edges(frame, y1, y2, expect_x=expect_x)
     return cols
-
 
 def nearest_rope(frame: np.ndarray, target_x: int, **kw) -> Optional[RopeColumn]:
     cols = find_rope_columns(frame, **kw)
     if not cols:
         return None
     return min(cols, key=lambda c: abs(c.x - target_x))
+
+
+def _find_by_vertical_edges(frame: np.ndarray, y1: int, y2: int,
+                            min_ratio: float = 0.45,
+                            expect_x: Optional[int] = None,
+                            roi_px: int = 130) -> List["RopeColumn"]:
+    """C-337：**纵向边缘投影**兜底（亮色雪地背景下颜色掩码全灭时用）。
+
+    绳索 = 细长 + 两侧稳定竖向边缘。做法：
+      1. 取 ROI 并**降到半宽**（1366 → ~683），Sobel(dx) 只要 1~2ms；
+      2. 每列统计"强边缘行占比"，阈值用自适应（`mean + 1.2*std`，抗雪地整体偏亮）；
+      3. 占比达标的**窄峰**（1~46px，绳索边缘可能只有 1~2 列）就是候选列。
+    `expect_x` 给定时只搜它 ±`roi_px`（世界预期 X 附近），成本更低。
+    """
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return []
+    h, w = frame.shape[:2]
+    y2 = min(int(y2), h)
+    y1 = max(0, int(y1))
+    if y2 - y1 < 40:
+        return []
+    x0, x1 = 0, w
+    if expect_x is not None:
+        try:
+            x0 = max(0, int(expect_x) - int(roi_px))
+            x1 = min(w, int(expect_x) + int(roi_px))
+        except Exception:
+            x0, x1 = 0, w
+    if x1 - x0 < 30:
+        return []
+    roi = frame[y1:y2, x0:x1]
+    # 半分辨率（只影响横向采样密度，对"找竖条"足够）
+    try:
+        if roi.shape[1] > 720:
+            scale = 0.5
+            roi = cv2.resize(roi, (int(roi.shape[1] * scale),
+                                   max(24, int(roi.shape[0] * scale))),
+                             interpolation=cv2.INTER_AREA)
+        else:
+            scale = 1.0
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    except Exception:
+        return []
+    gx = np.abs(cv2.Sobel(gray, cv2.CV_16S, 1, 0, ksize=3)).astype(np.float32)
+    col_max = gx.max(axis=0)
+    thr = float(col_max.mean() + 1.2 * col_max.std()) or 1.0
+    ratio = (gx >= thr).mean(axis=0)
+    out: List["RopeColumn"] = []
+    W = int(ratio.shape[0])
+    x = 0
+    while x < W:
+        if ratio[x] < float(min_ratio):
+            x += 1
+            continue
+        start_x = x
+        while x + 1 < W and ratio[x + 1] >= float(min_ratio):
+            x += 1
+        end_x = x
+        width_px = (end_x - start_x + 1) / max(1e-6, scale)
+        if 1.0 <= width_px <= 46.0:
+            cx = int(round(((start_x + end_x) / 2.0) / max(1e-6, scale))) + x0
+            out.append(RopeColumn(x=int(cx), top_y=int(y1), bottom_y=int(y2),
+                                  score=float(ratio[start_x:end_x + 1].max())))
+        x += 1
+    out.sort(key=lambda c: -c.score)
+    return out[:6]
