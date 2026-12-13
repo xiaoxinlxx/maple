@@ -557,6 +557,14 @@ class WzMapReader:
                     img = out
             except Exception:
                 img = None
+            # C-350：`decode_canvas()` 返回的是 **PIL.Image**（不是 bytes/ndarray），
+            # 之前只判 bytes/shape → 明明解出图也被当成 None 丢掉（上一轮 4 个键全 miss 的真因）。
+            if img is None and out is not None and hasattr(out, "convert"):
+                try:
+                    img = _np.array(out.convert("RGBA"))
+                    img = _cv2.cvtColor(img, _cv2.COLOR_RGBA2BGRA)
+                except Exception:
+                    img = None
             if img is not None:
                 if img.ndim == 2:
                     img = _cv2.cvtColor(img, _cv2.COLOR_GRAY2BGRA)
