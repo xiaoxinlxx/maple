@@ -2256,6 +2256,31 @@ class ClimbSession:
                             self._jump_at = now + prehold
                             self._up_pressed = True
                             return
+                        # C-355：**重抓（retry≥1）且近距（|resid| ≤ 45）也走两段式**，
+                        # 不再"起跳同时斜跳 200ms"（实测飞出 53~141px，18:40:15/19/24）。
+                        _retry_near = (int(getattr(self, "_grab_retry", 0) or 0) > 0
+                                       and _resid_live is not None
+                                       and abs(float(_resid_live)) <= 45.0)
+                        if _retry_near:
+                            _rdx = float(_resid_live)
+                            _need_par = False
+                            self._pending_air_key = None
+                            if abs(_rdx) <= 12.0:
+                                self.log(f"[climb] 重抓近距（残差 {_rdx:+.0f}px ≤12）→ 纯垂直 ↑+跳")
+                            else:
+                                _side2 = "right" if _rdx > 0 else "left"
+                                _hold2 = float(self._rv(75.0, 110.0))
+                                _delay2 = float(self._rv(0.20, 0.30))
+                                self._air_press_key = _side2
+                                self._air_press_hold = _hold2 / 1000.0
+                                self._air_press_at = now + prehold + _delay2
+                                self._air_hold_sec = self._air_press_hold
+                                self.log(f"[climb] 重抓近距（残差 {_rdx:+.0f}px）→ 先纯垂直离地，"
+                                         f"延迟 {_delay2 * 1000:.0f}ms 后补按 {_side2} "
+                                         f"{_hold2:.0f}ms")
+                            self._jump_at = now + prehold
+                            self._up_pressed = True
+                            return
                         if _need_par:
                             _pk2, _pw3, _psrc3 = self._parabola_sweep_side(
                                 _pd, _resid3, _pw2)
@@ -2396,9 +2421,17 @@ class ClimbSession:
             drv.key_up(self._air_key)
             self.log(f"[climb] 斜跳横向键 {self._air_key} 松开 → 只保留 ↑")
             self._air_key = None
+        # C-355：**待触发的补按也算进完成时间**。
+        # 旧实现只看 `_jump_release_at/_air_release_at` → 跳键 85ms 松手就切 HOLD，
+        # 220~320ms 后才该触发的 `_air_press_key` 根本没按出来（18:40:28）。
+        _pending_press_at = 0.0
+        if getattr(self, "_air_press_key", None):
+            _pending_press_at = (float(getattr(self, "_air_press_at", 0.0))
+                                 + max(0.035, float(getattr(self, "_air_press_hold", 0.0))))
         _done_at = max(float(getattr(self, "_jump_release_at", 0)),
-                       float(getattr(self, "_air_release_at", 0)))
-        if now >= _done_at:
+                       float(getattr(self, "_air_release_at", 0)),
+                       _pending_press_at)
+        if now >= _done_at and not getattr(self, "_air_press_key", None):
             self._release_dir()
             if self.st.y0_world is None:            # C-216：只兜底，不覆盖起跳瞬间的基线
                 wp = self._world()

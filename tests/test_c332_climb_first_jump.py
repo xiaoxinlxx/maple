@@ -250,6 +250,49 @@ def group_d():
           all(0.17 <= s._scan_measure_delay_sec() <= 0.25 for _ in range(40)))
 
 
+def group_f():
+    """C-355：真实 tick 循环验证 —— JUMP 不得在补按前切 HOLD。"""
+    print("\n--- F. 真实 tick 循环：补按必须真的发生 ---")
+    s = make_session()
+    now = time.perf_counter()
+    prep_jump(s, now, vis=None, jd=None, wr=0.0)
+    _force_live_resid(s, 20.0)
+    s._grab_retry = 0
+    s._tick_jump(now)
+    press_key = getattr(s, "_air_press_key", None)
+    press_at = float(getattr(s, "_air_press_at", 0.0))
+    hold = float(getattr(s, "_air_press_hold", 0.0))
+    check("F1 已排补按 right 且延迟 >=200ms",
+          press_key == "right" and (press_at - now) >= 0.20 and 0.073 <= hold <= 0.107,
+          f"key={press_key} delay={(press_at - now) * 1000:.0f}ms hold={hold * 1000:.0f}ms")
+    t_cur = now
+    pressed_at = None
+    released_at = None
+    key_state = None
+    for _ in range(80):
+        t_cur += 0.02
+        s.tick(t_cur)
+        if key_state is None and getattr(s, "_air_key", None) == "right":
+            key_state = "down"
+            pressed_at = t_cur
+        if key_state == "down" and getattr(s, "_air_key", None) is None:
+            key_state = "up"
+            released_at = t_cur
+        if s.st.phase == "HOLD" and key_state == "down":
+            check("F2 进 HOLD 时补按尚未完成（不应发生）", False,
+                  f"HOLD at {t_cur - now:.2f}s 且 key 仍 held")
+            return
+    check("F2 补按真的发生了（right 被按下）",
+          pressed_at is not None, f"state={key_state}")
+    if pressed_at is not None:
+        check("F3 补按时刻落在 200~400ms", 0.20 <= (pressed_at - now) <= 0.40,
+              f"{(pressed_at - now) * 1000:.0f}ms")
+    if released_at is not None:
+        check("F4 补按保持 >=70ms", (released_at - pressed_at) >= 0.07,
+              f"{(released_at - pressed_at) * 1000:.0f}ms")
+        check("F5 松手之后才进 HOLD", s.st.phase == "HOLD", f"phase={s.st.phase}")
+
+
 def main():
     print("=" * 74)
     print("C-332 爬绳首跳 / 停稳 / 扫绳闭环")
@@ -258,6 +301,7 @@ def main():
     group_b()
     group_c()
     group_d()
+    group_f()
     print("\n" + "=" * 74)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("=" * 74)
