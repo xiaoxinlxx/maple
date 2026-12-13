@@ -3386,8 +3386,13 @@ class ControlWorker(threading.Thread):
             if not callable(_snap_fn):
                 _snap_fn = None
                 self.log("[path] VisionWorker 无 snapshot 可复用 → 绳索感知退回 CV 铭牌")
+            # C-339：把当前地图 ID 传给 sensor（加载该图专属绳梯模板）
+            _map_fn = getattr(self, "_current_map_id", None)
+            if not callable(_map_fn):
+                _mid = getattr(self, "map_id", None)
+                _map_fn = (lambda _m=_mid: _m)
             sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log,
-                              snapshot_fn=_snap_fn)   # C-337：复用视觉锚点
+                              snapshot_fn=_snap_fn, map_id_fn=_map_fn)   # C-337/339
             # 首帧未就绪时 sensor 会连续 miss；等视觉线程起来后自动转正常，无需重试逻辑。
             _ = age_fn
             sens.start()

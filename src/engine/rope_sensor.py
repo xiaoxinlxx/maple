@@ -29,13 +29,16 @@ class RopeSensor(threading.Thread):
     SNAP_ANCHOR_TTL_SEC = 0.6
 
     def __init__(self, rc, frame_fn: Callable, world_fn: Optional[Callable] = None,
-                 hz: float = 10.0, log=print, snapshot_fn: Optional[Callable] = None):
+                 hz: float = 10.0, log=print, snapshot_fn: Optional[Callable] = None,
+                 map_id_fn: Optional[Callable] = None):
         super().__init__(daemon=True, name="rope-sensor")
         self.rc = rc
         self.frame_fn = frame_fn
         self.world_fn = world_fn or getattr(rc, "world_fn", None)
         # C-337：`snapshot_fn()` → VisionWorker 的最新 Snapshot（含 player_anchor）。
         self.snapshot_fn = snapshot_fn
+        # C-339：当前地图 ID（用于加载该图专属绳梯模板）
+        self.map_id_fn = map_id_fn
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -158,12 +161,19 @@ class RopeSensor(threading.Thread):
             return None
 
     def _rope_near_anchor(self, frame, anchor):
-        """用复用的锚点扫一次上方绳列（与原来的 ROI 口径一致）。"""
+        """用复用的锚点扫一次上方绳列（局部 ROI + 该图专属模板）。"""
         try:
             if frame is None or anchor is None:
                 return None
             y2 = max(120, int(float(anchor[1]) - 40.0))
-            cols = list(self._find_cols(frame, 40, y2))
+            _mid = None
+            if self.map_id_fn is not None:
+                try:
+                    _mid = int(self.map_id_fn())
+                except Exception:
+                    _mid = None
+            cols = list(self._find_cols(frame, 40, y2, expect_x=int(float(anchor[0])),
+                                        map_id=_mid))
             if not cols:
                 return None
             ax = float(anchor[0])

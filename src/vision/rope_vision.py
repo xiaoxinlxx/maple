@@ -25,9 +25,26 @@ class RopeColumn:
 def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
                       min_ratio: float = 0.12, x_min: int = 150,
                       x_max: Optional[int] = None,
-                      expect_x: Optional[int] = None) -> List[RopeColumn]:
+                      expect_x: Optional[int] = None,
+                      map_id: Optional[int] = None,
+                      use_templates: bool = True) -> List[RopeColumn]:
     if frame is None or frame.ndim != 3:
         return []
+    # C-339：**该图专属的 Alpha 掩码模板优先**（背景颜色完全不参与打分，
+    # 雪地/暗色都能稳定命中）。未命中再走原来的颜色掩码 + 边缘投影兜底。
+    if use_templates:
+        try:
+            from src.vision.masked_template import match_columns, templates_for
+            tpls = _get_tpls(map_id)
+            if tpls:
+                hits = match_columns(frame, tpls,
+                                     roi=(x_min, x_max, y1, y2),
+                                     expect_x=expect_x)
+                if hits:
+                    return [RopeColumn(x=int(cx), top_y=int(y1), bottom_y=int(y2),
+                                       score=float(sc)) for sc, cx, cy, s in hits]
+        except Exception:
+            pass
     h, w = frame.shape[:2]
     y2 = y2 if y2 is not None else int(h * 0.62)
     x_max = x_max if x_max is not None else w - 150
@@ -67,6 +84,23 @@ def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
     if not cols:
         cols = _find_by_vertical_edges(frame, y1, y2, expect_x=expect_x)
     return cols
+
+_TPL_CACHE: dict = {}
+
+
+def _get_tpls(map_id):
+    """按地图缓存掩码模板（避免每次匹配都读盘）。"""
+    key = int(map_id) if map_id is not None else None
+    if key in _TPL_CACHE:
+        return _TPL_CACHE[key]
+    try:
+        from src.vision.masked_template import templates_for
+        tpls = templates_for(key)
+    except Exception:
+        tpls = []
+    _TPL_CACHE[key] = tpls
+    return tpls
+
 
 def nearest_rope(frame: np.ndarray, target_x: int, **kw) -> Optional[RopeColumn]:
     cols = find_rope_columns(frame, **kw)

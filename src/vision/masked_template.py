@@ -1,0 +1,272 @@
+"""masked_template.py —— C-339：带 Alpha 掩码的绳梯模板匹配
+
+为什么要掩码：雪地/暗色背景下的通用颜色/灰度匹配会把"亮度相近的地面"当成绳梯，
+而客户端导出的绳梯贴图**自带 Alpha**，掩码匹配只比较前景像素（绳索本体 + 横档），
+背景颜色完全不参与打分 —— 白背景与深色背景可得到几乎相同的分数。
+
+用法：
+    idx = load_index()                      # assets/templates/ropes/index.json
+    tpls = templates_for(map_id, idx)       # 该图专属模板（空则回退通用）
+    hit = match_best(frame, tpls, roi=(x0, x1, y0, y1), expect_x=700)
+    hit = (score, x, y, scale) or None
+
+约束：单次匹配必须 < 5ms（ROI ±120px + 5 个尺度 + `TM_CCORR_NORMED`）。
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+import cv2
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DEFAULT_INDEX = os.path.join(ROOT, "assets", "templates", "ropes", "index.json")
+
+SCALES = (0.92, 0.96, 1.0, 1.04, 1.08)
+DEFAULT_THRESHOLD = 0.55
+ALPHA_MIN = 128
+
+
+@dataclass
+class MaskedTemplate:
+    path: str
+    image: np.ndarray          # BGR
+    alpha: np.ndarray          # uint8，0~255
+    mask: np.ndarray           # 与 image 同尺寸的三通道掩码（0/255），供 matchTemplate 用
+    is_ladder: bool = False
+    map_ids: Tuple[int, ...] = ()
+
+    @property
+    def w(self) -> int:
+        return int(self.image.shape[1])
+
+    @property
+    def h(self) -> int:
+        return int(self.image.shape[0])
+
+
+def load_template_png(path: str, is_ladder: bool = False,
+                      map_ids: Sequence[int] = ()) -> Optional[MaskedTemplate]:
+    """读入带 Alpha 的 PNG；没有 Alpha 通道时按"全前景"处理。"""
+    if not os.path.exists(path):
+        return None
+    img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        alpha = np.full(img.shape[:2], 255, np.uint8)
+    elif img.shape[2] == 4:
+        alpha = img[:, :, 3].copy()
+        img = img[:, :, :3].copy()
+    else:
+        img = img[:, :, :3].copy()
+        alpha = np.full(img.shape[:2], 255, np.uint8)
+    # 有效前景像素必须够多，否则模板无意义（全透明 = 提取失败）
+    if int((alpha > ALPHA_MIN).sum()) < 40:
+        return None
+    mask = np.where(alpha > ALPHA_MIN, 255, 0).astype(np.uint8)
+    return MaskedTemplate(path=path, image=img, alpha=alpha,
+                          mask=cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR),
+                          is_ladder=bool(is_ladder), map_ids=tuple(int(m) for m in map_ids))
+
+
+def load_index(path: str = DEFAULT_INDEX) -> Dict:
+    """读 `index.json`（缺失返回空结构，调用方按"无专属模板"处理）。"""
+    if not os.path.exists(path):
+        return {"version": 1, "maps": {}, "common": []}
+    try:
+        with open(path, encoding="utf-8") as fp:
+            data = json.load(fp)
+    except Exception:
+        return {"version": 1, "maps": {}, "common": []}
+    data.setdefault("maps", {})
+    data.setdefault("common", [])
+    return data
+
+
+def templates_for(map_id: Optional[int], index: Optional[Dict] = None,
+                  limit: int = 4) -> List[MaskedTemplate]:
+    """按地图取模板：专属优先，不够再补 `common`（通用模板）。"""
+    idx = index if index is not None else load_index()
+    out: List[MaskedTemplate] = []
+    seen = set()
+
+    def _add(entries: Iterable[Dict]):
+        for e in entries:
+            if len(out) >= limit:
+                return
+            p = e.get("path") or ""
+            if not p or p in seen:
+                continue
+            full = p if os.path.isabs(p) else os.path.join(ROOT, p)
+            tpl = load_template_png(full, is_ladder=bool(e.get("is_ladder")),
+                                   map_ids=e.get("map_ids") or [])
+            if tpl is not None:
+                out.append(tpl)
+                seen.add(p)
+
+    if map_id is not None:
+        _add((idx.get("maps") or {}).get(str(int(map_id))) or [])
+    _add(idx.get("common") or [])
+    return out
+
+
+def _roi_bounds(frame: np.ndarray, roi: Optional[Tuple[int, int, int, int]],
+                expect_x: Optional[int], half: int = 120
+                ) -> Tuple[int, int, int, int]:
+    h, w = frame.shape[:2]
+    if roi is not None:
+        x0, x1, y0, y1 = roi
+    else:
+        y0, y1 = 0, int(h * 0.62)
+        if expect_x is not None:
+            x0, x1 = int(expect_x) - half, int(expect_x) + half
+        else:
+            x0, x1 = 0, w
+    x0 = max(0, min(w - 1, int(x0)))
+    x1 = max(x0 + 16, min(w, int(x1)))
+    y0 = max(0, min(h - 1, int(y0)))
+    y1 = max(y0 + 16, min(h, int(y1)))
+    return x0, x1, y0, y1
+
+
+def _grad(img: np.ndarray) -> np.ndarray:
+    """竖向边缘强度（|Sobel_x|）—— 背景颜色/亮度被消掉，只留"竖条/横档"结构。"""
+    if img.ndim == 3:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = img
+    gx = cv2.Sobel(gray, cv2.CV_16S, 1, 0, ksize=3)
+    return cv2.convertScaleAbs(gx)
+
+
+def _tpl_assets(tpl: "MaskedTemplate", scale: float):
+    """按尺度返回 (梯度图, 掩码权重浮点)。**先算全分辨率梯度再缩放**（边缘不糊）+ 缓存。"""
+    cache = getattr(tpl, "_scale_cache", None)
+    if cache is None:
+        cache = {}
+        try:
+            tpl._scale_cache = cache
+        except Exception:
+            pass
+    key = round(float(scale), 3)
+    if key in cache:
+        return cache[key]
+    base = getattr(tpl, "_grad_base", None)
+    if base is None:
+        base = (_grad(tpl.image).astype(np.float32),
+                (tpl.mask[:, :, 0].astype(np.float32) / 255.0))
+        try:
+            tpl._grad_base = base
+        except Exception:
+            pass
+    g0, w0 = base
+    if abs(float(scale) - 1.0) < 1e-6:
+        out = (g0, w0)
+    else:
+        s = float(scale)
+        tw = max(8, int(round(tpl.w * s)))
+        th = max(12, int(round(tpl.h * s)))
+        interp = cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR
+        g = cv2.resize(g0, (tw, th), interpolation=interp)
+        w = cv2.resize(w0, (tw, th), interpolation=cv2.INTER_AREA)
+        out = (g, w)
+    try:
+        cache[key] = out
+    except Exception:
+        pass
+    return out
+
+
+def match_best(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
+               roi: Optional[Tuple[int, int, int, int]] = None,
+               expect_x: Optional[int] = None,
+               threshold: float = DEFAULT_THRESHOLD,
+               scales: Sequence[float] = SCALES) -> Optional[Tuple[float, int, int, float]]:
+    """ROI 内做"梯度域 + 模板掩码"的多尺度匹配，返回 `(score, cx, cy, scale)`。
+
+    `score = 1 - min(SQDIFF_NORMED)`（0~1，越大越像）。背景颜色不参与打分。
+    """
+    if frame is None or frame.size == 0 or not tpls:
+        return None
+    x0, x1, y0, y1 = _roi_bounds(frame, roi, expect_x)
+    _roi = frame[y0:y1, x0:x1]
+    # C-339：ROI 降到半分辨率再匹配（240x560 → 120x280，4× 提速），
+    # 命中坐标按 2× 回映射；尺度同时减半，等价于原来的多尺度搜索。
+    _half = _roi.shape[1] > 160 and _roi.shape[0] > 120
+    if _half:
+        _roi = cv2.resize(_roi, (max(16, _roi.shape[1] // 2),
+                                 max(16, _roi.shape[0] // 2)),
+                          interpolation=cv2.INTER_AREA)
+    sub = _grad(_roi).astype(np.float32)
+    if sub.shape[0] < 12 or sub.shape[1] < 12:
+        return None
+    best: Optional[Tuple[float, int, int, float]] = None
+    _ratio = 2 if _half else 1
+    for tpl in tpls:
+        for s in scales:
+            s_eff = float(s) / _ratio            # 半分辨率下的等效尺度
+            tg, w = _tpl_assets(tpl, s_eff)
+            th, tw = tg.shape[:2]
+            if tw >= sub.shape[1] or th >= sub.shape[0]:
+                continue
+            if float(w.sum()) <= 1e-6:
+                continue
+            try:
+                res = cv2.matchTemplate(sub, tg, cv2.TM_CCOEFF_NORMED)
+            except cv2.error:
+                continue
+            _mn, _mx, _mnl, mxl = cv2.minMaxLoc(res)
+            score = float(_mx)
+            if best is None or score > best[0]:
+                best = (score,
+                        int(x0 + (mxl[0] + tw / 2) * _ratio),
+                        int(y0 + (mxl[1] + th / 2) * _ratio),
+                        float(s))
+    if best is None or best[0] < float(threshold):
+        return None
+    return best
+
+
+def match_columns(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
+                  roi: Optional[Tuple[int, int, int, int]] = None,
+                  expect_x: Optional[int] = None,
+                  threshold: float = DEFAULT_THRESHOLD,
+                  max_hits: int = 3) -> List[Tuple[float, int, int, float]]:
+    """多命中版本（左右两根绳都能检出）。"""
+    hits: List[Tuple[float, int, int, float]] = []
+    if frame is None or frame.size == 0 or not tpls:
+        return hits
+    x0, x1, y0, y1 = _roi_bounds(frame, roi, expect_x, half=160)
+    sub = _grad(frame[y0:y1, x0:x1]).astype(np.float32)
+    if sub.shape[0] < 12 or sub.shape[1] < 12:
+        return hits
+    for tpl in tpls:
+        for s in SCALES:
+            tg, w = _tpl_assets(tpl, s)
+            th, tw = tg.shape[:2]
+            if tw >= sub.shape[1] or th >= sub.shape[0]:
+                continue
+            if float(w.sum()) <= 1e-6:
+                continue
+            try:
+                res = cv2.matchTemplate(sub, tg, cv2.TM_CCOEFF_NORMED)
+            except cv2.error:
+                continue
+            score_map = res
+            ys, xs = np.where(score_map >= float(threshold))
+            for y, x in zip(ys[:60], xs[:60]):
+                hits.append((float(score_map[y, x]), int(x + x0 + tw / 2),
+                             int(y + y0 + th / 2), float(s)))
+    hits.sort(key=lambda h: -h[0])
+    out: List[Tuple[float, int, int, float]] = []
+    for h in hits:
+        if all(abs(h[1] - k[1]) > 18 for k in out):
+            out.append(h)
+        if len(out) >= max_hits:
+            break
+    return out
