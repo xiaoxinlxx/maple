@@ -126,17 +126,24 @@ class VisionWorker(threading.Thread):
         self._death = None
         # C-335：**启动阶段**预热死亡检测 OCR（把 1.8~2.5s 模型加载挡在线程起转之前）。
         # 运行期 `detect()` 只跑廉价门 + 异步 OCR，实测 p50 1.7ms / max 2.8ms。
-        if bool(cfg.get("death_warmup", True)):
-            try:
+        # C-336：这段在 `VisionWorker.__init__` 里 —— 该类**没有** `cfg` 参数（配置由
+        # run_grind 自己持有），所以整段必须自取配置且全包在 try 里（否则启动即 NameError）。
+        try:
+            _cfg0 = getattr(self, "cfg", None)
+            _cfg0 = _cfg0 if isinstance(_cfg0, dict) else {}
+            if bool(_cfg0.get("death_warmup", True)):
                 from src.vision.death_dialog_detector import DeathDialogDetector
                 self._death = DeathDialogDetector()
                 _t_w = time.perf_counter()
-                self._death.warmup(float(cfg.get("death_warmup_timeout_sec", 10.0) or 10.0))
-                log(f"[vision] 死亡检测 OCR 预热完成 "
-                    f"{(time.perf_counter() - _t_w) * 1000:.0f}ms")
-            except Exception as exc:            # noqa: BLE001
-                self._death = None
-                log(f"[vision] 死亡检测预热跳过：{exc}")
+                self._death.warmup(float(_cfg0.get("death_warmup_timeout_sec", 10.0) or 10.0))
+                self.log(f"[vision] 死亡检测 OCR 预热完成 "
+                         f"{(time.perf_counter() - _t_w) * 1000:.0f}ms")
+        except Exception as exc:                # noqa: BLE001
+            self._death = None
+            try:
+                self.log(f"[vision] 死亡检测预热跳过：{exc}")
+            except Exception:
+                pass
         # C-287：静态背景黄块过滤（任务灯泡/黄砖长期驻留的同色块）。
         # confirm=60 次 @5Hz ≈ 12s 驻留才判背景；观测框尺寸突变（换图）走 reset()。
         self._static_bg = StaticBgFilter(confirm_frames=60, ttl_sec=120.0)
