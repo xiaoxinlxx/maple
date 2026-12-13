@@ -190,10 +190,13 @@ def group_e():
     if os.path.exists(idx):
         with open(idx, encoding="utf-8") as fp:
             data = json.load(fp)
-        entries = (data.get("maps") or {}).get("211040000") or []
-        check("E3 条目含 is_ladder 与路径", bool(entries)
-              and all("path" in e and "is_ladder" in e for e in entries),
-              f"n={len(entries)}")
+        # C-340 之后是 v2 分级索引：模板在 templates 表里，maps 下是 ropes/default_*
+        tpls = data.get("templates") or {}
+        m = (data.get("maps") or {}).get("211040000") or {}
+        check("E3 v2 索引：templates 表 + maps 记录 default_*",
+              bool(tpls) and all("path" in e and "is_ladder" in e for e in tpls.values())
+              and "default_ladders" in m,
+              f"templates={list(tpls)[:3]} maps_keys={list(m)[:3]}")
 
     r3 = subprocess.run([py, tool, "--verify", "--out", out_dir],
                         capture_output=True, text=True, encoding="utf-8", errors="replace",

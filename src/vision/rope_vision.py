@@ -27,7 +27,8 @@ def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
                       x_max: Optional[int] = None,
                       expect_x: Optional[int] = None,
                       map_id: Optional[int] = None,
-                      use_templates: bool = True) -> List[RopeColumn]:
+                      use_templates: bool = True,
+                      rope_id=None) -> List[RopeColumn]:
     if frame is None or frame.ndim != 3:
         return []
     # C-339：**该图专属的 Alpha 掩码模板优先**（背景颜色完全不参与打分，
@@ -35,7 +36,7 @@ def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
     if use_templates:
         try:
             from src.vision.masked_template import match_columns, templates_for
-            tpls = _get_tpls(map_id)
+            tpls = _get_tpls(map_id, rope_id)
             if tpls:
                 hits = match_columns(frame, tpls,
                                      roi=(x_min, x_max, y1, y2),
@@ -88,14 +89,14 @@ def find_rope_columns(frame: np.ndarray, y1: int = 60, y2: Optional[int] = None,
 _TPL_CACHE: dict = {}
 
 
-def _get_tpls(map_id):
-    """按地图缓存掩码模板（避免每次匹配都读盘）。"""
-    key = int(map_id) if map_id is not None else None
+def _get_tpls(map_id, rope_id=None):
+    """按 (地图, rope_id) 缓存掩码模板（分级：rope_id → 该图 → 地区 → 通用）。"""
+    key = (int(map_id) if map_id is not None else None, str(rope_id) if rope_id is not None else None)
     if key in _TPL_CACHE:
         return _TPL_CACHE[key]
     try:
         from src.vision.masked_template import templates_for
-        tpls = templates_for(key)
+        tpls = templates_for(key[0], rope_id=key[1], limit=3)
     except Exception:
         tpls = []
     _TPL_CACHE[key] = tpls

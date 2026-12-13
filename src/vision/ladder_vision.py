@@ -104,13 +104,15 @@ def _color_geom(frame: np.ndarray, y1: int, y2: int) -> List[LadderColumn]:
 def find_ladder_columns(frame: np.ndarray, y1: int = 40, y2: Optional[int] = None,
                         threshold: float = 0.72,
                         map_id: Optional[int] = None,
-                        expect_x: Optional[int] = None) -> List[LadderColumn]:
+                        expect_x: Optional[int] = None,
+                        rope_id=None) -> List[LadderColumn]:
     if frame is None or frame.size == 0:
         return []
     # C-339：该图专属 Alpha 掩码模板优先（只比前景像素，背景色无关）
     try:
         from src.vision.masked_template import match_columns, templates_for
-        tpls = [t for t in templates_for(map_id) if t.is_ladder] or templates_for(map_id)
+        tpls = [t for t in templates_for(map_id, rope_id=rope_id) if t.is_ladder] \
+            or templates_for(map_id, rope_id=rope_id)
         if tpls:
             hits = match_columns(frame, tpls, roi=(0, frame.shape[1], y1, y2 or frame.shape[0]),
                                  expect_x=expect_x)

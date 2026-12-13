@@ -85,12 +85,125 @@ def load_index(path: str = DEFAULT_INDEX) -> Dict:
         return {"version": 1, "maps": {}, "common": []}
     data.setdefault("maps", {})
     data.setdefault("common", [])
+    # C-340：模板里的相对路径以 **index.json 所在目录**为基准解析
+    # （测试/临时索引不一定在仓库根下）
+    try:
+        data["_base"] = os.path.dirname(os.path.abspath(path))
+    except Exception:
+        data["_base"] = ROOT
     return data
 
 
+REGION_NAMES = {"211": "冰峰雪域", "102": "勇士部落", "100": "射手村",
+                "101": "彩虹岛", "104": "明珠港", "103": "魔法密林", "120": "废弃都市"}
+
+
+def region_of(map_id: Optional[int]) -> Optional[str]:
+    """取地区前缀（地图 ID 前 3 位），用于 regions 兜底。"""
+    if map_id is None:
+        return None
+    s = str(int(map_id))
+    return s[:3] if len(s) >= 3 else None
+
+
+def _entries_to_templates(entries, limit: int, out: List[MaskedTemplate], seen: set,
+                          base: Optional[str] = None):
+    _base = base or ROOT
+    for e in entries:
+        if len(out) >= limit:
+            return
+        p = e.get("path") or ""
+        if not p or p in seen:
+            continue
+        full = p if os.path.isabs(p) else os.path.join(_base, p)
+        if not os.path.exists(full):
+            full = p if os.path.isabs(p) else os.path.join(ROOT, p)
+        tpl = load_template_png(full, is_ladder=bool(e.get("is_ladder")),
+                                map_ids=e.get("map_ids") or [])
+        if tpl is not None:
+            out.append(tpl)
+            seen.add(p)
+
+
+def resolve_templates(map_id: Optional[int], rope_id=None,
+                      index: Optional[Dict] = None,
+                      limit: int = 3) -> List[MaskedTemplate]:
+    """按优先级解析模板（C-340 分级）：
+
+        ① 精确 rope_id → 只匹配那 1 张；
+        ② 当前 map_id 的专属模板（1~3 张）；
+        ③ 地区前缀 `regions[map_prefix_3]`（新图兜底）；
+        ④ `common` 通用模板。
+    """
+    idx = index if index is not None else load_index()
+    out: List[MaskedTemplate] = []
+    seen: set = set()
+    _base = idx.get("_base") or ROOT
+    tpls_tbl = idx.get("templates") or {}
+
+    # ① 精确 rope_id
+    if rope_id is not None and map_id is not None:
+        m = (idx.get("maps") or {}).get(str(int(map_id))) or {}
+        _ropes = m.get("ropes") or {}
+        tid = _ropes.get(str(rope_id))
+        if tid is None:
+            tid = _ropes.get(rope_id)
+        if isinstance(tid, dict):                 # 兼容旧写法 {"template": id}
+            tid = tid.get("template") or tid.get("template_id")
+        if tid and str(tid) in tpls_tbl:
+            e = dict(tpls_tbl[str(tid)])
+            e.setdefault("path", e.get("path"))
+            _entries_to_templates([e], 1, out, seen, base=_base)
+            if out:
+                return out
+
+    # ② 该图专属
+    if map_id is not None:
+        m = (idx.get("maps") or {}).get(str(int(map_id))) or {}
+        for key in ("default_ladders", "default_ropes"):
+            ids = m.get(key) or []
+            _entries_to_templates([tpls_tbl[t] for t in ids if t in tpls_tbl],
+                                  limit, out, seen, base=_base)
+        for t in (m.get("templates") or []):
+            if isinstance(t, str) and t in tpls_tbl:
+                _entries_to_templates([tpls_tbl[t]], limit, out, seen, base=_base)
+        if out and len(out) >= 1:
+            return out[:limit]
+        # 旧版扁平条目（maps[map_id] 直接是 list）兼容
+        legacy = idx.get("maps", {}).get(str(int(map_id)))
+        if isinstance(legacy, list):
+            _entries_to_templates(legacy, limit, out, seen, base=_base)
+            if out:
+                return out[:limit]
+
+    # ③ 地区兜底
+    reg = region_of(map_id)
+    if reg:
+        r = (idx.get("regions") or {}).get(reg) or {}
+        for key in ("ladders", "ropes"):
+            ids = r.get(key) or []
+            _entries_to_templates([tpls_tbl[t] for t in ids if t in tpls_tbl],
+                                  limit, out, seen, base=_base)
+        if out:
+            return out[:limit]
+
+    # ④ 通用
+    _entries_to_templates(idx.get("common") or [], limit, out, seen, base=_base)
+    return out[:limit]
+
+
 def templates_for(map_id: Optional[int], index: Optional[Dict] = None,
-                  limit: int = 4) -> List[MaskedTemplate]:
-    """按地图取模板：专属优先，不够再补 `common`（通用模板）。"""
+                  limit: int = 4, rope_id=None) -> List[MaskedTemplate]:
+    """兼容旧签名：等价于 `resolve_templates(map_id, rope_id, index, limit)`。"""
+    idx = index if index is not None else load_index()
+    if (idx.get("templates") or idx.get("regions")):
+        return resolve_templates(map_id, rope_id=rope_id, index=idx, limit=limit)
+    return _templates_for_legacy(map_id, index=idx, limit=limit)
+
+
+def _templates_for_legacy(map_id: Optional[int], index: Optional[Dict] = None,
+                          limit: int = 4) -> List[MaskedTemplate]:
+    """旧版扁平索引（maps[map_id] = [entries]）的加载路径。"""
     idx = index if index is not None else load_index()
     out: List[MaskedTemplate] = []
     seen = set()
@@ -110,7 +223,10 @@ def templates_for(map_id: Optional[int], index: Optional[Dict] = None,
                 seen.add(p)
 
     if map_id is not None:
-        _add((idx.get("maps") or {}).get(str(int(map_id))) or [])
+        _mt = (idx.get("maps") or {}).get(str(int(map_id))) or []
+        if isinstance(_mt, dict):          # v2 结构（templates/maps/regions）→ 没有扁平条目
+            _mt = []
+        _add(_mt)
     _add(idx.get("common") or [])
     return out
 

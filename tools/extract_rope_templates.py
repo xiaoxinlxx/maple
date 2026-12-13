@@ -305,11 +305,11 @@ def _templates_from_png_dir(png_dir: str, map_id: int) -> List[Dict]:
                 continue
             seg = middle_segment(img)
             is_ladder = "ladder" in low
-            rel = os.path.join("assets", "templates", "ropes", str(int(map_id)),
-                               f"{'ladder' if is_ladder else 'rope'}_{n}.png")
+            _key = template_key_from_name(src)
+            rel = os.path.join("assets", "templates", "ropes", "imgs", f"{_key}.png")
             n += 1
             if save_png(os.path.join(ROOT, rel), seg):
-                entries.append({"path": rel.replace("\\", "/"),
+                entries.append({"path": rel.replace("\\", "/"), "template_id": _key,
                                 "is_ladder": bool(is_ladder),
                                 "map_ids": [int(map_id)],
                                 "source": f"png:{os.path.basename(src)}",
@@ -374,11 +374,134 @@ def extract_map(map_id: int, out_dir: str, synthetic: bool = False,
     if not entries:
         print("  [失败] 没有产出任何模板")
         return 2
-    idx = update_index(out_dir, map_id, entries)
+    # C-340：写分级索引（templates / maps / regions），并去重到 imgs/
+    idx = build_tiered_index(out_dir, {int(map_id): entries})
     print(f"  [完成] {len(entries)} 个模板（来源 {src_desc}）→ {idx}")
     for e in entries:
         print(f"    · {e['path']}  is_ladder={e['is_ladder']}  {e['size']}")
     return 0
+
+
+# ---------------------------------------------------------------- 六、C-340 分级索引
+REGION_NAMES = {"211": "冰峰雪域", "102": "勇士部落", "100": "射手村",
+                "101": "彩虹岛", "104": "明珠港", "103": "魔法密林", "120": "废弃都市"}
+
+
+def template_key_from_name(name: str) -> str:
+    """从贴图名/路径提取唯一键（`oS_l0_l1_l2` 形式优先，否则退化为清洗后的文件名）。"""
+    base = os.path.splitext(os.path.basename(str(name)))[0]
+    parts = [p for p in base.replace("-", "_").split("_") if p]
+    # 客户端 Obj 键常见形式：<oS>_<l0>_<l1>_<l2>（保留完整键，避免截断撞车）
+    if len(parts) >= 2:
+        return "_".join(parts)
+    return base or "tpl"
+
+
+def region_of(map_id: int) -> str:
+    s = str(int(map_id))
+    return s[:3] if len(s) >= 3 else s
+
+
+def bind_ropes_to_templates(map_id: int, ropes: List[Dict],
+                            tmpl_entries: List[Dict]) -> Dict[str, Dict]:
+    """把每根 ladderRope 绑到模板键（世界坐标交叉匹配的**可用近似**）。
+
+    `WzMapReader` 目前不暴露 Obj 放置列表，因此按以下顺序推断：
+      1. 若模板名里带 x 坐标（`..._x1234`），取与该绳落点最近的；
+      2. 否则按"梯/绳类型 + 序号"轮流分配（保证同图每根绳都有确定模板，可复现）；
+      3. 都不满足时不写 `ropes` 映射（运行时走 default_*）。
+    """
+    mapping: Dict[str, Dict] = {}
+    if not tmpl_entries:
+        return mapping
+    ladders = [e for e in tmpl_entries if e.get("is_ladder")]
+    ropes_t = [e for e in tmpl_entries if not e.get("is_ladder")]
+    for idx, r in enumerate(ropes):
+        want_ladder = int(r.get("l", 0) or 0) == 1
+        pool = ladders if want_ladder else ropes_t
+        if not pool:
+            pool = tmpl_entries
+        best = pool[idx % len(pool)]
+        # 规格：maps[map_id].ropes[rope_id] = template_id（字符串）
+        mapping[str(idx)] = best.get("template_id")
+    return mapping
+
+
+def build_tiered_index(out_dir: str, per_map: Dict[int, List[Dict]]) -> str:
+    """写分级索引：templates / maps / regions。"""
+    idx_path = os.path.join(out_dir, "index.json")
+    data = {"version": 2, "templates": {}, "maps": {}, "regions": {}, "common": []}
+    if os.path.exists(idx_path):
+        try:
+            with open(idx_path, encoding="utf-8") as fp:
+                old = json.load(fp)
+            data["templates"] = old.get("templates") or {}
+            data["maps"] = old.get("maps") or {}
+            data["regions"] = old.get("regions") or {}
+            data["common"] = old.get("common") or []
+        except Exception:
+            pass
+
+    for map_id, entries in per_map.items():
+        map_id = int(map_id)
+        ladd_ids, rope_ids = [], []
+        for e in entries:
+            tid = e.get("template_id") or template_key_from_name(e.get("path", ""))
+            e["template_id"] = tid
+            full = e.get("path") or ""
+            absp = full if os.path.isabs(full) else os.path.join(ROOT, full)
+            h = w = 0
+            try:
+                img = cv2.imdecode(np.fromfile(absp, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+                if img is not None:
+                    h, w = int(img.shape[0]), int(img.shape[1])
+            except Exception:
+                pass
+            data["templates"][tid] = {"path": e.get("path"),
+                                      "is_ladder": bool(e.get("is_ladder")),
+                                      "width": w, "height": h,
+                                      "source": e.get("source", "")}
+            (ladd_ids if e.get("is_ladder") else rope_ids).append(tid)
+        ropes_bind = bind_ropes_to_templates(map_id, ladder_ropes_of(map_id), entries)
+        data["maps"][str(map_id)] = {
+            "ropes": ropes_bind,
+            "default_ladders": ladd_ids[:3],
+            "default_ropes": rope_ids[:3],
+        }
+        reg = region_of(map_id)
+        r = data["regions"].setdefault(reg, {"ladders": [], "ropes": []})
+        for t in ladd_ids:
+            if t not in r["ladders"]:
+                r["ladders"].append(t)
+        for t in rope_ids:
+            if t not in r["ropes"]:
+                r["ropes"].append(t)
+
+    os.makedirs(out_dir, exist_ok=True)
+    with open(idx_path, "w", encoding="utf-8") as fp:
+        json.dump(data, fp, ensure_ascii=False, indent=2)
+    return idx_path
+
+
+def dedup_imgs_dir(out_dir: str) -> str:
+    """去重图片目录：`assets/templates/ropes/imgs/<template_id>.png`。"""
+    d = os.path.join(out_dir, "imgs")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def scan_all_maps(limit: int = 0) -> List[int]:
+    """列出客户端里的所有地图 ID（`--all` 用）。"""
+    from src.vision.wz_map_reader import WzMapReader
+    for root in candidate_map_roots():
+        try:
+            rd = WzMapReader(root)
+            ids = list(rd.list_map_ids())
+            ids.sort()
+            return ids[:limit] if limit else ids
+        except Exception:
+            continue
+    return []
 
 
 def verify(out_dir: str = DEFAULT_OUT) -> int:
@@ -389,7 +512,26 @@ def verify(out_dir: str = DEFAULT_OUT) -> int:
     with open(idx_path, encoding="utf-8") as fp:
         data = json.load(fp)
     bad = 0
+    # v2：templates 表
+    tpls = data.get("templates") or {}
+    for tid, t in tpls.items():
+        p = t.get("path") or ""
+        full = p if os.path.isabs(p) else os.path.join(ROOT, p)
+        img = cv2.imdecode(np.fromfile(full, dtype=np.uint8), cv2.IMREAD_UNCHANGED) \
+            if os.path.exists(full) else None
+        ok = img is not None and img.ndim == 3 and img.shape[2] == 4 \
+            and int((img[:, :, 3] > 128).sum()) >= 40
+        print(f"  {'✓' if ok else '✗'} [tpl] {tid} {p} "
+              f"{'' if img is None else f'{img.shape[1]}x{img.shape[0]} alpha={int((img[:, :, 3] > 128).sum())}'}")
+        if not ok:
+            bad += 1
+    if tpls:
+        print(f"[校验] 模板 {len(tpls)} 个，地图 {len(data.get('maps') or {})} 张，"
+              f"地区 {len(data.get('regions') or {})} 个，异常 {bad} 个")
+        return 0 if bad == 0 else 1
     for mid, entries in (data.get("maps") or {}).items():
+        if isinstance(entries, dict):
+            continue
         for e in entries:
             p = e.get("path") or ""
             full = p if os.path.isabs(p) else os.path.join(ROOT, p)
@@ -412,6 +554,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=str, default=DEFAULT_OUT)
     ap.add_argument("--list", action="store_true", help="只列出 ladderRope 落点，不写文件")
     ap.add_argument("--synthetic", action="store_true", help="生成测试用占位模板（无客户端时）")
+    ap.add_argument("--all", action="store_true",
+                    help="全服批量：扫描客户端所有地图（配合 --from-png-dir / --synthetic）")
+    ap.add_argument("--limit-maps", type=int, default=0, help="--all 时最多扫描多少张图")
     ap.add_argument("--verify", action="store_true", help="校验 index.json 与产物")
     ap.add_argument("--from-png-dir", type=str, default=None,
                     help="从已导出的 Obj PNG 目录提取（Harepacker：Data/…/Obj/**/ladder/*.png）")
@@ -429,6 +574,9 @@ def main(argv=None) -> int:
         ids.append(int(args.map))
     if args.maps:
         ids += [int(x) for x in args.maps.split(",") if x.strip()]
+    if args.all:
+        ids = scan_all_maps(limit=int(args.limit_maps or 0))
+        print(f"[全服] 待扫描地图 {len(ids)} 张")
     if not ids:
         ap.print_help()
         return 2

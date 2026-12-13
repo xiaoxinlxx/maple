@@ -30,7 +30,8 @@ class RopeSensor(threading.Thread):
 
     def __init__(self, rc, frame_fn: Callable, world_fn: Optional[Callable] = None,
                  hz: float = 10.0, log=print, snapshot_fn: Optional[Callable] = None,
-                 map_id_fn: Optional[Callable] = None):
+                 map_id_fn: Optional[Callable] = None,
+                 rope_id_fn: Optional[Callable] = None):
         super().__init__(daemon=True, name="rope-sensor")
         self.rc = rc
         self.frame_fn = frame_fn
@@ -39,6 +40,8 @@ class RopeSensor(threading.Thread):
         self.snapshot_fn = snapshot_fn
         # C-339：当前地图 ID（用于加载该图专属绳梯模板）
         self.map_id_fn = map_id_fn
+        # C-340：当前目标绳 id（精确映射时只匹配那 1 张模板）
+        self.rope_id_fn = rope_id_fn
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -172,8 +175,14 @@ class RopeSensor(threading.Thread):
                     _mid = int(self.map_id_fn())
                 except Exception:
                     _mid = None
+            _rid = None
+            if self.rope_id_fn is not None:
+                try:
+                    _rid = self.rope_id_fn()
+                except Exception:
+                    _rid = None
             cols = list(self._find_cols(frame, 40, y2, expect_x=int(float(anchor[0])),
-                                        map_id=_mid))
+                                        map_id=_mid, rope_id=_rid))
             if not cols:
                 return None
             ax = float(anchor[0])
