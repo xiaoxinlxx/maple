@@ -18,9 +18,13 @@ SCANNER = os.path.join(ROOT, "tools", "scan_boundaries.py")
 class BoundaryScanTest(unittest.TestCase):
     def test_static_boundary_scan_passes(self):
         self.assertTrue(os.path.isfile(SCANNER), f"缺少扫描器：{SCANNER}")
+        # C-329：**强制 UTF-8 解码**。Windows 默认按 cp936 解码子进程输出，
+        # 而扫描器自身（以及 `PYTHONIOENCODING=utf-8` 的调用环境）输出的是 UTF-8，
+        # 会炸 UnicodeDecodeError → output 变空 → 这条门禁"看心情红"。
         proc = subprocess.run(
             [sys.executable, SCANNER],
-            cwd=ROOT, capture_output=True, text=True, timeout=180,
+            cwd=ROOT, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180,
         )
         output = (proc.stdout or "") + (proc.stderr or "")
         self.assertEqual(

@@ -1097,6 +1097,29 @@ def main():
             _ka_sink = None
             log(f"[按键审计] 启动失败（不影响挂机）：{exc}")
 
+    # ---------------- C-329：毫秒级发键调度（消除 40Hz 网格量化 / 超短脉冲 / dup） ----------------
+    # 注意：`key_timing` 在 config 的 **grind 段**里（与 control_hz 同级）
+    _kt_cfg = dict(((cfg or {}).get("grind") or {}).get("key_timing") or {})
+    if bool(_kt_cfg.get("enabled", True)):
+        try:
+            from src.core.key_scheduler import KeyScheduler
+
+            _mp = float(_kt_cfg.get("min_pulse_ms", 35) or 35)
+            _mr = float(_kt_cfg.get("min_repress_ms", 35) or 35)
+            driver = KeyScheduler(
+                driver,
+                min_pulse_ms=_mp,
+                min_repress_ms=_mr,
+                stagger_ms=tuple(_kt_cfg.get("stagger_ms") or (2, 12)),
+                jitter_ms=tuple(_kt_cfg.get("jitter_ms") or (0, 3)),
+                log=log,
+            )
+            driver_kind = f"{driver_kind}+sched"
+            log(f"[发键] 毫秒级调度已启用（最小脉宽 {_mp:.0f}ms / 重按间隔 {_mr:.0f}ms，"
+                f"抖动 {tuple(_kt_cfg.get('jitter_ms') or (0, 3))}ms）")
+        except Exception as exc:           # noqa: BLE001
+            log(f"[发键] 调度器启动失败（退回直发）：{exc}")
+
     log(f"[输入] driver={driver_kind} mode={getattr(driver, 'input_mode', args.input_mode)} "
         f"dry_run={args.dry_run}")
     if driver_kind == "interception" and not args.dry_run:

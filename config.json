@@ -209,7 +209,22 @@
     "recover_clear_max_sec": 4.5,
     "recover_clear_confirm_sec": 0.25,
     "fence_lag_lead_px": 20,
-    "patrol_range_mode": "anchor_center",
+    "control_jitter_ratio": 0.06,
+    "key_timing": {
+      "enabled": true,
+      "min_pulse_ms": 35,
+      "min_repress_ms": 35,
+      "stagger_ms": [
+        2,
+        12
+      ],
+      "jitter_ms": [
+        0,
+        3
+      ],
+      "note": "C-329：毫秒级发键调度器。min_pulse_ms=同键最小按住；min_repress_ms=同键 up→down 最小间隔；stagger_ms=同毫秒多键微交错；jitter_ms=释放时刻微随机。enabled=false 完全退回旧直发。"
+    },
+    "patrol_range_mode": "platform",
     "patrol_left_range_px": 150,
     "patrol_right_range_px": 150,
     "anchor_lock_stable_sec": 0.4,

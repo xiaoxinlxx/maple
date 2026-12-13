@@ -2146,6 +2146,21 @@ class ControlWorker(threading.Thread):
             ms = int(self.human.dwell() * 1000)
         self.driver.press_key(key, duration_ms=ms)
 
+    def _turn_guard_span(self) -> float:
+        """C-329：转向后的"先别出招"保护窗（秒）。截断正态 25~75ms，均值 50ms。
+
+        旧实现写死 30ms，且与换向点按绑定成一个固定模板（审计里 48~52ms 的
+        "转身→攻击"节拍就是这么来的）。
+        """
+        h = getattr(self, "human", None)
+        fn = getattr(h, "gauss_range", None) if h is not None else None
+        if callable(fn):
+            try:
+                return max(0.025, min(0.075, float(fn(0.025, 0.075))))
+            except Exception:
+                pass
+        return float(trunc_gauss(0.050, 0.012, 0.025, 0.075))
+
     def _cd_extra(self) -> float:
         """C-310：技能/瞬移冷却额外拟人容差（50~200ms 对数正态，测试桩缺 human 时退回 0）。"""
         h = getattr(self, "human", None)
@@ -2205,11 +2220,22 @@ class ControlWorker(threading.Thread):
         if ms is None:
             ms = self._dwell_ms()
         now = time.perf_counter()
-        try:
-            self.driver.key_down(key)
-        except Exception:
-            return
-        self._pending_release.append((now + max(0.02, float(ms) / 1000.0), key))
+        # C-329：调度器在位时用 `driver.tap()` —— 松开时刻由 1ms 精度的调度线程兑现，
+        # 不再排到 `_pending_release` 等下一个 40Hz tick（那正是 25.5ms 量化的来源）。
+        _tap_fn = getattr(self.driver, "tap", None)
+        _used_sched = False
+        if callable(_tap_fn):
+            try:
+                _tap_fn(key, int(ms))
+                _used_sched = True
+            except Exception:
+                _used_sched = False
+        if not _used_sched:
+            try:
+                self.driver.key_down(key)
+            except Exception:
+                return
+            self._pending_release.append((now + max(0.02, float(ms) / 1000.0), key))
         # C-301（SKILL.md Phase 1/2）：记录短横向微调点按（≤250ms）喂给 Kalman
         _kl = str(key or "").strip().lower()
         if _kl in ("left", "right") and 0 < int(ms) <= 250:
@@ -2389,7 +2415,7 @@ class ControlWorker(threading.Thread):
                 self._release_attack()
                 self._tap_nb(want)
                 self.facing = want
-                self._turn_guard_until = now + 0.03
+                self._turn_guard_until = now + self._turn_guard_span()
             else:
                 self._turn_blocked += 1
         # 冷却到了就放一发推怪（非阻塞 tap）
@@ -2413,6 +2439,9 @@ class ControlWorker(threading.Thread):
         if params is None:
             return False
         if now < float(getattr(self, "_aoe_cd_until", 0.0)):
+            return False
+        # C-329：切状态/重进 ATTACK 后 82~360ms 就再来一发的异常短间隔 → 统一加下限
+        if now < float(getattr(self, "_skill_next_at", 0.0) or 0.0):
             return False
         key = str(aoe.get("key", "") or "").strip()
         if not key:
@@ -2446,6 +2475,8 @@ class ControlWorker(threading.Thread):
             cd = 0.6
         cd_total = max(0.15, cd) + self._cd_extra()
         self._aoe_cd_until = now + cd_total
+        # C-329：最短重触发下限（≥150ms 或冷却的 35%），杜绝状态闪切后的"补一发"
+        self._skill_next_at = now + max(0.15, 0.35 * cd_total)
         self.dbg["skill_used"] = f"aoe({len(cand)}只, {key})"
         self.log(f"[skill] 群攻 {key}：盒内 {len(cand)} 只（≥{_thr}）"
                  f"→ 冷却 {cd_total:.2f}s")
@@ -2623,6 +2654,19 @@ class ControlWorker(threading.Thread):
             self._held_dir = None
             gap = float(self.human.turn_gap())
             self._last_turn_gap = gap
+            # C-329：调度器在位时把"补按"排给 1ms 精度线程（gap 不再被抬到 25.5ms 台阶）；
+            # 没有调度器则退回旧的 tick 兑现路径。
+            _at_fn = getattr(self.driver, "key_down_at", None)
+            if callable(_at_fn):
+                try:
+                    _at_fn(direction, now + gap)
+                    self._held_dir = direction
+                    self._turn_pending_dir = None
+                    self._publish_cmd_dir()
+                    self.log(f"[human] 换向 {direction}（间隙 {gap*1000:.0f}ms）")
+                    return
+                except Exception:
+                    pass
             self._turn_pending_dir = direction
             self._turn_pending_at = now + gap
             self.log(f"[human] 换向 {direction}（间隙 {gap*1000:.0f}ms）")
@@ -2789,7 +2833,10 @@ class ControlWorker(threading.Thread):
 
     # ---- 主循环 ----
     def run(self):
-        tick = 1.0 / max(20.0, float(self.cfg.get("control_hz", 40)))
+        _base_tick = 1.0 / max(20.0, float(self.cfg.get("control_hz", 40)))
+        # C-329：控制环加 ±6% 抖动（40Hz → 23.5~26.5ms），避免决策/发键永远踩同一网格
+        _jit = max(0.0, float(self.cfg.get("control_jitter_ratio", 0.06) or 0.0))
+        tick = _base_tick
         _buf = []
         while not self._stopped.is_set():
             t0 = time.perf_counter()
@@ -2841,6 +2888,8 @@ class ControlWorker(threading.Thread):
             if len(_buf) >= 300:
                 self._log_tick_stats(_buf)
                 _buf = []
+            if _jit > 0.0:
+                tick = _base_tick * (1.0 + random.uniform(-_jit, _jit))
             sleep = tick - (time.perf_counter() - t0)
             if sleep > 0:
                 time.sleep(sleep)
@@ -4168,8 +4217,10 @@ class ControlWorker(threading.Thread):
         if self._wfence_dir != direction:
             self._wfence_dir = direction
             self.log(f"[wfence] world x={wx:.0f} 越过 #{pid} 围栏 [{lo:.0f},{hi:.0f}] → 朝中点 {center:.0f} 走")
-        self._release_moves()
-        self._hold_dir(direction)
+        # C-329：**只在方向真的变了才动键**。旧实现每 tick 先 `_release_moves()` 再
+        # `_hold_dir()`，等于以 40Hz 反复发 up→down（审计里 24~27ms 周期、间隔 0~1ms）。
+        if self._held_dir != direction:
+            self._hold_dir(direction)
         self._set_state("FENCE", f"世界围栏 #{pid} {wx:.0f}→{center:.0f}")
         return True
 
@@ -5148,6 +5199,8 @@ class ControlWorker(threading.Thread):
                     cd = 0.6
                 cd_total = max(0.15, cd) + self._cd_extra()
                 self._aoe_cd_until = now + cd_total
+                # C-329：技能选择器这条路同样记最短重触发下限
+                self._skill_next_at = now + max(0.15, 0.35 * cd_total)
                 self._attack_last_hit_at = now
                 self._attack_grace_extra_ms = self._sample_attack_finish_margin_ms()
                 self._attack_finish_swung = False
@@ -5521,9 +5574,9 @@ class ControlWorker(threading.Thread):
                 self._release_attack()
                 self._tap_nb(want)
                 self.facing = want
-                # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要，
-                # 改成时间戳门控（30ms 内先不出招，让转身先落地）。
-                self._turn_guard_until = now + 0.03
+                # C-173：原来是 time.sleep(0.03) —— 控制环里连 30ms 的 sleep 都不要。
+                # C-329：改成 25~75ms 截断正态的随机保护窗，解除"转身→出招"的固定节拍。
+                self._turn_guard_until = now + self._turn_guard_span()
             else:
                 self._turn_blocked += 1
 
@@ -5544,10 +5597,14 @@ class ControlWorker(threading.Thread):
                                               self._attack_hold_cfg()["tap_iv"]
                                               if str(self.cfg.get("attack_mode", "tap")).lower() == "tap"
                                               and self.cfg.get("attack_use_range") else None)
-        if now - self._last_attack >= interval and now >= getattr(self, "_turn_guard_until", 0.0):
+        if (now - self._last_attack >= interval
+                and now >= getattr(self, "_turn_guard_until", 0.0)
+                and now >= float(getattr(self, "_skill_next_at", 0.0) or 0.0)):
             # C-173：攻击是高频动作，必须非阻塞（原来 press_key 会卡 50~120ms）
             self._tap_async(self._attack_key_now())
             self._last_attack = now
+            # C-329：单攻也记最短重触发下限
+            self._skill_next_at = now + max(0.15, 0.35 * float(interval))
             # C-178：开施法锁定窗（纯时间戳），窗内 `_hold_dir` 不会反向
             if _ck is not None:
                 _ck.note_attack(now)
