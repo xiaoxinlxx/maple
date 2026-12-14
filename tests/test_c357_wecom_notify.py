@@ -251,6 +251,36 @@ def group_f():
     check("F6 默认间隔 15min", c["exp_interval_min"] == 15.0, str(c["exp_interval_min"]))
 
 
+# ---------------------------------------------------------------- G
+def group_g():
+    """C-358：webhook 从 .secrets 文件读取（token 不入库）。"""
+    print("\n--- G. webhook 文件来源 ---")
+    from src.core.wecom_notify import resolve_webhook
+    e = Env()
+    e.n._post_override = None
+    sec = os.path.join(e.dir, "hook.txt")
+    with open(sec, "w", encoding="utf-8-sig") as fp:      # 带 BOM，模拟 PowerShell 写法
+        fp.write("  https://example.invalid/from-file  \n")
+    cfg = json.loads(json.dumps(e.cfg))
+    cfg["notify"]["wecom"]["webhook_url"] = ""
+    cfg["notify"]["wecom"]["webhook_url_file"] = "hook.txt"
+    check("G1 从文件读到 URL（自动去空白/BOM）",
+          resolve_webhook(cfg, e.dir) == "https://example.invalid/from-file",
+          resolve_webhook(cfg, e.dir))
+    cfg["notify"]["wecom"]["webhook_url"] = "https://example.invalid/inline"
+    check("G2 inline 优先于文件",
+          resolve_webhook(cfg, e.dir) == "https://example.invalid/inline")
+    cfg["notify"]["wecom"]["webhook_url"] = ""
+    cfg["notify"]["wecom"]["webhook_url_file"] = "missing.txt"
+    check("G3 文件缺失 → 空串（不抛）", resolve_webhook(cfg, e.dir) == "", "ok")
+
+    e2 = Env()
+    e2.write_tele(override_active=False)
+    e2.write_tele(override_active=True)
+    ev = e2.n.tick_once()
+    check("G4 未配 webhook 时 tick 不崩、仍产出事件", ev == ["override"], str(ev))
+
+
 def main():
     print("=" * 74)
     print("C-357 企业微信旁路播报")
@@ -261,6 +291,7 @@ def main():
     group_d()
     group_e()
     group_f()
+    group_g()
     print("\n" + "=" * 74)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("=" * 74)

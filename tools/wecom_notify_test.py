@@ -17,7 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from src.core.wecom_notify import WecomNotifier, load_cfg
+from src.core.wecom_notify import WecomNotifier, load_cfg, resolve_webhook
 
 
 def main() -> int:
@@ -30,9 +30,12 @@ def main() -> int:
 
     cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
     wc = load_cfg(cfg)
-    if not wc.get("webhook_url"):
-        print("[错误] config.notify.wecom.webhook_url 为空，请先填企业微信机器人 Webhook")
+    url = resolve_webhook(cfg, ROOT)
+    if not url:
+        print("[错误] 既没有 config.notify.wecom.webhook_url，也没读到 webhook_url_file")
         return 2
+    print(f"[配置] enabled={wc.get('enabled')} 来源="
+          f"{'inline' if wc.get('webhook_url') else wc.get('webhook_url_file')}")
 
     sent = []
 
@@ -42,6 +45,7 @@ def main() -> int:
             return True
         print("[发送]", payload.get("msgtype"))
         sent.append(payload)
+        return True
 
     n = WecomNotifier(cfg, ROOT, log=lambda m: print(m), post=_post)
     if args.preview:
@@ -54,7 +58,7 @@ def main() -> int:
         ok = n._post(n.md_payload(n.build_override_msg(tele)))
     else:
         ok = n.send_test()
-    print("结果:", "成功" if ok else "失败", f"enabled={wc.get('enabled')} url={'已配置' if wc.get('webhook_url') else '空'}")
+    print("结果:", "成功" if ok else "失败", f"enabled={wc.get('enabled')}")
     return 0 if ok else 1
 
 

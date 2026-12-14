@@ -539,12 +539,13 @@
   "last_map_id": "211040000",
   "notify": {
     "wecom": {
-      "enabled": false,
+      "enabled": true,
       "webhook_url": "",
       "exp_interval_min": 15,
       "alert_override": true,
       "alert_dead": true,
-      "send_preview_image": true
+      "send_preview_image": true,
+      "webhook_url_file": ".secrets/wecom_webhook.txt"
     }
   }
 }

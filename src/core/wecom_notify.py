@@ -24,6 +24,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 DEFAULTS: Dict[str, Any] = {
     "enabled": False,
     "webhook_url": "",
+    # C-358：token 不入库（AGENTS §4.6）——优先读这个文件（相对项目根）。
+    # 只在 webhook_url 为空时使用；文件首尾空白/BOM 会清掉。
+    "webhook_url_file": "",
     "exp_interval_min": 15,
     "alert_override": True,
     "alert_dead": True,
@@ -49,7 +52,25 @@ def load_cfg(cfg: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("alert_override", "alert_dead", "send_preview_image"):
         out[k] = bool(out.get(k, DEFAULTS[k]))
     out["webhook_url"] = str(out.get("webhook_url") or "").strip()
+    out["webhook_url_file"] = str(out.get("webhook_url_file") or "").strip()
     return out
+
+
+def resolve_webhook(cfg: Dict[str, Any], root: str) -> str:
+    """解析最终 Webhook：`webhook_url` 优先；为空则读 `webhook_url_file`（相对 root）。"""
+    wc = load_cfg(cfg)
+    url = wc.get("webhook_url") or ""
+    if url:
+        return url
+    rel = wc.get("webhook_url_file") or ""
+    if not rel:
+        return ""
+    p = rel if os.path.isabs(rel) else os.path.join(root, rel)
+    try:
+        with open(p, "r", encoding="utf-8-sig") as fp:
+            return fp.read().strip()
+    except Exception:
+        return ""
 
 
 def _md5_b64(data: bytes) -> Tuple[str, str]:
@@ -84,6 +105,8 @@ class WecomNotifier:
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self.stats: Dict[str, int] = {"sent": 0, "failed": 0, "skipped": 0}
+        # 初始化时就把最终 URL 解析出来（inline 优先，其次 webhook_url_file）
+        self.webhook_url = resolve_webhook(cfg, root)
 
     # ---------------- 底层发送 ----------------
     def _post(self, payload: Dict[str, Any]) -> bool:
@@ -96,7 +119,7 @@ class WecomNotifier:
                 return False
             self.stats["sent" if ok else "failed"] += 1
             return ok
-        url = self.cfg.get("webhook_url") or ""
+        url = self.webhook_url or resolve_webhook(self.cfg, self.root)
         if not url:
             self.stats["skipped"] += 1
             return False

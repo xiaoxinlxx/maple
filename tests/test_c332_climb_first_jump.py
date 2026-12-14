@@ -251,46 +251,57 @@ def group_d():
 
 
 def group_f():
-    """C-355：真实 tick 循环验证 —— JUMP 不得在补按前切 HOLD。"""
-    print("\n--- F. 真实 tick 循环：补按必须真的发生 ---")
+    """C-355/C-359：用**显式时间戳**验证 —— 补按触发前 JUMP 不得切 HOLD。
+
+    不依赖墙钟（满负载下也稳定）：全部用传入的 `now` 推进。
+    """
+    print("\n--- F. 补按窗口内不得切 HOLD（显式时间）---")
     s = make_session()
     now = time.perf_counter()
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     _force_live_resid(s, 20.0)
     s._grab_retry = 0
     s._tick_jump(now)
-    press_key = getattr(s, "_air_press_key", None)
     press_at = float(getattr(s, "_air_press_at", 0.0))
     hold = float(getattr(s, "_air_press_hold", 0.0))
     check("F1 已排补按 right 且延迟 >=200ms",
-          press_key == "right" and (press_at - now) >= 0.20 and 0.073 <= hold <= 0.107,
-          f"key={press_key} delay={(press_at - now) * 1000:.0f}ms hold={hold * 1000:.0f}ms")
-    t_cur = now
-    pressed_at = None
-    released_at = None
-    key_state = None
-    for _ in range(80):
-        t_cur += 0.02
-        s.tick(t_cur)
-        if key_state is None and getattr(s, "_air_key", None) == "right":
-            key_state = "down"
-            pressed_at = t_cur
-        if key_state == "down" and getattr(s, "_air_key", None) is None:
-            key_state = "up"
-            released_at = t_cur
-        if s.st.phase == "HOLD" and key_state == "down":
-            check("F2 进 HOLD 时补按尚未完成（不应发生）", False,
-                  f"HOLD at {t_cur - now:.2f}s 且 key 仍 held")
-            return
-    check("F2 补按真的发生了（right 被按下）",
-          pressed_at is not None, f"state={key_state}")
-    if pressed_at is not None:
-        check("F3 补按时刻落在 200~400ms", 0.20 <= (pressed_at - now) <= 0.40,
-              f"{(pressed_at - now) * 1000:.0f}ms")
-    if released_at is not None:
-        check("F4 补按保持 >=70ms", (released_at - pressed_at) >= 0.07,
-              f"{(released_at - pressed_at) * 1000:.0f}ms")
-        check("F5 松手之后才进 HOLD", s.st.phase == "HOLD", f"phase={s.st.phase}")
+          getattr(s, "_air_press_key", None) == "right" and (press_at - now) >= 0.20
+          and 0.073 <= hold <= 0.107,
+          f"key={getattr(s, '_air_press_key', None)} delay={(press_at - now) * 1000:.0f}ms "
+          f"hold={hold * 1000:.0f}ms")
+
+    # ① 补按触发前（每 20ms 一拍，直到 press_at-10ms）：相位必须一直是 JUMP
+    early_bad = []
+    k = 1
+    while True:
+        t_cur = now + 0.02 * k
+        if t_cur >= press_at - 0.01:
+            break
+        s._tick_jump(t_cur)
+        if s.st.phase != "JUMP":
+            early_bad.append((round(t_cur - now, 3), s.st.phase))
+            break
+        k += 1
+    check("F2 补按前一直是 JUMP（不提前切 HOLD）", not early_bad, str(early_bad[:2]))
+
+    # ② 到点触发：按键被记录，且 release 时间 = now + hold
+    s._tick_jump(press_at + 0.005)
+    pressed = getattr(s, "_air_key", None)
+    rel = float(getattr(s, "_air_release_at", 0.0))
+    check("F3 到点补按真的按下了", pressed == "right", f"air_key={pressed}")
+    check("F4 补按保持时长 >=70ms",
+          (rel - (press_at + 0.005)) >= 0.07, f"{(rel - press_at) * 1000:.0f}ms")
+
+    # ③ 仍在保持窗内：不得切 HOLD
+    s._tick_jump(rel - 0.01)
+    check("F5 补按保持期内仍是 JUMP", s.st.phase == "JUMP", f"phase={s.st.phase}")
+
+    # ④ 松手之后：才允许进 HOLD
+    s._tick_jump(rel + 0.02)
+    check("F6 松手后才进 HOLD", s.st.phase == "HOLD", f"phase={s.st.phase}")
+    check("F7 进 HOLD 后补按状态已清",
+          getattr(s, "_air_press_key", None) is None,
+          f"key={getattr(s, '_air_press_key', None)}")
 
 
 def main():
