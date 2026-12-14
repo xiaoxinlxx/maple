@@ -427,7 +427,7 @@
     "note": "C-306：capture_source=uvc 时默认 auto_crop=true，首帧自动定位游戏客户区框（免疫游戏窗口位置变化），未命中时回退 crop=[345,208,1229,768]，并按 output_size=[1366,768] 还原标准分辨率。"
   },
   "key_audit": {
-    "enabled": true,
+    "enabled": false,
     "dir": "logs",
     "queue_max": 8192,
     "flush_ms": 200,
@@ -536,5 +536,15 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "211040000"
+  "last_map_id": "211040000",
+  "notify": {
+    "wecom": {
+      "enabled": false,
+      "webhook_url": "",
+      "exp_interval_min": 15,
+      "alert_override": true,
+      "alert_dead": true,
+      "send_preview_image": true
+    }
+  }
 }

@@ -567,6 +567,21 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _start_wecom_notifier(cfg, root: str, log) -> object:
+    """C-357：启动企业微信旁路播报（独立守护线程，只读遥测，不参与控制/视觉循环）。"""
+    try:
+        from src.core.wecom_notify import WecomNotifier
+        _n = WecomNotifier(cfg, root, log=log)
+        _n.start()
+        return _n
+    except Exception as exc:                      # noqa: BLE001
+        try:
+            log(f"[notify] 启动失败（已忽略）：{type(exc).__name__}: {exc}")
+        except Exception:
+            pass
+        return None
+
+
 def main():
     # C-334：把系统定时器精度提到 1ms（Windows 默认 64Hz = 15.625ms 栅格，
     # 会让所有 sleep/定时松键抬到整数倍上，成为取证指纹）；进程退出时自动还原。
@@ -583,6 +598,8 @@ def main():
 
     cfg_path = os.path.join(ROOT, "config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8-sig"))
+    # C-357：企业微信旁路播报（daemon 线程，只读 logs/live_telemetry.json 与 live_preview.jpg）
+    wecom_notifier = _start_wecom_notifier(cfg, ROOT, print)
     if args.player_mode:
         cfg["player_detector_mode"] = args.player_mode
     if getattr(args, "list_profiles", False):
