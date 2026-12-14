@@ -34,6 +34,10 @@
     "200080000": "models/200080000/best.onnx",
     "211030000": "models/211030000/best.onnx",
     "211040000": "models/211040000/best.onnx",
+    "211041100": "models/211041100/best.onnx",
+    "211041200": "models/211041200/best.onnx",
+    "211041300": "models/211041300/best.onnx",
+    "211041400": "models/211041400/best.onnx",
     "211050000": "models/211050000/best.onnx"
   },
   "monster_model_path": "models/105040304/best.onnx",
@@ -258,7 +262,7 @@
     "teleport_cooldown_sec": 0.55,
     "teleport_settle_sec": 0.39,
     "patrol_platforms": [
-      1
+      3
     ],
     "rest": {
       "enabled": false,
@@ -536,7 +540,7 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "211040000",
+  "last_map_id": "211041100",
   "notify": {
     "wecom": {
       "enabled": true,
