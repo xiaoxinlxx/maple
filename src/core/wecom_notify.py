@@ -35,6 +35,9 @@ DEFAULTS: Dict[str, Any] = {
 
 PREVIEW_FRESH_SEC = 3.0      # 截图新鲜度窗口
 TELEMETRY_STALE_SEC = 30.0   # 心跳停止判定（running=true 但 ts 不更新）
+# C-359：死亡告警**只认实锤信号**（DeathDialogDetector 的 dead 或 FSM 的 DEAD），
+# 严禁用 hp_ratio 判死 —— 当前 status_bars 未标定（bars_trusted=false）时 hp 常读成 0% 伪值。
+DEAD_COOLDOWN_SEC = 120.0    # 同一轮死亡最多推一次的冷却窗
 HTTP_TIMEOUT = 4.0
 
 
@@ -101,6 +104,8 @@ class WecomNotifier:
         self._last_tele_ts: Optional[float] = None
         self._last_report_at = 0.0
         self._dead_alerted = False
+        self._dead_last_at = 0.0
+        self._dead_prev = False
         self._exit_alerted = False
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
@@ -195,12 +200,33 @@ class WecomNotifier:
                 f"> 状态：`{tele.get('fsm_state') or '-'}`  FPS {self._fmt_num(tele.get('fps'), 1)}\n"
                 f"> 时间：{time.strftime('%Y-%m-%d %H:%M:%S')}")
 
+    @staticmethod
+    def is_dead(tele: Optional[Dict[str, Any]]) -> bool:
+        """**只认实锤**：`dead is True` 或 `state/fsm_state == "DEAD"`。
+
+        绝不看 `hp` / `hp_ratio`：怀旧服 status_bars 尚未标定（`bars_trusted=false`）时
+        血条像素经常被读成 0%，据此判死会疯狂误报。
+        """
+        if not tele:
+            return False
+        if tele.get("dead") is True:
+            return True
+        for key in ("state", "fsm_state", "bot_state"):
+            if str(tele.get(key) or "").strip().upper() == "DEAD":
+                return True
+        return False
+
     def build_dead_msg(self, tele: Dict[str, Any]) -> str:
+        # C-359：血条未标定（bars_trusted=false）时不显示 HP 百分比，避免误导
+        if tele.get("bars_trusted", True):
+            hp_line = f"> HP：{self._fmt_num((tele.get('hp') or 0) * 100, 1)}%\n"
+        else:
+            hp_line = "> 血条：未标定（bars_trusted=false，不显示）\n"
         return (f"## ☠️ 角色死亡\n"
                 f"> 地图：**{tele.get('map_id') or '?'}**（平台 {tele.get('platform_id')}）\n"
                 f"> 坐标：({self._fmt_num(tele.get('world_x'), 1)}, {self._fmt_num(tele.get('world_y'), 1)})\n"
-                f"> HP：{self._fmt_num((tele.get('hp') or 0) * 100, 1)}%\n"
-                f"> 时间：{time.strftime('%Y-%m-%d %H:%M:%S')}")
+                + hp_line
+                + f"> 时间：{time.strftime('%Y-%m-%d %H:%M:%S')}")
 
     def build_exit_msg(self, tele: Optional[Dict[str, Any]]) -> str:
         mid = (tele or {}).get("map_id") or "?"
@@ -263,20 +289,26 @@ class WecomNotifier:
             events.append("override")
         self._prev_override = ov
 
-        # 2) 死亡边沿（hp 跌破 3%，且此前高于 15%）
-        try:
-            hp = float(tele.get("hp") or 0.0)
-        except Exception:
-            hp = 0.0
-        if (self.cfg.get("alert_dead") and not self._dead_alerted
-                and hp <= 0.03 and (self._prev_hp is None or self._prev_hp > 0.15)):
+        # 2) 死亡：**只认 dead==True / state=="DEAD"**（C-359）
+        #    边沿触发 + 冷却去重：同一轮死亡只推一次，恢复存活后重置。
+        dead_now = self.is_dead(tele)
+        if (self.cfg.get("alert_dead") and dead_now and not self._dead_prev
+                and (now - self._dead_last_at) >= DEAD_COOLDOWN_SEC):
             self._post(self.md_payload(self.build_dead_msg(tele)))
             self._maybe_send_image()
             self._dead_alerted = True
+            self._dead_last_at = now
             events.append("dead")
-        if hp > 0.20:
-            self._dead_alerted = False
-        self._prev_hp = hp
+        if not dead_now:
+            self._dead_alerted = False        # 复活 → 重置，下一轮可再报
+            self._dead_prev = False
+        else:
+            self._dead_prev = True
+        # 兼容：外部若读 `_prev_hp` 仍保留字段，但**不再**参与判死
+        try:
+            self._prev_hp = float(tele.get("hp")) if tele.get("hp") is not None else None
+        except Exception:
+            self._prev_hp = None
 
         # 3) 定时战报
         interval = float(self.cfg.get("exp_interval_min") or 15) * 60.0

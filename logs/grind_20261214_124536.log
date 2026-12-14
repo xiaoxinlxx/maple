@@ -1,0 +1,70 @@
+[2026-12-14 12:45:36] ===== 启动 tools\run_grind.py --map 211040000 --dry-run --seconds 6 --preview =====
+[12:45:36] [预览] 实时双窗预览=开（来源：CLI --preview）
+[12:45:36] [init] OpenCV 线程数 = 1（1=不与 YOLO 推理抢核，C-180）
+[12:45:36] [按键] 攻击=q 跳跃=alt
+[12:45:36] [技能] 模式=aoe_only aoe=w single=q melee_push=e
+[12:45:36] [SHM] LKVM v1 双缓冲供图已启动 name=LocalKVM_Frame_v1 slot=6221824B pid=12408
+[12:45:39] [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+[12:45:39] [双机] 帧源=uvc dev=0 请求=1920x1080@60(MJPG) auto_crop=True crop=(347, 167, 1227, 767) out=(1366, 768) 首帧=1366x768 输出=serial
+[12:45:39] [地图] 211040000
+[12:45:39] [定位] feet_offset（黄点→脚底）= 38.0px（config 口径）
+[12:45:39] [拓扑] 瞬移边生成=关（键 x，距离 0px，开关=config grind.teleport_enabled=False；开关=关（来源：config grind.teleport_enabled））
+[12:45:39] [地图数据] 来源=WZ img 211040000.img
+[12:45:39] [拓扑] 平台=14 梯绳=11
+[12:45:39] [小地图] 形态=待判定 canvas=203x95 x_offset=-11.6
+[12:45:39] [人物] 预设=龙港守法市民（来源=config+dir） 模板目录=assets/players/龙港守法市民 模型=assets/players/龙港守法市民/best.onnx(角色目录) hat_to_feet=38.0 职业=ice_lightning
+[12:45:40] [检测] best.onnx classes={'0': '野狼', '1': '白狼'} provider=DmlExecutionProvider
+[12:45:40] [检测] 模型不含人物类别 ['player', 'hero'] → 人物识别走 opencv 链路（fusion/yolo 自动降级）
+[12:45:40] [检测] player 模型接入：best.onnx names={'0': 'player'} conf=0.50 imgsz=640 按需触发(miss>=2)
+[12:45:40] [输入] 串口 HID 桥 → COM3 @ 921600（游戏机侧应识别为普通键盘/鼠标；固件 firmware/esp32s3_hid）
+[12:45:40] [发键] 毫秒级调度已启用（最小脉宽 38ms / 重按间隔 38ms，抖动 (0, 3)ms）
+[12:45:40] [输入] driver=serial+sched mode=serial-hid dry_run=True
+[12:45:43] [vision] 死亡检测 OCR 预热完成 2444ms
+[12:45:43] [人物] 模式=yolo（生效=yolo） 类别=['player', 'hero'] conf=0.50
+[12:45:43] [人物] 铭牌文字验证=开（文字像素 30%，阈值 0.60；背景换了不降分，别人的名字会被挡）
+[12:45:43] [药水] 自动加血/加蓝=挂起（potions.enabled=false）：当前测试端血蓝条几何与实际端不同，读数为伪值；状态栏仍采样但不按键，实际端适配后再开
+[12:45:43] [debug] 可视化线程启动 preview=True video=None
+[12:45:43] [遥测] live_telemetry → logs/live_telemetry.json（5.0Hz，开启）
+[12:45:43] [遥测] 网页标注帧=按需 6.0Hz（租约 2.5s） → logs/live_preview.jpg；无租约时零绘制/零编码
+[12:45:43] [state] WAIT 快照过期 17481.21s(>0.75)
+[12:45:43] [经验] EXP OCR 线程启动（1.0Hz，ROI=config.status_bar_ocr.roi，窗口=300s；主循环不参与 OCR）
+[12:45:43] [接管] 提示音=开（系统 Beep 三连）
+[12:45:43] [接管] 回环 NDJSON 服务已启动 127.0.0.1:24910 （start/heartbeat/move_rel/mouse_button/click/end；看门狗自动恢复）
+[12:45:43] [locate] 小地图形态=full_thumb inner=213x102 canvas=203x95 x_offset=-11.6（整图缩略图：跳过滑窗匹配，走线性换算）
+[12:45:44] [debug] 拓扑底图预渲染 520x270（14 平台 / 11 梯绳，12.6ms）
+[12:45:44] [path] 绳索感知线程启动（10Hz，复用视觉帧）
+[12:45:44] [bounds] 无任何可信平台边界 → 原地停稳（禁止回退整屏）
+[12:45:44] [wfence] 越过硬边界需退回 70px 缓冲才解除（x=909，平台 #6，安全区 [612,821]）
+[12:45:44] [wfence] world x=909 越过 #6 围栏 [542,891] → 朝中点 716 走
+[12:45:44] [state] FENCE 世界围栏 #6 909→716
+[12:45:44] [debug] 预览窗口 751x422（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x270
+[12:45:45] [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+[12:45:47] [wfence] 强制解除围栏：已掉离锁定平台（Y 差 106px > 90px（bias -0px）） → 松键交回上层（RECOVER 可接管）
+[12:45:47] [recover] 巡逻平台锁定 = #6（pid_now=6 vision=6 world=(810,-600) locate_ok=True）
+[12:45:47] [state] POSITION 走向 318（当前 600）
+[12:45:47] [state] IDLE 反应延迟 0.04s
+[12:45:47] [state] POSITION 走向 318（当前 600）
+[12:45:48] [human] 长距离走动中短跳一次
+[12:45:49] [state] DWELL 到达 x=558，停留 5.8s
+[12:45:49] [fence] 目标 野狼 世界 x=12 在本平台 #6 [372,1061] 外（跨台）→ 不追（1.5s 内另有 0 次同类拦截已省略）
+[12:45:49] [停止] 到达时长上限 6s
+[12:45:49] [skill] 统计 aoe=0 rear_aoe=0 single=1 rear_single=0（阈值 1）→ none：活怪不足阈值（群攻 0/1）
+[12:45:49] [state] APPROACH dx=358
+[12:45:49] [debug] 可视化线程结束 frames=45 topo_frames=45 dropped=1
+[12:45:49] [teleport] 急停/退出 → 已清零瞬移冷却/settle
+[12:45:49] [control] tick 均值=6.72ms P95=5.49ms 最大=747.84ms >30ms=2/193  sensor=7.5ms/41次  换向被挡=0  lock=0 switch=0 abort=0 cd=0 cast=0 reach=0  最慢tick=748ms[无可分段]
+[12:45:49] [轨迹] 黄点 nx 采样 87 次  min=0.5062 max=0.6106 跨度=0.1044
+[12:45:49]    t= 1.5s nx=0.6106 目标=0 状态=WAIT
+[12:45:49]    t= 2.0s nx=0.6103 目标=0 状态=FENCE
+[12:45:49]    t= 2.6s nx=0.6106 目标=0 状态=FENCE
+[12:45:49]    t= 3.1s nx=0.6103 目标=0 状态=FENCE
+[12:45:49]    t= 3.6s nx=0.6103 目标=0 状态=FENCE
+[12:45:49]    t= 4.1s nx=0.5808 目标=0 状态=FENCE
+[12:45:49]    t= 4.7s nx=0.5718 目标=0 状态=POSITION
+[12:45:49]    t= 5.2s nx=0.5390 目标=0 状态=POSITION
+[12:45:49]    t= 5.7s nx=0.5062 目标=0 状态=POSITION
+[12:45:49] [结束] 视觉帧=201 定位失败=0 动作=6 最后状态=APPROACH
+[12:45:49] [结束] 位置=(585,-600) 平台=6 目标=6 推理=17.5ms
+[12:45:49] [结束] 日志: C:\Users\admin\Desktop\TLZ\The_Hand_of_the_Discussion_Group\logs\grind_20261214_124536.log
+[12:45:49] [提示] 本次是干跑：没有发送任何按键。实跑请在【管理员】命令行执行：
+[12:45:49]         .venv\Scripts\python.exe tools\run_grind.py --seconds 120

@@ -218,15 +218,50 @@ def group_d():
 
 def group_e():
     print("\n--- E. 死亡与心跳停止 ---")
+    # C-359：**只认 dead==True / state=="DEAD"**，hp 不参与判死
     e = Env()
-    e.write_tele(hp=0.60)
+    e.write_tele(dead=False, fsm_state="ATTACK", hp=0.60)
     e.n.tick_once()
-    e.write_tele(hp=0.01)
+    e.write_tele(dead=True, fsm_state="DEAD", hp=0.0)
     ev = e.n.tick_once()
-    check("E1 HP 0.60→0.01 → 死亡告警", "dead" in ev, str(ev))
-    e.write_tele(hp=0.01)
+    check("E1 dead=True → 死亡告警", "dead" in ev, str(ev))
+    md = e.texts()[-1]
+    check("E1b 血条可信时显示 HP", "HP：" in md, md.splitlines()[3][:40] if len(md.splitlines()) > 3 else "")
+    # 血条不可信（怀旧服现状）→ 不显示 HP 百分比
+    e1x = Env()
+    e1x.write_tele(bars_trusted=False, hp=0.0, dead=True, fsm_state="DEAD")
+    e1x.n.tick_once()
+    md2 = e1x.texts()[-1]
+    check("E1c bars_trusted=false → 显示「未标定」且不出现 HP 百分比",
+          "未标定" in md2 and "HP：" not in md2, md2.replace("\n", " ")[:70])
+    e.write_tele(dead=True, fsm_state="DEAD", hp=0.0)
     ev2 = e.n.tick_once()
-    check("E2 持续低血 → 不重复", "dead" not in ev2, str(ev2))
+    check("E2 持续 dead → 不重复（边沿触发）", "dead" not in ev2, str(ev2))
+
+    # 冷却窗：复活 → 再死（冷却内不再推）
+    e.write_tele(dead=False, fsm_state="ATTACK", hp=0.6)
+    e.n.tick_once()
+    e.write_tele(dead=True, fsm_state="DEAD")
+    ev3 = e.n.tick_once()
+    check("E3 复活后再死（冷却 120s 内）→ 不重复推", "dead" not in ev3, str(ev3))
+
+    # state=="DEAD" 也算（无 dead 字段时）
+    e2s = Env()
+    e2s.write_tele(state="DEAD")
+    ev4 = e2s.n.tick_once()
+    check("E3b state=='DEAD' 也判死", "dead" in ev4, str(ev4))
+
+    # ★ 核心回归：bars_trusted=False + hp=0.0 + dead=False → 绝不误发
+    e5 = Env()
+    e5.write_tele(bars_trusted=False, hp=0.0, hp_ratio=0.0, dead=False, fsm_state="ATTACK")
+    for _ in range(5):
+        e5.write_tele(bars_trusted=False, hp=0.0, hp_ratio=0.0, dead=False, fsm_state="ATTACK")
+        ev5 = e5.n.tick_once()
+        if "dead" in ev5:
+            break
+    check("E4 bars_trusted=False + hp=0.0 + dead=False → 不误发死亡",
+          all(p.get("msgtype") != "text" for p in e5.posts)
+          and not any("角色死亡" in x for x in e5.texts()), str(e5.kinds()))
 
     e2 = Env()
     ts_old = time.time() - 120
