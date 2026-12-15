@@ -285,7 +285,11 @@ def _tpl_assets(tpl: "MaskedTemplate", scale: float):
         return cache[key]
     base = getattr(tpl, "_grad_base", None)
     if base is None:
-        base = (_grad(tpl.image).astype(np.float32),
+        _src = tpl.image
+        if tpl.alpha is not None and bool(np.any(tpl.alpha <= ALPHA_MIN)):
+            _src = tpl.image.copy()
+            _src[tpl.alpha <= ALPHA_MIN] = (160, 160, 160)
+        base = (_grad(_src).astype(np.float32),
                 (tpl.mask[:, :, 0].astype(np.float32) / 255.0))
         try:
             tpl._grad_base = base

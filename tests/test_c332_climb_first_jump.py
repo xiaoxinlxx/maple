@@ -395,7 +395,15 @@ def group_g():
         frame = np.full((768, 1366, 3), 235, np.uint8)
         cx = 700 + true_dx
         x0 = cx - shot_tpl.w // 2
-        frame[490:490 + shot_tpl.h, x0:x0 + shot_tpl.w] = shot_tpl.image
+        if shot_tpl.alpha is not None:
+            a = (shot_tpl.alpha.astype(np.float32) / 255.0)[..., None]
+            roi = frame[490:490 + shot_tpl.h, x0:x0 + shot_tpl.w].astype(np.float32)
+            fg = shot_tpl.image.astype(np.float32)
+            frame[490:490 + shot_tpl.h, x0:x0 + shot_tpl.w] = np.clip(
+                fg * a + roi * (1.0 - a), 0, 255
+            ).astype(np.uint8)
+        else:
+            frame[490:490 + shot_tpl.h, x0:x0 + shot_tpl.w] = shot_tpl.image
 
         class _FakeRC:
             sensor = None

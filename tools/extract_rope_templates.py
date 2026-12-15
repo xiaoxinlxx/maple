@@ -221,16 +221,14 @@ def _to_bgra(img: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- 三、节段裁剪
-def middle_segment(img: np.ndarray, target_h: int = 180) -> np.ndarray:
-    """截中段可重复拼接的节段（上下各留 10%，避免端点装饰）。"""
-    h = img.shape[0]
-    if h <= target_h:
+def middle_segment(img: np.ndarray, target_h: int = 40) -> np.ndarray:
+    """截中段可重复拼接的短循环切片（默认 40px，避开上下端点装饰，保留原始 Alpha）。"""
+    h = int(img.shape[0])
+    tgt = max(8, int(target_h))
+    if h <= tgt:
         return img
-    y0 = int(h * 0.10)
-    seg = img[y0:y0 + target_h]
-    if seg.shape[0] < 40:
-        seg = img[h // 2 - target_h // 2: h // 2 + target_h // 2]
-    return seg
+    y0 = (h - tgt) // 2
+    return img[y0:y0 + tgt]
 
 
 def synthetic_template(is_ladder: bool = False, w: int = 22, h: int = 180) -> np.ndarray:
