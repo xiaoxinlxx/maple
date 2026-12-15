@@ -128,6 +128,22 @@ class KeyScheduler:
             return self._uniform(self.stagger_keep)
         return self._uniform(self.stagger)
 
+    def _strip_heap_locked(self, keys, kinds=None) -> int:
+        """在已持 `_cond`/`_lock` 的前提下从堆中移除匹配项，避免死锁。"""
+        _ks = {str(k) for k in keys}
+        _kds = None if kinds is None else {str(x) for x in kinds}
+        n = 0
+        keep = []
+        for item in self._heap:
+            if str(item[3]) in _ks and (_kds is None or str(item[2]) in _kds):
+                n += 1
+                continue
+            keep.append(item)
+        if n:
+            self._heap[:] = keep
+            heapq.heapify(self._heap)
+        return n
+
     def _push(self, at: float, kind: str, key: str) -> None:
         with self._cond:
             self._seq += 1
@@ -269,19 +285,36 @@ class KeyScheduler:
         _socd_up: list = []
         with self._lock:
             if k in self._held:
-                self.dup_blocked += 1
-                return False
+                _has_up = any(str(it[3]) == k and str(it[2]) == "up"
+                              for it in self._heap)
+                if _has_up:
+                    if k in self._disp_held:
+                        # 硬件仍在按着、只是队列里排着延迟 up → 撤销该 up 保持按下
+                        self._strip_heap_locked((k,), kinds=("up",))
+                        self._held[k] = min(float(self._held.get(k, now)), now)
+                        return True
+                    # 仅乐观登记但硬件尚未按下 → 清掉旧挂起事件，走正常按下
+                    self._strip_heap_locked((k,), kinds=("down", "up"))
+                    self._held.pop(k, None)
+                else:
+                    self.dup_blocked += 1
+                    return False
             # C-334：SOCD 互斥 —— left/right 绝不允许同时处于按下状态。
             # **记录**待松的反向键，出锁后再入队（`_push` 用的就是这把 Condition 锁，
-            # 在锁内调用会自锁）。
+            # 在锁内调用会自锁）。同时清理反向键未派发的 down，避免后续反杀。
             if k in SOCD_KEYS:
                 for _opp in SOCD_KEYS:
-                    if _opp == k or _opp not in self._held:
+                    if _opp == k:
                         continue
-                    _socd_up.append((float(at), _opp))
-                    self._held.pop(_opp, None)
-                    self._released_at[_opp] = float(at)
-                    self.socd_released = int(getattr(self, "socd_released", 0)) + 1
+                    if _opp in self._held or _opp in self._disp_held:
+                        self._strip_heap_locked((_opp,), kinds=("down",))
+                        _has_opp_up = any(str(it[3]) == _opp and str(it[2]) == "up"
+                                          for it in self._heap)
+                        if _opp in self._disp_held and not _has_opp_up:
+                            _socd_up.append((float(at), _opp))
+                        self._held.pop(_opp, None)
+                        self._released_at[_opp] = float(at)
+                        self.socd_released = int(getattr(self, "socd_released", 0)) + 1
             rel = self._released_at.get(k)
             _need = self._sample_repress()      # C-331：每次动态采样（≥38ms）
             if rel is not None and (now - rel) < _need:
@@ -312,16 +345,26 @@ class KeyScheduler:
             self._dispatch("up", k)
             return True
         now = self._clock()
+        _force_disp_up = False
         with self._lock:
             pressed = self._held.get(k)
             if pressed is None:
-                self.orphan_up += 1
-                return False
-            at = now
-            earliest = pressed + self._sample_pulse()   # C-331：38~58ms 连续采样
-            if now < earliest:
-                at = earliest + self._uniform(self.jitter)
-                self.pulse_extended += 1
+                if k in self._disp_held:
+                    # 硬件仍在按下态（例如被 SOCD 从 _held 移出但挂起 up 被取消）→ 绝不当 orphan 丢弃
+                    self._strip_heap_locked((k,), kinds=("up", "down"))
+                    _force_disp_up = True
+                else:
+                    self.orphan_up += 1
+                    return False
+            else:
+                at = now
+                earliest = pressed + self._sample_pulse()   # C-331：38~58ms 连续采样
+                if now < earliest:
+                    at = earliest + self._uniform(self.jitter)
+                    self.pulse_extended += 1
+        if _force_disp_up:
+            self._dispatch("up", k, due=now)
+            return True
         if at <= now + 0.0005:
             self._dispatch("up", k, due=now)
         else:
@@ -355,50 +398,97 @@ class KeyScheduler:
             self.key_down(k)
             return
         when = max(float(at), self._clock())
-        with self._lock:
-            if k in self._held:
-                # 已按下：不做重复按下，交给到期时刻的幂等检查
-                pass
-            else:
+        with self._cond:
+            self._strip_heap_locked((k,), kinds=("down", "up"))
+            if k in SOCD_KEYS:
+                for _opp in SOCD_KEYS:
+                    if _opp == k:
+                        continue
+                    if _opp in self._held or _opp in self._disp_held:
+                        self._strip_heap_locked((_opp,), kinds=("down",))
+                        _has_opp_up = any(str(it[3]) == _opp and str(it[2]) == "up"
+                                          for it in self._heap)
+                        if _opp in self._disp_held and not _has_opp_up:
+                            self._seq += 1
+                            heapq.heappush(self._heap, (float(when), self._seq, "up", str(_opp)))
+                        self._held.pop(_opp, None)
+                        self._released_at[_opp] = float(when)
+                        self.socd_released = int(getattr(self, "socd_released", 0)) + 1
+            if k not in self._held:
                 self._held[k] = when
-        self._push(when, "down", k)
+            self._seq += 1
+            heapq.heappush(self._heap, (float(when), self._seq, "down", k))
+            self._cond.notify()
 
-    def cancel_moves(self, keys=("left", "right")) -> int:
-        """C-354：**取消挂起的移动键**（入队未派发的 down/up 一并丢弃），并立刻松开已按住的。
+    def cancel_moves(self, keys=("left", "right"), *, force_sink_up: bool = False) -> int:
+        """C-354/C-367：**取消挂起的移动键**，并确保不因 SOCD pop `_held` 而漏松硬件按键。
 
-        进入 RECOVER/切向时，调度器里可能还躺着上一方向排队的 `down`（延迟补按/重按），
-        不取消就会在"新方向 right"之后又把 left 按下 → 屏幕上是反向狂奔。
+        进入 RECOVER/FENCE/切向时：
+        - 清除队列中尚未派发的 down/up；
+        - 若 `force_sink_up=True`，对所有 `keys` 无条件向底层 sink 派发 `key_up`（绕过脉宽/orphan 过滤）；
+        - 否则对 `_disp_held`（实际已按下）的键补发 `key_up`，对仅乐观登记在 `_held` 且未下发硬件的键直接清账。
         返回被取消的挂起事件数。
         """
-        if not self.enabled:
+        _ks = {str(k) for k in keys if k}
+        if not _ks:
             return 0
-        _ks = {str(k) for k in keys}
-        n = 0
+        if not self.enabled:
+            if force_sink_up:
+                now = self._clock()
+                for k in sorted(_ks):
+                    with self._dispatch_lock:
+                        try:
+                            self._sink.key_up(k)
+                        except Exception:
+                            pass
+                        self._disp_held.discard(k)
+                    with self._lock:
+                        self._held.pop(k, None)
+                        self._released_at[k] = now
+                        self.dispatched_up += 1
+            return 0
+        force_up_keys = []
+        need_up_keys = []
         with self._cond:
-            keep = []
-            for item in self._heap:
-                if str(item[3]) in _ks:
-                    n += 1
-                    continue
-                keep.append(item)
-            if n:
-                self._heap[:] = keep
-                import heapq as _hq
-                _hq.heapify(self._heap)
-        for k in _ks:
+            n = self._strip_heap_locked(_ks)
+            for k in sorted(_ks):
+                in_held = k in self._held
+                in_disp = k in self._disp_held
+                if force_sink_up:
+                    self._held.pop(k, None)
+                    force_up_keys.append(k)
+                elif in_disp:
+                    if not in_held:
+                        self._held[k] = self._clock()
+                    need_up_keys.append(k)
+                elif in_held:
+                    self._held.pop(k, None)
+        now = self._clock()
+        for k in force_up_keys:
+            with self._dispatch_lock:
+                try:
+                    self._sink.key_up(k)
+                except Exception:
+                    pass
+                self._disp_held.discard(k)
+                with self._lock:
+                    self._held.pop(k, None)
+                    self._released_at[k] = now
+                    self.dispatched_up += 1
+        for k in need_up_keys:
             try:
-                if k in self._held:
-                    self.key_up(k)
+                self.key_up(k)
             except Exception:
                 pass
-        self.cancelled_moves = int(getattr(self, "cancelled_moves", 0)) + n
-        return n
+        total = n + len(force_up_keys) + len(need_up_keys)
+        self.cancelled_moves = int(getattr(self, "cancelled_moves", 0)) + total
+        return total
 
     def release_all_keys(self) -> None:
         """清空待办 + 立刻松开所有持仓（急停/退出用，绕过最小脉宽）。"""
         with self._cond:
             self._heap.clear()
-            held = list(self._held.keys())
+            held = list(dict.fromkeys(list(self._held.keys()) + list(self._disp_held)))
         for k in held:
             self._dispatch("up", k)
         try:

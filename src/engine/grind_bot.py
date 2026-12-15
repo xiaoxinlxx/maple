@@ -2813,6 +2813,46 @@ class ControlWorker(threading.Thread):
                     keep.append((at, k))
             self._pending_release = keep
 
+    def _force_release_moves(self, *, release_all: bool = False) -> None:
+        """C-367：围栏卡死/反向漂移脱困的硬件强松（绕过 _held / orphan_up 拦截）。"""
+        if not getattr(self, "dry_run", False):
+            drv = getattr(self, "driver", None)
+            if drv is not None:
+                _cm = getattr(drv, "cancel_moves", None)
+                _used_force = False
+                if callable(_cm):
+                    try:
+                        _cm(("left", "right"), force_sink_up=True)
+                        _used_force = True
+                    except TypeError:
+                        try:
+                            _cm()
+                        except Exception:
+                            pass
+                    except Exception:
+                        pass
+                if not _used_force:
+                    for _k in ("left", "right"):
+                        try:
+                            drv.key_up(_k)
+                        except Exception:
+                            pass
+                if release_all:
+                    _ra = getattr(drv, "release_all_keys", None)
+                    if callable(_ra):
+                        try:
+                            _ra()
+                        except Exception:
+                            pass
+        self._held_dir = None
+        self._turn_pending_dir = None
+        self._publish_cmd_dir()
+        pend = getattr(self, "_pending_release", None)
+        if pend:
+            self._pending_release = [
+                (at, k) for at, k in pend if k not in ("left", "right")
+            ]
+
     def _hold_dir(self, direction: str):
         """保持方向键按下（差量发送）。换向时留 `human.turn_gap()` 微间隙，**不阻塞**。
 
@@ -4373,6 +4413,8 @@ class ControlWorker(threading.Thread):
     FENCE_Y_BIAS_MAX_PX = 60.0
     FENCE_FELL_CONFIRM_SEC = 0.35
     FENCE_MAX_SEC = 4.5
+    FENCE_WRONG_WAY_PX = 35.0
+    FENCE_WRONG_WAY_SEC = 0.8
 
     def _fence_foot_offset(self) -> float:
         """取"黄点→脚底"偏移（与 `platform_resolve` 同口径）。"""
@@ -4443,8 +4485,13 @@ class ControlWorker(threading.Thread):
         return False
 
     def _fence_force_exit(self, reason: str, now: float) -> None:
-        """C-330：强制解除围栏 —— 松键 + 清锁定 + 告警，交回上层让 RECOVER 接管。"""
+        """C-330/C-367：强制解除围栏 —— 硬件强松 + 清锁定 + 告警，交回上层让 RECOVER 接管。"""
         why = str(getattr(self, "_fence_fell_why", "") or "")
+        _prev_dir = getattr(self, "_wfence_dir", None)
+        if "掉离" in str(reason):
+            self._wfence_consec_timeouts = 0
+        else:
+            self._wfence_consec_timeouts = int(getattr(self, "_wfence_consec_timeouts", 0) or 0) + 1
         self._wfence_active = False
         self._wfence_pid = None
         self._wfence_dir = None
@@ -4452,12 +4499,25 @@ class ControlWorker(threading.Thread):
         self._fence_off_since = None
         self._fence_y_bias = None
         self._fence_y_bias_n = 0
+        self._wfence_min_dist = None
+        self._wfence_wrong_since = 0.0
         self._stuck_mark = None
         self._fence_released_at = float(now)
         try:
-            self._release_moves()
+            self._force_release_moves(release_all=(int(self._wfence_consec_timeouts) >= 2))
         except Exception:
             pass
+        if int(self._wfence_consec_timeouts) >= 3 and _prev_dir in ("left", "right"):
+            _opp = "left" if _prev_dir == "right" else "right"
+            if not getattr(self, "dry_run", False):
+                _tap_fn = getattr(getattr(self, "driver", None), "tap", None)
+                if callable(_tap_fn):
+                    try:
+                        _tap_fn(_opp, 40)
+                    except Exception:
+                        pass
+            self.log(f"[wfence] 连续 {self._wfence_consec_timeouts} 次超时未回安全区"
+                     f" → 硬件全松 + 轻点释放反方向 {_opp}")
         self.log(f"[wfence] 强制解除围栏：{reason}"
                  + (f"（{why}）" if why else "")
                  + " → 松键交回上层（RECOVER 可接管）")
@@ -4561,18 +4621,42 @@ class ControlWorker(threading.Thread):
                 self._fence_fell_why = ""
                 self._fence_y_bias = None
                 self._fence_y_bias_n = 0
+                self._wfence_consec_timeouts = 0
+                self._wfence_min_dist = None
+                self._wfence_wrong_since = 0.0
                 # C-246：刚出围栏要清 stuck 计时，否则"换向那 1.2s 没位移"会被误判下移自救
                 self._stuck_mark = None
                 self._fence_released_at = time.perf_counter()
                 self.log(f"[wfence] 已退回安全区（x={wx:.0f}，需 ≤{_lo2:.0f} 或 ≥{_hi2:.0f}，"
                          f"或距中心 ≤{_extra:.0f}px）→ 解除围栏")
                 return False
+            # C-367：反向漂移检查 —— 围栏期间距离中点不降反增（超过最优距离 + 35px 持续 ≥0.8s）
+            # 说明硬件/游戏侧仍卡在反方向按住状态 → 立刻硬件全松并重发方向键
+            _dist_now = abs(wx - _center)
+            _min_d = getattr(self, "_wfence_min_dist", None)
+            if _min_d is None or _dist_now < float(_min_d):
+                self._wfence_min_dist = float(_dist_now)
+                self._wfence_wrong_since = 0.0
+            elif _dist_now > float(_min_d) + float(self.FENCE_WRONG_WAY_PX):
+                _wsince = float(getattr(self, "_wfence_wrong_since", 0.0) or 0.0)
+                if _wsince <= 0.0:
+                    self._wfence_wrong_since = float(now)
+                elif (float(now) - _wsince) >= float(self.FENCE_WRONG_WAY_SEC):
+                    self._wfence_wrong_since = float(now)
+                    self._wfence_min_dist = float(_dist_now)
+                    _want_dir = "right" if _center > wx else "left"
+                    self.log(f"[wfence] 反向漂移自救（x={wx:.0f} 远离中点 {_center:.0f}，"
+                             f"距={_dist_now:.0f} > min={float(_min_d):.0f}+{self.FENCE_WRONG_WAY_PX:.0f}）"
+                             f"→ 硬件全松并重发 {_want_dir}")
+                    self._force_release_moves(release_all=True)
+                    self._hold_dir(_want_dir)
             # 仍在滞回带内：继续往中心撤
             pass
         elif lo <= wx <= hi:
             self._wfence_dir = None
             return False
         else:
+            _enter_center = self._fence_center_x(pid, node)
             self._wfence_active = True
             self._wfence_pid = int(pid)      # C-249：锁定本次围栏的平台
             # C-330：进入时刻 + 清掉上一轮的掉层判定状态
@@ -4581,10 +4665,21 @@ class ControlWorker(threading.Thread):
             self._fence_fell_why = ""
             self._fence_y_bias = None
             self._fence_y_bias_n = 0
+            self._wfence_min_dist = abs(wx - _enter_center)
+            self._wfence_wrong_since = 0.0
             _extra_v = float(self.cfg.get("fence_release_extra_px", 70) or 0.0)
             self.log(f"[wfence] 越过硬边界需退回 {_extra_v:.0f}px 缓冲才解除"
                      f"（x={wx:.0f}，平台 #{pid}，安全区 [{_lo2:.0f},{_hi2:.0f}]）")
             self._fence_enter_reset(pid)
+            _enter_dir = "right" if _enter_center > wx else "left"
+            _opp_enter = "left" if _enter_dir == "right" else "right"
+            if getattr(self, "_held_dir", None) == _enter_dir:
+                try:
+                    _cm = getattr(getattr(self, "driver", None), "cancel_moves", None)
+                    if callable(_cm):
+                        _cm((_opp_enter,))
+                except Exception:
+                    pass
         center = self._fence_center_x(pid, node)      # C-325：锚点模式朝自定义区间中点回撤
         direction = "right" if center > wx else "left"
         if self._wfence_dir != direction:

@@ -813,6 +813,32 @@ class ClimbSession:
         except Exception:
             pass
 
+    def _clear_scan_memory(self) -> None:
+        """C-367：退回 WALK 重对齐前清空旧扫绳记忆，禁止把 5 秒前旧残差带进下一轮起跳。"""
+        self._scan_world_resid = None
+        self._scan_toward_rope = False
+        self._scan_prev_dir = None
+        self._scan_prev_resid = None
+        self._scan_prev_src = None
+        self._scan_start_wx = None
+        self._scan_expect_px = 0.0
+        self._scan_measure_at = 0.0
+
+    def _reset_hold_watchdogs(self, now: float) -> None:
+        """C-367：重进 HOLD/WALK/JUMP/RECEDE 时复位 wy/锚点停滞看门狗，防止 HOLD t=0s 瞬间误中止。"""
+        _t = float(now)
+        self._hold_wy_ref = None
+        self._hold_wy_since = _t
+        self._hold_ay_ref = None
+        self._hold_ay_since = _t
+        self._anchor_y_prev = None
+        self._anchor_y_since = 0.0
+        self._hold_verified = False
+        self._hold_progress_at = _t
+        self._hold_timeout_warned = False
+        self._last_log_el = -1
+        self._stall60_rise = -999.0
+
     def _goto(self, phase: str, now: float):
         # C-354：**每次切相位都清空中补按残留** —— 上一跳的延迟补按绝不能串到
         # 下一跳/下一相位里（18:23:56 的"左右互搏"就是它）。
@@ -820,6 +846,16 @@ class ClimbSession:
             self._reset_air_press()
         except Exception:
             pass
+        if phase == "WALK":
+            try:
+                self._clear_scan_memory()
+            except Exception:
+                pass
+        if phase in ("HOLD", "WALK", "JUMP", "RECEDE"):
+            try:
+                self._reset_hold_watchdogs(now)
+            except Exception:
+                pass
         self.st.phase = phase
         self.st.t_phase = now
 
@@ -2208,6 +2244,22 @@ class ClimbSession:
                             or (_pd is None and _jd_now is None and not _first_overhead_aligned)
                         )
                         if _first_jump_vertical:
+                            # C-367：首跳 settle 期间被怪击退/偏离 >45px（非台旁绳）→ 放弃硬跳，回 WALK 走近
+                            try:
+                                if (abs(float(getattr(self, "_off_edge_dx", 0.0))) <= 15.0
+                                        and _resid_live is not None
+                                        and abs(float(_resid_live)) > float(self.FAR_RESID_WALK_PX)):
+                                    self.log(f"[climb] 起跳前被击退/偏离 {abs(float(_resid_live)):.0f}px > "
+                                             f"{self.FAR_RESID_WALK_PX:.0f}px → 放弃起跳，回 WALK 走近")
+                                    self._release_all()
+                                    self._up_pressed = False
+                                    self._settle_done = False
+                                    self._jump_screen_diff = None
+                                    self._jump_world_resid = None
+                                    self._goto("WALK", now)
+                                    return
+                            except (TypeError, ValueError):
+                                pass
                             # 首跳一律不走"200ms 大斜跳"这条路
                             _need_par = False
                             _first_overhead_aligned = True
@@ -2822,7 +2874,13 @@ class ClimbSession:
             # C-352：**任何后续抓空**只要 >45px 就直接回 WALK（被怪击退的典型形态）。
             # 但"越扫越远"（比上一轮又远了 >90px）仍交给既有 drift abort，保持其语义。
             _prev_scan = getattr(self, "_scan_prev_resid", None)
-            _grew_far = (_prev_scan is not None
+            # C-367：_live 为 (rope_world_x - eff_wx)，而 _prev_scan 为 (wx - rope_world_x)，
+            # 只有"同号且继续增大 >90px"才算越扫越远；反号被怪击退（如 +1→-156）应立即回 WALK。
+            _live_signed = None if _live is None else -float(_live)
+            _same_sign_grow = (_prev_scan is not None and _live_signed is not None
+                               and (float(_prev_scan) * _live_signed) > 0.0)
+            _grew_far = (_same_sign_grow
+                         and _r_now >= 1
                          and abs(float(_live or 0.0)) > abs(float(_prev_scan)) + 90.0)
             # C-353：**首次抓空也算**，但只针对"被撞飞"这种**残差突然变大**的情形：
             # 与起跳/对齐时的残差相比超出 25px → 判定为被击退/甩飞 → 直接回 WALK 走近；
@@ -3248,11 +3306,13 @@ class ClimbSession:
         # 静态世界/正常靠近都算"没变差"，继续原地重抓。
         _worse = (_prev_far is not None
                   and abs(float(_far or 0.0)) > abs(float(_prev_far)) + 3.0)
-        if (_far is not None and float(_far) > float(self.FAR_RESID_WALK_PX)
-                and _worse
-                and int(getattr(self, "_grab_retry", 0) or 0) > 0):
+        if (_far is not None
+                and int(getattr(self, "_grab_retry", 0) or 0) > 0
+                and ((float(_far) > float(self.FAR_RESID_WALK_PX) and _worse)
+                     or float(_far) > 65.0)):
             self.log(f"[climb] 抓空后离绳 {float(_far):.0f}px > "
-                     f"{self.FAR_RESID_WALK_PX:.0f}px 且本轮没靠近"
+                     f"{self.FAR_RESID_WALK_PX:.0f}px"
+                     f"{' 且本轮没靠近' if _worse else '（过远）'}"
                      f"（上轮 {abs(float(_prev_far or 0.0)):.0f}px）→ 放弃原地再跳，回 WALK 走近")
             self._settle_done = False
             self._up_pressed = False

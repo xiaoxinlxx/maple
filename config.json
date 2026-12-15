@@ -248,7 +248,7 @@
       ],
       "note": "C-329：毫秒级发键调度器。min_pulse_ms=同键最小按住；min_repress_ms=同键 up→down 最小间隔；stagger_ms=同毫秒多键微交错；jitter_ms=释放时刻微随机。enabled=false 完全退回旧直发。"
     },
-    "patrol_range_mode": "platform",
+    "patrol_range_mode": "anchor_center",
     "patrol_left_range_px": 160,
     "patrol_right_range_px": 160,
     "anchor_lock_stable_sec": 0.4,
@@ -280,7 +280,7 @@
       "heatmap_camp_prob": 0.75
     },
     "patrol_platforms": [
-      6
+      0
     ],
     "rest": {
       "enabled": false,
