@@ -248,7 +248,7 @@
       ],
       "note": "C-329：毫秒级发键调度器。min_pulse_ms=同键最小按住；min_repress_ms=同键 up→down 最小间隔；stagger_ms=同毫秒多键微交错；jitter_ms=释放时刻微随机。enabled=false 完全退回旧直发。"
     },
-    "patrol_range_mode": "anchor_center",
+    "patrol_range_mode": "platform",
     "patrol_left_range_px": 160,
     "patrol_right_range_px": 160,
     "anchor_lock_stable_sec": 0.4,
@@ -269,7 +269,7 @@
       "teleport_preview_enabled": true,
       "teleport_preview_min_gain": 1,
       "teleport_fresh_unlock": true,
-      "teleport_max_settle_sec": 0.40,
+      "teleport_max_settle_sec": 0.4,
       "widescreen_turnback_enabled": true,
       "widescreen_edge_pad_px": 45.0,
       "widescreen_turnback_cd_sec": 1.2,
@@ -280,7 +280,7 @@
       "heatmap_camp_prob": 0.75
     },
     "patrol_platforms": [
-      3
+      6
     ],
     "rest": {
       "enabled": false,
@@ -315,10 +315,12 @@
       "calibrated_at": "2026-12-03"
     },
     "211040000": {
-      "x_offset": -11.6,
+      "x_offset": -35.7,
       "y_offset": -54.0,
       "mode": "full_thumb",
       "calibrated_at": "2026-12-05",
+      "x_calibrated_at": "2026-12-15",
+      "x_note": "C-366 水平标定：基于实机 logs/grind_20261214_203045.log（Δx=-22.8/-21.2）与 212329.log（Δx=-28.8/-23.7）4 次物理上绳实时采样均值 -24.1px，原 x_offset=-11.6 导致停稳总偏绳右约 24px；调整为 -35.7（wx = raw - x_offset，补正 +24.1px）。",
       "y_calibrated_at": "2026-12-12",
       "y_note": "C-327 纵向标定：用 logs/grind_20261212_182829.log 的 5 个采样点对 assets/maps/211040000.json 拟合得 surface ≈ world_y + 92（含 foot_offset=38），故 world_y 需 +54 → y_offset=-54.0（_thumb_world 里是 `- resolve_y_offset()`）。修前残差 77~83px 卡在 accept=60 之外；修后 0~29px，同时让拓扑面板角色点落回平台上。"
     }

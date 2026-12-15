@@ -152,17 +152,16 @@ def group_a():
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     s._tick_jump(now)
     key = s._pending_air_key
-    # C-335：首跳契约从"纯垂直"升级为"微抛物线"（75~105ms，≈15~22px 横穿）
-    # C-352：起跳瞬间不挂方向键，改为"空中延迟补按"（先纯垂直离地）
-    _press = getattr(s, "_air_press_key", None)
-    _hold = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
-    check("A1 首跳延迟补按（起跳瞬间不挂方向键）",
-          key is None and _press in ("left", "right") and 0.073 <= _hold <= 0.107,
-          f"pending={key} press={_press} hold={_hold * 1000:.0f}ms")
-    check("A2 走的是纯垂直或首次起跳分支",
+    # C-366：首跳偏差 >10px 时采用真实「起跳带方向微抛物线」（先按方向再按跳键，保持 85~140ms）
+    _hold = float(getattr(s, "_air_hold_sec", 0.0) or 0.0)
+    check("A1 首跳带方向微抛物线（85~140ms）",
+          key in ("left", "right") and 0.085 <= _hold <= 0.140 + 1e-9,
+          f"pending={key} hold={_hold * 1000:.0f}ms")
+    check("A2 走的是首次起跳分支",
           any(("纯垂直" in m) or ("首次起跳" in m) for m in s.logs), f"{s.logs[-1:]}")
-    check("A3 不再打抛物线斜跳日志",
-          not any("抛物线斜跳" in m for m in s.logs), f"{s.logs[-1:]}")
+    check("A3 不走 200ms 大斜跳",
+          _hold <= 0.140 + 1e-9 and not any("扫绳/微修正后抛物线斜跳" in m for m in s.logs),
+          f"hold={_hold * 1000:.0f}ms {s.logs[-1:]}")
     check("A4 已排起跳时刻", s._up_pressed is True)
 
     # 对照：抓空后的扫绳轮次（retry>0）仍然允许抛物线斜跳
@@ -174,19 +173,19 @@ def group_a():
           s_retry._pending_air_key in ("left", "right"),
           f"key={s_retry._pending_air_key}")
 
-    # 视觉可信且偏得多 → 朝视觉方向扫
+    # 视觉可信且偏得多 → 朝视觉方向起跳带方向微抛物线
     s2 = make_session()
     prep_jump(s2, now, vis=25.0, jd=25.0, wr=0.0)
     s2._tick_jump(now)
-    check("A6 视觉 +25px → 延迟补按 right",
-          s2._pending_air_key is None and getattr(s2, "_air_press_key", None) == "right",
-          f"pending={s2._pending_air_key} press={getattr(s2, '_air_press_key', None)}")
+    check("A6 视觉 +25px → 微抛物线 right（85~140ms）",
+          s2._pending_air_key == "right" and 0.085 <= float(s2._air_hold_sec) <= 0.140 + 1e-9,
+          f"pending={s2._pending_air_key} hold={float(s2._air_hold_sec) * 1000:.0f}ms")
     s3 = make_session()
     prep_jump(s3, now, vis=-25.0, jd=-25.0, wr=0.0)
     s3._tick_jump(now)
-    check("A7 视觉 -25px → 延迟补按 left",
-          s3._pending_air_key is None and getattr(s3, "_air_press_key", None) == "left",
-          f"pending={s3._pending_air_key} press={getattr(s3, '_air_press_key', None)}")
+    check("A7 视觉 -25px → 微抛物线 left（85~140ms）",
+          s3._pending_air_key == "left" and 0.085 <= float(s3._air_hold_sec) <= 0.140 + 1e-9,
+          f"pending={s3._pending_air_key} hold={float(s3._air_hold_sec) * 1000:.0f}ms")
 
 
 # ---------------------------------------------------------------- B
@@ -216,15 +215,15 @@ def group_b():
     check("B5 上次退开 left → 这次 right 扫回", s2._pending_air_key == "right",
           f"{s2._pending_air_key}")
 
-    # 视野可信且近距（30px ≤ 45px）→ 仍按视野方向，只是改走两段式延迟补按（C-355）
+    # C-366：视野可信且近距（30px）→ 朝视野方向真实抛物线斜跳
     s3 = make_session()
     s3._grab_retry = 1
     s3._scan_prev_dir = "right"
     prep_jump(s3, now, vis=30.0, jd=30.0, wr=0.0)
     s3._tick_jump(now)
-    check("B6 视野可信且近距时按视野方向（两段式延迟补按）",
-          s3._pending_air_key is None and getattr(s3, "_air_press_key", None) == "right",
-          f"pending={s3._pending_air_key} press={getattr(s3, '_air_press_key', None)}")
+    check("B6 视野可信且近距时按视野方向走真抛物线斜跳",
+          s3._pending_air_key == "right" and 0.085 <= float(s3._air_hold_sec) <= 0.20 + 1e-9,
+          f"pending={s3._pending_air_key} hold={float(s3._air_hold_sec) * 1000:.0f}ms")
 
 
 # ---------------------------------------------------------------- C

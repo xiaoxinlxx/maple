@@ -2050,54 +2050,12 @@ class ClimbSession:
                     _vis_dx = self._visual_dx(_i_anchor, _i_rope, _i_w)
                     _vis_ok = (_vis_dx is not None and abs(float(_vis_dx)) <= self.VIS_NEAR_PX)
                     if _scan_round or _just_micro:
-                        # C-355：**retry >= 1 且近距（|残差| <= 45px）优先走两段式**
-                        # （先纯垂直离地，空中延迟 200~300ms 再补按方向键 75~110ms；|残差| <= 12px 纯垂直）。
-                        # 此前此处直接进入 _parabola_plan（200ms 起跳同时斜跳）并 return，导致后方的
-                        # _retry_near 成为死代码（18:40:15/19/24 连续飞出 53~141px）。
-                        if _scan_round:
-                            _near_dx = None
-                            _near_src = ""
-                            if _vis_ok and _vis_dx is not None:
-                                _near_dx = float(_vis_dx)
-                                _near_src = f"视野差 {_near_dx:+.0f}px"
-                            else:
-                                _e_r = self._eff_wx(_i_w)
-                                if _e_r is not None and self.st.rope_world_x is not None:
-                                    _near_dx = float(self.st.rope_world_x) - float(_e_r)
-                                    _near_src = f"世界残差 {_near_dx:+.0f}px"
-                                elif getattr(self, "_scan_world_resid", None) is not None:
-                                    # _scan_world_resid = wx - rope_world_x，朝绳方向与 rope_world_x - wx 同号
-                                    _near_dx = -float(self._scan_world_resid)
-                                    _near_src = f"扫绳残差 {_near_dx:+.0f}px"
-                            if _near_dx is not None and abs(_near_dx) <= 45.0:
-                                self._pending_air_key = None
-                                self._runup_jump = False
-                                if abs(_near_dx) <= 12.0:
-                                    self._reset_air_press()
-                                    self._air_hold_sec = 0.0
-                                    self._scan_prev_vertical = True
-                                    self.log(f"[climb] 重抓近距（{_near_src}，|残差|≤12px）→ 纯垂直 ↑+跳")
-                                else:
-                                    _side2 = "right" if _near_dx > 0 else "left"
-                                    _hold2 = float(self._rv(75.0, 110.0))
-                                    _delay2 = float(self._rv(0.20, 0.30))
-                                    self._air_press_key = _side2
-                                    self._air_press_hold = _hold2 / 1000.0
-                                    self._air_press_at = now + prehold + _delay2
-                                    self._air_hold_sec = self._air_press_hold
-                                    self._scan_prev_vertical = False
-                                    self.log(f"[climb] 重抓近距（{_near_src}）→ 先纯垂直离地，"
-                                             f"延迟 {_delay2 * 1000:.0f}ms 后补按 {_side2} "
-                                             f"{_hold2:.0f}ms")
-                                self._jump_at = now + prehold
-                                self._up_pressed = True
-                                return
-                        # C-251：**扫绳轮次一律走抛物线**。旧实现在 `_vis_dx is None`
-                        # 或 `|Δx| <= 14` 时退回纯垂直 `↑+跳`，结果在 16px 量化误差
-                        # 下连续 3 次原地空跳（`_run_wolf_c250_fence.log` 120/126/131 行）。
+                        # C-366：恢复真正的「起跳带方向抛物线斜跳」（废止纯垂直离地 + 200~320ms 延迟补按；
+                        # 实机 grind_20261215_160511.log L86~91 证实现代怀旧服纯垂直离地后空中补按几乎零横移）。
+                        # 抓空重抓轮次（retry>=1）一律走抛物线扫绳，严禁再赌原地纯垂直。
                         _pkey, _pwant, _psrc = None, 0.0, ""
                         _pkind = ""
-                        if _vis_ok and abs(float(_vis_dx)) > 10.0:
+                        if _vis_ok and abs(float(_vis_dx)) > 8.0:
                             # 视野可信：朝绳方向扫（越过中心一点点）
                             _pkey = "right" if float(_vis_dx) > 0 else "left"
                             _pwant = min(float(self.cfg.parabola_sweep_px),
@@ -2105,62 +2063,25 @@ class ClimbSession:
                             _psrc = f"视野差 {float(_vis_dx):+.0f}px"
                             _pkind = "vis"
                         else:
-                            # C-289：视野不可信时**分语义**决定方向。
-                            # 旧实现一律按 `_scan_prev_dir` 反向扫，但 `RECEDE`
-                            # 有时是**朝绳单向走近**（残差 > 40px 的大偏差），
-                            # 起跳再反着扫回去等于把刚走近的位移原地抵消 ——
-                            # 实机 `grind_20261207_125002.log` 的 41→48 就是这样
-                            # 把 Δx 从 -51px 拉到 -138px（越扫越远）。
+                            # C-289 / C-366：视野不可信时分语义决定方向；重抓轮次绝不退回原地纯垂直。
                             _prev = str(getattr(self, "_scan_prev_dir", "") or "")
                             _toward = bool(getattr(self, "_scan_toward_rope", False))
                             _sres = getattr(self, "_scan_world_resid", None)
                             if _toward and _sres is not None:
-                                if abs(float(_sres)) <= 20.0:
-                                    # C-291：**禁止连续赌纯垂直跳**。
-                                    # 上一轮也是"残差已近 → 纯垂直 ↑+跳"，这一轮又抓空、
-                                    # 而且残差几乎没有变化（|Δ| ≤ 4px = 一个量化格都没走）
-                                    # → 说明纯垂直根本进不了吸附框，再来一次还是原地空跳
-                                    # （实机 `grind_20261207_142749.log` 就是连打 2 次斜跳后又
-                                    # 原地垂直跳，Δx 在 -62/-87 之间反复）。改左右交替的
-                                    # 小幅抛物线扫绳，主动越过绳轴，把"点"变成"段"。
-                                    _pv = getattr(self, "_scan_prev_vertical", None)
-                                    _pres = getattr(self, "_scan_prev_resid", None)
-                                    if (_pv is True and _pres is not None
-                                            and abs(float(_sres) - float(_pres))
-                                            <= float(self.cfg.scan_vertical_stuck_px)):
-                                        _alt_pd = str(getattr(self, "_scan_prev_dir", "") or "")
-                                        _alt = "left" if _alt_pd == "right" else "right"
-                                        _alt_want = max(float(self.cfg.parabola_offset_px) + 10.0,
-                                                        float(self.cfg.scan_alt_wide_px))
-                                        _fk4, _fhold4, _fok4 = self._parabola_plan(
-                                            now, _alt_want, _alt)
-                                        self._pending_air_key = _fk4
-                                        self._air_hold_sec = max(0.14, min(0.20, _fhold4))
-                                        self._scan_prev_vertical = False
-                                        self.log(f"[climb] 纯垂直跳连续抓空（残差 "
-                                                 f"{float(_pres):+.0f}→{float(_sres):+.0f}px，"
-                                                 f"变化 ≤{float(self.cfg.scan_vertical_stuck_px):.0f}px）"
-                                                 f"→ 改用交替抛物线 {_fk4} 越过绳轴"
-                                                 f"（{_alt_want:.0f}px，保持 "
-                                                 f"{self._air_hold_sec * 1000:.0f}ms）")
-                                        self._jump_at = now + prehold
-                                        self._up_pressed = True
-                                        return
-                                    # 已基本对上绳轴：纯垂直 ↑+跳（不再横移）
-                                    self._pending_air_key = None
-                                    self._air_hold_sec = 0.0
-                                    self._scan_prev_vertical = True
-                                    self.log(f"[climb] 扫绳后残差 {float(_sres):+.0f}px 已近"
-                                             f"（上轮朝 {_prev or '绳'} 走近）→ 纯垂直 ↑+跳")
-                                    self._jump_at = now + prehold
-                                    self._up_pressed = True
-                                    return
-                                # 继续朝绳轴方向做**受限**斜跳（不比残差更远）
-                                _pkey = "right" if float(_sres) < 0 else "left"
-                                _pwant = min(float(self.cfg.parabola_sweep_px),
-                                             max(12.0, abs(float(_sres)) - 8.0))
-                                _psrc = (f"继续朝绳（世界残差 {float(_sres):+.0f}px，"
-                                         f"上轮已朝 {_prev or '绳'} 走近）")
+                                if abs(float(_sres)) <= 6.0:
+                                    _alt_pd = (getattr(self, "_retry_alt_dir", None)
+                                               or str(getattr(self, "_scan_prev_dir", "") or ""))
+                                    _pkey = "left" if _alt_pd == "right" else "right"
+                                    self._retry_alt_dir = _pkey
+                                    _pwant = 22.0
+                                    _pkind = "offset_small"
+                                    _psrc = f"重抓交替短斜跳（残差 {float(_sres):+.0f}px）"
+                                else:
+                                    _pkey = "right" if float(_sres) < 0 else "left"
+                                    _pwant = min(float(self.cfg.parabola_sweep_px),
+                                                 abs(float(_sres)) + 14.0)
+                                    _psrc = (f"继续朝绳（世界残差 {float(_sres):+.0f}px，"
+                                             f"上轮已朝 {_prev or '绳'} 走近）")
                             elif _prev in ("left", "right"):
                                 _pkey = "left" if _prev == "right" else "right"
                                 _psrc = f"反向扫（上次退开 {_prev}，小残差交替微扫）"
@@ -2172,17 +2093,18 @@ class ClimbSession:
                                     _resid2 = float(self.st.rope_world_x) - float(_e2)
                                 _pkey, _pwant, _pkind = self._parabola_sweep_side(
                                     None, _resid2, _w2)
+                                if (_pkind == "offset_small"
+                                        and getattr(self, "_retry_alt_dir", None) in ("left", "right")):
+                                    _pkey = "left" if self._retry_alt_dir == "right" else "right"
                                 _psrc = f"世界残差 {'?' if _resid2 is None else f'{_resid2:+.0f}px'}"
                             # C-298：`offset_small` 已经是"小步横穿"，不许再被放大回大斜跳
                             if str(_pkind or "") != "offset_small":
                                 _pwant = max(_pwant, float(self.cfg.parabola_offset_px) + 10.0)
                         _fk, _fhold, _fok = self._parabola_plan(now, _pwant, _pkey)
+                        self._reset_air_press()
                         self._pending_air_key = _fk
+                        self._retry_alt_dir = _fk
                         self._scan_prev_vertical = False     # C-291：本轮不是纯垂直
-                        # C-252：扫绳重抓收紧到 [0.14, 0.20]。空中无横向阻尼，
-                        # 0.28s 会飞过头 → 越扫越远（`_run_wolf_c251_parabola.log`
-                        # 残差 +25→+159 就是长保持造成的）。
-                        # C-298：再按真实 want 收口 —— 短距（≤24px）允许 0.08~0.13s。
                         self._air_hold_sec = self._air_hold_for(_pwant, _fhold, _pkind)
                         self.log(f"[climb] 扫绳/微修正后抛物线斜跳 {_fk}"
                                  f"（{_psrc}，目标横移 {float(_pwant):.0f}px，空中保持 "
@@ -2303,29 +2225,39 @@ class ClimbSession:
                                     _src_txt = f"屏幕差 {_src_dx:+.0f}px"
                                 else:
                                     _src_dx = float(_resid_live)
-                                    _vert_thr = 6.0
+                                    _vert_thr = 10.0
                                     _src_txt = f"世界残差 {_src_dx:+.0f}px"
-                                # C-352：**12px 以内直接纯垂直**（不挂任何横向键）
-                                if abs(_src_dx) <= max(12.0, _vert_thr):
+                                if abs(_src_dx) <= _vert_thr:
                                     self._air_hold_sec = 0.0
                                     self._pending_air_key = None
-                                    self.log("[climb] 首次起跳 + 偏差≤12px（"
+                                    self._reset_air_press()
+                                    self.log(f"[climb] 首次起跳 + 偏差≤{_vert_thr:.0f}px（"
                                              f"{_src_txt}）→ 纯垂直 ↑+跳")
                                 else:
-                                    # 需要 15~22px 微横穿：**先纯垂直离地**，
-                                    # 延迟 220~320ms（顶点附近）再短按方向键。
+                                    # C-366：改回起跳同时带方向短斜跳（先 _hold 再按跳键赋予水平初速度），
+                                    # 废止「纯垂直离地后延迟 220~320ms 再补按」（实机证实空中补按几乎零横移）。
                                     _side = "right" if _src_dx > 0 else "left"
-                                    _hold_ms = float(self._rv(75.0, 105.0))
-                                    _delay = float(self._rv(0.22, 0.32))
-                                    self._pending_air_key = None      # 起跳瞬间不按方向
-                                    self._air_press_key = _side
-                                    self._air_press_hold = _hold_ms / 1000.0
-                                    self._air_press_at = now + prehold + _delay
-                                    self._air_hold_sec = self._air_press_hold
-                                    self._runup_jump = False
-                                    self.log(f"[climb] 首次起跳（{_src_txt}）→ 先纯垂直离地，"
-                                             f"延迟 {_delay * 1000:.0f}ms 后再短按 {_side}"
-                                             f" {_hold_ms:.0f}ms（≈{_hold_ms * 0.21:.0f}px 横穿）")
+                                    _want = min(float(self.cfg.parabola_sweep_px), abs(_src_dx) + 8.0)
+                                    _fk, _fhold, _fok = self._parabola_plan(now, _want, _side)
+                                    self._reset_air_press()
+                                    if _fhold > 0.0:
+                                        self._pending_air_key = _fk
+                                        self._air_hold_sec = max(
+                                            0.085, min(0.14, self._air_hold_for(_want, _fhold))
+                                        )
+                                        self._scan_prev_vertical = False
+                                        self._runup_jump = False
+                                        self.log(
+                                            f"[climb] 首次起跳微抛物线 {_fk}（{_src_txt}，"
+                                            f"目标横移 {_want:.0f}px，起跳带方向保持 "
+                                            f"{self._air_hold_sec * 1000:.0f}ms"
+                                            f"{'' if _fok else '，空间不足已缩短'}）"
+                                        )
+                                    else:
+                                        self._air_hold_sec = 0.0
+                                        self._pending_air_key = None
+                                        self._scan_prev_vertical = True
+                                        self.log(f"[climb] 首次起跳（{_src_txt}，贴崖空间不足 → 回退纯垂直 ↑+跳）")
                             except Exception:
                                 self._air_hold_sec = 0.0
                             self._jump_at = now + prehold
@@ -2423,9 +2355,16 @@ class ClimbSession:
                 self._goto("HOLD", now)
             return
 
-        # 2) 按跳（**同一帧**再按斜跳方向键，两套释放时间戳互不覆盖）
+        # 2) 按跳（C-366：斜跳时先按方向键再按跳键，确保离地帧具备水平初速度；
+        #    两套释放时间戳互不覆盖）
         if not self.st.jump_done:
             if now >= getattr(self, "_jump_at", 0):
+                _pk = getattr(self, "_pending_air_key", None)
+                if _pk:
+                    self._hold(_pk)
+                    self._air_key = _pk
+                    self._pending_air_key = None
+                    self._air_release_at = now + float(getattr(self, "_air_hold_sec", 0.17))
                 drv.key_down(self.rc.jump_key)
                 self.st.jump_done = True
                 _jh = self._eff_jump_hold()
@@ -2442,12 +2381,7 @@ class ClimbSession:
                 # C-216/C-285：起跳后 150ms 防误判锁定（HOLD 初期不判抓空）。
                 # 统一用 POST_JUMP_LOCK_SEC，两条 JUMP→HOLD 边共用同一常量。
                 self._grab_lock_until = now + self.POST_JUMP_LOCK_SEC
-                _pk = getattr(self, "_pending_air_key", None)
                 if _pk:
-                    self._hold(_pk)
-                    self._air_key = _pk
-                    self._pending_air_key = None
-                    self._air_release_at = now + float(getattr(self, "_air_hold_sec", 0.17))
                     self.log(f"[climb] 起跳同时斜跳 {_pk}"
                              f"（跳键 {_jh*1000:.0f}ms / 方向 "
                              f"{float(getattr(self, '_air_hold_sec', 0.17))*1000:.0f}ms）")

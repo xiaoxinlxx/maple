@@ -52,17 +52,14 @@ def group_a():
         s._grab_retry = 0
         s._tick_jump(now)
         key = s._pending_air_key
-        # C-352：起跳瞬间**不得**已挂方向键；改为"空中延迟补按"。
-        press = getattr(s, "_air_press_key", None)
-        hold = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
-        check(f"A1 残差 {resid:.0f}px → 起跳瞬间不挂方向键（C-352）",
-              key is None, f"pending={key}")
-        check(f"A2 残差 {resid:.0f}px → 已排'延迟补按 right 75~105ms'",
-              press == "right" and 0.073 <= hold <= 0.107,
-              f"press={press} hold={hold * 1000:.0f}ms")
+        hold = float(getattr(s, "_air_hold_sec", 0.0) or 0.0)
+        # C-366：首跳偏差 >10px 改为真实起跳带方向微抛物线（85~140ms）
+        check(f"A1 残差 {resid:.0f}px → 起跳带方向微抛物线 right（C-366）",
+              key == "right", f"pending={key}")
+        check(f"A2 残差 {resid:.0f}px → 微抛物线保持 85~140ms（不走 200ms 大斜跳）",
+              0.085 <= hold <= 0.140 + 1e-9 and getattr(s, "_air_press_key", None) is None,
+              f"hold={hold * 1000:.0f}ms press={getattr(s, '_air_press_key', None)}")
 
-    # A3 C-335：首跳从"强制纯垂直"升级为"**小跨度微抛物线**"
-    #    16px 量化下纯垂直容错太窄（133037 日志频繁抓空），改为朝绳轴 75~105ms 小斜跳。
     for resid in (13.0, 20.0, 28.0, 35.0):
         s = make_session()
         now = time.perf_counter()
@@ -72,22 +69,20 @@ def group_a():
         s._tick_jump(now)
         key = s._pending_air_key
         hold = float(s._air_hold_sec or 0.0)
-        _press = getattr(s, "_air_press_key", None)
-        _hold = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
-        check(f"A3 残差 {resid:.0f}px → 延迟补按 right（起跳不挂方向键）",
-              key is None and _press == "right" and 0.073 <= _hold <= 0.107,
-              f"pending={key} press={_press} hold={_hold * 1000:.0f}ms")
-        check(f"A3b 残差 {resid:.0f}px → 不触发 200ms 大斜跳", _hold < 0.12,
-              f"hold={_hold * 1000:.0f}ms")
+        check(f"A3 残差 {resid:.0f}px → 微抛物线 right（85~140ms）",
+              key == "right" and 0.085 <= hold <= 0.140 + 1e-9,
+              f"pending={key} hold={hold * 1000:.0f}ms")
+        check(f"A3b 残差 {resid:.0f}px → 不触发 200ms 大斜跳", hold <= 0.140 + 1e-9,
+              f"hold={hold * 1000:.0f}ms")
 
-    # A3c 完全居中（≤6px）→ 仍然纯垂直
+    # A3c 完全居中（≤10px）→ 仍然纯垂直
     s_c = make_session()
     now_c = time.perf_counter()
     prep_jump(s_c, now_c, vis=None, jd=None, wr=0.0)
     _force_live_resid(s_c, 3.0)
     s_c._grab_retry = 0
     s_c._tick_jump(now_c)
-    check("A3c 残差 3px（≤12px）→ 纯垂直且不排补按",
+    check("A3c 残差 3px（≤10px）→ 纯垂直且不挂方向键",
           s_c._pending_air_key is None and getattr(s_c, "_air_press_key", None) is None,
           f"pending={s_c._pending_air_key} press={getattr(s_c, '_air_press_key', None)}")
 
@@ -98,9 +93,9 @@ def group_a():
     _force_live_resid(s_l, -22.0)
     s_l._grab_retry = 0
     s_l._tick_jump(now_l)
-    check("A3d 残差 -22px → 延迟补按 left",
-          s_l._pending_air_key is None and getattr(s_l, "_air_press_key", None) == "left",
-          f"pending={s_l._pending_air_key} press={getattr(s_l, '_air_press_key', None)}")
+    check("A3d 残差 -22px → 微抛物线 left（85~140ms）",
+          s_l._pending_air_key == "left" and 0.085 <= float(s_l._air_hold_sec) <= 0.140 + 1e-9,
+          f"pending={s_l._pending_air_key} hold={float(s_l._air_hold_sec) * 1000:.0f}ms")
 
     # A3b 对照：ALIGN **没有**确认对齐（wr=40px）时，仍允许世界侧斜跳修正
     s2 = make_session()
@@ -113,30 +108,27 @@ def group_a():
           s2._pending_air_key is not None or any("抛物线" in m for m in s2.logs),
           f"key={s2._pending_air_key}")
 
-    # A4 已抓空过（retry>0）且近距 |残差|=20px <=45 → 也走两段式，不走 200ms 起跳同时斜跳
+    # A4 C-366：已抓空过（retry=1）且残差 20px → 走真实抛物线斜跳（_pending_air_key）
     s = make_session()
     now = time.perf_counter()
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     _force_live_resid(s, 20.0)
     s._grab_retry = 1
     s._tick_jump(now)
-    _p4 = getattr(s, "_air_press_key", None)
-    _h4 = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
-    _d4 = float(getattr(s, "_air_press_at", 0.0) or 0.0) - now
-    check("A4 抓空后近距（retry=1, |残差|=20px ≤45）走两段式不挂 _pending_air_key",
-          s._pending_air_key is None and _p4 == "right"
-          and 0.073 <= _h4 <= 0.112 and _d4 >= 0.20,
-          f"pending={s._pending_air_key} press={_p4} hold={_h4 * 1000:.0f}ms delay={_d4 * 1000:.0f}ms")
+    check("A4 抓空后近距（retry=1, |残差|=20px）走真实抛物线斜跳 right",
+          s._pending_air_key == "right" and getattr(s, "_air_press_key", None) is None
+          and 0.08 <= float(s._air_hold_sec) <= 0.20 + 1e-9,
+          f"pending={s._pending_air_key} hold={float(s._air_hold_sec) * 1000:.0f}ms")
 
-    # A4b 抓空后 |残差|=8px <= 12 → 直接纯垂直
+    # A4b C-366：抓空后即使残差 8px，也绝不再原地纯垂直空跳，必须朝绳抛物线斜跳
     sb = make_session()
     prep_jump(sb, now, vis=None, jd=None, wr=0.0)
     _force_live_resid(sb, 8.0)
     sb._grab_retry = 1
     sb._tick_jump(now)
-    check("A4b 抓空后近距 |残差|=8px（≤12）→ 直接纯垂直 ↑+跳",
-          sb._pending_air_key is None and getattr(sb, "_air_press_key", None) is None,
-          f"pending={sb._pending_air_key} press={getattr(sb, '_air_press_key', None)}")
+    check("A4b 抓空后残差 8px → 绝不原地纯垂直，改走真抛物线斜跳 right",
+          sb._pending_air_key == "right" and getattr(sb, "_air_press_key", None) is None,
+          f"pending={sb._pending_air_key} hold={float(sb._air_hold_sec) * 1000:.0f}ms")
 
 
 # ---------------------------------------------------------------- B
@@ -298,18 +290,22 @@ def group_f():
     s.rc.drv.key_up = _ku
 
     phase_trace = []
-    sched_press_at = 0.0
-    sched_hold = 0.0
     prehold = float(s._eff_prehold())
+    # C-366：显式注入待触发的 _air_press_key，专项守护 C-355/C-361 的 HOLD 防提前切出门禁
+    s._up_pressed = True
+    s._jump_at = now + prehold
+    s._pending_air_key = None
+    s._air_press_key = "right"
+    s._air_press_hold = 0.090
+    s._air_press_at = now + prehold + 0.250
+    sched_press_at = float(s._air_press_at)
+    sched_hold = float(s._air_press_hold)
     with mock.patch("time.sleep", side_effect=AssertionError("禁止 time.sleep")):
         # 从 t=0 每 10ms 跑真实 tick(t) 直到进 HOLD（最多 0.85s）
         for step in range(85):
             t_cur = now + 0.010 * step
             cur_t[0] = t_cur
             s.tick(t_cur)
-            if sched_press_at == 0.0 and getattr(s, "_air_press_key", None):
-                sched_press_at = float(getattr(s, "_air_press_at", 0.0))
-                sched_hold = float(getattr(s, "_air_press_hold", 0.0))
             phase_trace.append((round(t_cur - now, 3), s.st.phase))
             if s.st.phase == "HOLD":
                 break
@@ -352,7 +348,7 @@ def group_g():
     from src.vision.masked_template import load_index, templates_for
     from src.engine.rope_sensor import RopeSensor, HeadRopeHit
 
-    # G1: retry >= 1 近距重抓（+25px / -35px）走两段式 tick 循环，不走起跳同时斜跳 200ms
+    # G1 C-366: retry >= 1 近距重抓（+25px / -35px）走真实起跳带方向抛物线斜跳（先按方向再按跳键）
     for resid, exp_dir in ((25.0, "right"), (-35.0, "left")):
         s = make_session()
         now = 2000.0
@@ -371,15 +367,16 @@ def group_g():
             s.tick(cur_t[0])
             if s.st.phase == "HOLD":
                 break
-        jd_t = [t for t, op, k in ev if op == "down" and k == "alt"]
-        dd_t = [t for t, op, k in ev if op == "down" and k == exp_dir]
+        jd_idx = [i for i, (_t, op, k) in enumerate(ev) if op == "down" and k == "alt"]
+        dd_idx = [i for i, (_t, op, k) in enumerate(ev) if op == "down" and k == exp_dir]
+        dd_t = [ev[i][0] for i in dd_idx]
         du_t = [t for t, op, k in ev if op == "up" and k == exp_dir and dd_t and t > dd_t[0]]
-        check(f"G1 retry=1 残差 {resid:+.0f}px → 两段式补按 {exp_dir}（起跳延迟 200~300ms + 保持 75~110ms 后进 HOLD）",
-              s.st.phase == "HOLD" and len(jd_t) == 1 and len(dd_t) == 1 and len(du_t) == 1
-              and 0.195 <= (dd_t[0] - jd_t[0]) <= 0.315
-              and 0.070 <= (du_t[0] - dd_t[0]) <= 0.125
-              and not any("起跳同时斜跳" in m for m in s.logs),
-              f"phase={s.st.phase} jd={jd_t} dd={dd_t} du={du_t}")
+        check(f"G1 retry=1 残差 {resid:+.0f}px → 真抛物线斜跳 {exp_dir}（先按方向再按跳键，保持 80~210ms 后进 HOLD）",
+              s.st.phase == "HOLD" and len(jd_idx) == 1 and len(dd_idx) == 1 and len(du_t) == 1
+              and dd_idx[0] < jd_idx[0]
+              and 0.080 <= (du_t[0] - dd_t[0]) <= 0.215
+              and any("起跳同时斜跳" in m for m in s.logs),
+              f"phase={s.st.phase} dd_idx={dd_idx} jd_idx={jd_idx} hold={(du_t[0]-dd_t[0])*1000 if (du_t and dd_t) else -1:.0f}ms")
 
     # G2: 211040000 索引在 rope_id=None 及 rope_id=1..11 均稳定加载 shot_211040000_rope_40.png
     idx = load_index()

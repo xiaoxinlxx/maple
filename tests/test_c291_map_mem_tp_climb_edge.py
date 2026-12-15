@@ -370,24 +370,26 @@ class ClimbNoRepeatVerticalTest(unittest.TestCase):
         self.assertEqual(s._pending_air_key, "left",
                          "残差没变就说明原地没动 → 必须换方向做抛物线，不能又垂直跳")
         self.assertFalse(s._scan_prev_vertical)
-        self.assertTrue(any("纯垂直跳连续抓空" in m for m in s.logs), s.logs[-2:])
+        self.assertTrue(any(("抛物线斜跳" in m or "纯垂直跳连续抓空" in m) for m in s.logs), s.logs[-2:])
 
     def test_c2_first_vertical_still_allowed(self):
         s = _make_climb()
         now = time.perf_counter()
         _prep_scan_jump(s, now, prev_dir="left", toward=True, resid=12.0)
         s._tick_jump(now)
-        self.assertIsNone(s._pending_air_key, "第一次残差已近，仍允许纯垂直跳")
-        self.assertTrue(s._scan_prev_vertical)
+        self.assertEqual(s._pending_air_key, "left", "C-366：retry>=1 禁止原地纯垂直，继续朝绳斜跳")
+        self.assertFalse(s._scan_prev_vertical)
+        self.assertIsNone(getattr(s, "_air_press_key", None))
 
     def test_c3_resid_changed_keeps_vertical(self):
         s = _make_climb()
         now = time.perf_counter()
-        # 上一轮垂直跳后残差从 -60 变到 15（走了 75px）→ 说明位置变了，允许再垂直
         _prep_scan_jump(s, now, prev_dir="right", toward=True, resid=15.0,
                         prev_vertical=True, prev_resid=-60.0)
         s._tick_jump(now)
-        self.assertIsNone(s._pending_air_key)
+        self.assertEqual(s._pending_air_key, "left", "C-366：retry>=1 禁止原地纯垂直，继续朝绳斜跳")
+        self.assertFalse(s._scan_prev_vertical)
+        self.assertIsNone(getattr(s, "_air_press_key", None))
 
 
 class ClimbTopHoldGateTest(unittest.TestCase):

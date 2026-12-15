@@ -172,8 +172,8 @@ class ScanDirectionTest(unittest.TestCase):
         now = time.perf_counter()
         _prep_scan_jump(s, now, prev_dir="left", toward=True, resid=12.0)
         s._tick_jump(now)
-        self.assertIsNone(s._pending_air_key, "残差 ≤20px 应改纯垂直 ↑+跳")
-        self.assertTrue(any("纯垂直" in m for m in s.logs), s.logs[-2:])
+        self.assertEqual(s._pending_air_key, "left", "C-366：retry>=1 绝不原地纯垂直，继续朝绳 left 做抛物线斜跳")
+        self.assertTrue(any(("抛物线斜跳" in m or "继续朝绳" in m) for m in s.logs), s.logs[-2:])
 
     def test_a3_reverse_still_allowed_for_micro_scan(self):
         s = _make_climb()
