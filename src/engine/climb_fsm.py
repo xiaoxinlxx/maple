@@ -398,7 +398,8 @@ class ClimbSession:
             _now = time.perf_counter()
             _calm_after = max(float(getattr(self, "_micro_done_at", 0.0)),
                               float(getattr(self, "_jump_release_at", 0.0)),
-                              float(getattr(self, "_recede_done_at", 0.0)))
+                              float(getattr(self, "_recede_done_at", 0.0)),
+                              float(getattr(self, "_dir_released_at", 0.0) or 0.0))
         except (TypeError, ValueError):
             _now, _calm_after = 0.0, 0.0
         if _now and (_now - _calm_after) < float(getattr(self, "REANCHOR_CALM_SEC", 0.4)):
@@ -802,6 +803,15 @@ class ClimbSession:
                 self._dir_released_at = float(now if now is not None else time.perf_counter())
             except Exception:
                 pass
+        for _pattr in ("_pulse_key", "_align_pulse_key"):
+            _pk = getattr(self, _pattr, None)
+            if _pk:
+                try:
+                    self.rc.drv.key_up(_pk)
+                    self._dir_released_at = float(now if now is not None else time.perf_counter())
+                except Exception:
+                    pass
+                setattr(self, _pattr, None)
         # 抓爬过程中可能按住 up / 跳键，退出时必须一起松开
         try:
             self.rc.drv.key_up("up")
@@ -869,12 +879,21 @@ class ClimbSession:
             pass
         if phase == "WALK":
             self._from_recede = False
+            self._world_bias = 0.0
+            self._reanchor_prev_err = None
+            self._walk_prev_d = None
+            self._last_direct_diag = False
             try:
                 self._clear_scan_memory()
             except Exception:
                 pass
         if phase == "ALIGN":
             self._align_feas_since = 0.0
+            self._align_pulse_key = None
+            self._align_pulse_up_at = 0.0
+            self._align_pulse_ready_at = 0.0
+            self._align_prev_resid = None
+            self._align_flips = 0
         if phase in ("HOLD", "WALK", "JUMP", "RECEDE"):
             try:
                 self._reset_hold_watchdogs(now)
@@ -1193,19 +1212,34 @@ class ClimbSession:
                     return
                 if _room_dir >= self.WALK_EDGE_SOFT_PX and abs(d) > 40.0:
                     self._walk_soft_done = False   # 走远了 → 允许下次再来一次轻停
-        # C-213：窄台 + 残差 ≤24px（≈1.5 个地图像素）→ 短脉冲点按逼近。
-        # 连续长按在 16px 量化下必然过冲，来回震荡永远进不了 tol。
-        if abs(d) <= 24.0 and getattr(self, "_narrow_walk", False):
+        # C-371：全平台近绳（|d|≤24px）过零折返阻尼 + 短脉冲逼近。
+        # 旧逻辑仅 _narrow_walk=True 时走短脉冲，宽台连续长按在 16px 量化 + 滞后下
+        # 必然 ±50px 来回过冲，在绳下走来走去。
+        _prev_wd = getattr(self, "_walk_prev_d", None)
+        if (_prev_wd is not None and abs(float(d)) <= 24.0
+                and (float(_prev_wd) * float(d)) < 0.0):
+            self._release_all(now)
+            self._clear_wx_history()
+            self._align_wx_prev = None
+            self._align_stable_n = 0
+            self._walk_settle_until = now + self._align_settle_sec()
+            self.log(f"[climb] WALK 过零折返（残差 {float(_prev_wd):+.0f}→{d:+.0f}）"
+                     f"→ 停稳进 ALIGN")
+            self._goto("ALIGN", now)
+            return
+        self._walk_prev_d = float(d) if abs(float(d)) <= 45.0 else None
+        if abs(d) <= 24.0:
             # C-232：**脉冲必须走完"按下 → 松键 → 停稳"闭环**。
-            # 旧实现每次都直接 `key_down` 再 `return`，`_pulse_key` 从不被清空，
-            # 松键分支（在 return 之后）永远走不到 → 连续推着角色走，把窄台推下去
-            # （`_run_c231.log` 里 #19→#11、#20→#30 反复掉层）。
             _pk = getattr(self, "_pulse_key", None)
             if _pk is not None:
                 if now < float(getattr(self, "_pulse_up_at", 0.0)):
                     return                                    # 还没按满 → 等
                 self.rc.drv.key_up(_pk)
                 self._pulse_key = None
+                try:
+                    self._dir_released_at = float(now)
+                except Exception:
+                    pass
                 self._pulse_ready_at = now + 0.10             # 停稳 + 小地图刷新窗口
                 return
             if now >= float(getattr(self, "_pulse_ready_at", 0.0)):
@@ -1213,10 +1247,18 @@ class ClimbSession:
                 self._release_all(now)
                 self.rc.drv.key_down(key)
                 self._pulse_key = key
-                self._pulse_up_at = now + (0.06 if abs(d) < 12 else 0.08)
-                self.log(f"[climb] 窄台脉冲逼近 {key} "
+                self._pulse_up_at = now + (0.055 if abs(d) < 12 else 0.075)
+                _plabel = "窄台脉冲逼近" if getattr(self, "_narrow_walk", False) else "近绳脉冲逼近"
+                self.log(f"[climb] {_plabel} {key} "
                          f"{int((self._pulse_up_at-now)*1000)}ms（残差 {d:+.0f}）")
             return
+        if getattr(self, "_pulse_key", None) is not None:
+            try:
+                self.rc.drv.key_up(self._pulse_key)
+                self._dir_released_at = float(now)
+            except Exception:
+                pass
+            self._pulse_key = None
         if now - self.st.t_phase > self.cfg.walk_timeout:
             self.abort("横移超时")
             return
@@ -1320,6 +1362,20 @@ class ClimbSession:
         """
         # C-298：WALK 高速到位的短停稳 —— 松键后先等惯性走完再动，别带着行进速度进起跳
         if now < float(getattr(self, "_walk_settle_until", 0.0) or 0.0):
+            return
+        _apk = getattr(self, "_align_pulse_key", None)
+        if _apk is not None:
+            if now < float(getattr(self, "_align_pulse_up_at", 0.0) or 0.0):
+                return
+            try:
+                self.rc.drv.key_up(_apk)
+                self._dir_released_at = float(now)
+            except Exception:
+                pass
+            self._align_pulse_key = None
+            if self.st.held_dir == _apk:
+                self.st.held_dir = None
+            self._align_pulse_ready_at = now + 0.12
             return
         anchor, rope, wp = self._sense(now)
         if wp is None or self.st.rope_world_x is None:
@@ -1447,6 +1503,33 @@ class ClimbSession:
             return
         if now - self.st.t_phase > 8.0:
             self.abort("精对齐超时")
+            return
+        _prev_ar = getattr(self, "_align_prev_resid", None)
+        if (_prev_ar is not None and abs(float(resid)) <= 24.0
+                and (float(_prev_ar) * float(resid)) < 0.0):
+            self._align_flips = int(getattr(self, "_align_flips", 0) or 0) + 1
+        self._align_prev_resid = float(resid)
+        _flips = int(getattr(self, "_align_flips", 0) or 0)
+        if _flips >= 2 or (_flips >= 1 and abs(float(resid)) <= 18.0):
+            self._release_all(now)
+            self._jump_screen_diff = _near
+            self._jump_world_resid = resid
+            self._up_pressed = False
+            self._settle_done = False
+            self.st.jump_done = False
+            self.log(f"[climb] 精对齐过零收敛（残差={resid:+.0f}px，翻转 {_flips} 次）→ JUMP")
+            self._goto("JUMP", now)
+            return
+        if abs(float(resid)) <= 40.0:
+            if now >= float(getattr(self, "_align_pulse_ready_at", 0.0) or 0.0):
+                _akey = "right" if resid > 0 else "left"
+                self._release_all(now)
+                try:
+                    self.rc.drv.key_down(_akey)
+                except Exception:
+                    pass
+                self._align_pulse_key = _akey
+                self._align_pulse_up_at = now + (0.055 if abs(float(resid)) <= 18.0 else 0.075)
             return
         self._hold("right" if resid > 0 else "left")
 
@@ -1577,8 +1660,14 @@ class ClimbSession:
         if want <= float(self.SHORT_SWEEP_PX):
             base = max(float(self.SHORT_HOLD_MIN),
                        min(float(self.SHORT_HOLD_MAX), want / spd))
-        else:
+        elif want > 50.0:
             base = max(0.14, min(0.20, float(hold_sec or 0.0)))
+        else:
+            # C-371：早松横向键 —— 空中无阻力且水平初速在离地帧锁定，
+            # 将常规斜跳（≤50px）保持从 200ms 收口到 140~160ms，
+            # 让上升后半段与顶点吸附窗全程仅按住 ↑。
+            _cap = min(0.16, 0.14 + max(0.0, want - float(self.SHORT_SWEEP_PX)) / 1000.0)
+            base = max(0.14, min(_cap, float(hold_sec or 0.0)))
         if str(src) == "offset_small":
             base = min(base, float(self.OFFSET_SMALL_HOLD_MAX))
         return float(base)
@@ -1919,6 +2008,11 @@ class ClimbSession:
                 self.log(f"[climb] 扫绳重抓第 {self._grab_retry} 次且视野差仅 {float(dxs):+.0f}px"
                          f" → 跳过起跳前修正（保住扫绳位移）")
                 dxs = None
+            elif (dxs is not None and int(getattr(self, "_grab_retry", 0) or 0) > 0
+                    and bool(getattr(self, "_last_direct_diag", False))):
+                self.log(f"[climb] 斜跳黄金距重抓（Δ={float(dxs):+.0f}px）"
+                         f"→ 保住起跳距，跳过起跳前修正")
+                dxs = None
             if dxs is not None:
                 # C-209 护栏：世界残差已经对齐（|resid| ≤ walk_tol）时，禁止长按大修正——
                 # 魔法森林窄台上 180ms 的修正会把角色推下台（#19 绳 x=224 掉回 #11）。
@@ -2128,7 +2222,16 @@ class ClimbSession:
                     _i_anchor, _i_rope, _i_w = self._sense(now)
                     _vis_dx = self._visual_dx(_i_anchor, _i_rope, _i_w)
                     _vis_ok = (_vis_dx is not None and abs(float(_vis_dx)) <= self.VIS_NEAR_PX)
-                    if _scan_round or _just_micro:
+                    if _just_micro and not _scan_round:
+                        self._pending_air_key = None
+                        self._air_hold_sec = 0.0
+                        self._scan_prev_vertical = True
+                        self._reset_air_press()
+                        self.log("[climb] 起跳前修正已完成 → 纯垂直 ↑+跳")
+                        self._jump_at = now + prehold
+                        self._up_pressed = True
+                        return
+                    if _scan_round:
                         # C-366：恢复真正的「起跳带方向抛物线斜跳」（废止纯垂直离地 + 200~320ms 延迟补按；
                         # 实机 grind_20261215_160511.log L86~91 证实现代怀旧服纯垂直离地后空中补按几乎零横移）。
                         # 抓空重抓轮次（retry>=1）一律走抛物线扫绳，严禁再赌原地纯垂直。
@@ -2155,9 +2258,19 @@ class ClimbSession:
                                 _live_r = None
                                 if _from_recede:
                                     try:
-                                        _e_live = self._eff_wx(_i_w)
+                                        _prev_src = str(getattr(self, "_scan_prev_src", "") or "")
+                                        _wb = float(getattr(self, "_world_bias", 0.0) or 0.0)
+                                        if _prev_src == "视野" and abs(_wb) >= 12.0 and _i_w is not None:
+                                            _e_live = float(_i_w[0])
+                                        else:
+                                            _e_live = self._eff_wx(_i_w)
                                         if _e_live is not None and self.st.rope_world_x is not None:
-                                            _live_r = float(self.st.rope_world_x) - float(_e_live)
+                                            _cand_r = float(self.st.rope_world_x) - float(_e_live)
+                                            if (_prev_src == "视野" and abs(_wb) >= 12.0
+                                                    and (_cand_r * float(_sres)) > 0.0):
+                                                _live_r = None
+                                            else:
+                                                _live_r = _cand_r
                                     except Exception:
                                         _live_r = None
                                 if _live_r is not None and abs(_live_r) <= 8.0:
@@ -2216,6 +2329,8 @@ class ClimbSession:
                             # C-298 / C-369：仅真扫绳后（_from_recede / _prev）或大残差才抬到 38px/200ms；
                             # 已回 WALK→ALIGN 对准的重抓轮次保持短斜跳（<=0.13s），禁止原地 200ms 甩飞。
                             if (str(_pkind or "") != "offset_small"
+                                    and not (str(_pkind or "") in ("vis", "world")
+                                             and _pwant <= float(self.SHORT_SWEEP_PX))
                                     and (_from_recede or _prev in ("left", "right")
                                          or _pwant > float(self.SHORT_SWEEP_PX))):
                                 _pwant = max(_pwant, float(self.cfg.parabola_offset_px) + 10.0)
@@ -3103,6 +3218,37 @@ class ClimbSession:
                     back = "right"
                     mode += (f"［左侧距台沿 {_wxs_e - _slo:.0f}px < "
                              f"{self.SCAN_EDGE_KEEP_PX:.0f}px→改向右，防掉层］")
+            # C-371：最佳斜跳起跳区 [26, 45]px 直接跳过地面走近，保留助跑距并直接斜跳
+            if (_toward_side is not None and not flipped and back == _toward_side
+                    and 26.0 <= abs(float(resid)) <= 45.0
+                    and abs(float(getattr(self, "_off_edge_dx", 0.0))) <= 15.0
+                    and not (bool(getattr(self, "_last_direct_diag", False))
+                             and (str(getattr(self, "_scan_prev_dir", "") or "") == back
+                                  or (prev_resid is not None
+                                      and (float(prev_resid) * float(resid)) > 0.0)))):
+                self._from_recede = True
+                self._last_direct_diag = True
+                self._scan_prev_resid = resid
+                self._scan_prev_src = resid_src
+                self._scan_prev_dir = back
+                self._scan_toward_rope = True
+                self._scan_world_resid = resid
+                try:
+                    self.rc.drv.key_up("up")
+                    self.rc.drv.key_up(self.rc.jump_key)
+                except Exception:
+                    pass
+                self._up_pressed = False
+                self._settle_done = False
+                self.st.jump_done = False
+                self._jump_screen_diff = None
+                self._jump_world_resid = None
+                self._align_fail = 0
+                self.log(f"[climb] 抓空但已处斜跳黄金距（残差 {resid:+.0f}px{_src}）"
+                         f"→ 跳过地面挪步，直接朝 {back} 斜跳重抓")
+                self._goto("JUMP", now)
+                return
+            self._last_direct_diag = False
             self._scan_prev_resid = resid
             self._scan_prev_src = resid_src
             self._scan_prev_dir = back

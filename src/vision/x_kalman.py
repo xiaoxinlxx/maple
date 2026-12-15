@@ -44,7 +44,7 @@ class NavState:
 class XKalman:
     """1D 常速 Kalman：state = [x, v]（世界像素 / 世界像素每秒）。"""
 
-    def __init__(self, walk_speed_px_s: float = 110.0, meas_var: float = 120.0 ** 2,
+    def __init__(self, walk_speed_px_s: float = 110.0, meas_var: float = 32.0 ** 2,
                  process_var: float = 140.0 ** 2, teleport_px: float = 300.0,
                  max_extrap_sec: float = 0.6) -> None:
         self.speed = max(1.0, float(walk_speed_px_s))
@@ -142,6 +142,8 @@ class XKalman:
             and 0.0 <= (now - float(self.last_micro_ts)) <= 0.30
             and float(quant_step) > 0.0
         )
+        if (not micro_alive) and int(dir_cmd or 0) == 0:
+            self.v *= max(0.0, 1.0 - min(dt, 0.35) * 4.5)
         self._predict(dt, q_scale=1.0)
         y = meas - self.x
         if micro_alive:
@@ -162,8 +164,8 @@ class XKalman:
         self.p01 -= k0 * self.p01
         self.p11 -= k1 * self.p01
         self.t = now
-        if int(dir_cmd or 0) == 0 and (not micro_alive) and abs(y) <= 4.0:
-            self.v *= 0.4
+        if int(dir_cmd or 0) == 0 and (not micro_alive):
+            self.v *= 0.35
         self.last_state = "meas"
         self.updates += 1
         return self.x
@@ -385,6 +387,7 @@ class UnifiedNavEstimator:
         self.last_ts: float = 0.0
         self._prev_anchor_wx: Optional[float] = None
         self._prev_anchor_ts: float = 0.0
+        self._last_idle_ts: Optional[float] = None
 
     def reset(self) -> None:
         self.kf.reset()
@@ -397,6 +400,7 @@ class UnifiedNavEstimator:
         self.last_ts = 0.0
         self._prev_anchor_wx = None
         self._prev_anchor_ts = 0.0
+        self._last_idle_ts = None
 
     def update_macro(
         self,
@@ -464,15 +468,17 @@ class UnifiedNavEstimator:
             self.kf.step_micro(now, cd.delta_wx, base_x=base_x)
             self._prev_anchor_wx = float(self.kf.x)
             self._prev_anchor_ts = now
+            self._last_idle_ts = now
             self.micro_active = True
             self.regime = cd.regime
             self.confidence = cd.confidence
         else:
-            if self.kf.t is not None:
-                dt_idle = max(0.0, min(0.35, now - float(self.kf.t)))
+            _idle_ref = self._last_idle_ts if self._last_idle_ts is not None else self.kf.t
+            if _idle_ref is not None:
+                dt_idle = max(0.0, min(0.35, now - float(_idle_ref)))
                 if int(dir_cmd or 0) == 0:
                     self.kf.v *= max(0.0, 1.0 - dt_idle * 8.0)
-                self.kf.t = now
+            self._last_idle_ts = now
             if cd.reason == "init" and self.kf.x is not None:
                 self._prev_anchor_wx = float(self.kf.x)
                 self._prev_anchor_ts = now
