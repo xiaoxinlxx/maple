@@ -73,6 +73,7 @@ class Snapshot:
     filled_count: int = 0                   # C-282：本帧被补帧更新的怪物框数
     visual_facing: Optional[str] = None     # C-282：视觉朝向（帽子判向，None=不确定）
     visual_facing_conf: float = 0.0         # C-282：朝向置信度（帽子分差）
+    yolo_ts: float = 0.0                    # C-363：最近一次 YOLO 关键帧时间戳（perf_counter）
 
 
 # ---------------- 视觉线程 ----------------
@@ -123,6 +124,7 @@ class VisionWorker(threading.Thread):
         self._lock = threading.Lock()
         self.frames = 0
         self.locate_fail = 0
+        self._last_yolo_ts: float = 0.0
         self._death = None
         # C-335：**启动阶段**预热死亡检测 OCR（把 1.8~2.5s 模型加载挡在线程起转之前）。
         # 运行期 `detect()` 只跑廉价门 + 异步 OCR，实测 p50 1.7ms / max 2.8ms。
@@ -1320,6 +1322,7 @@ class VisionWorker(threading.Thread):
                 # C-186：一次推理同时拿怪物 + 人物候选（人物不入 monsters 列表）
                 _mons, _pls = self.detector.detect_split(frame)
                 last_dets = _mons
+                self._last_yolo_ts = time.perf_counter()
                 if _pls or self._last_players:
                     self._last_players = _pls
                     self._last_players_ts = time.perf_counter()
@@ -1542,6 +1545,7 @@ class VisionWorker(threading.Thread):
                     filled_count=int(self._fill_count),
                     visual_facing=self._visual_facing,
                     visual_facing_conf=float(self._visual_facing_conf),
+                    yolo_ts=float(getattr(self, "_last_yolo_ts", 0.0) or 0.0),
                 )
                 if loc is None:
                     self.locate_fail += 1
@@ -1632,10 +1636,19 @@ class ControlWorker(threading.Thread):
         # C-261：职业（冰雷走原逻辑；弓手 = 近战推怪优先，无近战怪再远程）
         self.job: str = str(cfg.get("job") or "ice_lightning").strip().lower()
         self._push_cd_until: float = 0.0
-        # C-265：冰雷远距瞬移逼近
+        # C-265 / C-363：冰雷远距与落点预演瞬移
         self._tp_cd_until: float = 0.0
         self._tp_settle_until: float = 0.0
+        self._tp_sent_at: float = 0.0
+        self._tp_sent_snap_ts: float = 0.0
+        self._tp_sent_yolo_ts: float = 0.0
+        self._tp_origin_wx: Optional[float] = None
+        self._tp_expected_dir: str = ""
+        self._tp_expected_dist: float = 0.0
         self._tp_total: int = 0
+        # C-363：L3 宽屏折返冷却 + L4 在线出怪热力
+        self._l3_turnback_cd_until: float = 0.0
+        self._heatmap = None
         # C-262：当前生效技能的 AttackParams（空窗宽限/last_box 用）
         self._active_skill_params = None
         # C-260：单攻/群攻技能槽（缺省完全退回 attack_key + attack 老逻辑）
@@ -4515,6 +4528,195 @@ class ControlWorker(threading.Thread):
         self._set_state("FENCE", f"世界围栏 #{pid} {wx:.0f}→{center:.0f}")
         return True
 
+    def _smart_cfg(self) -> dict:
+        """C-363：合并 `grind.smart_grind` 配置与默认参数（纯查表，零 IO）。"""
+        raw = getattr(self, "cfg", None) or {}
+        sg = raw.get("smart_grind") if isinstance(raw, dict) else None
+        sg = sg if isinstance(sg, dict) else {}
+        return {
+            "center_bias_enabled": bool(sg.get("center_bias_enabled", True)),
+            "center_bias": max(0.0, min(1.0, float(sg.get("center_bias", 0.85) or 0.85))),
+            "aoe_only_reposition": bool(sg.get("aoe_only_reposition", True)),
+            "aoe_reposition_max_dx": max(40.0, float(sg.get("aoe_reposition_max_dx", 240.0) or 240.0)),
+            "teleport_preview_enabled": bool(sg.get("teleport_preview_enabled", True)),
+            "teleport_preview_min_gain": max(1, int(sg.get("teleport_preview_min_gain", 1) or 1)),
+            "teleport_fresh_unlock": bool(sg.get("teleport_fresh_unlock", True)),
+            "teleport_max_settle_sec": max(0.15, float(sg.get("teleport_max_settle_sec", 0.40) or 0.40)),
+            "widescreen_turnback_enabled": bool(sg.get("widescreen_turnback_enabled", True)),
+            "widescreen_edge_pad_px": max(0.0, float(sg.get("widescreen_edge_pad_px", 45.0) or 45.0)),
+            "widescreen_turnback_cd_sec": max(0.2, float(sg.get("widescreen_turnback_cd_sec", 1.2) or 1.2)),
+            "heatmap_camp_enabled": bool(sg.get("heatmap_camp_enabled", True)),
+            "heatmap_window_sec": max(15.0, float(sg.get("heatmap_window_sec", 240.0) or 240.0)),
+            "heatmap_grid_px": max(5.0, float(sg.get("heatmap_grid_px", 40.0) or 40.0)),
+            "heatmap_min_samples": max(1, int(sg.get("heatmap_min_samples", 3) or 3)),
+            "heatmap_camp_prob": max(0.0, min(1.0, float(sg.get("heatmap_camp_prob", 0.75) or 0.75))),
+        }
+
+    def _ensure_heatmap(self):
+        """惰性初始化/获取 L4 出怪热力滑窗（兼容 __new__ 测试桩）。"""
+        hm = getattr(self, "_heatmap", None)
+        if hm is None:
+            from src.engine.skill_select import MobHeatmap
+            sc = self._smart_cfg()
+            hm = MobHeatmap(
+                window_sec=sc["heatmap_window_sec"],
+                grid_px=sc["heatmap_grid_px"],
+                min_samples=sc["heatmap_min_samples"],
+            )
+            self._heatmap = hm
+        return hm
+
+    def _platform_safe_world_bounds(self, snap: Snapshot) -> Optional[Tuple[int, float, float]]:
+        """返回当前平台安全巡逻世界区间 `(pid, lo, hi)`。"""
+        if self.graph is None or not getattr(snap, "locate_ok", False):
+            return None
+        pid = self._platform_now(snap)
+        if pid is None:
+            return None
+        node = (getattr(self.graph, "nodes", None) or {}).get(int(pid))
+        if node is None:
+            return None
+        if self._anchor_mode():
+            ab = self._anchor_bounds(node, int(pid))
+            if ab is not None:
+                return (int(pid), float(ab[0]), float(ab[1]))
+        lo, hi, _src = self._resolve_world_fence_bounds(node, int(pid))
+        return (int(pid), float(lo), float(hi))
+
+    def _record_mob_heatmap(self, snap: Snapshot, now: float) -> int:
+        """L4：轻量记录同平台活怪的世界 X（0.5s 节流，严格不混算坐标系）。"""
+        sc = self._smart_cfg()
+        if not sc["heatmap_camp_enabled"]:
+            return 0
+        if not getattr(snap, "locate_ok", False) or snap.player_anchor is None:
+            return 0
+        bounds = self._platform_safe_world_bounds(snap)
+        if bounds is None:
+            return 0
+        pid, safe_lo, safe_hi = bounds
+        level = self._same_level_targets(snap)
+        if not level:
+            return 0
+        ax = float(snap.player_anchor[0])
+        wx = float(snap.world_x)
+        wxs: List[float] = []
+        for m in level:
+            try:
+                m_wx = wx + (float(m.center[0]) - ax)
+                if safe_lo - 120.0 <= m_wx <= safe_hi + 120.0:
+                    wxs.append(m_wx)
+            except (TypeError, ValueError, IndexError, AttributeError):
+                continue
+        if not wxs:
+            return 0
+        hm = self._ensure_heatmap()
+        return hm.record(pid, wxs, now)
+
+    def _heatmap_camp_screen_x(self, snap: Snapshot, lo: int, hi: int, now: float) -> Optional[float]:
+        """L4：求解热力黄金蹲点并转换回屏幕 X（夹在围栏安全带内）。"""
+        sc = self._smart_cfg()
+        if not sc["heatmap_camp_enabled"] or snap.player_anchor is None:
+            return None
+        bounds = self._platform_safe_world_bounds(snap)
+        if bounds is None:
+            return None
+        pid, safe_lo, safe_hi = bounds
+        aoe_params, _ = self._aoe_params()
+        if aoe_params is None:
+            aoe_params = getattr(self, "attack_params", None)
+        hw = getattr(snap, "frame_hw", None) or (768, 1366)
+        fw = int(hw[1]) if len(hw) >= 2 and hw[1] else 1366
+        hm = self._ensure_heatmap()
+        cb = sc["center_bias"] if sc["center_bias_enabled"] else 0.0
+        camp = hm.golden_camp_x(
+            pid,
+            aoe_params,
+            now=now,
+            anchor_x=float(snap.world_x),
+            x_min=safe_lo,
+            x_max=safe_hi,
+            facing=str(getattr(self, "facing", "right") or "right"),
+            frame_w=fw,
+            center_bias=cb,
+        )
+        if camp is None:
+            return None
+        camp_wx, camp_w = camp
+        scr_x = float(snap.player_anchor[0]) + (float(camp_wx) - float(snap.world_x))
+        scr_x = max(float(lo), min(float(hi), scr_x))
+        try:
+            self.dbg["heatmap_camp_x"] = round(float(camp_wx), 1)
+            self.dbg["heatmap_camp_weight"] = round(float(camp_w), 1)
+        except Exception:
+            pass
+        return scr_x
+
+    def _maybe_widescreen_turnback(
+        self,
+        snap: Snapshot,
+        now: float,
+        px: int,
+        target: int,
+        base_lo: float,
+        base_len: float,
+        lo: int,
+        hi: int,
+        sc: dict,
+    ) -> Optional[int]:
+        """L3：宽屏可见半侧安全区已全部入镜且无怪 → 提前掉头折返，避免撞墙傻跑。"""
+        if not sc.get("widescreen_turnback_enabled", True):
+            return None
+        if now < float(getattr(self, "_l3_turnback_cd_until", 0.0) or 0.0):
+            return None
+        if not getattr(snap, "locate_ok", False):
+            return None
+        tol = int(getattr(self, "arrive_tolerance", 16) or 16)
+        if abs(px - target) <= tol:
+            return None
+        if self._same_level_targets(snap):
+            return None
+        bounds = self._platform_safe_world_bounds(snap)
+        if bounds is None:
+            return None
+        _pid, safe_wlo, safe_whi = bounds
+        hw = getattr(snap, "frame_hw", None) or (768, 1366)
+        fw = float(hw[1]) if len(hw) >= 2 and hw[1] else 1366.0
+        wx = float(snap.world_x)
+        edge_pad = float(sc.get("widescreen_edge_pad_px", 45.0) or 45.0)
+        turn_jitter = float(trunc_gauss(0.0, 12.0, -24.0, 24.0))
+        vis_lo = wx - float(px) + edge_pad
+        vis_hi = wx + (fw - float(px)) - edge_pad
+
+        going_right = target > px
+        if going_right:
+            # 右半侧尽头已在视野内且左侧仍有未见平台区，避免短台原地反复掉头
+            if not (vis_hi >= safe_whi - turn_jitter and vis_lo > safe_wlo + 40.0):
+                return None
+            new_dir = "left"
+        else:
+            if not (vis_lo <= safe_wlo + turn_jitter and vis_hi < safe_whi - 40.0):
+                return None
+            new_dir = "right"
+
+        # 对侧目标优先切向热力黄金蹲点（若在对侧），否则切向对侧巡逻点
+        camp_scr = self._heatmap_camp_screen_x(snap, lo, hi, now)
+        if camp_scr is not None and ((new_dir == "left" and camp_scr < px - tol) or (new_dir == "right" and camp_scr > px + tol)):
+            new_norm = (camp_scr - base_lo) / max(1.0, base_len)
+        elif new_dir == "left":
+            new_norm = float(trunc_gauss(0.18, 0.08, 0.08, 0.38))
+        else:
+            new_norm = float(trunc_gauss(0.82, 0.08, 0.62, 0.92))
+        self._patrol_target_norm = max(0.02, min(0.98, new_norm))
+        self._last_patrol_norm = self._patrol_target_norm
+        new_target = max(lo, min(hi, int(base_lo + base_len * self._patrol_target_norm)))
+        self._l3_turnback_cd_until = now + float(sc.get("widescreen_turnback_cd_sec", 1.2) or 1.2)
+        try:
+            self.dbg["l3_turnback_dir"] = new_dir
+        except Exception:
+            pass
+        self.log(f"[patrol] 宽屏空场提前折返 → {new_dir}（vis=[{vis_lo:.0f},{vis_hi:.0f}] safe=[{safe_wlo:.0f},{safe_whi:.0f}] target={new_target}）")
+        return new_target
+
     def _patrol_step(self, snap: Snapshot):
         """拟人化单平台巡逻（全程时间戳驱动，不阻塞）。
 
@@ -4600,6 +4802,7 @@ class ControlWorker(threading.Thread):
             return
 
         # ---- 选目标点（归一化比例 → 像素） ----
+        _smart = self._smart_cfg()
         if self._patrol_target_norm is None:
             self._patrol_index += 1
             if self._variant_left <= 0:
@@ -4610,7 +4813,11 @@ class ControlWorker(threading.Thread):
                 self._edge_margin_rand = float(lognormal(math.log(70), 0.18, 45, 120))
                 self.arrive_tolerance = int(trunc_gauss(16, 5, 8, 30))
             self._variant_left -= 1
-            if self._patrol_variant == 1:
+            _camp_scr = self._heatmap_camp_screen_x(snap, lo, hi, now)
+            if _camp_scr is not None and (self._patrol_variant == 2 or random.random() < _smart["heatmap_camp_prob"]):
+                _cscr = max(float(lo), min(float(hi), _camp_scr + float(trunc_gauss(0.0, 12.0, -25.0, 25.0))))
+                self._patrol_target_norm = max(0.02, min(0.98, (_cscr - _target_base_lo) / max(1.0, _target_base_len)))
+            elif self._patrol_variant == 1:
                 self._patrol_target_norm = random.choice([0.08, 0.92])
             elif self._patrol_variant == 2:
                 self._patrol_target_norm = float(trunc_gauss(0.5, 0.08, 0.3, 0.7))
@@ -4624,6 +4831,10 @@ class ControlWorker(threading.Thread):
 
         target = int(_target_base_lo + _target_base_len * self._patrol_target_norm)
         target = max(lo, min(hi, target))
+        _turn_target = self._maybe_widescreen_turnback(
+            snap, now, px, target, _target_base_lo, _target_base_len, lo, hi, _smart)
+        if _turn_target is not None:
+            target = _turn_target
 
         # ---- 到位 ----
         if abs(px - target) <= self.arrive_tolerance:
@@ -5556,6 +5767,17 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
 
+        # C-363：瞬移新鲜视觉关键帧提前解锁（在技能判定前执行，解锁当 tick 即可出手）
+        try:
+            self._update_tp_settle(snap, now)
+        except Exception:
+            pass
+        # C-363：L4 轻量记录同台活怪世界 X 热力（0.5s 节流）
+        try:
+            self._record_mob_heatmap(snap, now)
+        except Exception:
+            pass
+
         # —— 攻击范围判定：coexist 单群共存（C-281 / D-230）——
         # 规则全部在 `src/engine/skill_select.py`（纯逻辑、可单测）：
         #   ① 群攻可用且当前朝向活怪 >= max(2, aoe_min_targets) → 必放群攻；
@@ -5595,6 +5817,8 @@ class ControlWorker(threading.Thread):
                 return
 
             ch = _ch0
+            _smart = self._smart_cfg()
+            _cb = _smart["center_bias"] if _smart["center_bias_enabled"] else 0.0
             # —— defer：CAST_LOCK 内不改轨/不改向（锁一结束，下一 tick 立刻执行新选择）——
             # 这里**不发任何键**：正在放的那一发已经按出去了，再按一次只会把锁续期、
             # 让 defer 变成"永远等下一刻"。最多等 `cast_lock_ms`（默认 220ms）。
@@ -5612,8 +5836,52 @@ class ControlWorker(threading.Thread):
                     self.log(f"[skill] 等施法锁后再切：{ch.reason}")
                 return
 
+            # C-363：落点预演瞬移 —— 群攻可用且非施法锁时，若左右瞬移落点安全且能打更多怪则果断瞬移合打
+            if (ch.aoe_ready and self._skills_mode() in ("coexist", "aoe_only")
+                    and not self._cast_locked(now)):
+                _cur_cov = max(ch.aoe_count, ch.rear_aoe_count) if ch.kind == "aoe" else 0
+                if self._maybe_preview_teleport(snap, now, cur_aoe_count=_cur_cov):
+                    self._check_stuck(snap)
+                    return
+
             # —— a) 群攻（含"转身群攻"：turn 指出需要先转的方向）——
             if ch.kind == "aoe" and ch.target is not None and ch.key:
+                # C-363：aoe_only 模式下若同层有 ≥2 只怪且走位到黄金重心位可明显多打，先走位再合打
+                if (self._skills_mode() == "aoe_only" and _smart["aoe_only_reposition"]
+                        and not self._cast_locked(now)):
+                    _lv_a = self._same_level_targets(snap)
+                    _cur_cov_a = max(ch.aoe_count, ch.rear_aoe_count)
+                    if len(_lv_a) >= max(2, _cur_cov_a + 1):
+                        try:
+                            from src.engine.skill_select import find_best_aoe_stand_x
+                            _ba = self.dbg.get("band")
+                            _bax0 = float(_ba[0]) if isinstance(_ba, (list, tuple)) and len(_ba) >= 2 else None
+                            _bax1 = float(_ba[1]) if isinstance(_ba, (list, tuple)) and len(_ba) >= 2 else None
+                            _best_a = find_best_aoe_stand_x(
+                                _lv_a, aoe_params, anchor_x=anchor_x, anchor_y=feet_y,
+                                facing=self.facing, frame_w=fw,
+                                x_min=_bax0, x_max=_bax1,
+                                level_band_px=float(self.cfg.get("level_band_px", 70.0) or 70.0),
+                                is_dead=self._is_dead_mob,
+                                in_region=self._monster_in_ui,
+                                min_targets=_cur_cov_a + 1,
+                                center_bias=_cb,
+                            )
+                            if _best_a is not None:
+                                _sxa, _sfacea, _scnta = _best_a
+                                _dxa = float(_sxa) - anchor_x
+                                _ta = min(_lv_a, key=lambda m: abs(m.center[0] - _sxa))
+                                if (_scnta > _cur_cov_a
+                                        and 18.0 < abs(_dxa) <= _smart["aoe_reposition_max_dx"]
+                                        and not self._approach_blocked_by_fence(_ta, snap)):
+                                    self.dbg["aoe_stand_x"] = round(float(_sxa), 1)
+                                    self.dbg["aoe_stand_hits"] = int(_scnta)
+                                    self.dbg["skill_used"] = "approach_for_aoe"
+                                    self.dbg["attack_targets"] = list(_lv_a)
+                                    self._approach(_dxa, snap, _ta)
+                                    return
+                        except Exception:
+                            pass
                 _hits_a = self._prefer_locked_side(list(ch.hits), anchor_x)
                 t = self._pick_target(_hits_a, anchor_x)
                 self._apply_skill(ch.key, ch.params, "aoe")
@@ -5671,6 +5939,7 @@ class ControlWorker(threading.Thread):
                             is_dead=self._is_dead_mob,
                             in_region=self._monster_in_ui,
                             min_targets=_need_n,
+                            center_bias=_cb,
                         )
                         if _best is not None:
                             _sx, _sface, _scnt = _best
@@ -5712,7 +5981,7 @@ class ControlWorker(threading.Thread):
                 self._attack(t, t.center[0] - anchor_x)
                 return
 
-            # c) 两个盒子都没命中：按最大射程追怪，追不到再巡逻
+            # c) 两个盒子都没命中：aoe_only 且有 ≥2 只活怪时优先走位到黄金重心位，否则追最近怪或巡逻
             _reach_max = float(getattr(single_params, "front", 150) or 150)
             if aoe_params is not None:
                 _reach_max = max(_reach_max, float(getattr(aoe_params, "front", 0) or 0))
@@ -5722,7 +5991,39 @@ class ControlWorker(threading.Thread):
                 level.sort(key=lambda m: abs(m.center[0] - anchor_x))
                 t = level[0]
                 dx = t.center[0] - anchor_x
-                if abs(dx) <= _reach_max * float(self.cfg.get("approach_ratio", 3.2)):
+                _used_aoe_move = False
+                if (self._skills_mode() == "aoe_only" and _smart["aoe_only_reposition"]
+                        and ch.aoe_ready and len(level) >= 2):
+                    try:
+                        from src.engine.skill_select import find_best_aoe_stand_x
+                        _bc = self.dbg.get("band")
+                        _bc0 = float(_bc[0]) if isinstance(_bc, (list, tuple)) and len(_bc) >= 2 else None
+                        _bc1 = float(_bc[1]) if isinstance(_bc, (list, tuple)) and len(_bc) >= 2 else None
+                        _best_c = find_best_aoe_stand_x(
+                            level, aoe_params, anchor_x=anchor_x, anchor_y=feet_y,
+                            facing=self.facing, frame_w=fw,
+                            x_min=_bc0, x_max=_bc1,
+                            level_band_px=float(self.cfg.get("level_band_px", 70.0) or 70.0),
+                            is_dead=self._is_dead_mob,
+                            in_region=self._monster_in_ui,
+                            min_targets=2,
+                            center_bias=_cb,
+                        )
+                        if _best_c is not None:
+                            _sxc, _sfc, _scc = _best_c
+                            _dxc = float(_sxc) - anchor_x
+                            _tc = min(level, key=lambda m: abs(m.center[0] - _sxc))
+                            if (abs(_dxc) <= _reach_max * float(self.cfg.get("approach_ratio", 3.2))
+                                    and not self._approach_blocked_by_fence(_tc, snap)):
+                                self.dbg["aoe_stand_x"] = round(float(_sxc), 1)
+                                self.dbg["aoe_stand_hits"] = int(_scc)
+                                self.dbg["skill_used"] = "approach_for_aoe"
+                                self.dbg["attack_targets"] = list(level)
+                                self._approach(_dxc, snap, _tc)
+                                return
+                    except Exception:
+                        pass
+                if not _used_aoe_move and abs(dx) <= _reach_max * float(self.cfg.get("approach_ratio", 3.2)):
                     if not self._approach_blocked_by_fence(t, snap):
                         self._approach(dx, snap, t)
                         return
@@ -6109,15 +6410,132 @@ class ControlWorker(threading.Thread):
         except Exception:
             return False
 
-    def _maybe_teleport(self, dx: float, snap, direction: str) -> bool:
-        """C-265：远距瞬移逼近。返回 True 表示本 tick 已按瞬移处理（无需普通走位）。"""
+    def _preview_tp_aoe_counts(self, snap: Snapshot, direction: str, dist: float) -> Tuple[int, int]:
+        """C-363：预演当前位置 vs 瞬移落点 (wx ± dist) 的群攻可覆盖活怪数（纯计算，零 IO）。"""
+        anchor = getattr(snap, "player_anchor", None)
+        if anchor is None or not getattr(snap, "locate_ok", False):
+            return (0, 0)
+        aoe_params, _ = self._aoe_params()
+        if aoe_params is None:
+            aoe_params = getattr(self, "attack_params", None)
+        if aoe_params is None:
+            return (0, 0)
+        from src.engine.skill_select import collect, opposite
+
+        ax, ay = float(anchor[0]), float(anchor[1])
+        hw = getattr(snap, "frame_hw", None) or (768, 1366)
+        fw = float(hw[1]) if len(hw) >= 2 and hw[1] else 1366.0
+        band = float((self.cfg or {}).get("level_band_px", 70.0) or 70.0)
+        mobs = getattr(snap, "monsters", None) or ()
+        two_way = bool(getattr(aoe_params, "two_way", False))
+        cur_face = str(getattr(self, "facing", "right") or "right")
+
+        def _best_at(x_pos: float) -> int:
+            _, h1 = collect(mobs, (x_pos, ay), cur_face, aoe_params, fw, band, ay,
+                            is_dead=self._is_dead_mob, in_region=self._monster_in_ui)
+            best_c = len(h1)
+            if not two_way:
+                _, h2 = collect(mobs, (x_pos, ay), opposite(cur_face), aoe_params, fw, band, ay,
+                                is_dead=self._is_dead_mob, in_region=self._monster_in_ui)
+                best_c = max(best_c, len(h2))
+            return best_c
+
+        pred_ax = ax + (dist if direction == "right" else -dist)
+        return (_best_at(ax), _best_at(pred_ax))
+
+    def _update_tp_settle(self, snap: Snapshot, now: float) -> bool:
+        """C-363：瞬移后等待新鲜视觉关键帧（且 world_x 朝预期方向移动）→ 提前解锁；超时兜底 ≤0.40s。"""
+        settle_until = float(getattr(self, "_tp_settle_until", 0.0) or 0.0)
+        if settle_until <= 0.0 or now >= settle_until:
+            return False
+        sc = self._smart_cfg()
+        if not sc["teleport_fresh_unlock"]:
+            return True
+        sent_at = float(getattr(self, "_tp_sent_at", 0.0) or 0.0)
+        if sent_at <= 0.0:
+            return True
+        if (now - sent_at) < 0.06:
+            return True
+        yolo_ts = float(getattr(snap, "yolo_ts", 0.0) or 0.0)
+        sent_yolo_ts = float(getattr(self, "_tp_sent_yolo_ts", 0.0) or 0.0)
+        snap_ts = float(getattr(snap, "ts", 0.0) or 0.0)
+        sent_snap_ts = float(getattr(self, "_tp_sent_snap_ts", 0.0) or 0.0)
+        filled_cnt = int(getattr(snap, "filled_count", 0) or 0)
+        has_fresh_frame = (
+            (yolo_ts > sent_yolo_ts and yolo_ts > sent_at)
+            or (yolo_ts <= 0.0 and snap_ts > sent_snap_ts and snap_ts > sent_at and filled_cnt == 0)
+        )
+        if not has_fresh_frame:
+            return True
+        origin_wx = getattr(self, "_tp_origin_wx", None)
+        exp_dir = str(getattr(self, "_tp_expected_dir", "") or "")
+        exp_dist = float(getattr(self, "_tp_expected_dist", 0.0) or 0.0)
+        if not getattr(snap, "locate_ok", False) or origin_wx is None or exp_dir not in ("left", "right"):
+            return True
+        delta_wx = float(snap.world_x) - float(origin_wx)
+        signed = delta_wx if exp_dir == "right" else -delta_wx
+        if signed < max(35.0, 0.25 * exp_dist):
+            return True
+
+        self._tp_settle_until = 0.0
+        self._tp_sent_at = 0.0
+        unlock_ms = round((now - sent_at) * 1000.0, 1)
+        try:
+            self.dbg["tp_unlock_ms"] = unlock_ms
+        except Exception:
+            pass
+        self.log(f"[teleport] 新鲜帧解锁（{unlock_ms:.0f}ms，Δwx={signed:+.0f}px）→ 立即出手")
+        return False
+
+    def _maybe_preview_teleport(self, snap: Snapshot, now: float, *, cur_aoe_count: int = 0) -> bool:
+        """C-363：瞬移落点预演 —— 左右 wx±dist 安全且群攻覆盖多于原地时果断瞬移合打。"""
+        sc = self._smart_cfg()
+        if not sc["teleport_preview_enabled"]:
+            return False
+        cfg = self._teleport_cfg()
+        if cfg is None:
+            return False
+        _key, dist, _trig, _cd, _settle = cfg
+        if now < float(getattr(self, "_tp_cd_until", 0.0) or 0.0):
+            return False
+        if not getattr(snap, "locate_ok", False) or snap.player_anchor is None:
+            return False
+        min_gain = sc["teleport_preview_min_gain"]
+        best = None
+        for d in ("right", "left"):
+            if not self._tp_safe(snap, d, dist):
+                continue
+            cur_c, pred_c = self._preview_tp_aoe_counts(snap, d, dist)
+            base_c = max(cur_aoe_count, cur_c)
+            if pred_c >= max(2, base_c + min_gain):
+                cand = (pred_c - base_c, pred_c, 1 if d == getattr(self, "facing", "right") else 0, d)
+                if best is None or cand > best:
+                    best = cand
+        if best is None:
+            return False
+        d = best[3]
+        return self._maybe_teleport(dist if d == "right" else -dist, snap, d, force_preview=True)
+
+    def _maybe_teleport(self, dx: float, snap, direction: str, *, force_preview: bool = False) -> bool:
+        """C-265 / C-363：远距 + 落点预演瞬移逼近。返回 True 表示本 tick 已按瞬移处理。"""
         cfg = self._teleport_cfg()
         if cfg is None:
             return False
         key, dist, trig, cd, settle = cfg
         now = time.perf_counter()
-        if abs(float(dx)) <= trig:            # 已进入触发阈值 → 交给普通走位
-            return False
+        sc = self._smart_cfg()
+        preview_ok = bool(force_preview)
+        if abs(float(dx)) <= trig and not preview_ok:
+            if sc["teleport_preview_enabled"] and getattr(snap, "monsters", None):
+                if self._tp_safe(snap, direction, dist):
+                    cur_c, pred_c = self._preview_tp_aoe_counts(snap, direction, dist)
+                    min_gain = sc["teleport_preview_min_gain"]
+                    if pred_c >= max(2, cur_c + min_gain) or (
+                        cur_c == 0 and pred_c >= 1 and abs(float(dx)) >= 0.45 * dist
+                    ):
+                        preview_ok = True
+            if not preview_ok:
+                return False
         if now < float(getattr(self, "_tp_cd_until", 0.0)):
             return False
         if not self._tp_safe(snap, direction, dist):
@@ -6132,17 +6550,27 @@ class ControlWorker(threading.Thread):
         self._hold_dir(direction)
         self._tap_nb(key, self._dwell_ms(50, 95))
         cd_total = max(0.15, cd) + self._cd_extra()
+        max_settle = float(sc["teleport_max_settle_sec"])
+        eff_settle = max(0.1, min(settle, max_settle))
         self._tp_cd_until = now + cd_total
-        self._tp_settle_until = now + max(0.1, settle)
+        self._tp_settle_until = now + eff_settle
+        self._tp_sent_at = now
+        self._tp_sent_snap_ts = float(getattr(snap, "ts", 0.0) or 0.0)
+        self._tp_sent_yolo_ts = float(getattr(snap, "yolo_ts", 0.0) or 0.0)
+        self._tp_origin_wx = float(snap.world_x)
+        self._tp_expected_dir = str(direction)
+        self._tp_expected_dist = float(dist)
         self._stuck_mark = None               # 防抖：重置卡死基准
         self._tp_total = int(getattr(self, "_tp_total", 0)) + 1
         try:
             self.dbg["teleport"] = {"dir": direction, "from": float(snap.world_x),
-                                    "dist": dist, "n": self._tp_total}
+                                    "dist": dist, "n": self._tp_total,
+                                    "preview": bool(preview_ok and abs(float(dx)) <= trig)}
         except Exception:
             pass
-        self.log(f"[teleport] 瞬移 {direction} {dist:.0f}px（dx={float(dx):+.0f} > "
-                 f"{trig:.0f}，冷却 {cd_total:.2f}s，累计 {self._tp_total} 次）")
+        tag = "预演合打" if (preview_ok and abs(float(dx)) <= trig) else f"dx={float(dx):+.0f} > {trig:.0f}"
+        self.log(f"[teleport] 瞬移 {direction} {dist:.0f}px（{tag}，"
+                 f"冷却 {cd_total:.2f}s，保底 {eff_settle:.2f}s，累计 {self._tp_total} 次）")
         self._set_state("APPROACH", f"瞬移 {direction}")
         return True
 
@@ -6150,6 +6578,12 @@ class ControlWorker(threading.Thread):
         """C-265：急停/暂停/接管恢复时清零瞬移冷却与 settle。"""
         self._tp_cd_until = 0.0
         self._tp_settle_until = 0.0
+        self._tp_sent_at = 0.0
+        self._tp_sent_snap_ts = 0.0
+        self._tp_sent_yolo_ts = 0.0
+        self._tp_origin_wx = None
+        self._tp_expected_dir = ""
+        self._tp_expected_dist = 0.0
         if why:
             self.log(f"[teleport] {why} → 已清零瞬移冷却/settle")
 
@@ -6431,8 +6865,8 @@ class ControlWorker(threading.Thread):
             self._set_state("PATROL", "接近目标但到平台边缘")
             self._patrol(snap)
             return
-        # C-265：瞬移后 settle 窗口内不因观测滞后反向折返
-        if time.perf_counter() < float(getattr(self, "_tp_settle_until", 0.0)):
+        # C-265 / C-363：瞬移后 settle 窗口内不因观测滞后反向折返，收到新鲜关键帧立即解锁
+        if self._update_tp_settle(snap, now):
             if self._held_dir != direction:
                 self._hold_dir(direction)
             self._set_state("APPROACH", f"瞬移 settle {direction}")

@@ -33,8 +33,9 @@ D-230 背景（C-262 留下的三个真实缺陷）：
 """
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src.engine.attack_range import AttackParams, build_box, in_box
 
@@ -320,6 +321,128 @@ def _default_in_exclusion(m: Any, exclusion_regions: Optional[Sequence[dict]] = 
     return False
 
 
+def find_best_weighted_stand_x(
+    points: Optional[Iterable[Tuple[float, float]]],
+    aoe_params: Optional[AttackParams],
+    *,
+    anchor_x: float,
+    facing: str = "right",
+    frame_w: int = 1366,
+    x_min: Optional[float] = None,
+    x_max: Optional[float] = None,
+    min_weight: float = 1.0,
+    center_bias: float = 0.0,
+    centroid_weight: float = 0.5,
+) -> Optional[Tuple[float, str, float]]:
+    """通用 1D 扫描线加权最优站位 X（纯函数，O(N log N)，< 0.5ms）。
+
+    给定带权点集 ``(x, weight)``，对每个 ``aoe_params`` 合法覆盖区间 ``[lo, hi]``
+    夹在 ``[x_min, x_max]`` 后扫描求覆盖权重最大的区间 ``[L, R]``；
+    当 ``center_bias > 0`` 时，将站位从贴边最近点 ``nearest_x`` 向区间中点与
+    该组点几何重心的加权黄金位置平滑偏置，给怪物游走留出左右缓冲余量。
+    返回 ``(stand_x, best_facing, best_weight)``。
+    """
+    if aoe_params is None or not points:
+        return None
+    pts: List[Tuple[float, float]] = []
+    for item in points:
+        try:
+            px, pw = float(item[0]), float(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if pw > 0.0:
+            pts.append((px, pw))
+    if not pts:
+        return None
+
+    lo_bound = float(x_min) if x_min is not None else -1e9
+    hi_bound = float(x_max) if x_max is not None else 1e9
+    if lo_bound > hi_bound:
+        return None
+
+    scale = max(0.25, float(frame_w) / 1366.0)
+    f_px = max(1.0, float(getattr(aoe_params, "front", 150.0) or 150.0) * scale)
+    b_px = max(0.0, float(getattr(aoe_params, "back", 0.0) or 0.0) * scale)
+    two_way = bool(getattr(aoe_params, "two_way", False))
+
+    ax = float(anchor_x)
+    cur_face = "left" if str(facing or "").lower() == "left" else "right"
+    faces = (cur_face,) if two_way else (cur_face, opposite(cur_face))
+    min_w = float(min_weight)
+    cb = max(0.0, min(1.0, float(center_bias)))
+    wc = max(0.0, min(1.0, float(centroid_weight)))
+
+    best: Optional[Tuple[float, float, int, float, float, str]] = None
+    for face in faces:
+        # 事件：(pos, kind[0=start,1=end], delta_w, delta_wx)
+        events: List[Tuple[float, int, float, float]] = []
+        for mx, mw in pts:
+            if two_way:
+                lo, hi = mx - f_px, mx + f_px
+            elif face == "right":
+                lo, hi = mx - f_px, mx + b_px
+            else:
+                lo, hi = mx - b_px, mx + f_px
+            lo = max(lo_bound, lo)
+            hi = min(hi_bound, hi)
+            if lo <= hi:
+                wx = mw * mx
+                events.append((lo, 0, mw, wx))
+                events.append((hi, 1, -mw, -wx))
+        if not events:
+            continue
+        events.sort(key=lambda e: (e[0], e[1]))
+        cur_w = 0.0
+        cur_wx = 0.0
+        n_ev = len(events)
+        def _eval_seg(seg_lo: float, seg_hi: float) -> None:
+            nonlocal best
+            if cur_w <= 1e-9 or cur_w + 1e-9 < min_w or seg_lo > seg_hi:
+                return
+            nearest_x = max(seg_lo, min(seg_hi, ax))
+            if cb > 0.0:
+                mid_x = 0.5 * (seg_lo + seg_hi)
+                centroid_x = cur_wx / cur_w
+                clamped_c = max(seg_lo, min(seg_hi, centroid_x))
+                golden_x = (1.0 - wc) * mid_x + wc * clamped_c
+                sx = max(seg_lo, min(seg_hi, nearest_x + cb * (golden_x - nearest_x)))
+            else:
+                sx = nearest_x
+            cand = (
+                -round(cur_w, 6),
+                abs(nearest_x - ax),
+                0 if face == cur_face else 1,
+                -(seg_hi - seg_lo) if cb > 0.0 else abs(sx - ax),
+                sx,
+                face,
+            )
+            if best is None or cand < best:
+                best = cand
+
+        i = 0
+        while i < n_ev:
+            x_now = events[i][0]
+            had_start = False
+            while i < n_ev and events[i][0] == x_now and events[i][1] == 0:
+                had_start = True
+                cur_w += events[i][2]
+                cur_wx += events[i][3]
+                i += 1
+            if had_start:
+                next_x = events[i][0] if i < n_ev else x_now
+                _eval_seg(x_now, next_x)
+            while i < n_ev and events[i][0] == x_now and events[i][1] == 1:
+                cur_w += events[i][2]
+                cur_wx += events[i][3]
+                i += 1
+            if i < n_ev and events[i][0] > x_now:
+                _eval_seg(x_now, events[i][0])
+
+    if best is None:
+        return None
+    return (float(best[4]), str(best[5]), float(-best[0]))
+
+
 def find_best_aoe_stand_x(
     monsters: Optional[Iterable],
     aoe_params: Optional[AttackParams],
@@ -336,22 +459,21 @@ def find_best_aoe_stand_x(
     exclusion_regions: Optional[Sequence[dict]] = None,
     death_class_ids: Optional[Iterable[int]] = None,
     min_targets: int = DEFAULT_AOE_MIN_TARGETS,
+    center_bias: float = 0.0,
+    centroid_weight: float = 0.5,
 ) -> Optional[Tuple[float, str, int]]:
     """SKILL.md Phase 5 §1：1D 扫描线求群攻最优站位 X（纯函数，O(N log N)）。
 
     对同层活怪（过滤死亡动画与 monster 屏蔽区）按 ``aoe_params`` 的前/后半径构造
     可覆盖每只怪的站位区间 ``[lo, hi]``，钳位到 ``[x_min, x_max]`` 后扫描求覆盖怪数
-    最多的区间，再取区间内距 ``anchor_x`` 最近的点（最少位移）。
+    最多的区间。``center_bias == 0`` 时取最少位移贴边点；``center_bias > 0`` 时启用
+    黄金重心偏置，向区间中点与怪群重心加权偏置，留出游走缓冲余量。
 
     返回 ``(stand_x, best_facing, best_count)``；覆盖数不足 ``min_targets`` 时返回 ``None``。
     """
     if aoe_params is None or not monsters:
         return None
     thr = max(1, int(min_targets))
-    scale = max(0.25, float(frame_w) / 1366.0)
-    f_px = max(1.0, float(getattr(aoe_params, "front", 150.0) or 150.0) * scale)
-    b_px = max(0.0, float(getattr(aoe_params, "back", 0.0) or 0.0) * scale)
-    two_way = bool(getattr(aoe_params, "two_way", False))
 
     alive_xs: List[float] = []
     for m in monsters:
@@ -382,55 +504,144 @@ def find_best_aoe_stand_x(
     if len(alive_xs) < thr:
         return None
 
-    lo_bound = float(x_min) if x_min is not None else -1e9
-    hi_bound = float(x_max) if x_max is not None else 1e9
-    if lo_bound > hi_bound:
+    res = find_best_weighted_stand_x(
+        [(mx, 1.0) for mx in alive_xs],
+        aoe_params,
+        anchor_x=anchor_x,
+        facing=facing,
+        frame_w=frame_w,
+        x_min=x_min,
+        x_max=x_max,
+        min_weight=float(thr),
+        center_bias=center_bias,
+        centroid_weight=centroid_weight,
+    )
+    if res is None:
         return None
+    return (float(res[0]), str(res[1]), int(round(res[2])))
 
-    ax = float(anchor_x)
-    cur_face = "left" if str(facing or "").lower() == "left" else "right"
-    faces = (cur_face,) if two_way else (cur_face, opposite(cur_face))
 
-    best: Optional[Tuple[int, float, int, float, str]] = None
-    # 元组比较口径：(-count, move_dist, turn_penalty, stand_x, face) → 越小越优
-    for face in faces:
-        events: List[Tuple[float, int, int]] = []
-        for mx in alive_xs:
-            if two_way:
-                lo, hi = mx - f_px, mx + f_px
-            elif face == "right":
-                lo, hi = mx - f_px, mx + b_px
-            else:
-                lo, hi = mx - b_px, mx + f_px
-            lo = max(lo_bound, lo)
-            hi = min(hi_bound, hi)
-            if lo <= hi:
-                events.append((lo, 0, 1))
-                events.append((hi, 1, -1))
-        if not events:
-            continue
-        events.sort(key=lambda e: (e[0], e[1]))
-        cur = 0
-        n_ev = len(events)
-        i = 0
-        while i < n_ev:
-            x_now = events[i][0]
-            while i < n_ev and events[i][0] == x_now and events[i][1] == 0:
-                cur += events[i][2]
-                i += 1
-            next_x = events[i][0] if i < n_ev else x_now
-            if cur >= thr:
-                sx = max(x_now, min(next_x, ax))
-                cand = (-cur, abs(sx - ax), 0 if face == cur_face else 1, sx, face)
-                if best is None or cand < best:
-                    best = cand
-            while i < n_ev and events[i][0] == x_now and events[i][1] == 1:
-                cur += events[i][2]
-                i += 1
+class MobHeatmap:
+    """L4 在线出怪热力滑动窗口（纯内存结构，无 IO / 无锁，控制环调用 < 0.3ms）。
 
-    if best is None:
-        return None
-    return (float(best[3]), str(best[4]), int(-best[0]))
+    按平台 ID 维护最近 ``window_sec`` 秒内的世界 X 刷怪/见怪格子权重，
+    自动淘汰过期冷清点，并复用 ``find_best_weighted_stand_x`` 计算夹在安全围栏内的黄金蹲点。
+    """
+
+    def __init__(
+        self,
+        window_sec: float = 240.0,
+        grid_px: float = 40.0,
+        sample_interval_sec: float = 0.5,
+        min_samples: int = 3,
+        max_records_per_pid: int = 400,
+    ) -> None:
+        self.window_sec = max(10.0, float(window_sec))
+        self.grid_px = max(5.0, float(grid_px))
+        self.sample_interval_sec = max(0.05, float(sample_interval_sec))
+        self.min_samples = max(1, int(min_samples))
+        self.max_records_per_pid = max(32, int(max_records_per_pid))
+        self._records: Dict[int, deque] = {}
+        self._last_sample_ts: Dict[int, float] = {}
+
+    def prune(self, pid: int, now: float) -> None:
+        q = self._records.get(int(pid))
+        if not q:
+            return
+        cutoff = float(now) - self.window_sec
+        while q and q[0][0] < cutoff:
+            q.popleft()
+
+    def record(
+        self,
+        pid: int,
+        world_xs: Optional[Iterable[float]],
+        now: float,
+        *,
+        force: bool = False,
+    ) -> int:
+        ipid = int(pid)
+        ts = float(now)
+        last = float(self._last_sample_ts.get(ipid, -1e9))
+        if not force and (ts - last) < self.sample_interval_sec:
+            return 0
+        xs: List[float] = []
+        for raw_x in (world_xs or ()):
+            try:
+                vx = float(raw_x)
+            except (TypeError, ValueError):
+                continue
+            if vx == vx:  # exclude NaN
+                xs.append(vx)
+        if not xs:
+            return 0
+        self._last_sample_ts[ipid] = ts
+        q = self._records.get(ipid)
+        if q is None:
+            q = deque(maxlen=self.max_records_per_pid)
+            self._records[ipid] = q
+        self.prune(ipid, ts)
+        g = self.grid_px
+        added = 0
+        for vx in xs:
+            bx = round(vx / g) * g
+            q.append((ts, float(bx)))
+            added += 1
+        return added
+
+    def bucket_weights(self, pid: int, now: float) -> List[Tuple[float, float]]:
+        ipid = int(pid)
+        self.prune(ipid, now)
+        q = self._records.get(ipid)
+        if not q:
+            return []
+        agg: Dict[float, float] = {}
+        for _ts, bx in q:
+            agg[bx] = agg.get(bx, 0.0) + 1.0
+        return sorted(agg.items())
+
+    def golden_camp_x(
+        self,
+        pid: int,
+        aoe_params: Optional[AttackParams],
+        *,
+        now: float,
+        anchor_x: float,
+        x_min: Optional[float] = None,
+        x_max: Optional[float] = None,
+        facing: str = "right",
+        frame_w: int = 1366,
+        center_bias: float = 0.85,
+    ) -> Optional[Tuple[float, float]]:
+        buckets = self.bucket_weights(int(pid), now)
+        if not buckets:
+            return None
+        total_w = sum(w for _x, w in buckets)
+        if total_w < float(self.min_samples):
+            return None
+        if aoe_params is None:
+            # 退化：无群攻参数时选最高权格子（夹在围栏内）
+            lo_b = float(x_min) if x_min is not None else -1e9
+            hi_b = float(x_max) if x_max is not None else 1e9
+            if lo_b > hi_b:
+                return None
+            best_x, best_w = max(buckets, key=lambda kv: (kv[1], -abs(kv[0] - float(anchor_x))))
+            return (max(lo_b, min(hi_b, best_x)), float(best_w))
+        res = find_best_weighted_stand_x(
+            buckets,
+            aoe_params,
+            anchor_x=anchor_x,
+            facing=facing,
+            frame_w=frame_w,
+            x_min=x_min,
+            x_max=x_max,
+            min_weight=1.0,
+            center_bias=center_bias,
+            centroid_weight=0.5,
+        )
+        if res is None:
+            return None
+        return (float(res[0]), float(res[2]))
 
 
 def _finish(ch: SkillChoice, anchor_x: float) -> SkillChoice:

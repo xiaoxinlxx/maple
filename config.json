@@ -261,6 +261,24 @@
     "teleport_trigger_dist": 260.0,
     "teleport_cooldown_sec": 0.55,
     "teleport_settle_sec": 0.39,
+    "smart_grind": {
+      "center_bias_enabled": true,
+      "center_bias": 0.85,
+      "aoe_only_reposition": true,
+      "aoe_reposition_max_dx": 240.0,
+      "teleport_preview_enabled": true,
+      "teleport_preview_min_gain": 1,
+      "teleport_fresh_unlock": true,
+      "teleport_max_settle_sec": 0.40,
+      "widescreen_turnback_enabled": true,
+      "widescreen_edge_pad_px": 45.0,
+      "widescreen_turnback_cd_sec": 1.2,
+      "heatmap_camp_enabled": true,
+      "heatmap_window_sec": 240.0,
+      "heatmap_grid_px": 40.0,
+      "heatmap_min_samples": 3,
+      "heatmap_camp_prob": 0.75
+    },
     "patrol_platforms": [
       3
     ],
@@ -463,20 +481,20 @@
   "wz_pack_region": "auto",
   "status_bars": {
     "hp_rect": [
-      465,
-      747,
+      464,
+      748,
       167,
       16
     ],
     "mp_rect": [
-      633,
-      747,
-      167,
+      632,
+      748,
+      168,
       16
     ],
     "fill_threshold": 0.4,
-    "calibrated_at": "2026-12-06 12:12:48",
-    "calibrated_from": "shot.png",
+    "calibrated_at": "2026-12-15 14:06:37",
+    "calibrated_from": "uvc(dev=0, crop=(347, 167, 1227, 767))",
     "exp_rect": [
       810,
       747,
