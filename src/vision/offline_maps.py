@@ -675,6 +675,15 @@ def _make_reader(map_root: str):
     )
 
 
+def _is_retro_unity_cache(entry: Optional[Dict[str, Any]]) -> bool:
+    """判定离线缓存条目是否源自实际运行的怀旧服 Unity 客户端（非测试端 WZ）。"""
+    if not isinstance(entry, dict):
+        return False
+    if str(entry.get("_source") or "") == "retro_unity":
+        return True
+    return str(entry.get("_offline_source") or "").startswith(("retro_unity", "unity:"))
+
+
 def load_map_dict(
     map_id: int,
     client_roots: Sequence[str] = (),
@@ -687,10 +696,12 @@ def load_map_dict(
 ) -> Tuple[Dict[str, Any], str]:
     """取地图字典，返回 `(map_dict, source)`。
 
-    取源顺序（D-225）：
+    取源顺序（D-225 / C-372）：
       1. `prefer_unity` 或**离线缓存里没有这张图**时：怀旧服 WZJS（实际在跑的那个端）
-      2. 散装 `.img` 的 WZ（测试/对照客户端）
-      3. `assets/maps_offline.json`
+      2. 已导出的怀旧服 Unity 离线缓存（`assets/maps/<id>.json` 等 `_source=retro_unity`），
+         严禁被 `allow_wz` 的测试端 WZ（如 BeiDou 179×322）覆盖
+      3. 散装 `.img` 的 WZ（测试/对照客户端）
+      4. 非怀旧服缓存兜底（`assets/maps_offline.json`）
 
     为什么不是无条件「怀旧服优先」：`UnityMapReader` 首次要读 640MB bundle（~11s）＋
     另一份 260MB 贴图 bundle，缓存已命中时没必要付这个代价。但**新地图必须走怀旧服**——
@@ -728,6 +739,10 @@ def load_map_dict(
                 return payload, f"unity:{map_id}"
     elif not allow_unity and unity_roots:
         tried.append("（--no-unity：本次已跳过怀旧服 WZJS）")
+
+    # C-372：已有怀旧服 Unity 缓存时直接返回，防止测试端 WZ（如 BeiDou 179×322）覆盖
+    if cached and _is_retro_unity_cache(cached):
+        return cached, cached_src or f"offline:{_display_path(offline_path)}"
 
     if allow_wz:
         for root in client_roots:
