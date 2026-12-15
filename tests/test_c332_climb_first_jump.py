@@ -113,16 +113,30 @@ def group_a():
           s2._pending_air_key is not None or any("抛物线" in m for m in s2.logs),
           f"key={s2._pending_air_key}")
 
-    # A4 已抓空过（retry>0）→ 仍允许斜跳扫绳
+    # A4 已抓空过（retry>0）且近距 |残差|=20px <=45 → 也走两段式，不走 200ms 起跳同时斜跳
     s = make_session()
     now = time.perf_counter()
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     _force_live_resid(s, 20.0)
     s._grab_retry = 1
     s._tick_jump(now)
-    check("A4 抓空后（retry>0）保留抛物线扫绳能力",
-          s._pending_air_key in ("left", "right") or any("抛物线" in m for m in s.logs),
-          f"key={s._pending_air_key}")
+    _p4 = getattr(s, "_air_press_key", None)
+    _h4 = float(getattr(s, "_air_press_hold", 0.0) or 0.0)
+    _d4 = float(getattr(s, "_air_press_at", 0.0) or 0.0) - now
+    check("A4 抓空后近距（retry=1, |残差|=20px ≤45）走两段式不挂 _pending_air_key",
+          s._pending_air_key is None and _p4 == "right"
+          and 0.073 <= _h4 <= 0.112 and _d4 >= 0.20,
+          f"pending={s._pending_air_key} press={_p4} hold={_h4 * 1000:.0f}ms delay={_d4 * 1000:.0f}ms")
+
+    # A4b 抓空后 |残差|=8px <= 12 → 直接纯垂直
+    sb = make_session()
+    prep_jump(sb, now, vis=None, jd=None, wr=0.0)
+    _force_live_resid(sb, 8.0)
+    sb._grab_retry = 1
+    sb._tick_jump(now)
+    check("A4b 抓空后近距 |残差|=8px（≤12）→ 直接纯垂直 ↑+跳",
+          sb._pending_air_key is None and getattr(sb, "_air_press_key", None) is None,
+          f"pending={sb._pending_air_key} press={getattr(sb, '_air_press_key', None)}")
 
 
 # ---------------------------------------------------------------- B
@@ -251,57 +265,166 @@ def group_d():
 
 
 def group_f():
-    """C-355/C-359：用**显式时间戳**验证 —— 补按触发前 JUMP 不得切 HOLD。
-
-    不依赖墙钟（满负载下也稳定）：全部用传入的 `now` 推进。
+    """C-355/C-359：用真实 `s.tick()` 主循环（显式时间，零 sleep）验证：
+    首跳调度 `_air_press_key` 后，JUMP 不会在 85ms 提前切入 HOLD，而是真正在
+    220~320ms 按下并按满 75~105ms 松开后才进 HOLD。
     """
-    print("\n--- F. 补按窗口内不得切 HOLD（显式时间）---")
+    print("\n--- F. 真实 tick 循环验证补按与 HOLD 门禁（零 sleep）---")
+    from unittest import mock
+
     s = make_session()
-    now = time.perf_counter()
+    now = 1000.0
     prep_jump(s, now, vis=None, jd=None, wr=0.0)
     _force_live_resid(s, 20.0)
     s._grab_retry = 0
-    s._tick_jump(now)
-    press_at = float(getattr(s, "_air_press_at", 0.0))
-    hold = float(getattr(s, "_air_press_hold", 0.0))
-    check("F1 已排补按 right 且延迟 >=200ms",
-          getattr(s, "_air_press_key", None) == "right" and (press_at - now) >= 0.20
-          and 0.073 <= hold <= 0.107,
-          f"key={getattr(s, '_air_press_key', None)} delay={(press_at - now) * 1000:.0f}ms "
-          f"hold={hold * 1000:.0f}ms")
+    s.st.t_start = now - 1.0
+    s.st.last_progress = now
 
-    # ① 补按触发前（每 20ms 一拍，直到 press_at-10ms）：相位必须一直是 JUMP
-    early_bad = []
-    k = 1
-    while True:
-        t_cur = now + 0.02 * k
-        if t_cur >= press_at - 0.01:
-            break
-        s._tick_jump(t_cur)
-        if s.st.phase != "JUMP":
-            early_bad.append((round(t_cur - now, 3), s.st.phase))
-            break
-        k += 1
-    check("F2 补按前一直是 JUMP（不提前切 HOLD）", not early_bad, str(early_bad[:2]))
+    # 挂接事件带时间戳记录，验证真实 drv 按键序列
+    timed_events = []
+    orig_kd = s.rc.drv.key_down
+    orig_ku = s.rc.drv.key_up
+    cur_t = [now]
 
-    # ② 到点触发：按键被记录，且 release 时间 = now + hold
-    s._tick_jump(press_at + 0.005)
-    pressed = getattr(s, "_air_key", None)
-    rel = float(getattr(s, "_air_release_at", 0.0))
-    check("F3 到点补按真的按下了", pressed == "right", f"air_key={pressed}")
-    check("F4 补按保持时长 >=70ms",
-          (rel - (press_at + 0.005)) >= 0.07, f"{(rel - press_at) * 1000:.0f}ms")
+    def _kd(k):
+        timed_events.append((round(cur_t[0] - now, 4), "down", str(k)))
+        return orig_kd(k)
 
-    # ③ 仍在保持窗内：不得切 HOLD
-    s._tick_jump(rel - 0.01)
-    check("F5 补按保持期内仍是 JUMP", s.st.phase == "JUMP", f"phase={s.st.phase}")
+    def _ku(k):
+        timed_events.append((round(cur_t[0] - now, 4), "up", str(k)))
+        return orig_ku(k)
 
-    # ④ 松手之后：才允许进 HOLD
-    s._tick_jump(rel + 0.02)
-    check("F6 松手后才进 HOLD", s.st.phase == "HOLD", f"phase={s.st.phase}")
-    check("F7 进 HOLD 后补按状态已清",
-          getattr(s, "_air_press_key", None) is None,
-          f"key={getattr(s, '_air_press_key', None)}")
+    s.rc.drv.key_down = _kd
+    s.rc.drv.key_up = _ku
+
+    phase_trace = []
+    sched_press_at = 0.0
+    sched_hold = 0.0
+    prehold = float(s._eff_prehold())
+    with mock.patch("time.sleep", side_effect=AssertionError("禁止 time.sleep")):
+        # 从 t=0 每 10ms 跑真实 tick(t) 直到进 HOLD（最多 0.85s）
+        for step in range(85):
+            t_cur = now + 0.010 * step
+            cur_t[0] = t_cur
+            s.tick(t_cur)
+            if sched_press_at == 0.0 and getattr(s, "_air_press_key", None):
+                sched_press_at = float(getattr(s, "_air_press_at", 0.0))
+                sched_hold = float(getattr(s, "_air_press_hold", 0.0))
+            phase_trace.append((round(t_cur - now, 3), s.st.phase))
+            if s.st.phase == "HOLD":
+                break
+
+    air_delay = sched_press_at - (now + prehold)
+    check("F1 已排补按 right：延迟 ∈ [220,320]ms 且保持 ∈ [75,105]ms",
+          0.215 <= air_delay <= 0.325 and 0.073 <= sched_hold <= 0.107,
+          f"delay={air_delay * 1000:.0f}ms hold={sched_hold * 1000:.0f}ms")
+
+    # 在真实驱动事件中核对：jump 起跳与松开、补按 right 按下与松开、以及进 HOLD 时刻
+    j_downs = [t for t, op, k in timed_events if op == "down" and k == "alt"]
+    j_ups = [t for t, op, k in timed_events if op == "up" and k == "alt"]
+    r_downs = [t for t, op, k in timed_events if op == "down" and k == "right"]
+    # 过滤掉 _hold() 幂等 key_down 前同步发出的同刻 key_up，只看按下去之后的真正松键
+    r_ups = [t for t, op, k in timed_events if op == "up" and k == "right" and r_downs and t > r_downs[0]]
+    hold_ts = [t for t, ph in phase_trace if ph == "HOLD"]
+
+    check("F2 跳键在 85ms 左右松开且无重复 key_up 刷包",
+          len(j_downs) == 1 and len(j_ups) == 1 and 0.065 <= (j_ups[0] - j_downs[0]) <= 0.115,
+          f"j_down={j_downs} j_up={j_ups}")
+    check("F3 跳键松开后（~85ms）未提前切入 HOLD",
+          bool(hold_ts) and bool(j_ups) and hold_ts[0] > j_ups[0] + 0.20,
+          f"j_up={j_ups} hold_at={hold_ts}")
+    check("F4 到 220~320ms 窗口时才真正按下 right，且保持满 75~105ms 才松开",
+          len(r_downs) == 1 and len(r_ups) == 1
+          and 0.215 <= (r_downs[0] - j_downs[0]) <= 0.335
+          and 0.070 <= (r_ups[0] - r_downs[0]) <= 0.120,
+          f"r_down={r_downs} r_up={r_ups} j_down={j_downs}")
+    check("F5 松开补按横向键之后才进入 HOLD，且补按状态已清",
+          bool(hold_ts) and bool(r_ups) and hold_ts[0] >= r_ups[0]
+          and getattr(s, "_air_press_key", None) is None
+          and getattr(s, "_air_key", None) is None,
+          f"r_up={r_ups} hold_at={hold_ts}")
+
+
+def group_g():
+    """C-355：重抓近距两段式 + 211040000 40px 切片启用与头顶 ROI 端到端验证。"""
+    print("\n--- G. retry>=1 近距两段式与 211040000 40px 切片启用 ---")
+    import numpy as np
+    from src.vision.masked_template import load_index, templates_for
+    from src.engine.rope_sensor import RopeSensor, HeadRopeHit
+
+    # G1: retry >= 1 近距重抓（+25px / -35px）走两段式 tick 循环，不走起跳同时斜跳 200ms
+    for resid, exp_dir in ((25.0, "right"), (-35.0, "left")):
+        s = make_session()
+        now = 2000.0
+        prep_jump(s, now, vis=None, jd=None, wr=0.0)
+        _force_live_resid(s, resid)
+        s._grab_retry = 1
+        s.st.t_start = now - 1.0
+        s.st.last_progress = now
+        ev = []
+        okd, oku = s.rc.drv.key_down, s.rc.drv.key_up
+        cur_t = [now]
+        s.rc.drv.key_down = lambda k, _f=okd, _ct=cur_t, _e=ev: (_e.append((round(_ct[0] - now, 4), "down", str(k))), _f(k))[-1]
+        s.rc.drv.key_up = lambda k, _f=oku, _ct=cur_t, _e=ev: (_e.append((round(_ct[0] - now, 4), "up", str(k))), _f(k))[-1]
+        for step in range(85):
+            cur_t[0] = now + 0.010 * step
+            s.tick(cur_t[0])
+            if s.st.phase == "HOLD":
+                break
+        jd_t = [t for t, op, k in ev if op == "down" and k == "alt"]
+        dd_t = [t for t, op, k in ev if op == "down" and k == exp_dir]
+        du_t = [t for t, op, k in ev if op == "up" and k == exp_dir and dd_t and t > dd_t[0]]
+        check(f"G1 retry=1 残差 {resid:+.0f}px → 两段式补按 {exp_dir}（起跳延迟 200~300ms + 保持 75~110ms 后进 HOLD）",
+              s.st.phase == "HOLD" and len(jd_t) == 1 and len(dd_t) == 1 and len(du_t) == 1
+              and 0.195 <= (dd_t[0] - jd_t[0]) <= 0.315
+              and 0.070 <= (du_t[0] - dd_t[0]) <= 0.125
+              and not any("起跳同时斜跳" in m for m in s.logs),
+              f"phase={s.st.phase} jd={jd_t} dd={dd_t} du={du_t}")
+
+    # G2: 211040000 索引在 rope_id=None 及 rope_id=1..11 均稳定加载 shot_211040000_rope_40.png
+    idx = load_index()
+    m211 = (idx.get("maps") or {}).get("211040000") or {}
+    tpls_none = templates_for(211040000, index=idx, limit=3, rope_id=None)
+    tpls_11 = templates_for(211040000, index=idx, limit=3, rope_id="11")
+    check("G2 maps['211040000'] 含 1..11 绑定且 limit=3 默认必载入 shot_211040000_rope_40.png",
+          str((m211.get("ropes") or {}).get("11")) == "shot_211040000_rope_40"
+          and any(os.path.basename(t.path) == "shot_211040000_rope_40.png" for t in tpls_none)
+          and any(os.path.basename(t.path) == "shot_211040000_rope_40.png" for t in tpls_11),
+          f"none={[os.path.basename(t.path) for t in tpls_none]}")
+
+    # G3: 端到端头顶安全 ROI → rope_above=True 与主视口屏幕差
+    shot_tpl = next(t for t in tpls_none if os.path.basename(t.path) == "shot_211040000_rope_40.png")
+    for true_dx in (6, -8):
+        frame = np.full((768, 1366, 3), 235, np.uint8)
+        cx = 700 + true_dx
+        x0 = cx - shot_tpl.w // 2
+        frame[490:490 + shot_tpl.h, x0:x0 + shot_tpl.w] = shot_tpl.image
+
+        class _FakeRC:
+            sensor = None
+            world_fn = None
+            jump_key = "alt"
+            def _frame_anchor_rope(self, frame=None, use_prev=True):
+                return frame, None, None
+
+        rc = _FakeRC()
+        sens = RopeSensor(rc, lambda: frame, hz=10.0, log=lambda *_: None,
+                          map_id_fn=lambda: 211040000, rope_id_fn=lambda: "7")
+        rc.sensor = sens
+        sens._find_cols = lambda *a, **k: []
+        rope_hit = sens._rope_near_anchor(frame, (700.0, 600.0))
+
+        s_vis = make_session()
+        s_vis.rc.sensor = sens
+        s_vis.sensor = sens
+        t_hit = time.perf_counter()
+        sens.latest = (t_hit, (700.0, 600.0), rope_hit, (787.0, -216.0), [], sens.last_head)
+        ra = s_vis._rope_above(t_hit, 700)
+        vdx = s_vis._visual_dx((700.0, 600.0), rope_hit, (787.0, -216.0))
+        check(f"G3 211040000 40px 头顶 ROI（真值 {true_dx:+d}px）→ rope_above=True 且屏幕差误差≤2px",
+              isinstance(rope_hit, HeadRopeHit) and ra is True
+              and vdx is not None and abs(vdx - true_dx) <= 2.0,
+              f"hit={rope_hit} rope_above={ra} vdx={vdx}")
 
 
 def main():
@@ -313,6 +436,7 @@ def main():
     group_c()
     group_d()
     group_f()
+    group_g()
     print("\n" + "=" * 74)
     print(f"共 {PASS + FAIL} 项，通过 {PASS}，失败 {FAIL}")
     print("=" * 74)

@@ -216,14 +216,15 @@ def group_b():
     check("B5 上次退开 left → 这次 right 扫回", s2._pending_air_key == "right",
           f"{s2._pending_air_key}")
 
-    # 视野可信时优先听视野（即使与上次退开方向相同）
+    # 视野可信且近距（30px ≤ 45px）→ 仍按视野方向，只是改走两段式延迟补按（C-355）
     s3 = make_session()
     s3._grab_retry = 1
     s3._scan_prev_dir = "right"
     prep_jump(s3, now, vis=30.0, jd=30.0, wr=0.0)
     s3._tick_jump(now)
-    check("B6 视野可信时按视野方向", s3._pending_air_key == "right",
-          f"{s3._pending_air_key}")
+    check("B6 视野可信且近距时按视野方向（两段式延迟补按）",
+          s3._pending_air_key is None and getattr(s3, "_air_press_key", None) == "right",
+          f"pending={s3._pending_air_key} press={getattr(s3, '_air_press_key', None)}")
 
 
 # ---------------------------------------------------------------- C

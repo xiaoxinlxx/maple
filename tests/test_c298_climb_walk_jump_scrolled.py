@@ -229,15 +229,32 @@ class JumpFirstNoOffsetTest(unittest.TestCase):
         self.assertEqual([k for k in s.rc.drv.downs() if k in ("left", "right")], [])
 
     def test_b2_retry_after_miss_uses_parabola(self):
-        # 抓空后（retry>0）→ 允许抛物线横穿绳轴
+        # C-355 新契约：retry>=1 分三档：
+        # 1) |残差| <= 12px → 纯垂直 ↑+跳
         s, now = self._jump(wx=800.0, rope=806.0, retry=1, prev_dir="right",
                             screen_diff=None, world_resid=6.0)
         s._tick_jump(now)
-        self.assertEqual(s._pending_air_key, "left",
-                         "上次朝 right 退开 → 本轮反向扫")
-        self.assertGreaterEqual(float(s._air_hold_sec), 0.14)
-        self.assertLessEqual(float(s._air_hold_sec), 0.20)
-        self.assertTrue(any("抛物线" in m for m in s.logs), s.logs[-2:])
+        self.assertIsNone(s._pending_air_key)
+        self.assertIsNone(getattr(s, "_air_press_key", None))
+
+        # 2) 12 < |残差| <= 45px → 两段式延迟补按（废掉起跳同时斜跳 200ms）
+        s2, now2 = self._jump(wx=780.0, rope=806.0, retry=1, prev_dir="right",
+                              screen_diff=None, world_resid=26.0)
+        s2._tick_jump(now2)
+        self.assertIsNone(s2._pending_air_key)
+        self.assertEqual(getattr(s2, "_air_press_key", None), "right")
+        self.assertGreaterEqual(float(getattr(s2, "_air_press_hold", 0.0)), 0.073)
+        self.assertLessEqual(float(getattr(s2, "_air_press_hold", 0.0)), 0.112)
+
+        # 3) 远距 |残差| > 45px → 仍保留反向抛物线横穿绳轴
+        s3, now3 = self._jump(wx=740.0, rope=806.0, retry=1, prev_dir="right",
+                              screen_diff=None, world_resid=66.0)
+        s3._tick_jump(now3)
+        self.assertEqual(s3._pending_air_key, "left",
+                         "远距重抓且上次朝 right 退开 → 本轮反向扫")
+        self.assertGreaterEqual(float(s3._air_hold_sec), 0.14)
+        self.assertLessEqual(float(s3._air_hold_sec), 0.20)
+        self.assertTrue(any("抛物线" in m for m in s3.logs), s3.logs[-2:])
 
     def test_b3_first_jump_no_vision_but_aligned_logs_refusal(self):
         s, now = self._jump(wx=300.0, rope=302.0, retry=0, screen_diff=None,
@@ -318,9 +335,11 @@ class ParabolaSweepSmallTest(unittest.TestCase):
         s._force_jump_grab = False
         s._hold_miss = 0
         s._tick_jump(now)
-        self.assertIn(s._pending_air_key, ("left", "right"))
+        # C-355：|残差|=4px <= 12px → 纯垂直，不再走起跳同时斜跳
+        self.assertIsNone(s._pending_air_key)
+        self.assertIsNone(getattr(s, "_air_press_key", None))
         self.assertLessEqual(float(s._air_hold_sec), 0.12 + 1e-9,
-                             "offset_small 的空中保持必须 ≤0.12s")
+                             "近距重抓不允许放大斜跳")
 
 
 # ================================================================ C

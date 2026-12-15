@@ -248,9 +248,9 @@
       ],
       "note": "C-329：毫秒级发键调度器。min_pulse_ms=同键最小按住；min_repress_ms=同键 up→down 最小间隔；stagger_ms=同毫秒多键微交错；jitter_ms=释放时刻微随机。enabled=false 完全退回旧直发。"
     },
-    "patrol_range_mode": "platform",
-    "patrol_left_range_px": 150,
-    "patrol_right_range_px": 150,
+    "patrol_range_mode": "anchor_center",
+    "patrol_left_range_px": 160,
+    "patrol_right_range_px": 160,
     "anchor_lock_stable_sec": 0.4,
     "anchor_lock_eps_px": 12,
     "world_stale_grace_plan_sec": 6.0,
@@ -540,7 +540,7 @@
     "confirm": 3,
     "note": "C-282：独立视觉朝向估计（帽子左右模板分数，~1s 节流）；控制层连续 confirm 次与指令记忆不符才翻转，防击退/被撞背身空打。"
   },
-  "last_map_id": "211041100",
+  "last_map_id": "211040000",
   "notify": {
     "wecom": {
       "enabled": true,

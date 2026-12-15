@@ -19,9 +19,19 @@ latest = (ts, anchor, rope, world, cols_head)
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import threading
 import time
 from typing import Callable, Optional
+
+
+@dataclass
+class HeadRopeHit:
+    """头顶安全 ROI 命中结果（兼容下游 `.x` 协议与 `_visual_dx` 屏幕差计算）。"""
+    x: float
+    score: float
+    delta_x: float
+    source: str = "head_roi"
 
 
 class RopeSensor(threading.Thread):
@@ -225,7 +235,11 @@ class RopeSensor(threading.Thread):
             # 未命中再退回原来的"锚点上方整列扫描"（保旧地图兼容）。
             _head = self.head_roi_match(frame, anchor, expect_x=int(float(anchor[0])))
             if _head is not None and _head[0] >= self.HEAD_SCORE_OK:
-                return _head            # (score, delta_x) —— 由调用方写进 latest
+                return HeadRopeHit(
+                    x=float(anchor[0]) + float(_head[1]),
+                    score=float(_head[0]),
+                    delta_x=float(_head[1]),
+                )
             cols = list(self._find_cols(frame, 40, y2, expect_x=int(float(anchor[0])),
                                         map_id=_mid, rope_id=_rid))
             if not cols:
