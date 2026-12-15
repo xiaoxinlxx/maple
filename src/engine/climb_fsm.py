@@ -1624,6 +1624,8 @@ class ClimbSession:
 
     def _pre_adj_room(self, dxs: float, world) -> Optional[float]:
         """该修正方向还剩多少安全空间（px）；拿不到边界返回 None（=不限制）。"""
+        if dxs is None:
+            return None
         rng = self._plat_x_range(world)
         if rng is None or world is None:
             return None
@@ -1881,48 +1883,49 @@ class ClimbSession:
                              f"{'，已忽略视觉绳' if getattr(self, '_vis_rope_ignored', False) else ''}）"
                              f" → 禁止大步起跳前修正")
                     dxs = None
-                _hold_cap = 0.08 if _aligned else 0.18
-                # C-221：绳在台沿外侧时，台边本来就在安全边界上，117~180ms 的同向修正
-                # 会直接走出台沿掉层（真机 41→48、20→30）。上限压到 60ms。
-                if abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0:
-                    _hold_cap = min(_hold_cap, 0.06)
-                # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
-                _safe = self._pre_adj_dir_ok(dxs, _w)
-                # C-220：绳在台沿外侧（|off_edge_dx| > 15）且世界大致对齐时，
-                # **禁止与台沿方向相反的微修正**（dxs 与 off_edge_dx 异号 = 往背离绳的方向推）。
-                # 否则先往反方向推 80ms，再反向斜跳，等于白跑一趟还容易掉层。
-                _off_edge = float(getattr(self, "_off_edge_dx", 0.0))
-                if (abs(_off_edge) > 15.0 and _safe
-                        and (float(dxs) * _off_edge) < 0):
-                    _safe = False
-                    self.log(f"[climb] 起跳前修正跳过：绳在台沿外侧 {_off_edge:+.0f}px，"
-                             f"不做反向修正（Δ={dxs:+.0f}）")
-                # C-227：宽台且偏差已很小（≤8px）→ 不再微调，直接按住 ↑ 起跳（少一步碎步）
-                if abs(float(dxs)) <= 8.0 and self._is_wide_platform(_w):
-                    self.log(f"[climb] 宽台且 Δ={float(dxs):+.1f}px ≤8 → 跳过微调，直接起跳")
-                    dxs = None
-                # C-227：微修正次数 4 → **2**（小碎步过多主因）
-                if dxs is not None and abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 2 and _safe:
-                    self._pre_adj = getattr(self, "_pre_adj", 0) + 1
-                    key = "right" if dxs > 0 else "left"
-                    hold = max(0.06, min(_hold_cap, abs(dxs) / 140.0))
-                    _room = self._pre_adj_room(dxs, _w)
-                    if _room is not None:
-                        # 窄台上按剩余空间压时长（240px/s 折算），避免推出台沿
-                        hold = max(0.05, min(hold, _room / 240.0))
-                    self.log(f"[climb] 起跳前修正 #{self._pre_adj} {key} {hold*1000:.0f}ms"
-                             f"（Δ={dxs:.0f}px > 6{'' if not _aligned else '，世界已对齐→限 80ms'}）")
-                    self.rc.drv.key_down(key)
-                    self._micro_until = now + hold
-                    self._micro_key = key
-                    self._settle_done = True
-                    return
-                if dxs is not None and abs(dxs) > 6 and not _safe:
-                    # C-211：这里**只打日志**，绝不落到下面的微修正分支去推——
-                    # 旧代码在 `not _safe` / `_pre_adj >= 4` 之后还有一段
-                    # `if 6 < abs(dxs) <= 40:` 的兜底微修正，会"打印跳过却照样推"，
-                    # 窄台（#19 绳 x=224）就是这样被推下 #11 的。
-                    self.log(f"[climb] 起跳前修正 跳过（Δ={dxs:.0f}px 该方向会走出平台边界）→ 直接起跳")
+                if dxs is not None:
+                    _hold_cap = 0.08 if _aligned else 0.18
+                    # C-221：绳在台沿外侧时，台边本来就在安全边界上，117~180ms 的同向修正
+                    # 会直接走出台沿掉层（真机 41→48、20→30）。上限压到 60ms。
+                    if abs(float(getattr(self, "_off_edge_dx", 0.0))) > 15.0:
+                        _hold_cap = min(_hold_cap, 0.06)
+                    # 方向安全性：修正方向不能把角色带出当前平台边界（内缩 10px）
+                    _safe = self._pre_adj_dir_ok(dxs, _w)
+                    # C-220：绳在台沿外侧（|off_edge_dx| > 15）且世界大致对齐时，
+                    # **禁止与台沿方向相反的微修正**（dxs 与 off_edge_dx 异号 = 往背离绳的方向推）。
+                    # 否则先往反方向推 80ms，再反向斜跳，等于白跑一趟还容易掉层。
+                    _off_edge = float(getattr(self, "_off_edge_dx", 0.0))
+                    if (abs(_off_edge) > 15.0 and _safe
+                            and (float(dxs) * _off_edge) < 0):
+                        _safe = False
+                        self.log(f"[climb] 起跳前修正跳过：绳在台沿外侧 {_off_edge:+.0f}px，"
+                                 f"不做反向修正（Δ={dxs:+.0f}）")
+                    # C-227：宽台且偏差已很小（≤8px）→ 不再微调，直接按住 ↑ 起跳（少一步碎步）
+                    if abs(float(dxs)) <= 8.0 and self._is_wide_platform(_w):
+                        self.log(f"[climb] 宽台且 Δ={float(dxs):+.1f}px ≤8 → 跳过微调，直接起跳")
+                        dxs = None
+                    # C-227：微修正次数 4 → **2**（小碎步过多主因）
+                    if dxs is not None and abs(dxs) > 6 and getattr(self, "_pre_adj", 0) < 2 and _safe:
+                        self._pre_adj = getattr(self, "_pre_adj", 0) + 1
+                        key = "right" if dxs > 0 else "left"
+                        hold = max(0.06, min(_hold_cap, abs(dxs) / 140.0))
+                        _room = self._pre_adj_room(dxs, _w)
+                        if _room is not None:
+                            # 窄台上按剩余空间压时长（240px/s 折算），避免推出台沿
+                            hold = max(0.05, min(hold, _room / 240.0))
+                        self.log(f"[climb] 起跳前修正 #{self._pre_adj} {key} {hold*1000:.0f}ms"
+                                 f"（Δ={dxs:.0f}px > 6{'' if not _aligned else '，世界已对齐→限 80ms'}）")
+                        self.rc.drv.key_down(key)
+                        self._micro_until = now + hold
+                        self._micro_key = key
+                        self._settle_done = True
+                        return
+                    if dxs is not None and abs(dxs) > 6 and not _safe:
+                        # C-211：这里**只打日志**，绝不落到下面的微修正分支去推——
+                        # 旧代码在 `not _safe` / `_pre_adj >= 4` 之后还有一段
+                        # `if 6 < abs(dxs) <= 40:` 的兜底微修正，会"打印跳过却照样推"，
+                        # 窄台（#19 绳 x=224）就是这样被推下 #11 的。
+                        self.log(f"[climb] 起跳前修正 跳过（Δ={dxs:.0f}px 该方向会走出平台边界）→ 直接起跳")
             # 站立抓：绳底离脚面 ≤ stand_grab_gap 时判定框能覆盖到，直接按住 ↑
             # 不跳（所有者提示）。C-202 曾放宽到 45；C-205 收回 18 并加"抓空自动
             # 切起跳抓"—— 34px 站立抓实测 6 次全空，见 `ClimbCfg.stand_grab_gap`。

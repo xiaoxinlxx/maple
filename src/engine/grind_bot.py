@@ -16,8 +16,10 @@ from __future__ import annotations
 import math
 import os
 import random
+import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -1638,6 +1640,8 @@ class ControlWorker(threading.Thread):
         self.stop_hotkey = stop_hotkey      # VK_F12 = 0x7B
         self.log = log
         self._stopped = threading.Event()
+        self.last_exception: Optional[BaseException] = None
+        self.last_traceback: str = ""
         self.state = "IDLE"
         self.facing = "right"
         self.patrol_dir = "right"
@@ -3041,69 +3045,91 @@ class ControlWorker(threading.Thread):
         _jit = max(0.0, float(self.cfg.get("control_jitter_ratio", 0.06) or 0.0))
         tick = _base_tick
         _buf = []
-        while not self._stopped.is_set():
-            t0 = time.perf_counter()
-            _loop_t0 = t0
-            if self._emergency_pressed():
-                self._release_moves()
-                self._release_attack()      # C-244：F7 也要松攻击键（含待释放队列）
-                if time.perf_counter() - getattr(self, "_last_emerg", 0) > 1.5:
-                    self._last_emerg = time.perf_counter()
-                    self.log("[stop] 检测到 F7：已松开全部方向键与攻击键（程序继续运行）")
-            if self._hotkey_pressed():
-                self.log(f"[stop] 检测到 {getattr(self, '_stop_hotkey_hit', 'F12')}，急停")
-                self._stopped.set()
-                break
-            # C-264：F10 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
-            try:
-                self._poll_pause_hotkey(time.perf_counter())
-            except Exception:
-                pass
-            # C-264：控制台按钮 / Web 端的暂停请求文件（只读，不涉及任何注入）
-            try:
-                self._poll_pause_request(time.perf_counter())
-            except Exception:
-                pass
-            if getattr(self, "paused", False):
-                try:
+        try:
+            while not self._stopped.is_set():
+                t0 = time.perf_counter()
+                _loop_t0 = t0
+                if self._emergency_pressed():
                     self._release_moves()
-                    self._release_attack()
+                    self._release_attack()      # C-244：F7 也要松攻击键（含待释放队列）
+                    if time.perf_counter() - getattr(self, "_last_emerg", 0) > 1.5:
+                        self._last_emerg = time.perf_counter()
+                        self.log("[stop] 检测到 F7：已松开全部方向键与攻击键（程序继续运行）")
+                if self._hotkey_pressed():
+                    self.log(f"[stop] 检测到 {getattr(self, '_stop_hotkey_hit', 'F12')}，急停")
+                    self._stopped.set()
+                    break
+                # C-264：F10 暂停/恢复（边沿触发）。暂停时**不跑决策**，只维持松键。
+                try:
+                    self._poll_pause_hotkey(time.perf_counter())
                 except Exception:
                     pass
-                time.sleep(0.02)          # 暂停态不占 CPU；这是唯一允许的睡眠点
-                continue
-            # C-282：小游戏接管 → 冻结控制循环（恢复沿做全量残留清理）
-            try:
-                if self._poll_override(time.perf_counter()):
+                # C-264：控制台按钮 / Web 端的暂停请求文件（只读，不涉及任何注入）
+                try:
+                    self._poll_pause_request(time.perf_counter())
+                except Exception:
+                    pass
+                if getattr(self, "paused", False):
+                    try:
+                        self._release_moves()
+                        self._release_attack()
+                    except Exception:
+                        pass
+                    time.sleep(0.02)          # 暂停态不占 CPU；这是唯一允许的睡眠点
                     continue
+                # C-282：小游戏接管 → 冻结控制循环（恢复沿做全量残留清理）
+                try:
+                    if self._poll_override(time.perf_counter()):
+                        continue
+                except Exception:
+                    pass
+                snap = self.vision.snapshot()
+                self._prof = {}
+                self._tick(snap)
+                # C-173：控制环 tick 耗时观测（每 300 tick 一行均值/P95/最大）。
+                # 目标 <30ms；以前 CLIMB 相位会同步抓帧，实测出现 344.51ms 尖峰。
+                _tick_ms = (time.perf_counter() - t0) * 1000.0
+                # C-207：超预算的那一 tick 把"时间花在哪个阶段"留下来
+                if _tick_ms > 30.0:
+                    self._worst_prof = (_tick_ms, dict(self._prof))
+                _buf.append(_tick_ms)
+                if len(_buf) >= 300:
+                    self._log_tick_stats(_buf)
+                    _buf = []
+                if _jit > 0.0:
+                    tick = _base_tick * (1.0 + random.uniform(-_jit, _jit))
+                sleep = tick - (time.perf_counter() - t0)
+                if sleep > 0:
+                    time.sleep(sleep)
+        except Exception as exc:
+            self.last_exception = exc
+            tb = traceback.format_exc()
+            self.last_traceback = tb
+            msg = f"[ctrl][FATAL] 控制线程未捕获异常退出：{type(exc).__name__}: {exc}\n{tb}"
+            try:
+                self.log(msg)
+            except Exception:
+                print(msg, file=sys.stderr, flush=True)
+            self._stopped.set()
+        finally:
+            try:
+                if _buf:
+                    self._log_tick_stats(_buf)
             except Exception:
                 pass
-            snap = self.vision.snapshot()
-            self._prof = {}
-            self._tick(snap)
-            # C-173：控制环 tick 耗时观测（每 300 tick 一行均值/P95/最大）。
-            # 目标 <30ms；以前 CLIMB 相位会同步抓帧，实测出现 344.51ms 尖峰。
-            _tick_ms = (time.perf_counter() - t0) * 1000.0
-            # C-207：超预算的那一 tick 把"时间花在哪个阶段"留下来
-            if _tick_ms > 30.0:
-                self._worst_prof = (_tick_ms, dict(self._prof))
-            _buf.append(_tick_ms)
-            if len(_buf) >= 300:
-                self._log_tick_stats(_buf)
-                _buf = []
-            if _jit > 0.0:
-                tick = _base_tick * (1.0 + random.uniform(-_jit, _jit))
-            sleep = tick - (time.perf_counter() - t0)
-            if sleep > 0:
-                time.sleep(sleep)
-        if _buf:
-            self._log_tick_stats(_buf)
-        self._release_moves()
-        try:
-            if not self.dry_run:
-                self.driver.release_all_keys()
-        except Exception:
-            pass
+            try:
+                self._release_moves()
+            except Exception:
+                pass
+            try:
+                self._release_attack()
+            except Exception:
+                pass
+            try:
+                if not self.dry_run:
+                    self.driver.release_all_keys()
+            except Exception:
+                pass
 
     def _log_tick_stats(self, buf):
         try:
