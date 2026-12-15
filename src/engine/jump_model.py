@@ -121,6 +121,106 @@ def reach_test(x0: float, y0: float, vx: float, target_y: float,
     return False, {"reason": "未到达目标高度"}
 
 
+@dataclass
+class JumpFeasibility:
+    """起跳前动作可行性评估结果（C-364，纯计算，零阻塞）。"""
+    ok: bool
+    decision: str = "go"          # go | delay | brake | realign
+    reason: str = ""
+    delay_sec: float = 0.05
+
+
+def evaluate_jump_feasibility(
+    action: str,
+    *,
+    world_x: Optional[float] = None,
+    vx: Optional[float] = None,
+    confidence: float = 1.0,
+    from_bounds: Optional[Tuple[float, float]] = None,
+    aim_dir: Optional[str] = None,
+    max_up_vx: float = 45.0,
+    max_rope_vx: float = 40.0,
+    max_opp_vx: float = 45.0,
+    min_edge_margin: float = 10.0,
+    min_confidence: float = 0.35,
+) -> JumpFeasibility:
+    """C-364：起跳前动作可行性评估（基于统一状态 `(world_x, vx, confidence)`）。
+
+    - `JUMP_UP` / `JUMP_CLIMB_ROPE_UP`：置信度不足或横向余速未刹停时延后 1~2 帧或刹车；
+    - `JUMP_LEFT` / `JUMP_RIGHT`：反向余速过大 → 刹车；或高速惯性 80ms 内将越出台沿
+      `min_edge_margin` → 拦截延后/微修，防硬跳飞过头。
+    """
+    conf = float(confidence if confidence is not None else 1.0)
+    if conf < float(min_confidence):
+        return JumpFeasibility(
+            ok=False,
+            decision="delay",
+            reason=f"定位置信度偏低({conf:.2f}<{min_confidence:.2f})",
+            delay_sec=0.05,
+        )
+
+    act = str(action or "").upper()
+    v = None if vx is None else float(vx)
+
+    if act == "JUMP_UP":
+        if v is not None and abs(v) > float(max_up_vx):
+            dec = "brake" if abs(v) > 75.0 else "delay"
+            return JumpFeasibility(
+                ok=False,
+                decision=dec,
+                reason=f"JUMP_UP 横向余速未刹停(vx={v:+.0f}px/s)",
+                delay_sec=0.05,
+            )
+        return JumpFeasibility(ok=True, decision="go", reason="ok")
+
+    if act.startswith("JUMP_CLIMB"):
+        if v is not None and abs(v) > float(max_rope_vx):
+            dec = "brake" if abs(v) > 75.0 else "delay"
+            return JumpFeasibility(
+                ok=False,
+                decision=dec,
+                reason=f"抓绳前横向余速过大(vx={v:+.0f}px/s)",
+                delay_sec=0.05,
+            )
+        return JumpFeasibility(ok=True, decision="go", reason="ok")
+
+    if act.startswith(("JUMP_LEFT", "JUMP_RIGHT")):
+        d = str(aim_dir or ("left" if act.startswith("JUMP_LEFT") else "right")).lower()
+        if v is not None:
+            if (d == "left" and v > float(max_opp_vx)) or (d == "right" and v < -float(max_opp_vx)):
+                return JumpFeasibility(
+                    ok=False,
+                    decision="brake",
+                    reason=f"{act} 反向余速过大(vx={v:+.0f}px/s)",
+                    delay_sec=0.05,
+                )
+            if world_x is not None and from_bounds is not None:
+                try:
+                    x0, x1 = float(from_bounds[0]), float(from_bounds[1])
+                    wx = float(world_x)
+                    pred_wx = wx + v * 0.08
+                    if d == "right" and v > float(max_up_vx):
+                        if (x1 - pred_wx) < float(min_edge_margin) and (x1 - wx) >= 0.0:
+                            return JumpFeasibility(
+                                ok=False,
+                                decision="realign",
+                                reason=f"向右助跑惯性接近崖沿(余量 {x1 - pred_wx:.1f}px)",
+                                delay_sec=0.05,
+                            )
+                    elif d == "left" and v < -float(max_up_vx):
+                        if (pred_wx - x0) < float(min_edge_margin) and (wx - x0) >= 0.0:
+                            return JumpFeasibility(
+                                ok=False,
+                                decision="realign",
+                                reason=f"向左助跑惯性接近崖沿(余量 {pred_wx - x0:.1f}px)",
+                                delay_sec=0.05,
+                            )
+                except (TypeError, ValueError, IndexError):
+                    pass
+
+    return JumpFeasibility(ok=True, decision="go", reason="ok")
+
+
 def describe(p: JumpPhysics = PHYS) -> str:
     return (f"重力={p.gravity} 起跳速度={p.jump_vy0} 顶点高={peak_height(p):.1f}px "
             f"滞空={air_time_same_level(p):.3f}s 平地跨度@100%={max_span_same_level(100, p):.1f}px "

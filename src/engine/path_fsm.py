@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from src.engine.climb_fsm import ClimbCfg, ClimbSession
-from src.engine.jump_model import PHYS, reach_test
+from src.engine.jump_model import PHYS, evaluate_jump_feasibility, reach_test
 
 
 @dataclass
@@ -53,6 +53,9 @@ class PathStats:
     plan_ms_total: float = 0.0
     # C-207：起跳未触发 → 重按次数
     jump_retries: int = 0
+    # C-364：起跳前动作可行性延迟 + WALK 走廊微修次数
+    feasibility_delays: int = 0
+    corridor_fixes: int = 0
     started_at: float = 0.0
     finished_at: float = 0.0
 
@@ -234,13 +237,17 @@ class PathFSM:
     EDGE_TIMEOUT = 32.0
     MAP_PROBE_INTERVAL = 2.5          # 地图探测限频（OCR 很慢，不能每 tick 调）
     MAX_FAILS_PER_EDGE = 4
+    FEASIBILITY_MAX_WAIT_SEC = 0.35   # C-364：起跳前可行性延迟上限（防死等）
+    CORRIDOR_EDGE_GUARD_PX = 20.0     # C-364：WALK 阶段非掉层边临近崖沿微修门槛
+    CORRIDOR_BACK_SEC = 0.06          # C-364：走廊微修轻退时长
 
     def __init__(self, graph, climber, world_fn: Callable, log: Callable[[str], None] = print,
                  run_log=None, map_probe: Optional[Callable] = None,
                  blocked_edges: Optional[set] = None,
                  allow_portal: bool = False,
                  on_loc_freeze: Optional[Callable] = None,
-                 teleport: Optional[dict] = None):
+                 teleport: Optional[dict] = None,
+                 nav_state_fn: Optional[Callable] = None):
         self.graph = graph
         self.rc = climber
         # `allow_portal=True`，于是 101000000 这类有多组同图传送门的地图会规划出
@@ -267,6 +274,7 @@ class PathFSM:
         self._portal_stage = 0
         self._portal_at = 0.0
         self.world_fn = world_fn
+        self._nav_state_fn = nav_state_fn
         self.log = log
         self.rl = run_log
         self.map_probe = map_probe
@@ -327,6 +335,9 @@ class PathFSM:
         self._jump_brake_at = 0.0
         self._jump_brake_key: Optional[str] = None
         self._jump_brake_done = False
+        self._jump_feas_since: float = 0.0
+        self._feas_log_at: float = 0.0
+        self._corridor_fix_at: float = 0.0
         self._edge_fix_tries = 0        # C-289：崖边退回尝试计数
         self._walk_sib_logged = False
         self._verify_sib_logged = False
@@ -370,6 +381,7 @@ class PathFSM:
     def _goto(self, state: str, now: float):
         self.state = state
         self.t_state = now
+        self._jump_feas_since = 0.0
         if state == "VERIFY":
             self._verify_below_since = None
         else:
@@ -1422,6 +1434,10 @@ class PathFSM:
         # C-327：坐标漂移/越走越远 → 松键 + 请求重定位 + 交回 PLAN（绝不单向死走撞墙）
         if self._walk_drift_guard(now, wp):
             return
+        # C-364：WALK 走廊微修 —— 非掉层边临近崖沿且被余速/按键推向外侧时提前轻退回安全带
+        if (not walk_drop and getattr(self, "_walk_mode", "drive") == "drive"
+                and self._corridor_micro_fix(now, wp, edge)):
+            return
         # C-207：观测滞后补偿。方向键按住时真实位置比 `wp[0]` 超前 v*obs_lag，
         # 而"到位→起跳"之间还有 0.16s 停稳 + 按键下发延迟。真机 JUMP_UP 的
         # 起跳点系统性偏 31~48px（#1→#5 计划 331 实际 289），就是拿滞后坐标
@@ -2254,6 +2270,63 @@ class PathFSM:
         except Exception as exc:            # noqa: BLE001
             self.log(f"[pathfsm] 定位重置回调异常（忽略）：{exc}")
 
+    def _nav_vx_conf(self) -> Tuple[Optional[float], float]:
+        """C-364：优先取统一融合导航状态 `(vx, confidence)`，缺省退回本地 `_wx_vx`。"""
+        fn = getattr(self, "_nav_state_fn", None)
+        if callable(fn):
+            try:
+                ns = fn()
+                if ns is not None:
+                    return float(getattr(ns, "vx", 0.0) or 0.0), float(getattr(ns, "confidence", 1.0) or 1.0)
+            except Exception:
+                pass
+        return getattr(self, "_wx_vx", None), 1.0
+
+    def _corridor_micro_fix(self, now: float, wp, edge) -> bool:
+        """C-364：WALK 非掉层边临近出发台崖沿且外推时，提前松键短退回台内，减少掉层重规划。"""
+        if edge is None or wp is None:
+            return False
+        if now - float(getattr(self, "_corridor_fix_at", 0.0) or 0.0) < 0.45:
+            return False
+        from_id = getattr(edge, "from_id", None)
+        if from_id is None:
+            return False
+        node = (getattr(self.graph, "nodes", None) or {}).get(int(from_id))
+        if node is None:
+            return False
+        try:
+            wx = float(wp[0])
+            x0, x1 = float(node.x_min), float(node.x_max)
+            tx = float(getattr(self, "_walk_target", wx))
+        except (TypeError, ValueError, IndexError):
+            return False
+        if x1 - x0 < 60.0:
+            return False
+        vx, _conf = self._nav_vx_conf()
+        guard = float(self.CORRIDOR_EDGE_GUARD_PX)
+        room_l = wx - x0
+        room_r = x1 - wx
+        inward = None
+        if room_l < guard and tx >= x0 + 12.0 and room_r >= 25.0:
+            if self._walk_dir == "left" or (vx is not None and vx < -35.0):
+                inward = "right"
+        elif room_r < guard and tx <= x1 - 12.0 and room_l >= 25.0:
+            if self._walk_dir == "right" or (vx is not None and vx > 35.0):
+                inward = "left"
+        if inward is None:
+            return False
+        self._release_walk_key()
+        self._walk_mode = "edgeback"
+        self._recover_until = now + float(self.CORRIDOR_BACK_SEC)
+        self._corridor_fix_at = float(now)
+        self.rc.drv.key_down(inward)
+        self._walk_dir = inward
+        self._last_walk_dir = inward
+        self.stats.corridor_fixes += 1
+        self.log(f"[pathfsm] WALK 走廊微修（wx={wx:.0f}，台=[{x0:.0f},{x1:.0f}]）→ "
+                 f"先向台内 {inward} {self.CORRIDOR_BACK_SEC * 1000:.0f}ms 防掉层")
+        return True
+
     def _walk_drift_guard(self, now: float, wp) -> bool:
         """C-327：WALK 期间识别「坐标漂移」与「越走越远」，返回 True 表示本 tick 已处理。
 
@@ -2392,7 +2465,8 @@ class PathFSM:
                          f"（下一条边触发点 x={float(_tx):.0f}，绳 x={float(rope_x):.0f}）")
         except Exception:
             pass
-        self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log)
+        self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log,
+                                  nav_state_fn=getattr(self, "_nav_state_fn", None))
         # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
         self.climb.sensor = getattr(self.rc, "sensor", None)
         # C-201：把绳顶/绳底世界坐标交给 ClimbSession —— "到顶"必须靠这个判，
@@ -2582,6 +2656,32 @@ class PathFSM:
         if stage == 1:
             if now < self._jump_at:
                 return
+            # C-364：起跳前动作可行性门控（仅在统一导航状态或明确高速余速时介入，超时保底放行）
+            _nv_vx, _nv_conf = self._nav_vx_conf()
+            _wp_f = self._world()
+            _nd_f = (getattr(self.graph, "nodes", None) or {}).get(
+                getattr(self.edge, "from_id", None))
+            _fb_f = (None if _nd_f is None
+                     else (float(_nd_f.x_min), float(_nd_f.x_max)))
+            _feas = evaluate_jump_feasibility(
+                act,
+                world_x=(None if _wp_f is None else float(_wp_f[0])),
+                vx=_nv_vx,
+                confidence=_nv_conf,
+                from_bounds=_fb_f,
+                aim_dir=aim,
+            )
+            if not _feas.ok:
+                if float(getattr(self, "_jump_feas_since", 0.0) or 0.0) <= 0.0:
+                    self._jump_feas_since = now
+                if (now - float(self._jump_feas_since)) < float(self.FEASIBILITY_MAX_WAIT_SEC):
+                    self.stats.feasibility_delays += 1
+                    self._jump_at = now + float(_feas.delay_sec)
+                    if now - float(getattr(self, "_feas_log_at", 0.0) or 0.0) >= 0.4:
+                        self._feas_log_at = now
+                        self.log(f"[pathfsm] 可行性延后起跳（{_feas.decision}：{_feas.reason}）")
+                    return
+            self._jump_feas_since = 0.0
             _prev_walk = getattr(self, "_last_walk_dir", None)
             # C-217：转身跳跃（aim 与上次走位方向相反，或刚做过刹车）→ 方向预压 0.12s，
             # 先把身体转过去、建立水平初速度，否则按跳键时只是原地垂直跳。

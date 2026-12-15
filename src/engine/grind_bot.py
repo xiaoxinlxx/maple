@@ -36,7 +36,7 @@ from src.engine.attack_range import AttackParams, build_box, targets_in_box
 from src.engine.skill_select import (choose_skill, collect as collect_hits,
                                      pool_min_targets, SkillChoice)
 from src.vision.status_bars import read_bars, BarsConfig
-from src.vision.motion_fill import fill_detections, DEFAULTS as _FILL_DEFAULTS
+from src.vision.motion_fill import fill_detections, estimate_bg_cam_dx, DEFAULTS as _FILL_DEFAULTS
 from src.core.humanize import Humanizer, trunc_gauss, lognormal
 from src.engine.climb_fsm import ClimbSession, ClimbCfg
 from src.engine.path_fsm import PathFSM
@@ -74,6 +74,9 @@ class Snapshot:
     visual_facing: Optional[str] = None     # C-282：视觉朝向（帽子判向，None=不确定）
     visual_facing_conf: float = 0.0         # C-282：朝向置信度（帽子分差）
     yolo_ts: float = 0.0                    # C-363：最近一次 YOLO 关键帧时间戳（perf_counter）
+    world_vx: float = 0.0                   # C-364：高低频融合横速估计（px/s）
+    nav_confidence: float = 0.0             # C-364：统一导航状态置信度（0~1）
+    nav_regime: str = "minimap_only"        # C-364：镜头状态 single_screen/left_deadzone/right_deadzone/follow/minimap_only
 
 
 # ---------------- 视觉线程 ----------------
@@ -125,6 +128,7 @@ class VisionWorker(threading.Thread):
         self.frames = 0
         self.locate_fail = 0
         self._last_yolo_ts: float = 0.0
+        self._nav_prev_gray = None
         self._death = None
         # C-335：**启动阶段**预热死亡检测 OCR（把 1.8~2.5s 模型加载挡在线程起转之前）。
         # 运行期 `detect()` 只跑廉价门 + 异步 OCR，实测 p50 1.7ms / max 2.8ms。
@@ -1329,16 +1333,16 @@ class VisionWorker(threading.Thread):
                     if _pls:
                         self._players_seen = getattr(self, "_players_seen", 0) + len(_pls)
                 self._vision_stage("yolo", (time.perf_counter() - _t2) * 1000)
-            # C-282：YOLO 间隔帧的小 ROI 模板补帧 —— 怪物走动/相机滚动时控制层
-            # 拿到的 bbox 滞后 2 帧（~33ms）；模板匹配逐框求位移 + 位移中位数当
-            # 相机位移。任何异常退回旧框（宁旧勿错）。YOLO 帧自带新框，跳过。
+            # C-282：YOLO 间隔帧的小 ROI 模板补帧
             self._fill_count = 0
             self._fill_cam_dx = None
+            _cur_gray_nav = None
             if (self._fill_enabled and self.detector is not None and last_dets
                     and n % self.yolo_every_n != 0):
                 try:
                     _tf = time.perf_counter()
                     cur_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    _cur_gray_nav = cur_gray
                     if self._prev_gray is not None:
                         last_dets, cam_dx = fill_detections(
                             cur_gray, self._prev_gray, last_dets,
@@ -1519,6 +1523,42 @@ class VisionWorker(threading.Thread):
                     pass
             if _pub_ok:
                 self._last_pub_world = ((_pub_wx, _pub_wy), time.perf_counter())
+
+            # C-364：高低频微观融合（Zero extra YOLO：复用当帧 player_anchor + 补帧/背景相机位移）
+            _nav_vx = 0.0
+            _nav_conf = 0.55 if _pub_ok else 0.0
+            _nav_reg = "minimap_only" if _pub_ok else "stale"
+            _upd_micro = getattr(self.locator, "update_micro_nav", None)
+            if callable(_upd_micro):
+                try:
+                    _cam_dx_nav: Optional[float] = (
+                        float(self._fill_cam_dx) if self._fill_cam_dx is not None else None
+                    )
+                    if getattr(self.locator, "nav", None) is not None:
+                        if _cur_gray_nav is None:
+                            _cur_gray_nav = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        if _cam_dx_nav is None and self._nav_prev_gray is not None:
+                            _cam_dx_nav = estimate_bg_cam_dx(
+                                _cur_gray_nav, self._nav_prev_gray, exclude_anchor=anchor)
+                        self._nav_prev_gray = _cur_gray_nav
+                    _ns_now = _upd_micro(
+                        time.perf_counter(),
+                        anchor_x=(float(anchor[0]) if anchor is not None else None),
+                        anchor_score=float(ascore or 0.0),
+                        cam_dx_screen=_cam_dx_nav,
+                        frame_w=float(w),
+                        world_y=_pub_wy,
+                        dir_cmd=int(getattr(self, "cmd_dir", 0) or 0),
+                    )
+                    if _ns_now is not None:
+                        if _pub_ok and _ns_now.micro_active and getattr(loc, "kf_state", "") != "snap":
+                            _pub_wx = float(_ns_now.world_x)
+                        _nav_vx = float(_ns_now.vx)
+                        _nav_conf = float(_ns_now.confidence)
+                        _nav_reg = str(_ns_now.regime)
+                except Exception:
+                    pass
+
             with self._lock:
                 self._snapshot = Snapshot(
                     ts=time.perf_counter(),
@@ -1546,6 +1586,9 @@ class VisionWorker(threading.Thread):
                     visual_facing=self._visual_facing,
                     visual_facing_conf=float(self._visual_facing_conf),
                     yolo_ts=float(getattr(self, "_last_yolo_ts", 0.0) or 0.0),
+                    world_vx=float(_nav_vx),
+                    nav_confidence=float(_nav_conf),
+                    nav_regime=str(_nav_reg),
                 )
                 if loc is None:
                     self.locate_fail += 1
@@ -5306,7 +5349,8 @@ class ControlWorker(threading.Thread):
         if rc is None:
             self.log("[climb] 未配置 climber，忽略")
             return False
-        self.climb_sess = ClimbSession(rc, ClimbCfg(), log=self.log)
+        self.climb_sess = ClimbSession(rc, ClimbCfg(), log=self.log,
+                                       nav_state_fn=self._snapshot_nav_state)
         # C-173：感知走后台 sensor，控制环不再同步抓帧
         self.climb_sess.sensor = getattr(rc, "sensor", None)
         self.climb_sess.start(rope_world_x)
@@ -5324,6 +5368,29 @@ class ControlWorker(threading.Thread):
             v.climb_rope_x = None if rope_world_x is None else float(rope_world_x)
         except Exception:
             pass
+
+    def _snapshot_nav_state(self):
+        """C-364：返回最新统一导航状态 `(world_x, world_y, vx, confidence, regime)`（无额外耗时）。"""
+        try:
+            snap = self.vision.snapshot()
+        except Exception:
+            snap = None
+        if snap is None:
+            return None
+        if not getattr(snap, "locate_ok", False):
+            return None
+        from src.vision.x_kalman import NavState
+        return NavState(
+            world_x=float(getattr(snap, "world_x", 0.0) or 0.0),
+            world_y=float(getattr(snap, "world_y", 0.0) or 0.0),
+            vx=float(getattr(snap, "world_vx", 0.0) or 0.0),
+            confidence=float(getattr(snap, "nav_confidence", 0.0) or 0.0),
+            regime=str(getattr(snap, "nav_regime", "minimap_only") or "minimap_only"),
+            micro_active=str(getattr(snap, "nav_regime", "")) in (
+                "single_screen", "left_deadzone", "right_deadzone", "follow"
+            ),
+            ts=float(getattr(snap, "ts", 0.0) or 0.0),
+        )
 
     def _snapshot_world(self):
         """从最新视觉快照取世界坐标（不额外截图）。
@@ -5427,7 +5494,8 @@ class ControlWorker(threading.Thread):
                                 # C-203：同一世界坐标上多条边连续失败 → 是定位冻结
                                 # 而不是拓扑不可行，这里让视觉线程换一个黄点。
                                 on_loc_freeze=self._on_path_loc_freeze,
-                                teleport=_tp_cfg)
+                                teleport=_tp_cfg,
+                                nav_state_fn=self._snapshot_nav_state)
         # C-245：patrol 模式**锁直达路线** —— 回位绳失败几次也不要换横跨全图的绕路
         # C-289：把瞬移执行配置打进日志一次（避免"以为开了其实全过滤"）
         if not getattr(self, "_tp_cfg_logged", False):

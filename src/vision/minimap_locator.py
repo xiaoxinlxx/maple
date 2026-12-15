@@ -25,7 +25,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from src.vision.x_kalman import XKalman
+from src.vision.x_kalman import (
+    CameraDeadzoneProjector,
+    NavState,
+    UnifiedNavEstimator,
+    XKalman,
+)
 
 DEFAULT_PAD_PX = 12
 DEFAULT_MIN_SCORE = 0.55
@@ -455,13 +460,54 @@ class MinimapLocator:
         self._npc_canvas_pts: List[Tuple[float, float]] = []
         self.npc_exclude_radius: float = 4.0
         self.npc_proj_miss = 0                 # 无 offset 可用、无法投影的帧数（诊断用）
-        # ---- C-179：1D 输入感知 Kalman（world_x）----
-        # 只做"横向平滑 + 短时外推 + 爬绳吸附"，不参与平台判定（y 不动）。
+        # ---- C-179 / C-364：1D 输入感知 Kalman + 镜头死区融合导航估计（world_x）----
+        # 只做"横向平滑 + 高低频融合 + 短时外推 + 爬绳吸附"，不参与平台判定（y 不动）。
         self.kf_enabled = bool(kf_enabled)
         self.rope_snap_px = max(1.0, float(rope_snap_px))
         self._kf = XKalman(walk_speed_px_s=walk_speed_px_s) if self.kf_enabled else None
+        self.nav: Optional[UnifiedNavEstimator] = (
+            UnifiedNavEstimator(
+                self._kf,
+                CameraDeadzoneProjector(map_bounds=self._resolve_map_x_bounds()),
+                quant_step=16.0,
+            )
+            if self._kf is not None
+            else None
+        )
         self.kf_snaps = 0
         self.kf_extrap = 0
+
+    def _resolve_map_x_bounds(self) -> Optional[Tuple[float, float]]:
+        """解析地图水平世界边界 `(x_min, x_max)`，用于边缘镜头死区判定（C-364）。"""
+        meta = self._meta or {}
+        raw_map = getattr(self.graph, "raw_map", None) or {}
+        vr = (meta.get("vrBounds") or meta.get("vr_bounds")
+              or (raw_map.get("vrBounds") if isinstance(raw_map, dict) else None))
+        if isinstance(vr, dict):
+            try:
+                vl = float(vr.get("left", vr.get("x_min")))
+                vr_x = float(vr.get("right", vr.get("x_max")))
+                if vr_x > vl + 10.0:
+                    return (vl, vr_x)
+            except (TypeError, ValueError):
+                pass
+        try:
+            w_wz = float(meta.get("width", 0) or 0)
+            cx0 = float(meta.get("centerX", 0) or 0)
+            if w_wz > 200.0:
+                return (-cx0, w_wz - cx0)
+        except (TypeError, ValueError):
+            pass
+        nodes = getattr(self.graph, "nodes", None) or {}
+        if nodes:
+            try:
+                xs0 = [float(n.x_min) for n in nodes.values()]
+                xs1 = [float(n.x_max) for n in nodes.values()]
+                if xs0 and xs1 and max(xs1) > min(xs0) + 10.0:
+                    return (min(xs0), max(xs1))
+            except (TypeError, ValueError):
+                pass
+        return None
 
     # ---------- canvas 准备 ----------
     def _prepare_canvas(self) -> None:
@@ -1358,8 +1404,19 @@ class MinimapLocator:
         if loc is None or self._kf is None:
             return loc
         now = time.perf_counter() if now is None else float(now)
-        meas = float(loc.world_x) if getattr(loc, "matched", False) else None
-        x = self._kf.step(now, meas, int(dir_cmd or 0))
+        matched = bool(getattr(loc, "matched", False))
+        meas = float(loc.world_x) if matched else None
+        if self.nav is not None:
+            ns = self.nav.update_macro(
+                now,
+                meas,
+                float(getattr(loc, "world_y", 0.0) or 0.0),
+                matched=matched,
+                dir_cmd=int(dir_cmd or 0),
+            )
+            x = ns.world_x if ns is not None else None
+        else:
+            x = self._kf.step(now, meas, int(dir_cmd or 0))
         if x is None:
             return loc
         loc.world_x = float(x)
@@ -1370,9 +1427,6 @@ class MinimapLocator:
             if "kf_extrap" not in r:
                 loc.degraded_reason = (r + ";kf_extrap") if r else "kf_extrap"
         # ---- 爬绳吸附：横向误差小就钉在绳位上 ----
-        # 判据用**本帧测量值**（而不是滤波后的值）：滤波有惯性，先平滑再判断会
-        # 让吸附晚好几帧；爬绳时"脚下就是那根绳"是强先验，按观测判定更可靠。
-        # C-211：只有"爬绳且没有横向按键指令"时才钉绳位；否则会和主动横移/斜跳补正打架
         if climbing and rope_x is not None and int(dir_cmd or 0) == 0:
             try:
                 rx = float(rope_x)
@@ -1382,9 +1436,41 @@ class MinimapLocator:
                 base_x = float(meas if meas is not None else loc.world_x)
                 if abs(base_x - rx) <= self.rope_snap_px:
                     loc.world_x = self._kf.snap_to(rx)
+                    if self.nav is not None:
+                        self.nav.macro_wx = loc.world_x
                     loc.kf_state = "snap"
                     self.kf_snaps += 1
         return loc
+
+    def update_micro_nav(
+        self,
+        now: float,
+        *,
+        anchor_x: Optional[float],
+        anchor_score: float = 1.0,
+        cam_dx_screen: Optional[float] = None,
+        frame_w: Optional[float] = None,
+        world_y: Optional[float] = None,
+        dir_cmd: int = 0,
+    ) -> Optional[NavState]:
+        """C-364：视觉线程高频（60Hz）融入主屏补偿位移，抹平 16px 小地图台阶。"""
+        if self.nav is None:
+            return None
+        return self.nav.update_micro(
+            now,
+            anchor_x=anchor_x,
+            anchor_score=anchor_score,
+            cam_dx_screen=cam_dx_screen,
+            frame_w=frame_w,
+            world_y=world_y,
+            dir_cmd=dir_cmd,
+        )
+
+    def nav_state(self, now: Optional[float] = None) -> Optional[NavState]:
+        """返回最新统一导航状态 `(world_x, vx, confidence, regime)`。"""
+        if self.nav is None:
+            return None
+        return self.nav.state(now)
 
     def extrapolate_x(self, now: float, dir_cmd: int = 0) -> Optional[float]:
         """只做外推（黄点整帧丢失、没有 LocateResult 时用），返回世界 X 或 None。"""
@@ -1393,20 +1479,16 @@ class MinimapLocator:
         return self._kf.extrapolate(float(now), int(dir_cmd or 0))
 
     def apply_tap_impulse(self, dx_px: float) -> Optional[float]:
-        """C-285：KVM 横向点按的子帧位移**原子**并入 Kalman 状态。
-
-        对接 `SKILL.md` Phase 1 的 `consume_tap_impulse` → Phase 2 的
-        `apply_tap_impulse`：点按位移（几十 ms 方向点按 ≈ 几 px）不当测量
-        （会污染速度估计），直接平移 `x`；速度/协方差/t 全不动。
-        未启用 Kalman（`kf_enabled=False`）时为无操作。
-        """
+        """C-285：KVM 横向点按的子帧位移**原子**并入 Kalman 状态。"""
         if self._kf is None:
             return None
         return self._kf.apply_tap_impulse(dx_px)
 
     def kf_reset(self) -> None:
         """切图/回城/世界坐标重置时清滤波状态（避免用旧速度外推）。"""
-        if self._kf is not None:
+        if self.nav is not None:
+            self.nav.reset()
+        elif self._kf is not None:
             self._kf.reset()
 
     # ---------- 匹配 ----------

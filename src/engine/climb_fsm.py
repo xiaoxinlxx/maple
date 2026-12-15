@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional
 
+from src.engine.jump_model import evaluate_jump_feasibility
+
 
 @dataclass
 class ClimbCfg:
@@ -100,10 +102,13 @@ class ClimbState:
 
 class ClimbSession:
     def __init__(self, climber, cfg: Optional[ClimbCfg] = None,
-                 log: Callable[[str], None] = print):
+                 log: Callable[[str], None] = print,
+                 nav_state_fn: Optional[Callable] = None):
         self.rc = climber
         self.cfg = cfg or ClimbCfg()
         self.log = log
+        self._nav_state_fn = nav_state_fn
+        self.feasibility_delays: int = 0
         self.st = ClimbState()
         self._cache = None
         self.done = False
@@ -1325,13 +1330,31 @@ class ClimbSession:
                 # C-256：**盲跳必须清掉旧视野差**。否则 JUMP 阶段仍按 `near`（可能 ±60px）
                 # 做起跳前横向微修正，把人从已对齐的位置推偏（实机 Δx 反号即此因）。
                 near = None
-            # C-332：**起跳前才等停稳** —— 放在"绳不在视野→先走近"的判定之后，
-            # 否则会把这个更重要的分支挡住（c213 B2 回归）。
-            if (not _stable_ok) and (now - self.st.t_phase) < 2.0:
+            # C-332 / C-364：起跳前停稳与动作可行性门控（统一状态 vx 过大或低置信度延后 1~2 帧）
+            _vx_c, _conf_c = self._wx_velocity(), 1.0
+            _nav_fn = getattr(self, "_nav_state_fn", None)
+            if callable(_nav_fn):
+                try:
+                    _ns_c = _nav_fn()
+                    if _ns_c is not None:
+                        _vx_c = float(getattr(_ns_c, "vx", 0.0) or 0.0)
+                        _conf_c = float(getattr(_ns_c, "confidence", 1.0) or 1.0)
+                except Exception:
+                    pass
+            _feas_c = evaluate_jump_feasibility(
+                "JUMP_CLIMB_ROPE_UP",
+                world_x=float(_wx),
+                vx=_vx_c,
+                confidence=_conf_c,
+            )
+            if ((not _stable_ok) or (not _feas_c.ok)) and (now - self.st.t_phase) < 2.0:
                 self._release_all()
+                if not _feas_c.ok:
+                    self.feasibility_delays += 1
                 if now - float(getattr(self, "_align_wait_log_at", 0.0)) >= 1.0:
                     self._align_wait_log_at = now
-                    self.log(f"[climb] 残差已达标但世界 X 仍在漂移 → 等停稳"
+                    why_wait = _feas_c.reason if not _feas_c.ok else "世界 X 仍在漂移"
+                    self.log(f"[climb] 残差已达标但{why_wait} → 等停稳"
                              f"（已等 {now - self.st.t_phase:.1f}s）")
                 return
             self._jump_screen_diff = near
