@@ -162,12 +162,14 @@ class XKalman:
         self.p01 -= k0 * self.p01
         self.p11 -= k1 * self.p01
         self.t = now
+        if int(dir_cmd or 0) == 0 and (not micro_alive) and abs(y) <= 4.0:
+            self.v *= 0.4
         self.last_state = "meas"
         self.updates += 1
         return self.x
 
     def step_micro(self, now: float, delta_wx: float, *,
-                   meas_std: float = 1.5, max_dt: float = 0.35,
+                   meas_std: float = 2.0, max_dt: float = 0.35,
                    base_x: Optional[float] = None) -> Optional[float]:
         """融入主屏 1px 级补偿世界位移，消除 16px 小地图量化台阶并平滑 vx。"""
         if self.x is None or self.t is None:
@@ -187,6 +189,8 @@ class XKalman:
         self._predict(dt, q_scale=1.0)
         y = z - float(self.x)
         r_micro = max(0.25, float(meas_std) ** 2)
+        if dt > 0.0 and abs(dwx) / max(dt, 0.015) > self.speed * 2.5:
+            r_micro = max(r_micro, max(8.0, abs(dwx) * 0.5) ** 2)
         s = self.p00 + r_micro
         k0 = self.p00 / s
         k1 = self.p01 / s
@@ -464,12 +468,32 @@ class UnifiedNavEstimator:
             self.regime = cd.regime
             self.confidence = cd.confidence
         else:
-            self.kf.extrapolate(now, dir_cmd=int(dir_cmd or 0))
+            if self.kf.t is not None:
+                dt_idle = max(0.0, min(0.35, now - float(self.kf.t)))
+                if int(dir_cmd or 0) == 0:
+                    self.kf.v *= max(0.0, 1.0 - dt_idle * 8.0)
+                self.kf.t = now
             if cd.reason == "init" and self.kf.x is not None:
                 self._prev_anchor_wx = float(self.kf.x)
                 self._prev_anchor_ts = now
             elif cd.reason in ("no_anchor", "low_score", "bad_dt") and (now - self._prev_anchor_ts) > 0.35:
                 self._prev_anchor_wx = None
+            if (
+                self.macro_wx is not None
+                and abs(float(self.kf.x) - float(self.macro_wx)) > max(20.0, self.quant_step * 1.5)
+                and cd.reason in ("no_anchor", "self_jump", "no_cam_dx_in_follow", "stale_anchor")
+            ):
+                self.kf.x = float(self.macro_wx)
+                self.kf.v = 0.0
+                self.kf.last_micro_ts = None
+                self.kf.last_state = "meas"
+                self._prev_anchor_wx = None
+                self._prev_anchor_ts = 0.0
+                self.micro_active = False
+                self.regime = "minimap_only"
+                self.confidence = 0.55
+                self.last_ts = now
+                return self.state(now)
             self.micro_active = (
                 self.kf.last_micro_ts is not None
                 and 0.0 <= (now - float(self.kf.last_micro_ts)) <= 0.30

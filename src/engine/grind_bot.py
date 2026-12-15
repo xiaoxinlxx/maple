@@ -278,6 +278,18 @@ class VisionWorker(threading.Thread):
             xs = [(n.x_min, n.x_max) for n in graph.nodes.values()]
             self.map_x_range = (float(min(a for a, _ in xs)), float(max(b for _, b in xs)))
 
+    @staticmethod
+    def _micro_anchor_usable(anchor, source: str, score: float) -> bool:
+        """C-369：纯 hat 模板自带 15~30px 横向抖动，仅高可信 YOLO/铭牌才进 1px 微观融合。"""
+        if anchor is None:
+            return False
+        if str(source or "") not in ("yolo", "nametag", "nametag_hat"):
+            return False
+        try:
+            return float(score or 0.0) >= 0.65
+        except (TypeError, ValueError):
+            return False
+
     def snapshot(self) -> Snapshot:
         with self._lock:
             return self._snapshot
@@ -1533,10 +1545,13 @@ class VisionWorker(threading.Thread):
             _upd_micro = getattr(self.locator, "update_micro_nav", None)
             if callable(_upd_micro):
                 try:
+                    _micro_anchor_ok = self._micro_anchor_usable(
+                        anchor, _src_now, float(ascore or 0.0)
+                    )
                     _cam_dx_nav: Optional[float] = (
                         float(self._fill_cam_dx) if self._fill_cam_dx is not None else None
                     )
-                    if getattr(self.locator, "nav", None) is not None:
+                    if getattr(self.locator, "nav", None) is not None and _micro_anchor_ok:
                         if _cur_gray_nav is None:
                             _cur_gray_nav = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                         if _cam_dx_nav is None and self._nav_prev_gray is not None:
@@ -1545,15 +1560,20 @@ class VisionWorker(threading.Thread):
                         self._nav_prev_gray = _cur_gray_nav
                     _ns_now = _upd_micro(
                         time.perf_counter(),
-                        anchor_x=(float(anchor[0]) if anchor is not None else None),
-                        anchor_score=float(ascore or 0.0),
+                        anchor_x=(float(anchor[0]) if _micro_anchor_ok else None),
+                        anchor_score=(float(ascore or 0.0) if _micro_anchor_ok else 0.0),
                         cam_dx_screen=_cam_dx_nav,
                         frame_w=float(w),
                         world_y=_pub_wy,
                         dir_cmd=int(getattr(self, "cmd_dir", 0) or 0),
                     )
                     if _ns_now is not None:
-                        if _pub_ok and _ns_now.micro_active and getattr(loc, "kf_state", "") != "snap":
+                        if (
+                            _pub_ok
+                            and _ns_now.micro_active
+                            and getattr(loc, "kf_state", "") != "snap"
+                            and abs(float(_ns_now.world_x) - float(_pub_wx)) <= 24.0
+                        ):
                             _pub_wx = float(_ns_now.world_x)
                         _nav_vx = float(_ns_now.vx)
                         _nav_conf = float(_ns_now.confidence)
@@ -3414,6 +3434,7 @@ class ControlWorker(threading.Thread):
             # 铭牌/绳索检测交给 RopeSensor 后台线程（10Hz）。
             rc.frame_fn = self.vision.latest_frame
             self._ensure_rope_sensor(rc)
+            self._sync_climber_x_offset(rc)
             self._climber = rc
             self.log("[path] climber 惰性初始化完成（感知走后台 sensor，控制环不抓帧）")
             return rc
@@ -3495,6 +3516,21 @@ class ControlWorker(threading.Thread):
             self._ensure_rope_sensor(rc)
         except Exception as exc:
             self.log(f"[path] 补挂绳索感知失败（忽略）：{exc}")
+        self._sync_climber_x_offset(rc)
+
+    def _sync_climber_x_offset(self, rc) -> None:
+        """C-369：同步当前地图定位器 x_offset 到 climber，供 ClimbSession 判断是否已做水平标定。"""
+        try:
+            _loc_v = getattr(getattr(self, "vision", None), "locator", None)
+            if _loc_v is not None and rc is not None:
+                _rxo = (
+                    _loc_v.resolve_x_offset()
+                    if callable(getattr(_loc_v, "resolve_x_offset", None))
+                    else getattr(_loc_v, "x_offset", 0.0)
+                )
+                rc.minimap_x_offset = float(_rxo or 0.0)
+        except Exception:
+            pass
 
     def _ensure_rope_sensor(self, rc):
         """惰性创建后台绳索感知线程，并把结果同时挂到 rc 与后续 ClimbSession。"""
@@ -5703,6 +5739,19 @@ class ControlWorker(threading.Thread):
             _t_seg = time.perf_counter()
             self.path_fsm.tick(now)
             self._prof["pathfsm"] = self._prof.get("pathfsm", 0.0) + (time.perf_counter() - _t_seg) * 1000.0
+            try:
+                _v = getattr(self, "vision", None)
+                if _v is not None:
+                    _pf = self.path_fsm
+                    _cl = getattr(_pf, "climb", None) if _pf is not None else None
+                    _hd = (
+                        getattr(getattr(_cl, "st", None), "held_dir", None)
+                        if _cl is not None
+                        else getattr(_pf, "_walk_dir", None)
+                    )
+                    _v.cmd_dir = 1 if _hd == "right" else (-1 if _hd == "left" else 0)
+            except Exception:
+                pass
             # C-208：PathFSM 自己的相位分段（PLAN/WALK/JUMP/CLIMB/VERIFY + 寻路 + 爬绳）
             # 直接并进来，这样"最慢tick"能一路归因到具体相位，不用再靠猜。
             for _pk, _pv in (getattr(self.path_fsm, "prof", None) or {}).items():

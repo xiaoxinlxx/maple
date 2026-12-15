@@ -1519,7 +1519,12 @@ class PathFSM:
         if self._walk_reversal_commit(now, d, wp, pid, from_id, walk_drop):
             return
         # 到位 → 交给下一阶段
+        _is_climb_edge = (_act_now.startswith("JUMP_CLIMB")
+                          or _act_now in ("CLIMB_ROPE_UP", "CLIMB_ROPE", "CLIMB_ROPE_DOWN"))
+        _from_narrow = self._is_narrow_platform(from_id)
         _tol_now = self._walk_tol_now(from_id, _target_narrow)
+        if _is_climb_edge and not _from_narrow:
+            _tol_now = max(_tol_now, 22.0)
         if abs(d) <= _tol_now:
             if walk_drop:
                 # C-221：`d` 用的是**带 obs_lag 前馈**的估计位置，提前量在 16px 量化下
@@ -1686,10 +1691,14 @@ class PathFSM:
             return
         # 差量按键：一次按住一段，靠时间戳收尾（绝不 sleep）
         key = "right" if d > 0 else "left"
-        # C-334：**远距离连续按住**。旧实现无论多远都把 hold 夹在 0.30s
-        # （`abs(d)/140` 超过 42px 就是固定 300ms），于是长距离走位被切成
-        # "24 拍"碎步，且每拍都在固定 305ms 处抬键 —— 取证报告里的固定截止点指纹。
-        _far = abs(d) > float(self.WALK_PULSE_GATE_PX)
+        # C-334 / C-369：远距离与宽台近绳连续按住，消除 70px 起步碎步
+        if _is_climb_edge and not _from_narrow:
+            _walk_pulse_gate = 24.0
+        elif not _narrow_ok:
+            _walk_pulse_gate = 28.0
+        else:
+            _walk_pulse_gate = float(self.WALK_PULSE_GATE_PX)
+        _far = abs(d) > _walk_pulse_gate
         if _far:
             _started = float(getattr(self, "_walk_long_since", 0.0) or 0.0)
             if self._walk_dir is None:
@@ -2271,12 +2280,12 @@ class PathFSM:
             self.log(f"[pathfsm] 定位重置回调异常（忽略）：{exc}")
 
     def _nav_vx_conf(self) -> Tuple[Optional[float], float]:
-        """C-364：优先取统一融合导航状态 `(vx, confidence)`，缺省退回本地 `_wx_vx`。"""
+        """C-364 / C-369：仅当 micro_active=True 时取统一融合导航 `(vx, confidence)`，缺省退回本地 `_wx_vx`。"""
         fn = getattr(self, "_nav_state_fn", None)
         if callable(fn):
             try:
                 ns = fn()
-                if ns is not None:
+                if ns is not None and bool(getattr(ns, "micro_active", False)):
                     return float(getattr(ns, "vx", 0.0) or 0.0), float(getattr(ns, "confidence", 1.0) or 1.0)
             except Exception:
                 pass
@@ -2307,10 +2316,10 @@ class PathFSM:
         room_l = wx - x0
         room_r = x1 - wx
         inward = None
-        if room_l < guard and tx >= x0 + 12.0 and room_r >= 25.0:
+        if room_l < guard and tx >= x0 + guard + 15.0 and room_r >= 25.0:
             if self._walk_dir == "left" or (vx is not None and vx < -35.0):
                 inward = "right"
-        elif room_r < guard and tx <= x1 - 12.0 and room_l >= 25.0:
+        elif room_r < guard and tx <= x1 - guard - 15.0 and room_l >= 25.0:
             if self._walk_dir == "right" or (vx is not None and vx > 35.0):
                 inward = "left"
         if inward is None:
@@ -2467,6 +2476,16 @@ class PathFSM:
             pass
         self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log,
                                   nav_state_fn=getattr(self, "_nav_state_fn", None))
+        try:
+            _rc_xo = float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)
+            if abs(_rc_xo) <= 1e-3:
+                _loc_rc = getattr(self.rc, "locator", None)
+                if _loc_rc is not None:
+                    _rc_xo = float(getattr(_loc_rc, "x_offset", 0.0) or 0.0)
+            if abs(_rc_xo) > 1e-3:
+                self.climb.rope_x_bias = 0.0
+        except Exception:
+            pass
         # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
         self.climb.sensor = getattr(self.rc, "sensor", None)
         # C-201：把绳顶/绳底世界坐标交给 ClimbSession —— "到顶"必须靠这个判，

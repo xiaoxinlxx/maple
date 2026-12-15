@@ -108,7 +108,7 @@ class Rope:
         self.x = x
 
 
-def make_session(nodes=None, world=(700.0, -216.0), rope_world=787.0):
+def make_session(nodes=None, world=(770.0, -216.0), rope_world=787.0):
     from src.engine.climb_fsm import ClimbCfg, ClimbSession
     g = Graph(nodes or [Node(6, 372.0, 1061.0)])
     rc = RC(g, world)
