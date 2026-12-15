@@ -10,6 +10,8 @@
 而 api.github.com 正常。本脚本用 Git Data API：算本地 blob SHA → 只传变化文件 → 建树 → 提交 → 更新分支。
 
 Token 存放：`.secrets/github_token`（已在 .gitignore，不会进仓库；随时可在 GitHub 设置里撤销）
+          同时会写入 Windows 用户级环境变量 `GH_PAT`（仅当前用户，不回显明文；重开终端/IDE 后生效）
+读取顺序：环境变量 `GH_PAT` → `.secrets/github_token`。
 """
 from __future__ import annotations
 
@@ -31,7 +33,20 @@ CURL = r"C:\Windows\System32\curl.exe"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS_DIR = os.path.join(ROOT, ".secrets")
 TOKEN_FILE = os.path.join(SECRETS_DIR, "github_token")
+GH_PAT_ENV = "GH_PAT"
 DEFAULT_REPO = "xiaoxinlxx/maple"
+
+
+class TokenAuthError(RuntimeError):
+    """明确的 token 鉴权失效（Bad credentials / 401 / Requires authentication）。
+
+    只有这种错误才允许触发"重新输入 token"；网络/超时一律视为 `NetworkError`，
+    绝不能把有效 token 当失效清掉（C-369）。
+    """
+
+
+class NetworkError(RuntimeError):
+    """网络/超时/连接失败 —— 与 token 是否有效无关，不可据此清空或重输 token。"""
 
 
 def _find_git() -> str:
@@ -183,14 +198,61 @@ def load_token() -> str:
     return ""
 
 
+def _is_auth_message(msg: str) -> bool:
+    """判断 GitHub 返回的 message 是否属于"鉴权失效"（而不是其它业务错误/限流）。"""
+    m = (msg or "").lower()
+    hints = (
+        "bad credentials",
+        "requires authentication",
+        "unauthorized",
+        "invalid token",
+        "token expired",
+        "401",
+    )
+    return any(h in m for h in hints)
+
+
+def _set_user_env(name: str, value: str) -> bool:
+    """把变量写入 Windows **用户级**环境变量（HKCU\\Environment，仅当前用户）。
+
+    C-369：token 经子进程环境变量传给 PowerShell，**不出现在命令行参数/日志里**，
+    脚本本身也不打印明文；写入失败（非 Windows / 无 PowerShell）返回 False。
+    """
+    if os.name != "nt":
+        return False
+    ps = (
+        "$ErrorActionPreference='Stop';"
+        f"[Environment]::SetEnvironmentVariable('{name}', $env:MXD_SYNC_ENV_VAL, 'User')"
+    )
+    env = dict(os.environ)
+    env["MXD_SYNC_ENV_VAL"] = value
+    try:
+        out = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=20, env=env,
+        )
+        return out.returncode == 0
+    except Exception:
+        return False
+
+
 def save_token(tok: str):
+    tok = tok.strip()
     os.makedirs(SECRETS_DIR, exist_ok=True)
     with open(TOKEN_FILE, "w", encoding="utf-8") as fh:
-        fh.write(tok.strip())
+        fh.write(tok)
     try:
         os.chmod(TOKEN_FILE, 0o600)
     except Exception:
         pass
+    # C-369：同步写入 Windows 用户级环境变量 GH_PAT（只写当前用户、不回显明文）
+    if _set_user_env(GH_PAT_ENV, tok):
+        os.environ[GH_PAT_ENV] = tok
+        print(f"[ok] 已同步写入 Windows 用户环境变量 {GH_PAT_ENV}（仅当前用户；"
+              f"需重启终端/IDE 后对新进程生效）")
+    else:
+        print(f"[i] 未写入 Windows 用户环境变量 {GH_PAT_ENV}（非 Windows 或 PowerShell 不可用），"
+              f"仅保存到 .secrets/github_token")
 
 
 TOKEN_INPUT = os.path.join(SECRETS_DIR, "token_input.txt")
@@ -260,11 +322,18 @@ def api(method: str, path: str, token: str, payload=None, timeout: int = 120):
         import time as _t
         _t.sleep(1.5 * (attempt + 1))
     if out is None or out.returncode != 0:
-        raise RuntimeError(f"网络请求失败 rc={None if out is None else out.returncode}: {(out.stderr or '')[:200]}")
+        # 连接失败/超时（rc=28 等）≠ token 失效：抛 NetworkError，由调用方决定重试而非重输
+        raise NetworkError(f"网络请求失败 rc={None if out is None else out.returncode}: {(out.stderr or '')[:200]}")
     body = (out.stdout or "").strip()
-    js = json.loads(body) if body else None
+    try:
+        js = json.loads(body) if body else None
+    except ValueError:
+        raise NetworkError(f"GitHub 返回非 JSON 响应（可能是代理/网关拦截）：{body[:160]}")
     if isinstance(js, dict) and js.get("message") and not any(k in js for k in ("sha", "tree", "object")):
-        raise RuntimeError(f"GitHub 返回错误：{js.get('message')}")
+        msg = str(js.get("message"))
+        if _is_auth_message(msg):
+            raise TokenAuthError(f"GitHub 鉴权失效：{msg}")
+        raise RuntimeError(f"GitHub 返回错误：{msg}")
     return js
 
 
@@ -389,9 +458,20 @@ def main():
         try:
             login = verify_token(token)
             print(f"[ok] 已读取本地 token（账号：{login}）")
-        except Exception as exc:
-            print(f"[!] 本地 token 失效：{exc}")
+        except TokenAuthError as exc:
+            # 只有明确的鉴权失效（Bad credentials / 401 / Requires authentication）才允许重输
+            print(f"[!] 本地 token 鉴权失效：{exc}")
             token = ""
+        except NetworkError as exc:
+            # 网络/超时：token 原样保留，不弹记事本、不重新输入（C-369）
+            print(f"\n[x] 网络/超时导致无法校验 token（非 token 失效，未清空本地 token）：{exc}")
+            print("    请检查网络/代理后重试；本次不会清空 token，也不需要重新输入。")
+            return 3
+        except Exception as exc:
+            # 未知错误同样保守处理：宁可退出也不误判成 token 失效
+            print(f"\n[x] 校验 token 时出错（非明确鉴权失效，未清空本地 token）：{exc}")
+            print("    请检查网络/代理后重试。")
+            return 3
     if not token or args.init_token:
         print("\n需要一个 GitHub Personal Access Token（classic，勾选 repo 权限）：")
         print("  生成地址：https://github.com/settings/tokens/new")
@@ -408,9 +488,18 @@ def main():
         if not tok:
             print("未拿到 token，退出")
             return 2
-        login = verify_token(tok)
+        try:
+            login = verify_token(tok)
+        except TokenAuthError as exc:
+            print(f"[!] 输入的 token 鉴权失败：{exc}")
+            print("    未保存该 token；请确认复制完整且勾选了 repo 权限后重试。")
+            return 3
+        except NetworkError as exc:
+            print(f"[x] 网络/超时导致无法校验 token（未保存）：{exc}")
+            print("    请检查网络/代理后重试。")
+            return 3
         save_token(tok)
-        print(f"[ok] token 已验证（账号：{login}），已保存到 .secrets/github_token")
+        print(f"[ok] token 已验证（账号：{login}），已保存到 .secrets/github_token 与用户环境变量 {GH_PAT_ENV}")
         token = tok
         if args.init_token:
             return 0
