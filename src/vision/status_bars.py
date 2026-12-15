@@ -89,19 +89,33 @@ def _fill_ratio(frame: np.ndarray, rect: Tuple[int, int, int, int],
     if lower2 is not None:
         color = cv2.bitwise_or(color, cv2.inRange(hsv, np.array(lower2, np.uint8),
                                                   np.array(upper2, np.uint8)))
-    # 白色数字/特效（低饱和高亮度）：条底色是暗色，亮白像素只能是文字/特效遮挡
+    # 白色数字/特效（低饱和高亮度）+ 黑边数字轮廓（低亮度）：穿透白字黑边数字遮挡
     text = cv2.inRange(hsv, np.array((0, 0, 170), np.uint8),
                        np.array((180, 60, 255), np.uint8))
+    dark = cv2.inRange(hsv, np.array((0, 0, 0), np.uint8),
+                       np.array((180, 100, 75), np.uint8))
     # 纯黑/无效切图帧：彩色 + 文字证据都几乎没有 → None（读不到就说读不到）
     if ((color > 0).sum() + (text > 0).sum()) < 0.02 * w * h:
         return None
+    # 异色弹窗/非本条面板大面积遮挡 → None，避免误报低血或 0%
+    foreign = (hsv[:, :, 1] >= 75) & (hsv[:, :, 2] >= 70) & (color == 0)
+    if float(foreign.mean()) > 0.35:
+        return None
     col_color = (color > 0).sum(axis=0) / float(h)
     col_text = (text > 0).sum(axis=0) / float(h)
+    col_dark = (dark > 0).sum(axis=0) / float(h)
     colored = col_color >= fill_threshold
-    occluded = (~colored) & (col_text >= fill_threshold)
+    occluded = (~colored) & (
+        (col_text >= fill_threshold)
+        | (((col_color + col_text + col_dark) >= fill_threshold)
+           & ((col_text >= 0.08) | ((col_color >= 0.15) & (col_dark >= 0.15))))
+    )
     cidx = np.where(colored)[0]
     if cidx.size == 0:
-        # 没有任何有效彩色列：条在（有文字证据）但填充低于文字宽度 → 空条 0.0
+        # 整片纯白/均匀高亮弹窗盖住时返回 None，不冒充 0%
+        if float((text > 0).mean()) > 0.85 or float(roi.std()) < 6.0:
+            return None
+        # 没有任何有效彩色列：条在（有真实数字对比度）但填充低于文字宽度 → 空条 0.0
         # （血条真排空时按 0 处理，PotionGuard 的 min_valid 会兜住误触发）
         return 0.0
     filled = colored | occluded
@@ -115,7 +129,18 @@ def _fill_ratio(frame: np.ndarray, rect: Tuple[int, int, int, int],
     return float(filled[:last + 1].sum()) / float(w)
 
 
-# C-314：EXP 条色带（黄绿，H≈32；与 HP 红 0~12/168~180、MP 蓝 98~138 互不重叠）
+# 怀旧服 + UVC MJPG 压缩实测色带（边缘略有掉饱和/变暗，同时远离 HUD 暗底与灰空槽）
+HP_HSV_LO1 = (0, 95, 75)
+HP_HSV_HI1 = (14, 255, 255)
+HP_HSV_LO2 = (165, 95, 75)
+HP_HSV_HI2 = (180, 255, 255)
+HP_HSV_RANGES = ((HP_HSV_LO1, HP_HSV_HI1), (HP_HSV_LO2, HP_HSV_HI2))
+
+MP_HSV_LO = (92, 95, 75)
+MP_HSV_HI = (138, 255, 255)
+MP_HSV_RANGES = ((MP_HSV_LO, MP_HSV_HI),)
+
+# C-314：EXP 条色带（黄绿，H≈32；与 HP 红 0~14/165~180、MP 蓝 92~138 互不重叠）
 EXP_HSV_LO = (18, 120, 100)
 EXP_HSV_HI = (48, 255, 255)
 
@@ -139,9 +164,9 @@ def read_bars(frame: np.ndarray, cfg: Optional[BarsConfig] = None, with_exp: boo
     if frame is None or frame.ndim != 3:
         return (None, None, None) if with_exp else (None, None)
     cfg = cfg or BarsConfig()
-    hp = _fill_ratio(frame, cfg.hp_rect, (0, 120, 100), (12, 255, 255),
-                     (168, 120, 100), (180, 255, 255), cfg.fill_threshold)
-    mp = _fill_ratio(frame, cfg.mp_rect, (98, 120, 100), (138, 255, 255),
+    hp = _fill_ratio(frame, cfg.hp_rect, HP_HSV_LO1, HP_HSV_HI1,
+                     HP_HSV_LO2, HP_HSV_HI2, cfg.fill_threshold)
+    mp = _fill_ratio(frame, cfg.mp_rect, MP_HSV_LO, MP_HSV_HI,
                      None, None, cfg.fill_threshold)
     if with_exp:
         return hp, mp, read_exp(frame, cfg)
