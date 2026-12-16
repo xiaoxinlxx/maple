@@ -129,7 +129,6 @@ class TestC373ConfigCalibration(unittest.TestCase):
 
 class TestC373GoldenTakeoffAndRetreat(unittest.TestCase):
     def test_b1_wide_platform_golden_diag_approach_launches_at_30_40px(self):
-        # 1) PathFSM 在宽台安全绳交接提前停在 <=40px，且给 ClimbSession 开启 golden_diag_approach
         n1 = _Node(1, 100.0, 900.0, y=-200.0)
         n2 = _Node(2, 300.0, 700.0, y=-420.0)
         act = EdgeAction.JUMP_CLIMB_ROPE_UP if EdgeAction is not None else "JUMP_CLIMB_ROPE_UP"
@@ -140,6 +139,24 @@ class TestC373GoldenTakeoffAndRetreat(unittest.TestCase):
         )
         rope = SimpleNamespace(id=1, x=500.0, y1=-420.0, y2=-240.0, is_ladder=False)
         g = _Graph([n1, n2], [edge], {1: rope})
+
+        # 0) C-375 默认关闭行进间宽台黄金斜跳（需显式开启 golden_diag_approach）
+        rc_default = SimpleNamespace(
+            drv=_RecDrv(), jump_key="alt", graph=g,
+            world_fn=lambda: (465.0, -238.0),
+            platform_of=lambda _w: 1, hint_dir=None, sensor=None,
+            minimap_x_offset=-7.5,
+        )
+        fsm_def = PathFSM(g, rc_default, lambda: (465.0, -238.0), log=lambda _m: None)
+        fsm_def.path = [edge]
+        fsm_def.edge = edge
+        fsm_def._walk_target = 500.0
+        fsm_def._goto("WALK", 10.0)
+        fsm_def._tick_walk(10.05)
+        # 默认 22px 容差，35px 仍在 WALK（不触发 40px 黄金区交接）
+        self.assertEqual(fsm_def.state, "WALK")
+
+        # 1) 显式开启 golden_diag_approach=True 时，PathFSM 宽台安全绳交接提前停在 <=40px，且给 ClimbSession 开启
         drv = _RecDrv()
         cur_w = [465.0, -238.0]  # 距绳 35px (24..44 黄金区内)
         rc = SimpleNamespace(
@@ -147,6 +164,7 @@ class TestC373GoldenTakeoffAndRetreat(unittest.TestCase):
             world_fn=lambda: (cur_w[0], cur_w[1]),
             platform_of=lambda _w: 1, hint_dir=None, sensor=None,
             minimap_x_offset=-7.5,
+            golden_diag_approach=True,
         )
         pf_logs = []
         fsm = PathFSM(g, rc, lambda: (cur_w[0], cur_w[1]), log=pf_logs.append)

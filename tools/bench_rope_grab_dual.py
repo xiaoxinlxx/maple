@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from src.core.player_profiles import resolve_profile
 from src.engine.dual_rope_bench import (
     DualBenchConfig,
     DualRopeBenchFSM,
@@ -104,8 +105,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="干跑（连接画面与识别，不输出真实按键）")
     p.add_argument("--preview", action="store_true", help="开启桌面旁观预览小窗（不抢焦点）")
     p.add_argument("--offline-only", action="store_true", help="仅使用本地分图/离线缓存")
+    p.add_argument("--golden-diag", action="store_true",
+                   help="对比实验：开启宽台行进间黄金斜跳（默认关闭）")
     p.add_argument("--no-golden-diag", action="store_true",
-                   help="对比实验：关闭宽台黄金斜跳")
+                   help="向后兼容开关：关闭宽台黄金斜跳（C-375 起默认即关闭）")
+    p.add_argument("--player-profile", default="",
+                   help="角色预设名（默认读 config.player_profile）")
 
     # 双机采集 / HID 参数（禁止本地抓屏与本地合成按键）
     p.add_argument("--capture-source", choices=("uvc", "tcp"), default="uvc",
@@ -152,8 +157,10 @@ def _load_map_and_graph(args, cfg: dict, map_id: int, log: Callable[[str], None]
     return map_dict, graph
 
 
-def _build_climb_player_locator(cfg: dict, log: Callable[[str], None]):
-    tdir = os.path.join(ROOT, "assets", "templates")
+def _build_climb_player_locator(cfg: dict, log: Callable[[str], None], template_dir: str = ""):
+    tdir = template_dir or os.path.join(ROOT, "assets", "templates")
+    if not os.path.isfile(os.path.join(tdir, "player_nametag.png")):
+        tdir = os.path.join(ROOT, "assets", "templates")
     if not os.path.isfile(os.path.join(tdir, "player_nametag.png")):
         return None
     try:
@@ -171,17 +178,32 @@ def _build_climb_player_locator(cfg: dict, log: Callable[[str], None]):
         return None
 
 
+def _active_keys_list(drv) -> list:
+    if drv is None:
+        return []
+    if hasattr(drv, "active_keys"):
+        return list(getattr(drv, "active_keys") or ())
+    return list(getattr(drv, "_disp_held", None) or getattr(drv, "_held", None) or ())
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     cv2.setNumThreads(1)
     cfg = _load_cfg_json(args.config)
 
     logs: list[str] = []
+    _log_fh = None
 
     def log(msg: str) -> None:
         line = f"{time.strftime('%H:%M:%S')} {msg}"
         logs.append(line)
         print(line, flush=True)
+        if _log_fh is not None:
+            try:
+                _log_fh.write(line + "\n")
+                _log_fh.flush()
+            except Exception:
+                pass
 
     if args.list_ropes:
         mid = int(args.map or 211040000)
@@ -306,13 +328,46 @@ def main(argv=None) -> int:
                 log=log,
             )
 
-        # 3) 启动 VisionWorker 与 RopeSensor
+        # 3) 解析角色预设 + 启动 VisionWorker 与 RopeSensor
+        _prof_name = (getattr(args, "player_profile", "") or str(cfg.get("player_profile") or "default")).strip()
+        _prof = resolve_profile(_prof_name, cfg)
+        _tpl_dir = str(_prof.get("template_dir") or "")
+        if not _tpl_dir or not os.path.isdir(_tpl_dir):
+            _tpl_dir = ""
+        if _prof.get("player_hat_to_feet") is not None:
+            cfg["player_hat_to_feet"] = float(_prof["player_hat_to_feet"])
+        _p_det = None
+        _pm = str(_prof.get("model_path") or cfg.get("player_model_path") or "")
+        if _pm and not os.path.isabs(_pm):
+            _pm = os.path.join(ROOT, _pm)
+        if _pm and os.path.isfile(_pm):
+            try:
+                from src.vision.yolo_detector import YoloDetector
+                _cand = YoloDetector(
+                    _pm,
+                    imgsz=int(cfg.get("player_infer_imgsz", 640)),
+                    conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                    device=str(cfg.get("compute_device", "cpu")),
+                    intra_threads=int(cfg.get("infer_intra_threads", 0) or 0),
+                    exclusion_regions=cfg.get("recognition_exclusion_regions"),
+                    player_class_names=cfg.get("player_class_names") or ["player", "hero"],
+                    player_conf=float(cfg.get("player_yolo_confidence", 0.50)),
+                    regions_base_size=cfg.get("recognition_exclusion_base_size"),
+                )
+                if _cand.has_player_class:
+                    _p_det = _cand
+            except Exception as _exc:
+                log(f"[人物] 专用人物模型加载失败（退回铭牌）：{_exc}")
+        log(f"[人物] 预设={_prof.get('name')} 模板={_prof.get('template_dir_rel') or 'assets/templates'} "
+            f"模型={_prof.get('model_path_rel') or '无'} hat_to_feet={cfg.get('player_hat_to_feet')}")
+
         vision = VisionWorker(
             None,
             locator,
-            None,
+            _p_det,
             tracker,
             frame_source=cap.capture_frame,
+            template_dir=_tpl_dir,
             yolo_every_n=int(cfg.get("monster_infer_interval_frames", 3)),
             log=log,
             graph=graph,
@@ -356,7 +411,7 @@ def main(argv=None) -> int:
         climber = RopeClimber(
             driver,
             cap,
-            locator=_build_climb_player_locator(cfg, log),
+            locator=_build_climb_player_locator(cfg, log, template_dir=_tpl_dir),
             jump_key=jump_key,
             log=log,
         )
@@ -370,6 +425,8 @@ def main(argv=None) -> int:
             if s is None or not getattr(s, "locate_ok", False):
                 return None
             return float(s.world_x), float(s.world_y)
+
+        climber.world_fn = _world_fn
 
         def _platform_fn() -> Optional[int]:
             s = vision.snapshot()
@@ -402,7 +459,8 @@ def main(argv=None) -> int:
             snapshot_fn=vision.snapshot,
             map_id_fn=lambda: map_id,
             rope_id_fn=lambda: target.ladder_id,
-        ).start()
+        )
+        sensor.start()
         climber.sensor = sensor
 
         if args.preview:
@@ -418,9 +476,16 @@ def main(argv=None) -> int:
             )
             viewer.start()
 
+        _stamp = time.strftime('%Y%m%d_%H%M%S')
         jsonl_path = args.jsonl.strip() or os.path.join(
-            ROOT, "logs", f"rope_bench_{map_id}_{time.strftime('%Y%m%d_%H%M%S')}.jsonl"
+            ROOT, "logs", f"rope_bench_{map_id}_{_stamp}.jsonl"
         )
+        _log_path = os.path.splitext(jsonl_path)[0] + ".log"
+        os.makedirs(os.path.dirname(os.path.abspath(_log_path)), exist_ok=True)
+        _log_fh = open(_log_path, "w", encoding="utf-8")
+        if logs:
+            _log_fh.write("\n".join(logs) + "\n")
+            _log_fh.flush()
         bench_cfg = DualBenchConfig(
             rounds=int(args.rounds),
             ladder_id=target.ladder_id,
@@ -428,7 +493,7 @@ def main(argv=None) -> int:
             offset_max_px=float(args.offset_max),
             max_consec_failures=int(args.max_consec_failures),
             seed=args.seed,
-            golden_diag_approach=not bool(args.no_golden_diag),
+            golden_diag_approach=bool(args.golden_diag) and not bool(args.no_golden_diag),
             jsonl_path=jsonl_path,
         )
         fsm = DualRopeBenchFSM(
@@ -444,32 +509,69 @@ def main(argv=None) -> int:
         ).start(time.perf_counter())
 
         dt = 1.0 / 40.0
+        _t_loop0 = time.perf_counter()
         while not fsm.done:
             t_tick = time.perf_counter()
             fsm.tick(t_tick)
             _poll_fn = getattr(driver, "poll", None)
             if callable(_poll_fn):
                 _poll_fn(t_tick)
+            _ak = _active_keys_list(driver)
+            try:
+                _hd = (
+                    getattr(fsm, "_held_dir", None)
+                    or getattr(getattr(fsm, "_climb", None), "st", None) and getattr(fsm._climb.st, "held_dir", None)
+                    or getattr(getattr(fsm, "_path_fsm", None), "_walk_dir", None)
+                )
+                if not _hd:
+                    _hd = "right" if "right" in _ak else ("left" if "left" in _ak else None)
+                vision.cmd_dir = 1 if _hd == "right" else (-1 if _hd == "left" else 0)
+                _cs = getattr(fsm, "_climb", None)
+                _on_r = bool(
+                    fsm.state == "CLIMB"
+                    and _cs is not None
+                    and getattr(getattr(_cs, "st", None), "phase", "") in ("HOLD", "TOP_HOLD")
+                    and (getattr(_cs, "_hold_verified", False) or getattr(_cs, "_on_rope", False))
+                )
+                vision.climbing = _on_r
+                vision.climb_rope_x = float(target.rope_x) if _on_r else None
+            except Exception:
+                pass
             if viewer is not None:
                 _s = vision.snapshot()
                 _f = vision.latest_frame()
-                if _f is not None and _s is not None:
-                    viewer.update(_f, _s, list(getattr(driver, "active_keys", {}) or []),
-                                  state=f"BENCH-{fsm.state}", extra={"target_pid": target.top_pid})
+                _age = vision.latest_frame_age()
+                if _f is not None and _s is not None and _age <= 0.5:
+                    _fps = float(getattr(vision, "frames", 0)) / max(1e-3, t_tick - _t_loop0)
+                    viewer.submit(
+                        _f,
+                        _s,
+                        f"BENCH-{fsm.state}",
+                        getattr(fsm, "_path_fsm", None),
+                        _ak,
+                        _fps,
+                        {"target_pid": target.top_pid},
+                    )
             spent = time.perf_counter() - t_tick
             if spent < dt:
                 time.sleep(dt - spent)
 
         summary = summarize_bench_records(fsm.records, head_score_thr=bench_cfg.head_score_thr)
         report = format_bench_summary(summary)
-        print("\n" + report, flush=True)
+        log("\n" + report)
         print(f"JSONL 明细已写入: {jsonl_path}", flush=True)
+        print(f"运行日志已写入: {_log_path}", flush=True)
         return 0 if not fsm.aborted_reason else 1
 
     except KeyboardInterrupt:
         log("[中止] 用户 Ctrl+C 中断，正在安全松键退出")
         return 130
     finally:
+        if _log_fh is not None:
+            try:
+                _log_fh.close()
+            except Exception:
+                pass
         for obj, meth in (
             (driver, "release_all_keys"),
             (driver, "close"),

@@ -1,0 +1,112 @@
+10:18:49 [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+10:18:49 [采集] 源=uvc 首帧=1366x768
+10:18:49 [地图] id=101000000 来源=single:assets\maps\101000000.json 平台=92 梯绳=37
+10:18:49 [输入] 串口 HID 桥 → COM3 @ 921600
+10:18:50 [人物] 预设=浙CB88888 模板=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx hat_to_feet=38.0
+10:18:51 [vision] 死亡检测 OCR 预热完成 1462ms
+10:18:51 [locate] 小地图形态=scrolled inner=178x112 canvas=174x310 x_offset=-7.5
+10:18:51 [目标绳] ladder_id=35 P#80->P#85 x=-455.0 top_y=-3790.0 bottom_y=-3117.0 return=OK
+10:18:51 [debug] 可视化线程启动 preview=True video=None
+10:18:51 [debug] 拓扑底图预渲染 520x670（92 平台 / 37 梯绳，11.3ms）
+10:18:52 [debug] 预览窗口 1024x576（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+10:18:52 [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+10:18:52 [climb] 开始 → 目标绳 world x=-455 绳顶 y=-3790
+10:18:52 [climb] 同步感知回退 122ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:52 [climb] 同步感知回退 100ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:53 [climb] 同步感知回退 93ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:54 [climb] 同步感知回退 93ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:54 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:55 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:55 [climb] 同步感知回退 97ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:56 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:57 [climb] 同步感知回退 105ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:57 [vision] 均值/P95 capture=0.8/1.3ms  tracker=2.9/3.5ms  bars=0.6/1.3ms  anchor=0.0/0.1ms  loop=8.4/25.8ms  yolo=13.0/16.7ms  platform=5.1/9.0ms  probe=5.7/9.3ms  fast=26 slow=1 慢路径占比=4%  锚点源=yolo:74,none:1 人物框=99 小地图=scrolled
+10:18:57 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:58 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:59 [climb] 同步感知回退 93ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:18:59 [climb] 同步感知回退 87ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:00 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:00 [climb] 同步感知回退 90ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:01 [climb] 同步感知回退 100ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:02 [climb] 同步感知回退 90ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:02 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:03 [vision] 均值/P95 yolo=13.3/16.4ms  bars=0.5/1.2ms  probe=5.1/7.0ms  platform=5.1/7.8ms  loop=8.3/25.9ms  capture=0.8/1.3ms  tracker=2.0/2.7ms  anchor=0.0/0.1ms  fast=53 slow=1 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:03 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:04 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:04 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:05 [climb] 同步感知回退 93ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:05 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:06 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:07 [climb] 同步感知回退 105ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:07 [climb] 同步感知回退 91ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:08 [climb] 同步感知回退 91ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:08 [vision] 均值/P95 yolo=12.9/15.4ms  bars=0.5/1.1ms  probe=5.0/6.5ms  platform=5.0/9.0ms  loop=8.1/24.2ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=2.2/2.9ms  fast=80 slow=1 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:08 [climb] 同步感知回退 99ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:09 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:10 [climb] 同步感知回退 95ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:10 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:11 [climb] 同步感知回退 92ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:12 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:12 [climb] 同步感知回退 93ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:13 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:13 [climb] 同步感知回退 87ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:14 [climb] 同步感知回退 98ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:14 [vision] 均值/P95 yolo=12.9/15.6ms  bars=0.5/1.1ms  probe=4.5/5.6ms  platform=4.8/8.6ms  loop=8.1/24.1ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=2.3/3.7ms  fast=106 slow=1 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:15 [climb] 同步感知回退 94ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:15 [climb] 同步感知回退 91ms（抓帧+铭牌+绳扫描，控制环被阻塞；phase=WALK）
+10:19:16 [climb] 中止 总超时
+10:19:16 [bench] R01/50 FAIL dir=right off=-81px phase=0 1shot=False jumps=0 scans=0 walk_ret=0 t=24.28s reason=timeout(abort:总超时)
+10:19:20 [vision] 均值/P95 yolo=13.2/15.8ms  bars=0.5/1.1ms  probe=5.5/8.0ms  platform=5.1/7.9ms  loop=8.3/25.4ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  tracker=2.3/3.1ms  fast=133 slow=1 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:20 [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(67.5909090909091, 53.68181818181818, 22)] 当前点=(67.6,53.7) scene_diff=12.6）
+10:19:20 [climb] 开始 → 目标绳 world x=-455 绳顶 y=-3790
+10:19:25 [vision] 均值/P95 yolo=12.5/15.6ms  bars=0.5/1.3ms  probe=5.3/6.6ms  platform=5.0/7.2ms  loop=7.9/25.4ms  capture=0.8/1.2ms  anchor=0.0/0.2ms  tracker=2.6/3.3ms  fast=158 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:31 [vision] 均值/P95 yolo=13.0/15.6ms  bars=0.5/1.0ms  probe=5.0/9.0ms  platform=5.0/8.5ms  loop=8.2/24.8ms  capture=0.8/1.2ms  tracker=2.3/3.7ms  anchor=0.0/0.1ms  fast=185 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:37 [vision] 均值/P95 yolo=12.9/15.4ms  bars=0.5/1.1ms  probe=4.7/7.5ms  platform=5.1/9.1ms  loop=7.9/24.6ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=2.5/3.4ms  fast=212 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:42 [vision] 均值/P95 yolo=12.8/15.4ms  bars=0.5/1.4ms  probe=4.7/5.5ms  platform=5.1/9.1ms  loop=8.2/24.0ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=2.5/3.7ms  fast=239 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:44 [climb] 中止 总超时
+10:19:44 [bench] R02/50 FAIL dir=left off=+145px phase=3 1shot=False jumps=0 scans=0 walk_ret=0 t=28.64s reason=fell_off(abort:总超时)
+10:19:44 [pathfsm] 启动 → 目标平台 #80
+10:19:44 [pathfsm] 规划 #77→#80：1 步 JUMP_RIGHT
+10:19:46 [pathfsm] 起跳前刹车 right 60ms（残余横速 -90px/s，转身反向，防起跳点偏移）
+10:19:46 [pathfsm] 可行性延后起跳（brake：JUMP_RIGHT 反向余速过大(vx=-169px/s)）
+10:19:46 [pathfsm] 转身跳跃预压 right 50ms（上次走位 left）
+10:19:48 [vision] 均值/P95 yolo=12.7/15.2ms  bars=0.5/1.1ms  probe=4.7/6.2ms  platform=4.8/6.5ms  loop=7.9/24.2ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=2.5/3.8ms  fast=265 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:53 [climb] 开始 → 目标绳 world x=-455 绳顶 y=-3790
+10:19:53 [climb] 中止 起步位置低于绳底 252px（不可达）
+10:19:53 [bench] R03/50 FAIL dir=right off=-148px phase=2 1shot=False jumps=0 scans=0 walk_ret=0 t=9.00s reason=fell_off(abort:起步位置低于绳底 252px（不可达）)
+10:19:53 [pathfsm] 启动 → 目标平台 #80
+10:19:53 [pathfsm] 规划 #77→#80：1 步 JUMP_RIGHT
+10:19:54 [vision] 均值/P95 yolo=13.1/15.8ms  bars=0.6/1.4ms  probe=4.7/6.7ms  platform=5.4/9.7ms  loop=8.3/25.7ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=2.3/3.7ms  fast=292 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:19:56 [pathfsm] 连续走位 2.6s → 自然松手 99ms 再继续
+10:19:59 [pathfsm] 连续走位 2.6s → 自然松手 144ms 再继续
+10:19:59 [vision] 均值/P95 yolo=13.1/15.3ms  bars=0.6/1.7ms  probe=5.3/8.9ms  platform=5.7/10.6ms  loop=8.5/26.6ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=2.4/4.1ms  fast=319 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:20:01 [pathfsm] 已落到实体平台 #77 且站稳（0.46s）（wx=-198 wy=-3027 残差=38px Y幅度=16px）→ 提前 VERIFY
+10:20:01 [pathfsm] 边失败 (77, 80, 'JUMP_RIGHT', None)：落点不符（期望 #80，实际 #77，已确认落地 0.30s）（wx=-190 wy=-3025 残差=38px Y幅度=16px）（累计 1 次）→ 重规划
+10:20:01 [pathfsm] 寻路耗时 43.8ms（77→80，1 步；40Hz 预算 25ms）
+10:20:01 [pathfsm] 规划 #77→#80：1 步 JUMP_RIGHT
+10:20:03 [pathfsm] 起跳前刹车 right 60ms（残余横速 -120px/s，转身反向，防起跳点偏移）
+10:20:03 [pathfsm] 可行性延后起跳（brake：JUMP_RIGHT 反向余速过大(vx=-102px/s)）
+10:20:03 [pathfsm] 转身跳跃预压 right 50ms（上次走位 left）
+10:20:05 [vision] 均值/P95 yolo=13.2/15.7ms  bars=0.6/1.5ms  probe=5.6/7.8ms  platform=5.6/10.3ms  loop=8.3/27.3ms  capture=0.7/1.3ms  anchor=0.0/0.1ms  tracker=2.4/3.3ms  fast=347 slow=2 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:20:08 [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=1 全部=[(54.68181818181818, 53.59090909090909, 22)] 当前点=(54.7,53.6) scene_diff=10.0）
+10:20:08 [climb] 开始 → 目标绳 world x=-455 绳顶 y=-3790
+10:20:08 [climb] 中止 起步位置低于绳底 136px（不可达）
+10:20:08 [bench] R04/50 FAIL dir=left off=+89px phase=5 1shot=False jumps=0 scans=0 walk_ret=0 t=14.23s reason=fell_off(abort:起步位置低于绳底 136px（不可达）)
+10:20:08 [pathfsm] 启动 → 目标平台 #80
+10:20:08 [pathfsm] 规划 #77→#80：1 步 JUMP_RIGHT
+10:20:11 [vision] 均值/P95 yolo=13.1/15.8ms  bars=0.5/1.1ms  probe=5.7/10.9ms  platform=5.2/7.9ms  loop=8.4/25.5ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=2.4/3.0ms  fast=372 slow=3 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:20:16 [vision] 均值/P95 yolo=12.6/15.3ms  bars=0.6/1.2ms  probe=5.5/9.8ms  platform=5.3/9.2ms  loop=8.3/25.8ms  capture=0.9/1.6ms  tracker=2.0/2.8ms  anchor=0.0/0.1ms  fast=399 slow=3 慢路径占比=1%  锚点源=yolo:75 人物框=100 小地图=scrolled
+10:20:17 [climb] 开始 → 目标绳 world x=-455 绳顶 y=-3790
+10:20:17 [climb] 中止 起步位置低于绳底 249px（不可达）
+10:20:17 [bench] R05/50 FAIL dir=right off=-120px phase=8 1shot=False jumps=0 scans=0 walk_ret=0 t=9.81s reason=fell_off(abort:起步位置低于绳底 249px（不可达）)
+10:20:17 [bench] 连续失败 5 轮（fell_off），安全中止
+10:20:17 
+=== 双机闭环爬绳压测汇总（5 轮）===
+总爬顶成功率: 0/5 (0.0%) | 首跳一次抓住(1-shot): 0/5 (0.0%)
+剔除受击击退纯算法成功率: 0.0% (受击中断 0 次, 纯算法失败 5 次)
+单轮平均耗时: 17.19s | 平均扫绳: 0.00 次 | 平均回 WALK: 0.00 次 | 平均停稳等待: 1.66s
+16px 相位覆盖: 5/16 个相位 [0, 2, 3, 5, 8]
+RopeSensor.head_roi_match: 无有效样本（0 采样）
+  来向 left: 成功 0/2 (0.0%), 1-shot 0/2 (0.0%)
+  来向 right: 成功 0/3 (0.0%), 1-shot 0/3 (0.0%)
+失败原因分布: {'timeout': 1, 'fell_off': 4}

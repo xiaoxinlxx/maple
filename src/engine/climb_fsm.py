@@ -2244,7 +2244,23 @@ class ClimbSession:
                 _agree = bool((_wv_gap is None or _wv_gap <= float(self.VIS_TRUST_PX))
                               and _sign_ok)
                 _aligned = bool(_world_ok and _agree)
-                if (not _aligned and _wv_gap is not None
+                # C-375：已标定地图（minimap_x_offset != 0）且世界已对齐或处于扫绳重抓轮次，
+                # 但无头顶模板命中（仅有颜色掩码 rope_vision，101000000 树干/藤蔓会误锁 +20~+153px 假绳）
+                # → 禁止颜色掩码推走角色，避免 retry>=1 的 [21..45] 盲区推完再叠斜跳甩飞。
+                _is_calibrated = abs(float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)) > 1e-3
+                _in_retry = int(getattr(self, "_grab_retry", 0) or 0) > 0
+                if (_is_calibrated
+                        and (_world_ok or _in_retry)
+                        and self._sensor_head_ok(now) is not True):
+                    if abs(float(dxs)) > 6.0:
+                        _wr_s = "无" if _wresid is None else f"{float(_wresid):+.0f}"
+                        _why_cal = "世界已对齐" if _world_ok else f"重抓第{int(getattr(self, '_grab_retry', 0) or 0)}次"
+                        self.log(
+                            f"[climb] 已标定地图且{_why_cal}（world={_wr_s}）且无模板命中"
+                            f" → 忽略颜色掩码视野差 {float(dxs):+.0f}px，跳过起跳前修正"
+                        )
+                    dxs = None
+                if (dxs is not None and not _aligned and _wv_gap is not None
                         and _wv_gap > float(self.VIS_TRUST_PX)
                         and not getattr(self, "_wv_gap_logged", False)):
                     self._wv_gap_logged = True
@@ -2254,13 +2270,14 @@ class ClimbSession:
                 # C-258：**扫绳后 + 视野不可信 → 禁止大步修正**。
                 # 实机 `_run_wolf_c256_climb.log`：扫绳刚把角色挪到位，起跳前又按
                 # `|dxs|>45` 的视野差修 100+px，把角色推离绳轴 → 下一跳必抓空。
-                _vis_untrust = (abs(float(dxs)) > 45.0
-                                or bool(getattr(self, "_vis_rope_ignored", False)))
-                if _vis_untrust and int(getattr(self, "_grab_retry", 0) or 0) > 0:
-                    self.log(f"[climb] 扫绳后视野不可信（Δ={float(dxs):+.0f}px"
-                             f"{'，已忽略视觉绳' if getattr(self, '_vis_rope_ignored', False) else ''}）"
-                             f" → 禁止大步起跳前修正")
-                    dxs = None
+                if dxs is not None:
+                    _vis_untrust = (abs(float(dxs)) > 45.0
+                                    or bool(getattr(self, "_vis_rope_ignored", False)))
+                    if _vis_untrust and int(getattr(self, "_grab_retry", 0) or 0) > 0:
+                        self.log(f"[climb] 扫绳后视野不可信（Δ={float(dxs):+.0f}px"
+                                 f"{'，已忽略视觉绳' if getattr(self, '_vis_rope_ignored', False) else ''}）"
+                                 f" → 禁止大步起跳前修正")
+                        dxs = None
                 if dxs is not None:
                     _hold_cap = 0.08 if _aligned else 0.18
                     # C-221：绳在台沿外侧时，台边本来就在安全边界上，117~180ms 的同向修正
@@ -2510,6 +2527,14 @@ class ClimbSession:
                                     self.log(f"[climb] 视野差 {float(_vis_dx):+.0f}px 与世界残差 {_wr_chk:+.0f}px "
                                              f"反号 → 忽略噪点视野")
                                     _vis_ok = False
+                                _is_cal_sr = abs(float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)) > 1e-3
+                                if (_vis_ok and _is_cal_sr and self._sensor_head_ok(now) is not True
+                                        and abs(float(_vis_dx) - _wr_chk) > 20.0):
+                                    self.log(
+                                        f"[climb] 已标定地图无模板命中：视野差 {float(_vis_dx):+.0f}px 与世界残差 "
+                                        f"{_wr_chk:+.0f}px 相差 {abs(float(_vis_dx) - _wr_chk):.0f}px > 20 → 忽略颜色掩码视野"
+                                    )
+                                    _vis_ok = False
                         if _vis_ok and abs(float(_vis_dx)) > 8.0:
                             # 视野可信：朝绳方向扫（越过中心一点点）
                             _pkey = "right" if float(_vis_dx) > 0 else "left"
@@ -2547,7 +2572,7 @@ class ClimbSession:
                                     except Exception:
                                         _live_r = None
                                 if _live_r is not None and abs(_live_r) <= 8.0:
-                                    if abs(_live_r) <= 6.0 and self._scan_prev_vertical is False:
+                                    if abs(_live_r) <= 8.0 and self._scan_prev_vertical is False:
                                         self._pending_air_key = None
                                         self._air_hold_sec = 0.0
                                         self._scan_prev_vertical = True
@@ -2597,6 +2622,18 @@ class ClimbSession:
                                 _e2 = self._eff_wx(_w2)
                                 if _e2 is not None and self.st.rope_world_x is not None:
                                     _resid2 = float(self.st.rope_world_x) - float(_e2)
+                                # C-375：斜跳抓空后已正对绳轴（|resid| <= 8px）且上轮不是纯垂直
+                                # → 直接纯垂直 ↑+跳，避免原地再发 112ms 短斜跳甩飞 41px
+                                if (_resid2 is not None and abs(float(_resid2)) <= 8.0
+                                        and self._scan_prev_vertical is False):
+                                    self._pending_air_key = None
+                                    self._air_hold_sec = 0.0
+                                    self._scan_prev_vertical = True
+                                    self._reset_air_press()
+                                    self.log(f"[climb] 重抓已正对绳轴（世界残差 {float(_resid2):+.0f}px）→ 纯垂直 ↑+跳")
+                                    self._jump_at = now + prehold
+                                    self._up_pressed = True
+                                    return
                                 _pkey, _pwant, _pkind = self._parabola_sweep_side(
                                     None, _resid2, _w2)
                                 if (_not_recede := (not _from_recede and _prev not in ("left", "right"))):
@@ -2758,12 +2795,22 @@ class ClimbSession:
                                     self.log(f"[climb] ALIGN 已双确认居中（屏幕 {_jd_now:+.0f}/世界 {_wr_now:+.0f}）"
                                              f"→ 忽略单帧视觉跳变 {_pd_use:+.0f}px，改纯垂直 ↑+跳")
                                     _pd_use = None
+                                # C-375：已标定地图且世界对齐、无头顶模板命中时，同样屏蔽颜色掩码首跳误导
+                                _is_cal_fj = abs(float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)) > 1e-3
+                                _head_ok_fj = self._sensor_head_ok(now)
+                                if (_is_cal_fj and _resid_live is not None
+                                        and abs(float(_resid_live)) <= _wtol_now
+                                        and _head_ok_fj is not True):
+                                    _pd_use = None
+                                    _jd_use = None
+                                else:
+                                    _jd_use = _jd_now
                                 if _pd_use is not None:
                                     _src_dx = float(_pd_use)
                                     _vert_thr = 8.0
                                     _src_txt = f"屏幕差 {_src_dx:+.0f}px"
-                                elif _jd_now is not None:
-                                    _src_dx = float(_jd_now)
+                                elif _jd_use is not None:
+                                    _src_dx = float(_jd_use)
                                     _vert_thr = 8.0
                                     _src_txt = f"屏幕差 {_src_dx:+.0f}px"
                                 else:
@@ -2786,7 +2833,7 @@ class ClimbSession:
                                     if _fhold > 0.0:
                                         self._pending_air_key = _fk
                                         self._air_hold_sec = max(
-                                            0.085, min(0.14, self._air_hold_for(_want, _fhold))
+                                            0.085, min(0.125, self._air_hold_for(_want, _fhold))
                                         )
                                         self._scan_prev_vertical = False
                                         self._runup_jump = False

@@ -63,13 +63,14 @@ class DualBenchConfig:
     settle_max_wait_sec: float = 2.0
     settle_vx_thr: float = 15.0
     settle_dx_thr: float = 2.0
-    descend_timeout_sec: float = 22.0
+    descend_timeout_sec: float = 60.0
+    descend_stable_sec: float = 0.35
     offset_timeout_sec: float = 8.0
-    climb_timeout_sec: float = 26.0
+    climb_timeout_sec: float = 28.0
     verify_top_sec: float = 1.5
     max_consec_failures: int = 5
     seed: Optional[int] = None
-    golden_diag_approach: bool = True
+    golden_diag_approach: bool = False
     head_score_thr: float = 0.70
     jsonl_path: str = ""
 
@@ -495,6 +496,11 @@ class DualRopeBenchFSM:
         self.target = target
         self.cfg = cfg or DualBenchConfig()
         self.world_fn = world_fn or getattr(climber, "world_fn", None)
+        if self.world_fn is not None:
+            try:
+                self.rc.world_fn = self.world_fn
+            except Exception:
+                pass
         self.platform_fn = platform_fn
         self.sensor = sensor if sensor is not None else getattr(climber, "sensor", None)
         self.nav_state_fn = nav_state_fn
@@ -533,6 +539,8 @@ class DualRopeBenchFSM:
         self._quant_phase: Optional[int] = None
         self._settle_wait_sec: float = 0.0
         self._verify_top_since: Optional[float] = None
+        self._off_bottom_since: Optional[float] = None
+        self._descend_land_since: Optional[float] = None
 
         if self.cfg.jsonl_path:
             os.makedirs(os.path.dirname(os.path.abspath(self.cfg.jsonl_path)), exist_ok=True)
@@ -577,21 +585,27 @@ class DualRopeBenchFSM:
         return None
 
     def _is_on_bottom(self, w: Optional[Tuple[float, float]], pid: Optional[int]) -> bool:
-        if pid is not None and int(pid) == int(self.target.bottom_pid):
-            return True
-        if w is not None and self.target.bottom_y is not None:
-            if (self.target.low_x_min - 25.0 <= w[0] <= self.target.low_x_max + 25.0
-                    and abs(w[1] - float(self.target.bottom_y)) <= 28.0):
-                return True
+        if pid is not None:
+            return int(pid) == int(self.target.bottom_pid)
+        if w is not None:
+            node = (getattr(self.graph, "nodes", {}) or {}).get(self.target.bottom_pid)
+            if node is not None and self.target.low_x_min - 25.0 <= w[0] <= self.target.low_x_max + 25.0:
+                feet_off = float(getattr(self.rc, "feet_offset_world", 38.0) or 38.0)
+                surf_fn = getattr(node, "surface_y_at", None)
+                surf_y = float(surf_fn(w[0])) if callable(surf_fn) else float(node.y)
+                return abs((w[1] + feet_off) - surf_y) <= 28.0
         return False
 
     def _is_on_top(self, w: Optional[Tuple[float, float]], pid: Optional[int]) -> bool:
-        if pid is not None and int(pid) == int(self.target.top_pid):
-            return True
-        if w is not None and self.target.top_y is not None:
-            if (self.target.top_x_min - 25.0 <= w[0] <= self.target.top_x_max + 25.0
-                    and abs(w[1] - float(self.target.top_y)) <= 28.0):
-                return True
+        if pid is not None:
+            return int(pid) == int(self.target.top_pid)
+        if w is not None:
+            node = (getattr(self.graph, "nodes", {}) or {}).get(self.target.top_pid)
+            if node is not None and self.target.top_x_min - 25.0 <= w[0] <= self.target.top_x_max + 25.0:
+                feet_off = float(getattr(self.rc, "feet_offset_world", 38.0) or 38.0)
+                surf_fn = getattr(node, "surface_y_at", None)
+                surf_y = float(surf_fn(w[0])) if callable(surf_fn) else float(node.y)
+                return abs((w[1] + feet_off) - surf_y) <= 28.0
         return False
 
     def _release_keys(self) -> None:
@@ -660,6 +674,8 @@ class DualRopeBenchFSM:
         self._quant_phase = None
         self._settle_wait_sec = 0.0
         self._verify_top_since = None
+        self._off_bottom_since = None
+        self._descend_land_since = None
         self._release_keys()
 
         self._offset_x, self._approach_dir, self._offset_signed = _pick_offset_target(
@@ -679,6 +695,7 @@ class DualRopeBenchFSM:
 
     def _start_descend(self, now: float) -> None:
         self._release_keys()
+        self._descend_land_since = None
         pf = PathFSM(
             self.graph,
             self.rc,
@@ -699,6 +716,12 @@ class DualRopeBenchFSM:
             self._quant_phase = int(round(float(w[0]))) % 16
         c_cfg = ClimbCfg(golden_diag_approach=bool(self.cfg.golden_diag_approach))
         cs = ClimbSession(self.rc, cfg=c_cfg, log=self.log, nav_state_fn=self.nav_state_fn)
+        try:
+            _rc_xo = float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)
+            if abs(_rc_xo) > 1e-3:
+                cs.rope_x_bias = 0.0
+        except Exception:
+            pass
         if self.sensor is not None:
             cs.sensor = self.sensor
         cs.start(
@@ -820,18 +843,34 @@ class DualRopeBenchFSM:
                 return self.state
             w = self._cur_world()
             pid = self._cur_pid()
-            if self._is_on_bottom(w, pid):
-                self._path_fsm = None
-                self._enter("OFFSET_MOVE", now)
-                return self.state
             if self._path_fsm is not None:
-                self._path_fsm.tick(now)
+                if not self._path_fsm.done:
+                    self._path_fsm.tick(now)
                 if self._path_fsm.done:
-                    if self._path_fsm.ok or self._is_on_bottom(self._cur_world(), self._cur_pid()):
-                        self._enter("OFFSET_MOVE", now)
+                    w = self._cur_world()
+                    pid = self._cur_pid()
+                    if self._is_on_bottom(w, pid):
+                        if self._descend_land_since is None:
+                            self._descend_land_since = now
+                        elif (now - self._descend_land_since) >= float(self.cfg.descend_stable_sec):
+                            self._path_fsm = None
+                            self._descend_land_since = None
+                            self._off_bottom_since = None
+                            self._enter("OFFSET_MOVE", now)
                     else:
-                        self._finish_round(now, ok=False, abort_reason="PathFSM 下层归位失败",
+                        self._descend_land_since = None
+                        self._finish_round(now, ok=False, abort_reason="PathFSM 归位未落在目标下层平台",
                                            phase_at_fail="DESCEND")
+                return self.state
+            if self._is_on_bottom(w, pid):
+                if self._descend_land_since is None:
+                    self._descend_land_since = now
+                elif (now - self._descend_land_since) >= float(self.cfg.descend_stable_sec):
+                    self._descend_land_since = None
+                    self._off_bottom_since = None
+                    self._enter("OFFSET_MOVE", now)
+            else:
+                self._descend_land_since = None
             return self.state
 
         if self.state == "OFFSET_MOVE":
@@ -841,15 +880,27 @@ class DualRopeBenchFSM:
                                    phase_at_fail="OFFSET_MOVE", timed_out=True)
                 return self.state
             w = self._cur_world()
+            pid = self._cur_pid()
             if w is None:
                 self._set_dir(None)
                 return self.state
+            if not self._is_on_bottom(w, pid):
+                if self._off_bottom_since is None:
+                    self._off_bottom_since = now
+                elif (now - self._off_bottom_since) >= 0.45:
+                    self._set_dir(None)
+                    self._finish_round(now, ok=False, abort_reason="错位走位掉离下层平台",
+                                       phase_at_fail="OFFSET_MOVE")
+                    return self.state
+            else:
+                self._off_bottom_since = None
             dx = self._offset_x - float(w[0])
             if abs(dx) <= float(self.cfg.walk_tol_px):
                 self._set_dir(None)
                 self._prev_wx = float(w[0])
                 self._prev_wx_at = now
                 self._settle_ok_since = None
+                self._off_bottom_since = None
                 self._enter("SETTLE", now)
                 return self.state
             self._set_dir("right" if dx > 0.0 else "left")
@@ -858,6 +909,17 @@ class DualRopeBenchFSM:
         if self.state == "SETTLE":
             self._set_dir(None)
             w = self._cur_world()
+            pid = self._cur_pid()
+            if w is not None:
+                if not self._is_on_bottom(w, pid):
+                    if self._off_bottom_since is None:
+                        self._off_bottom_since = now
+                    elif (now - self._off_bottom_since) >= 0.45:
+                        self._finish_round(now, ok=False, abort_reason="停稳期间掉离下层平台",
+                                           phase_at_fail="SETTLE")
+                        return self.state
+                else:
+                    self._off_bottom_since = None
             el_settle = now - self._phase_at
             if el_settle >= float(self.cfg.settle_max_wait_sec):
                 self._settle_wait_sec = el_settle

@@ -1,0 +1,2224 @@
+11:12:38 [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+11:12:38 [采集] 源=uvc 首帧=1366x768
+11:12:38 [地图] id=101000000 来源=single:assets\maps\101000000.json 平台=92 梯绳=37
+11:12:38 [输入] 串口 HID 桥 → COM3 @ 921600
+11:12:39 [人物] 预设=浙CB88888 模板=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx hat_to_feet=38.0
+11:12:40 [vision] 死亡检测 OCR 预热完成 1502ms
+11:12:40 [locate] 小地图形态=scrolled inner=178x112 canvas=174x310 x_offset=-7.5
+11:12:40 [目标绳] ladder_id=1 P#3->P#7 x=-867.0 top_y=-3.0 bottom_y=258.0 return=OK
+11:12:40 [debug] 可视化线程启动 preview=True video=None
+11:12:40 [pathfsm] 启动 → 目标平台 #3
+11:12:40 [pathfsm] 规划 #6→#3：2 步 JUMP_LEFT | DOWN_JUMP
+11:12:40 [debug] 拓扑底图预渲染 520x670（92 平台 / 37 梯绳，14.4ms）
+11:12:40 [debug] 预览窗口 1024x576（图像 1:1；要更小就调 --debug-scale） + 拓扑窗 520x670
+11:12:40 [debug] 2 个预览窗口已设为不抢焦点（WS_EX_NOACTIVATE）
+11:12:43 [pathfsm] 已落到实体平台 #3 且站稳（0.55s）（wx=-484 wy=205 残差=2px Y幅度=0px）→ 提前 VERIFY
+11:12:43 [pathfsm] 边失败 (6, 9, 'JUMP_LEFT', None)：落点不符（期望 #9，实际 #3，已确认落地 0.30s）（wx=-488 wy=205 残差=2px Y幅度=0px）（累计 1 次）→ 重规划
+11:12:43 [pathfsm] 已在目标平台 #3
+11:12:43 [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=0 脱困=0 快速失败=1 落点偏差=0 tick 最大=8.35ms
+11:12:46 [vision] 均值/P95 capture=0.8/1.3ms  tracker=3.3/5.4ms  bars=0.7/1.9ms  anchor=0.0/0.1ms  loop=9.3/31.6ms  yolo=14.1/17.6ms  platform=7.1/13.4ms  probe=6.1/12.2ms  fast=28 slow=1 慢路径占比=3%  锚点源=yolo:74,none:1 人物框=99 小地图=scrolled
+11:12:49 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:12:49 [climb] WALK t=0s 残差=+82 wx=-949 目标=-867
+11:12:50 [climb] WALK t=1s 残差=+50（补偿后 +47） wx=-917 目标=-867
+11:12:50 [climb] 近绳脉冲逼近 right 75ms（残差 +23）
+11:12:51 [climb] 近绳脉冲逼近 right 75ms（残差 +20）
+11:12:51 [climb] 横移到位 残差=12 → ALIGN
+11:12:51 [climb] 精对齐完成 世界残差=+2 屏幕差=2 → JUMP
+11:12:51 [climb] ALIGN 已对准（屏幕差 +2）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:12:51 [climb] ALIGN 已对准且绳在头顶（屏幕差 +2、世界 +2）→ 纯垂直 ↑+跳
+11:12:51 [climb] ALIGN 已双确认居中（屏幕 +2/世界 +2）→ 忽略单帧视觉跳变 -21px，改纯垂直 ↑+跳
+11:12:51 [climb] 首次起跳 + 偏差≤10px（世界残差 -5px）→ 纯垂直 ↑+跳
+11:12:51 [climb] 起跳完成（y0_world=221.42857142857156）→ HOLD
+11:12:51 [climb] 起跳瞬间 world_y 向上跳 32px （221→189）→ 疑似观测抖动，暂不采纳为基准
+11:12:51 [climb] HOLD t=0s rise=32px（瞬时 +32） anchor=(554.0,567.0) rope_above=False Δx=14.5 wy=189.4
+11:12:51 [climb] 掉落基准采样 3 帧 → start_wy=189.4（中位数）
+11:12:52 [vision] 均值/P95 yolo=13.6/16.3ms  bars=0.7/2.0ms  probe=6.2/10.3ms  platform=5.4/10.7ms  loop=8.9/28.4ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=2.4/4.0ms  fast=55 slow=1 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:12:52 [climb] HOLD t=1s rise=81px（瞬时 +0） anchor=(554.0,567.0) rope_above=False Δx=34.1 wy=221.4
+11:12:53 [climb] 抓空且离绳 47px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:12:53 [climb] WALK t=0s 残差=-47 wx=-820 目标=-867
+11:12:53 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(36.7,95.7) 候选=2 → 加入排斥黑名单 TTL 8s（累计 1 次，当前黑名单 1 个）
+11:12:53 [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=0 wx=-702 Δ=14px
+11:12:53 [locate] 小地图纵向可滚动（canvas 310px × 1.03 > 视口 112px）→ 接管时采用匹配出来的 world_y
+11:12:53 [locate] 滚动视口匹配接管 world=(-769,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=53px
+11:12:54 [climb] WALK t=1s 残差=-37（补偿后 -36） wx=-830 目标=-867
+11:12:54 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-888 Δ=36px
+11:12:54 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:12:54 [climb] 近绳脉冲逼近 left 75ms（残差 -20）
+11:12:54 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:12:55 [climb] 近绳脉冲逼近 left 75ms（残差 -13）
+11:12:55 [climb] 横移到位 残差=-4 → ALIGN
+11:12:55 [climb] 残差已达标但抓绳前横向余速过大(vx=-101px/s) → 等停稳（已等 0.0s）
+11:12:55 [climb] 精对齐完成 世界残差=+1 屏幕差=10 → JUMP
+11:12:55 [climb] 扫绳重抓第 1 次且视野差仅 +20px → 跳过起跳前修正（保住扫绳位移）
+11:12:55 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +20px，目标横移 32px，空中保持 148ms）
+11:12:55 [climb] 起跳同时斜跳 right（跳键 84ms / 方向 148ms）
+11:12:55 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:12:55 [climb] 起跳完成（y0_world=301.8898695062953）→ HOLD
+11:12:55 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-943 Δ=38px
+11:12:55 [climb] 疑似掉层（Δy=+112px）→ 先复核 0.20s，避免单帧抖动误判
+11:12:55 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(326.0,595.0) rope_above=True Δx=-13.0 wy=267.9
+11:12:55 [climb] 中止 起跳/扫绳掉层
+11:12:55 [bench] R01/50 FAIL dir=right off=-95px phase=11 1shot=False jumps=2 scans=1 walk_ret=1 t=15.19s reason=fell_off(abort:起跳/扫绳掉层)
+11:12:55 [locate] 滚动视口匹配接管 world=(-926,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:12:56 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:12:57 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:12:57 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-735 Δ=32px
+11:12:58 [locate] 滚动视口匹配接管 world=(-735,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=32px
+11:12:58 [vision] 均值/P95 yolo=13.9/16.0ms  bars=0.7/2.0ms  probe=6.2/9.1ms  platform=6.1/13.0ms  loop=10.3/32.2ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=13.7/22.3ms  fast=80 slow=3 慢路径占比=4%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:12:58 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:12:58 [climb] WALK t=0s 残差=-71 wx=-796 目标=-867
+11:12:59 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-769 Δ=33px
+11:12:59 [locate] 滚动视口匹配接管 world=(-795,286) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:12:59 [climb] WALK t=1s 残差=-47（补偿后 -44） wx=-820 目标=-867
+11:13:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:13:00 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:13:00 [climb] 横移到位 残差=-16/补偿后 -10 → ALIGN
+11:13:00 [climb] 残差已达标但抓绳前横向余速过大(vx=-119px/s) → 等停稳（已等 0.0s）
+11:13:00 [climb] 精对齐过零收敛（残差=+13px，翻转 1 次）→ JUMP
+11:13:00 [climb] 起跳前修正 #1 left 180ms（Δ=-29px > 6）
+11:13:01 [climb] 起跳前修正已完成 → 纯垂直 ↑+跳
+11:13:01 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:13:01 [climb] 起跳完成（y0_world=306.1592089352507）→ HOLD
+11:13:01 [locate] 滚动视口匹配接管 world=(-1008,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=40px
+11:13:01 [climb] 起跳瞬间 world_y 向上跳 36px （306→270）→ 疑似观测抖动，暂不采纳为基准
+11:13:01 [climb] HOLD t=0s rise=36px（瞬时 +36） anchor=(276.0,599.0) rope_above=False Δx=-21.1 wy=269.8
+11:13:01 [climb] 掉落基准采样 3 帧 → start_wy=269.8（中位数）
+11:13:02 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:13:02 [climb] HOLD t=1s rise=87px（瞬时 +0） anchor=(276.0,599.0) rope_above=False Δx=-37.6 wy=306.2
+11:13:02 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:13:02 [climb] 抓空且离绳 47px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:13:02 [climb] WALK t=0s 残差=+47 wx=-914 目标=-867
+11:13:03 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(19.8,97.8) 候选=2 → 加入排斥黑名单 TTL 8s（累计 2 次，当前黑名单 1 个）
+11:13:03 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=64px
+11:13:03 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:13:03 [climb] WALK t=1s 残差=+38（补偿后 +36） wx=-905 目标=-867
+11:13:04 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:13:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:13:04 [vision] 均值/P95 yolo=13.8/17.1ms  bars=0.7/1.9ms  probe=4.3/6.9ms  platform=5.4/9.4ms  loop=10.0/27.9ms  capture=0.7/1.3ms  anchor=0.1/0.2ms  tracker=15.2/18.8ms  fast=106 slow=4 慢路径占比=4%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:04 [climb] 近绳脉冲逼近 right 75ms（残差 +18）
+11:13:04 [climb] 横移到位 残差=10 → ALIGN
+11:13:04 [climb] 残差已达标但抓绳前横向余速过大(vx=+58px/s) → 等停稳（已等 0.0s）
+11:13:04 [climb] 精对齐完成 世界残差=+8 屏幕差=6 → JUMP
+11:13:04 [locate] 滚动视口匹配接管 world=(-808,288) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:04 [climb] ALIGN 已对准（屏幕差 +6）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:13:04 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 +4px，目标横移 14px，空中保持 112ms）
+11:13:05 [climb] 起跳同时斜跳 right（跳键 88ms / 方向 112ms）
+11:13:05 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:05 [climb] 起跳完成（y0_world=288.15196610985276）→ HOLD
+11:13:05 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(472.0,589.0) rope_above=False Δx=-1.6 wy=288.2
+11:13:05 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-790 Δ=33px
+11:13:05 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:13:06 [climb] HOLD t=1s rise=71px（瞬时 +1） anchor=(526.0,582.0) rope_above=True Δx=31.7 wy=287.0
+11:13:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:13:06 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(35.7,96.7) 候选=2 → 加入排斥黑名单 TTL 8s（累计 3 次，当前黑名单 2 个）
+11:13:07 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=52px
+11:13:07 [climb] 抓空（1.9s 仅上升 71px）→ 扫绳 #2 交替微扫（残差 -2px/视野） 往left 280ms（目标 34px，增益 1.00）后重抓
+11:13:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-769 Δ=33px
+11:13:07 [climb] 扫绳收尾 → 等 185ms 再采样位移
+11:13:07 [climb] 扫绳重抓第 2 次且视野差仅 -1px → 跳过起跳前修正（保住扫绳位移）
+11:13:07 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:13:07 [climb] 起跳同时斜跳 right（跳键 88ms / 方向 154ms）
+11:13:08 [locate] 滚动视口匹配接管 world=(-802,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:08 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:08 [climb] 起跳完成（y0_world=274.8507197895815）→ HOLD
+11:13:08 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(476.0,588.0) rope_above=False Δx=44.1 wy=274.9
+11:13:08 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-739 Δ=32px
+11:13:09 [locate] 滚动视口匹配接管 world=(-735,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=32px
+11:13:09 [climb] HOLD t=1s rise=57px（瞬时 +0） anchor=(552.0,566.0) rope_above=False Δx=74.8 wy=274.9
+11:13:09 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-735 Δ=32px
+11:13:09 [climb] 抓空且离绳 79px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:13:09 [climb] WALK t=0s 残差=-80 wx=-787 目标=-867
+11:13:10 [locate] 滚动视口匹配接管 world=(-769,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:13:10 [vision] 均值/P95 yolo=13.3/16.6ms  bars=0.7/2.0ms  probe=5.8/9.4ms  platform=5.2/9.7ms  loop=10.1/30.0ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=16.1/20.8ms  fast=133 slow=5 慢路径占比=4%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:10 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:13:10 [climb] WALK t=1s 残差=-67（补偿后 -65） wx=-800 目标=-867
+11:13:11 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:13:11 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:13:11 [climb] 近绳脉冲逼近 left 75ms（残差 -24）
+11:13:11 [climb] WALK t=2s 残差=-22 wx=-845 目标=-867
+11:13:11 [climb] 近绳脉冲逼近 left 75ms（残差 -17）
+11:13:12 [climb] 横移到位 残差=-8 → ALIGN
+11:13:12 [climb] 残差已达标但抓绳前横向余速过大(vx=-46px/s) → 等停稳（已等 0.0s）
+11:13:12 [climb] 精对齐完成 世界残差=-4 屏幕差=-8 → JUMP
+11:13:12 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:13:12 [climb] 扫绳重抓第 3 次且视野差仅 +3px → 跳过起跳前修正（保住扫绳位移）
+11:13:12 [climb] 重对齐已正对绳轴（残差 +4px）→ 纯垂直 ↑+跳
+11:13:12 [climb] 起跳完成（y0_world=306.1592089352507）→ HOLD
+11:13:12 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(277.0,598.0) rope_above=False Δx=-9.4 wy=306.2
+11:13:12 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-1008 Δ=40px
+11:13:13 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:13:13 [climb] HOLD t=1s rise=87px（瞬时 +0） anchor=(277.0,598.0) rope_above=False Δx=-28.3 wy=306.2
+11:13:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:13:14 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(19.8,97.8) 候选=2 → 加入排斥黑名单 TTL 8s（累计 4 次，当前黑名单 2 个）
+11:13:14 [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 87px）
+11:13:14 [bench] R02/50 FAIL dir=left off=+54px phase=4 1shot=False jumps=4 scans=3 walk_ret=2 t=18.45s reason=miss_grab(abort:扫绳 3 次仍未抓住（本段最高上升 87px）)
+11:13:14 [locate] 滚动视口匹配接管 world=(-1005,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:13:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1039 Δ=41px
+11:13:15 [locate] 滚动视口匹配接管 world=(-1142,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:13:15 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1176 Δ=45px
+11:13:16 [vision] 均值/P95 yolo=13.5/16.0ms  bars=0.7/1.6ms  probe=4.9/9.9ms  platform=4.4/7.3ms  loop=9.8/31.2ms  capture=0.8/1.5ms  anchor=0.0/0.1ms  tracker=16.0/21.9ms  fast=159 slow=6 慢路径占比=4%  锚点源=yolo:72,none:3 人物框=95 小地图=scrolled
+11:13:16 [locate] 滚动视口匹配接管 world=(-1194,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=46px
+11:13:16 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1194 Δ=46px
+11:13:17 [locate] 滚动视口匹配接管 world=(-1194,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=46px
+11:13:17 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:13:17 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1194 Δ=46px
+11:13:17 [climb] WALK t=0s 残差=+181 wx=-1048 目标=-867
+11:13:18 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:13:18 [climb] WALK t=1s 残差=+180（补偿后 +180） wx=-1047 目标=-867
+11:13:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:13:19 [climb] 卡死脱困 #1：right+跳
+11:13:19 [locate] 滚动视口匹配接管 world=(-976,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:13:19 [climb] WALK t=2s 残差=+159（补偿后 +155） wx=-1026 目标=-867
+11:13:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:13:20 [climb] WALK t=3s 残差=+106（补偿后 +100） wx=-973 目标=-867
+11:13:21 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:21 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:13:21 [climb] WALK t=4s 残差=+45（补偿后 +38） wx=-912 目标=-867
+11:13:22 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:13:22 [vision] 均值/P95 yolo=13.3/15.8ms  bars=0.7/2.1ms  probe=4.7/8.5ms  platform=5.4/9.6ms  loop=9.9/29.7ms  capture=0.8/1.5ms  anchor=0.1/0.2ms  tracker=15.5/18.9ms  fast=186 slow=6 慢路径占比=3%  锚点源=yolo:70,none:5 人物框=94 小地图=scrolled
+11:13:22 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-654 Δ=29px
+11:13:22 [climb] 近绳脉冲逼近 right 75ms（残差 +22）
+11:13:22 [climb] 近绳脉冲逼近 right 75ms（残差 +16）
+11:13:22 [climb] 横移到位 残差=10 → ALIGN
+11:13:22 [climb] 残差已达标但抓绳前横向余速过大(vx=-64px/s) → 等停稳（已等 0.0s）
+11:13:22 [climb] 精对齐完成 世界残差=+11 屏幕差=0 → JUMP
+11:13:23 [climb] ALIGN 已对准（屏幕差 +0）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:13:23 [climb] ALIGN 已对准且绳在头顶（屏幕差 +0、世界 +11）→ 纯垂直 ↑+跳
+11:13:23 [climb] 首次起跳 + 偏差≤10px（世界残差 -6px）→ 纯垂直 ↑+跳
+11:13:23 [locate] 滚动视口匹配接管 world=(-588,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=27px
+11:13:23 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:13:23 [climb] 掉落基准采样 3 帧 → start_wy=253.0（中位数）
+11:13:23 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-588 Δ=27px
+11:13:23 [climb] HOLD t=0s rise=51px（瞬时 +51） anchor=(680.0,543.0) rope_above=False Δx=16.4 wy=202.0
+11:13:24 [locate] 滚动视口匹配接管 world=(-588,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=27px
+11:13:24 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(680.0,543.0) rope_above=False Δx=43.6 wy=253.0
+11:13:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-588 Δ=27px
+11:13:24 [climb] 抓空且离绳 60px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:13:24 [climb] WALK t=0s 残差=-64 wx=-803 目标=-867
+11:13:25 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(43.7,94.7) 候选=2 → 加入排斥黑名单 TTL 8s（累计 5 次，当前黑名单 1 个）
+11:13:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-667 Δ=30px
+11:13:25 [locate] 滚动视口匹配接管 world=(-667,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=30px
+11:13:25 [climb] WALK t=1s 残差=-74（补偿后 -75） wx=-793 目标=-867
+11:13:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:13:26 [locate] 滚动视口匹配接管 world=(-808,288) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:26 [climb] WALK t=2s 残差=-60（补偿后 -58） wx=-807 目标=-867
+11:13:27 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:13:27 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:13:27 [climb] 近绳脉冲逼近 left 75ms（残差 -22）
+11:13:27 [climb] WALK t=3s 残差=-19 wx=-848 目标=-867
+11:13:27 [climb] 近绳脉冲逼近 left 75ms（残差 -18）
+11:13:28 [climb] 横移到位 残差=-11 → ALIGN
+11:13:28 [climb] 残差已达标但抓绳前横向余速过大(vx=-48px/s) → 等停稳（已等 0.0s）
+11:13:28 [climb] 精对齐完成 世界残差=-6 屏幕差=-16 → JUMP
+11:13:28 [vision] 均值/P95 yolo=13.7/16.9ms  bars=0.7/2.1ms  probe=7.4/12.8ms  platform=6.4/11.0ms  loop=10.6/34.1ms  capture=0.8/1.5ms  anchor=0.1/0.2ms  tracker=16.1/21.1ms  fast=212 slow=7 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:28 [climb] 扫绳重抓第 1 次且视野差仅 +9px → 跳过起跳前修正（保住扫绳位移）
+11:13:28 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +9px，目标横移 21px，空中保持 130ms）
+11:13:28 [climb] 起跳同时斜跳 right（跳键 79ms / 方向 130ms）
+11:13:28 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:28 [climb] 起跳完成（y0_world=306.1592089352507）→ HOLD
+11:13:28 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(267.0,599.0) rope_above=False Δx=-12.7 wy=306.2
+11:13:28 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-1008 Δ=40px
+11:13:28 [locate] 滚动视口匹配接管 world=(-1008,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=40px
+11:13:29 [climb] HOLD t=1s rise=87px（瞬时 +2） anchor=(329.0,596.0) rope_above=True Δx=-21.1 wy=304.0
+11:13:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:13:29 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:13:30 [climb] 抓空（1.6s 仅上升 87px）→ 扫绳 #2 朝绳（残差 -17px/视野） 往right 150ms（目标 27px，增益 1.00）后重抓
+11:13:30 [climb] 扫绳收尾 → 等 227ms 再采样位移
+11:13:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:13:31 [climb] 扫绳重抓第 2 次：微修正方向 left 与扫绳方向 right 相反 → 跳过（避免拉回原地）
+11:13:31 [climb] 扫绳/微修正后抛物线斜跳 right（继续朝绳（世界残差 -17px，上轮已朝 right 走近），目标横移 38px，空中保持 154ms）
+11:13:31 [climb] 起跳同时斜跳 right（跳键 79ms / 方向 154ms）
+11:13:31 [locate] 滚动视口匹配接管 world=(-938,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:13:31 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:31 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:13:31 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(352.0,591.0) rope_above=True Δx=-26.2 wy=308.8
+11:13:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:13:32 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:13:32 [climb] HOLD t=1s rise=90px（瞬时 +3） anchor=(407.0,588.0) rope_above=False Δx=0.0 wy=305.8
+11:13:33 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=59px
+11:13:33 [climb] 抓空（1.8s 仅上升 90px）→ 扫绳 #3 朝绳（残差 -59px/视野）［上次 -17→-59 越扫越远→反向］ 往left 150ms（目标 40px，增益 1.00）后重抓
+11:13:33 [locate] 滚动视口匹配接管 world=(-904,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:13:33 [climb] 扫绳收尾 → 等 209ms 再采样位移
+11:13:33 [climb] 已标定地图且重抓第3次（world=无）且无模板命中 → 忽略颜色掩码视野差 -31px，跳过起跳前修正
+11:13:33 [climb] 扫绳闭环：期望 -40px / 实测 -7px → 增益 1.00→0.70
+11:13:33 [climb] 已标定地图无模板命中：视野差 -31px 与世界残差 +7px 相差 38px > 20 → 忽略颜色掩码视野
+11:13:33 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:13:33 [climb] 起跳同时斜跳 right（跳键 79ms / 方向 154ms）
+11:13:34 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:34 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:13:34 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(384.0,588.0) rope_above=False Δx=-8.6 wy=308.8
+11:13:34 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-870 Δ=36px
+11:13:34 [vision] 均值/P95 yolo=14.6/18.6ms  bars=0.6/1.6ms  probe=5.3/8.4ms  platform=5.0/10.2ms  loop=10.4/31.6ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=16.2/23.8ms  fast=237 slow=9 慢路径占比=4%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:34 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:35 [climb] HOLD t=1s rise=84px（瞬时 +34） anchor=(459.0,586.0) rope_above=False Δx=13.1 wy=274.9
+11:13:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:35 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:36 [climb] HOLD t=2s rise=84px（瞬时 +34） anchor=(459.0,587.0) rope_above=False Δx=15.2 wy=274.9
+11:13:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:36 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:37 [climb] HOLD t=3s rise=84px（瞬时 +34） anchor=(459.0,586.0) rope_above=False Δx=17.4 wy=274.9
+11:13:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:37 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:37 [climb] 中止 爬升长期停滞（wy 连续 3.0s 未变，rise=84px≈绳长 32%，不干等总超时）
+11:13:37 [bench] R03/50 FAIL dir=right off=-120px phase=11 1shot=False jumps=4 scans=3 walk_ret=1 t=23.41s reason=timeout(abort:爬升长期停滞（wy 连续 3.0s 未变，rise=84px≈绳长 32%，不干等总超时）)
+11:13:38 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:13:38 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:13:39 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-671 Δ=30px
+11:13:39 [locate] 滚动视口匹配接管 world=(-671,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:13:40 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-671 Δ=30px
+11:13:40 [vision] 均值/P95 yolo=16.2/19.3ms  bars=0.7/2.1ms  probe=5.1/10.4ms  platform=5.4/11.3ms  loop=10.8/34.7ms  capture=0.8/1.4ms  anchor=0.1/0.1ms  tracker=15.6/18.9ms  fast=266 slow=9 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:40 [locate] 滚动视口匹配接管 world=(-671,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:13:41 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:13:41 [climb] WALK t=0s 残差=-91 wx=-776 目标=-867
+11:13:41 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:13:42 [climb] WALK t=1s 残差=-86（补偿后 -85） wx=-781 目标=-867
+11:13:42 [locate] 滚动视口匹配接管 world=(-795,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:13:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:13:43 [climb] WALK t=2s 残差=-57（补偿后 -52） wx=-810 目标=-867
+11:13:43 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:13:43 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:13:43 [climb] 横移到位 残差=-16/补偿后 -7 → ALIGN（高速横移 vx=-76px/s → 清过冲历史 + 停稳 222ms）
+11:13:44 [climb] 精对齐完成 世界残差=-2 屏幕差=37 → JUMP
+11:13:44 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:13:44 [climb] 已标定地图且世界已对齐（world=-2）且无模板命中 → 忽略颜色掩码视野差 +28px，跳过起跳前修正
+11:13:44 [climb] 首次起跳 + 偏差≤10px（世界残差 -4px）→ 纯垂直 ↑+跳
+11:13:44 [climb] 起跳完成（y0_world=302.368112970672）→ HOLD
+11:13:44 [climb] 掉落基准采样 3 帧 → start_wy=302.4（中位数）
+11:13:44 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(262.0,598.0) rope_above=False Δx=-3.0 wy=302.4
+11:13:44 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-1027 Δ=40px
+11:13:45 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:13:45 [climb] HOLD t=1s rise=66px（瞬时 +0） anchor=(262.0,598.0) rope_above=False Δx=-21.4 wy=302.4
+11:13:45 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:13:46 [climb] 抓空（1.6s 仅上升 66px）→ 扫绳 #1 朝绳（残差 -19px/视野） 往right 150ms（目标 29px，增益 1.00）后重抓
+11:13:46 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=66px
+11:13:46 [climb] 扫绳收尾 → 等 239ms 再采样位移
+11:13:46 [climb] 扫绳重抓第 1 次且视野差仅 +5px → 跳过起跳前修正（保住扫绳位移）
+11:13:46 [climb] 扫绳/微修正后抛物线斜跳 right（继续朝绳（世界残差 -19px，上轮已朝 right 走近），目标横移 38px，空中保持 154ms）
+11:13:46 [climb] 扫绳闭环：期望 +29px / 实测 -10px → 反号或超界，本次不采信（连续 1 次）
+11:13:46 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1005 Δ=40px
+11:13:46 [vision] 均值/P95 yolo=16.7/19.8ms  bars=0.7/1.8ms  probe=4.5/8.6ms  platform=4.7/8.5ms  loop=10.9/36.8ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=14.5/17.5ms  fast=294 slow=10 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:46 [climb] 起跳同时斜跳 right（跳键 86ms / 方向 154ms）
+11:13:47 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:13:47 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:13:47 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(276.0,597.0) rope_above=False Δx=-44.0 wy=274.9
+11:13:47 [locate] 滚动视口匹配接管 world=(-959,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=38px
+11:13:47 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:13:48 [climb] HOLD t=1s rise=90px（瞬时 +5） anchor=(333.0,597.0) rope_above=True Δx=-42.3 wy=304.0
+11:13:48 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:13:48 [climb] 抓空且离绳 47px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:13:48 [climb] WALK t=0s 残差=+47 wx=-914 目标=-867
+11:13:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=61px
+11:13:49 [climb] WALK t=1s 残差=+28（补偿后 +24） wx=-895 目标=-867
+11:13:49 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:13:49 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:13:50 [climb] 近绳脉冲逼近 right 75ms（残差 +15）
+11:13:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:13:50 [climb] 横移到位 残差=12 → ALIGN
+11:13:50 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.0s）
+11:13:50 [climb] 精对齐完成 世界残差=-1 屏幕差=-26 → JUMP
+11:13:50 [climb] 扫绳重抓第 2 次且视野差仅 -17px → 跳过起跳前修正（保住扫绳位移）
+11:13:50 [climb] 扫绳/微修正后抛物线斜跳 left（视野差 -11px，目标横移 23px，空中保持 130ms）
+11:13:50 [climb] 起跳同时斜跳 left（跳键 86ms / 方向 130ms）
+11:13:50 [climb] 斜跳横向键 left 松开 → 只保留 ↑
+11:13:50 [climb] 起跳完成（y0_world=302.19217055902755）→ HOLD
+11:13:50 [locate] 滚动视口匹配接管 world=(-795,255) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:13:50 [climb] 假 HOLD 但仍在空中（Δx=+52px，wy=254.8988503091732 y0=302.19217055902755）→ 保持 ↑/跳键，等落地再回退
+11:13:51 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-826 Δ=34px
+11:13:51 [climb] 视野绳与世界坐标不符（差 +80px，绳在近场，直接采信视野）→ 以视野绳为准并反锚定：世界 x 修正 +60px（屏幕差 +80 / 原预期 -0）
+11:13:51 [climb] 假 HOLD 但仍在空中（Δx=-90px，wy=254.76449428573596 y0=302.19217055902755）→ 保持 ↑/跳键，等落地再回退
+11:13:51 [climb] HOLD t=1s rise=47px（瞬时 +47） anchor=(428.0,572.0) rope_above=False Δx=-4.8 wy=254.8
+11:13:51 [climb] HOLD t=1s rise=47px（瞬时 +13） anchor=(422.0,586.0) rope_above=False Δx=0.0 wy=288.8
+11:13:51 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:52 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:13:52 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(28.8,96.8) 候选=2 → 加入排斥黑名单 TTL 8s（累计 10 次，当前黑名单 3 个）
+11:13:52 [climb] HOLD t=2s rise=47px（瞬时 +13） anchor=(422.0,585.0) rope_above=False Δx=0.0 wy=288.8
+11:13:52 [climb] 抓空且离绳 60px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:13:52 [climb] WALK t=0s 残差=+0 wx=-867 目标=-867
+11:13:52 [climb] 横移到位 残差=0 → ALIGN
+11:13:52 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.0s）
+11:13:53 [vision] 均值/P95 yolo=16.4/19.8ms  bars=0.7/1.6ms  probe=4.2/6.5ms  platform=5.2/10.9ms  loop=10.7/32.0ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=14.5/20.8ms  fast=318 slow=12 慢路径占比=4%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:13:53 [climb] 精对齐完成 世界残差=-1 屏幕差=44 → JUMP
+11:13:53 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:53 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:53 [climb] 已标定地图且世界已对齐（world=-1）且无模板命中 → 忽略颜色掩码视野差 +22px，跳过起跳前修正
+11:13:53 [climb] 已标定地图无模板命中：视野差 +22px 与世界残差 -4px 相差 26px > 20 → 忽略颜色掩码视野
+11:13:53 [climb] 重抓已正对绳轴（世界残差 -4px）→ 纯垂直 ↑+跳
+11:13:53 [climb] 起跳完成（y0_world=274.8507197895815）→ HOLD
+11:13:53 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(455.0,586.0) rope_above=False Δx=4.8 wy=274.9
+11:13:54 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:54 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:54 [climb] HOLD t=1s rise=53px（瞬时 +0） anchor=(456.0,587.0) rope_above=False Δx=10.2 wy=274.9
+11:13:55 [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 53px）
+11:13:55 [bench] R04/50 FAIL dir=left off=+56px phase=7 1shot=False jumps=4 scans=3 walk_ret=2 t=17.43s reason=miss_grab(abort:扫绳 3 次仍未抓住（本段最高上升 53px）)
+11:13:55 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:13:55 [locate] 滚动视口匹配接管 world=(-836,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:13:56 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-971 Δ=39px
+11:13:56 [locate] 滚动视口匹配接管 world=(-971,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:13:57 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:13:57 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:13:58 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1194 Δ=46px
+11:13:58 [locate] 滚动视口匹配接管 world=(-1194,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=46px
+11:13:59 [vision] 均值/P95 yolo=16.3/19.8ms  bars=0.6/1.7ms  probe=4.1/5.2ms  platform=4.6/8.5ms  loop=10.5/28.9ms  capture=0.8/1.2ms  tracker=14.6/19.7ms  anchor=0.0/0.1ms  fast=347 slow=12 慢路径占比=3%  锚点源=yolo:71,none:4 人物框=94 小地图=scrolled
+11:13:59 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1194 Δ=46px
+11:13:59 [locate] 滚动视口匹配接管 world=(-1194,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=46px
+11:14:00 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:14:00 [climb] WALK t=0s 残差=+146 wx=-1013 目标=-867
+11:14:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:14:00 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:14:01 [climb] WALK t=1s 残差=+146（补偿后 +147） wx=-1013 目标=-867
+11:14:01 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:14:01 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:14:02 [climb] WALK t=2s 残差=+135（补偿后 +132） wx=-1002 目标=-867
+11:14:02 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:14:02 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:14:03 [climb] WALK t=3s 残差=+90（补偿后 +85） wx=-957 目标=-867
+11:14:03 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:14:03 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:14:03 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:14:04 [climb] WALK t=4s 残差=+23 wx=-890 目标=-867
+11:14:04 [climb] 近绳脉冲逼近 right 75ms（残差 +17）
+11:14:04 [climb] 近绳脉冲逼近 right 75ms（残差 +14）
+11:14:04 [climb] 横移到位 残差=11 → ALIGN
+11:14:04 [climb] 残差已达标但抓绳前横向余速过大(vx=+45px/s) → 等停稳（已等 0.0s）
+11:14:04 [climb] 精对齐完成 世界残差=-4 屏幕差=-5 → JUMP
+11:14:04 [climb] ALIGN 已对准（屏幕差 -5）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:14:04 [climb] ALIGN 已对准且绳在头顶（屏幕差 -5、世界 -4）→ 纯垂直 ↑+跳
+11:14:04 [climb] 首次起跳 + 偏差≤10px（世界残差 -10px）→ 纯垂直 ↑+跳
+11:14:04 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:14:04 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:14:05 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:14:05 [climb] 掉落基准采样 3 帧 → start_wy=253.0（中位数）
+11:14:05 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(626.0,555.0) rope_above=True Δx=16.1 wy=253.0
+11:14:05 [vision] 均值/P95 yolo=16.5/19.4ms  bars=0.6/1.7ms  probe=4.9/8.9ms  platform=5.3/10.8ms  loop=10.8/34.2ms  capture=0.8/1.2ms  tracker=14.4/16.9ms  anchor=0.0/0.1ms  fast=377 slow=12 慢路径占比=3%  锚点源=yolo:70,none:5 人物框=93 小地图=scrolled
+11:14:05 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:14:05 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:14:06 [climb] HOLD t=1s rise=68px（瞬时 +0） anchor=(624.0,555.0) rope_above=False Δx=37.9 wy=253.0
+11:14:06 [climb] 抓空且离绳 50px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:14:06 [climb] WALK t=0s 残差=-50 wx=-817 目标=-867
+11:14:07 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:14:07 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:14:07 [climb] WALK t=1s 残差=-60（补偿后 -60） wx=-807 目标=-867
+11:14:08 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-823 Δ=34px
+11:14:08 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:14:08 [climb] WALK t=2s 残差=-39（补偿后 -36） wx=-828 目标=-867
+11:14:09 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:14:09 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:14:09 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:14:09 [climb] 近绳脉冲逼近 left 75ms（残差 -18）
+11:14:09 [climb] 横移到位 残差=-12 → ALIGN
+11:14:09 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.0s）
+11:14:09 [climb] 精对齐完成 世界残差=-10 屏幕差=-29 → JUMP
+11:14:09 [climb] 扫绳重抓第 1 次且视野差仅 -7px → 跳过起跳前修正（保住扫绳位移）
+11:14:09 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 -3px，目标横移 14px，空中保持 112ms）
+11:14:09 [climb] 起跳同时斜跳 right（跳键 89ms / 方向 112ms）
+11:14:09 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:14:09 [climb] 起跳完成（y0_world=305.75260518011055）→ HOLD
+11:14:09 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(297.0,589.0) rope_above=False Δx=-1.8 wy=305.8
+11:14:10 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:14:10 [locate] 滚动视口匹配接管 world=(-926,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:14:10 [climb] HOLD t=1s rise=121px（瞬时 +121） anchor=(348.0,472.0) rope_above=False Δx=-3.8 wy=185.0
+11:14:10 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:14:11 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:14:11 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:14:11 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:14:11 [locate] 滚动视口匹配接管 world=(-926,115) pid=None score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:14:11 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:14:11 [climb] 到顶（爬升 224px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:14:11 [vision] 均值/P95 yolo=16.1/19.1ms  bars=0.7/2.0ms  probe=4.7/7.1ms  platform=4.9/9.3ms  loop=10.6/33.6ms  capture=0.8/1.2ms  anchor=0.1/0.2ms  tracker=14.7/17.2ms  fast=406 slow=12 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:14:11 [climb] TOP_HOLD 首段 1.03s（保持按住 ↑）
+11:14:11 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:14:11 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:14:12 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:14:12 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-925 Δ=37px
+11:14:12 [locate] 接管平台 pid 7→None world=(-888,-27)→(-925,-3) resid=None cands=[无候选（x 超出所有平台）]
+11:14:12 [locate] 滚动视口匹配接管 world=(-925,-3) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:14:12 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:12 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.33s）
+11:14:12 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:12 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.63s）
+11:14:13 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:13 [climb] TOP_HOLD 1.65s 到位（平台 #7，y 稳定）→ VERIFY
+11:14:13 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:13 [climb] 到平台后踏出：按住 right 0.12s（距台沿 96px）
+11:14:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:14:13 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:13 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:14:13 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:14:13 [climb] 结束 ok=True
+11:14:13 [bench] R05/50 OK dir=right off=-89px phase=11 1shot=False jumps=2 scans=1 walk_ret=1 t=18.19s
+11:14:13 [pathfsm] 启动 → 目标平台 #3
+11:14:13 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:14:13 [pathfsm] DOWN_JUMP 起手（y0=-21.034832824746445 落差=268px 松down间隔=0ms）
+11:14:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-856 Δ=35px
+11:14:14 [locate] 滚动视口匹配接管 world=(-856,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:14:14 [pathfsm] DOWN_JUMP 已穿台 y -21→49（+70px，落差 268px）→ VERIFY
+11:14:14 [locate] 接管平台 pid 7→3 world=(-834,175)→(-870,207) resid=49 cands=[#3(y=294,r=49) #7(y=-5,r=250) #18(y=-417,r=662) #31(y=-998,r=1243)]
+11:14:15 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:14:15 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.77ms
+11:14:15 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:14:15 [locate] 滚动视口匹配接管 world=(-857,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:14:16 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:14:16 [locate] 滚动视口匹配接管 world=(-795,286) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:14:17 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-654 Δ=29px
+11:14:17 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=29px
+11:14:17 [vision] 均值/P95 yolo=16.8/20.1ms  bars=0.6/1.5ms  probe=4.8/8.7ms  platform=5.1/9.2ms  loop=10.9/36.4ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=14.3/18.0ms  fast=435 slow=12 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:14:18 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-519 Δ=25px
+11:14:18 [locate] 滚动视口匹配接管 world=(-519,238) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=25px
+11:14:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-502 Δ=25px
+11:14:19 [locate] 滚动视口匹配接管 world=(-502,238) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=25px
+11:14:20 [vision] 世界坐标连续 8 次完全相同 → 清偏移缓存 + 黄点先验，强制全局重匹配（候选=2 全部=[(148.16666666666666, 51.666666666666664, 6), (49.77272727272727, 93.81818181818181, 22)] 当前点=(49.8,93.8) scene_diff=15.1）
+11:14:20 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:14:20 [climb] WALK t=0s 残差=-208 wx=-659 目标=-867
+11:14:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-502 Δ=39px
+11:14:20 [locate] 滚动视口匹配接管 world=(-502,238) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:14:21 [climb] WALK t=1s 残差=-214（补偿后 -211） wx=-653 目标=-867
+11:14:21 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:14:21 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:14:22 [climb] WALK t=2s 残差=-173（补偿后 -169） wx=-694 目标=-867
+11:14:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:14:23 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:14:23 [climb] WALK t=3s 残差=-131（补偿后 -127） wx=-736 目标=-867
+11:14:24 [vision] 均值/P95 yolo=16.6/20.0ms  bars=0.6/1.6ms  probe=6.5/9.5ms  platform=6.8/13.2ms  loop=11.1/33.1ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=14.5/19.4ms  fast=463 slow=13 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:14:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:14:24 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:14:24 [climb] WALK t=4s 残差=-74（补偿后 -66） wx=-793 目标=-867
+11:14:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:14:25 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:14:25 [climb] WALK t=5s 残差=-26（补偿后 -24） wx=-841 目标=-867
+11:14:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1142 Δ=44px
+11:14:26 [locate] 滚动视口匹配接管 world=(-1142,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:14:26 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:14:26 [climb] WALK t=6s 残差=+276（补偿后 +274） wx=-1143 目标=-867
+11:14:27 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:14:27 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:14:27 [climb] WALK t=7s 残差=+178（补偿后 +174） wx=-1045 目标=-867
+11:14:28 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:14:28 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:14:28 [climb] WALK t=8s 残差=+115（补偿后 +110） wx=-982 目标=-867
+11:14:29 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:14:29 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:14:29 [climb] WALK t=9s 残差=+56（补偿后 +53） wx=-923 目标=-867
+11:14:30 [vision] 均值/P95 yolo=16.7/20.1ms  bars=0.6/1.6ms  probe=3.9/6.1ms  platform=4.6/9.3ms  loop=10.6/34.3ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  tracker=14.8/16.9ms  fast=492 slow=13 慢路径占比=3%  锚点源=yolo:64,none:11 人物框=87 小地图=scrolled
+11:14:30 [climb] 横移到位 残差=20/补偿后 +11 → ALIGN（高速横移 vx=+81px/s → 清过冲历史 + 停稳 248ms）
+11:14:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-605 Δ=28px
+11:14:30 [locate] 滚动视口匹配接管 world=(-605,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=28px
+11:14:30 [climb] 残差已达标但抓绳前横向余速过大(vx=+182px/s) → 等停稳（已等 0.2s）
+11:14:30 [climb] 精对齐完成 世界残差=-7 屏幕差=-7 → JUMP
+11:14:30 [climb] 已标定地图且世界已对齐（world=-7）且无模板命中 → 忽略颜色掩码视野差 -7px，跳过起跳前修正
+11:14:30 [climb] 首次起跳 + 偏差≤8px（屏幕差 -7px）→ 纯垂直 ↑+跳
+11:14:31 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:14:31 [climb] 掉落基准采样 3 帧 → start_wy=253.0（中位数）
+11:14:31 [climb] HOLD t=0s rise=36px（瞬时 +36） anchor=(669.0,530.0) rope_above=False Δx=28.8 wy=216.9
+11:14:31 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-605 Δ=28px
+11:14:31 [locate] 滚动视口匹配接管 world=(-605,185) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:14:32 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(669.0,544.0) rope_above=False Δx=54.3 wy=253.0
+11:14:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-605 Δ=28px
+11:14:32 [locate] 滚动视口匹配接管 world=(-605,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=28px
+11:14:32 [climb] 抓空且离绳 70px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:14:32 [climb] WALK t=0s 残差=-71 wx=-796 目标=-867
+11:14:33 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:14:33 [climb] WALK t=1s 残差=-84（补偿后 -85） wx=-783 目标=-867
+11:14:33 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:14:34 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:14:34 [climb] WALK t=2s 残差=-69（补偿后 -66） wx=-798 目标=-867
+11:14:34 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:14:35 [climb] WALK t=3s 残差=-39（补偿后 -35） wx=-828 目标=-867
+11:14:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:14:36 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:14:36 [climb] 横移到位 残差=-17/补偿后 -9 → ALIGN（高速横移 vx=-67px/s → 清过冲历史 + 停稳 263ms）
+11:14:36 [climb] 残差已达标但抓绳前横向余速过大(vx=-82px/s) → 等停稳（已等 0.3s）
+11:14:36 [vision] 均值/P95 yolo=16.6/19.1ms  bars=0.7/2.4ms  probe=6.1/11.1ms  platform=5.8/10.2ms  loop=11.0/36.1ms  capture=0.7/1.2ms  tracker=14.7/18.3ms  anchor=0.1/0.2ms  fast=519 slow=14 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:14:36 [climb] 精对齐完成 世界残差=+9 屏幕差=37 → JUMP
+11:14:36 [climb] 扫绳重抓第 1 次且视野差仅 +19px → 跳过起跳前修正（保住扫绳位移）
+11:14:36 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +19px，目标横移 31px，空中保持 147ms）
+11:14:36 [climb] 起跳同时斜跳 right（跳键 87ms / 方向 147ms）
+11:14:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:14:37 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:14:37 [climb] 起跳完成（y0_world=302.368112970672）→ HOLD
+11:14:37 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(262.0,599.0) rope_above=False Δx=-17.3 wy=302.4
+11:14:37 [locate] 滚动视口匹配接管 world=(-1007,234) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=40px
+11:14:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:14:38 [climb] HOLD t=1s rise=69px（瞬时 -2） anchor=(318.0,600.0) rope_above=True Δx=-17.5 wy=304.0
+11:14:38 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:14:38 [climb] 抓空但已处斜跳黄金距（残差 -28px/视野）→ 跳过地面挪步，直接朝 right 斜跳重抓
+11:14:39 [climb] 斜跳黄金距重抓（Δ=+28px）→ 保住起跳距，跳过起跳前修正
+11:14:39 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-971 Δ=39px
+11:14:39 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +28px，目标横移 38px，空中保持 154ms）
+11:14:39 [climb] 起跳同时斜跳 right（跳键 87ms / 方向 154ms）
+11:14:39 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:14:39 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:14:39 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(318.0,600.0) rope_above=True Δx=-28.8 wy=308.8
+11:14:39 [locate] 滚动视口匹配接管 world=(-971,241) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:14:40 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:14:40 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:14:40 [climb] HOLD t=1s rise=158px（瞬时 +158） anchor=(348.0,449.0) rope_above=False Δx=-28.2 wy=151.0
+11:14:40 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:14:40 [locate] 滚动视口匹配接管 world=(-926,134) pid=None score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:14:40 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:14:40 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:14:40 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:14:40 [climb] TOP_HOLD 首段 0.94s（保持按住 ↑）
+11:14:41 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:14:41 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:14:41 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:14:41 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:14:41 [locate] 滚动视口匹配接管 world=(-926,15) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:14:41 [locate] 接管平台 pid 7→None world=(-888,-27)→(-925,-3) resid=None cands=[无候选（x 超出所有平台）]
+11:14:41 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.24s）
+11:14:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:42 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.54s）
+11:14:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:14:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:42 [climb] TOP_HOLD 1.54s 到位（平台 #7，y 稳定）→ VERIFY
+11:14:42 [climb] 到平台后踏出：按住 right 0.12s（距台沿 113px）
+11:14:42 [vision] 均值/P95 yolo=16.8/20.0ms  bars=0.6/1.7ms  probe=4.3/5.3ms  platform=4.5/7.2ms  loop=10.6/30.1ms  capture=0.7/1.3ms  tracker=13.8/16.6ms  anchor=0.1/0.2ms  fast=546 slow=15 慢路径占比=3%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:14:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:14:42 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:14:42 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:14:42 [climb] 结束 ok=True
+11:14:42 [bench] R06/50 OK dir=left off=+144px phase=12 1shot=False jumps=3 scans=2 walk_ret=1 t=29.21s
+11:14:42 [pathfsm] 启动 → 目标平台 #3
+11:14:42 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:14:43 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-856 Δ=35px
+11:14:43 [pathfsm] DOWN_JUMP 起手（y0=33.81601374344427 落差=268px 松down间隔=0ms）
+11:14:43 [locate] 接管平台 pid 7→None world=(-757,121)→(-790,151) resid=None cands=[无候选（x 超出所有平台）]
+11:14:43 [locate] 滚动视口匹配接管 world=(-790,151) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:14:44 [pathfsm] DOWN_JUMP 已开始下穿（y 34→302）→ 立刻松 down
+11:14:44 [pathfsm] DOWN_JUMP 已穿台 y 34→302（+268px，落差 268px）→ VERIFY
+11:14:44 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:14:44 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:14:44 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.36ms
+11:14:44 [locate] 滚动视口匹配接管 world=(-795,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:14:45 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:14:45 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:14:46 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-971 Δ=39px
+11:14:46 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:14:47 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:14:47 [locate] 滚动视口匹配接管 world=(-1159,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:14:48 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1159 Δ=44px
+11:14:48 [vision] 均值/P95 yolo=16.4/19.3ms  bars=0.6/1.7ms  probe=4.6/8.9ms  platform=4.7/8.6ms  loop=10.6/33.4ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  tracker=14.8/17.0ms  fast=575 slow=15 慢路径占比=3%  锚点源=yolo:71,none:4 人物框=95 小地图=scrolled
+11:14:48 [locate] 滚动视口匹配接管 world=(-1159,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:14:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1159 Δ=44px
+11:14:49 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:14:49 [climb] WALK t=0s 残差=+137 wx=-1004 目标=-867
+11:14:50 [locate] 滚动视口匹配接管 world=(-1142,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:14:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:14:50 [climb] WALK t=1s 残差=+156（补偿后 +157） wx=-1023 目标=-867
+11:14:51 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:14:51 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:14:51 [climb] WALK t=2s 残差=+129（补偿后 +124） wx=-996 目标=-867
+11:14:52 [locate] 滚动视口匹配接管 world=(-857,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:14:52 [climb] WALK t=3s 残差=+71（补偿后 +62） wx=-938 目标=-867
+11:14:52 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:14:53 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:14:53 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:14:53 [climb] 近绳脉冲逼近 right 55ms（残差 +1）
+11:14:53 [climb] WALK t=4s 残差=+1 wx=-868 目标=-867
+11:14:53 [climb] 横移到位 残差=1 → ALIGN（高速横移 vx=+137px/s → 清过冲历史 + 停稳 260ms）
+11:14:53 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:14:54 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.3s）
+11:14:54 [climb] 精对齐完成 世界残差=-7 屏幕差=-7 → JUMP
+11:14:54 [climb] 已标定地图且世界已对齐（world=-7）且无模板命中 → 忽略颜色掩码视野差 -17px，跳过起跳前修正
+11:14:54 [climb] 首次起跳微抛物线 left（屏幕差 -17px，目标横移 25px，起跳带方向保持 125ms）
+11:14:54 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:14:54 [climb] 起跳同时斜跳 left（跳键 79ms / 方向 125ms）
+11:14:54 [climb] 斜跳横向键 left 松开 → 只保留 ↑
+11:14:54 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:14:54 [climb] 掉落基准采样 3 帧 → start_wy=253.0（中位数）
+11:14:54 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(630.0,553.0) rope_above=False Δx=-4.2 wy=253.0
+11:14:54 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:14:55 [vision] 均值/P95 yolo=17.2/20.0ms  bars=0.7/1.9ms  probe=4.4/6.4ms  platform=5.8/11.9ms  loop=11.3/34.6ms  capture=0.8/1.4ms  anchor=0.1/0.1ms  tracker=15.9/20.6ms  fast=605 slow=15 慢路径占比=2%  锚点源=yolo:71,none:4 人物框=94 小地图=scrolled
+11:14:55 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:14:55 [climb] HOLD t=1s rise=66px（瞬时 -17） anchor=(555.0,567.0) rope_above=False Δx=3.5 wy=270.0
+11:14:56 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:14:56 [climb] 抓空（1.6s 仅上升 66px）→ 扫绳 #1 交替微扫（残差 +1px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:14:56 [climb] 扫绳收尾 → 等 214ms 再采样位移
+11:14:56 [locate] 滚动视口匹配接管 world=(-667,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:14:56 [climb] 扫绳重抓第 1 次：微修正方向 left 与扫绳方向 right 相反 → 跳过（避免拉回原地）
+11:14:56 [climb] 扫绳闭环：期望 +34px / 实测 +33px → 增益 1.00→0.99
+11:14:56 [climb] 扫绳/微修正后抛物线斜跳 left（反向扫（上次退开 right，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:14:57 [climb] 起跳同时斜跳 left（跳键 79ms / 方向 154ms）
+11:14:57 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-667 Δ=30px
+11:14:57 [climb] 斜跳横向键 left 松开 → 只保留 ↑
+11:14:57 [climb] 起跳完成（y0_world=274.8507197895815）→ HOLD
+11:14:57 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(604.0,558.0) rope_above=False Δx=58.8 wy=274.9
+11:14:57 [locate] 滚动视口匹配接管 world=(-740,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=32px
+11:14:58 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-769 Δ=33px
+11:14:58 [climb] HOLD t=1s rise=90px（瞬时 +0） anchor=(514.0,583.0) rope_above=True Δx=65.5 wy=274.9
+11:14:58 [locate] 滚动视口匹配接管 world=(-769,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:14:58 [climb] 抓空且离绳 68px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:14:58 [climb] WALK t=0s 残差=-68 wx=-799 目标=-867
+11:14:59 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:14:59 [climb] WALK t=1s 残差=-38（补偿后 -35） wx=-829 目标=-867
+11:14:59 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:00 [climb] 近绳脉冲逼近 left 75ms（残差 -24）
+11:15:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:00 [climb] 近绳脉冲逼近 left 75ms（残差 -15）
+11:15:00 [climb] 横移到位 残差=-8 → ALIGN
+11:15:00 [climb] 残差已达标但抓绳前横向余速过大(vx=-71px/s) → 等停稳（已等 0.0s）
+11:15:00 [climb] 精对齐完成 世界残差=-4 屏幕差=10 → JUMP
+11:15:00 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:15:01 [climb] 扫绳重抓第 2 次且视野差仅 -5px → 跳过起跳前修正（保住扫绳位移）
+11:15:01 [climb] 重对齐已正对绳轴（残差 -6px）→ 纯垂直 ↑+跳
+11:15:01 [vision] 均值/P95 yolo=16.8/19.7ms  bars=0.6/1.8ms  probe=4.4/6.1ms  platform=5.4/12.7ms  loop=11.0/36.4ms  capture=0.8/1.4ms  anchor=0.1/0.1ms  tracker=14.7/19.0ms  fast=632 slow=16 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:01 [climb] 起跳完成（y0_world=303.9867831577958）→ HOLD
+11:15:01 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-938 Δ=38px
+11:15:01 [climb] HOLD t=0s rise=29px（瞬时 +29） anchor=(352.0,589.0) rope_above=True Δx=2.5 wy=274.9
+11:15:02 [locate] 滚动视口匹配接管 world=(-926,185) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:15:02 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:15:02 [climb] HOLD t=1s rise=153px（瞬时 +153） anchor=(348.0,443.0) rope_above=False Δx=-8.0 wy=151.0
+11:15:02 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:15:02 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:15:02 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:15:02 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:15:02 [climb] 到顶（爬升 222px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:15:02 [climb] TOP_HOLD 首段 0.92s（保持按住 ↑）
+11:15:03 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:15:03 [locate] 滚动视口匹配接管 world=(-927,65) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:03 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:15:03 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:03 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:15:03 [locate] 接管平台 pid 7→None world=(-888,-26)→(-926,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:15:03 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.22s）
+11:15:03 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:04 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.52s）
+11:15:04 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:04 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:04 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:04 [climb] TOP_HOLD 1.54s 到位（平台 #7，y 稳定）→ VERIFY
+11:15:04 [climb] 到平台后踏出：按住 right 0.12s（距台沿 99px）
+11:15:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:04 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:04 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:15:04 [climb] 结束 ok=True
+11:15:04 [bench] R07/50 OK dir=right off=-85px phase=4 1shot=False jumps=3 scans=2 walk_ret=1 t=22.02s
+11:15:04 [pathfsm] 启动 → 目标平台 #3
+11:15:04 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:15:05 [pathfsm] DOWN_JUMP 起手（y0=-18.937919173245973 落差=268px 松down间隔=0ms）
+11:15:05 [locate] 滚动视口匹配接管 world=(-875,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:05 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-875 Δ=36px
+11:15:05 [pathfsm] DOWN_JUMP 已穿台 y -19→32（+51px，落差 268px）→ VERIFY
+11:15:06 [locate] 接管平台 pid 7→None world=(-841,137)→(-877,167) resid=None cands=[无候选（x 超出所有平台）]
+11:15:06 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:15:06 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:15:06 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=11.24ms
+11:15:07 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:15:07 [vision] 均值/P95 yolo=17.2/20.9ms  bars=0.6/1.4ms  probe=7.2/12.0ms  platform=5.8/10.2ms  loop=11.5/33.4ms  capture=0.8/1.6ms  anchor=0.0/0.1ms  tracker=15.9/20.7ms  fast=662 slow=16 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:15:08 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:15:08 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-671 Δ=30px
+11:15:09 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:15:09 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:15:10 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:15:10 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:15:10 [climb] WALK t=0s 残差=-106 wx=-761 目标=-867
+11:15:10 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:15:11 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:15:11 [climb] WALK t=1s 残差=-94（补偿后 -93） wx=-773 目标=-867
+11:15:12 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:15:12 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:15:12 [climb] WALK t=2s 残差=-56（补偿后 -50） wx=-811 目标=-867
+11:15:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:15:13 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:15:13 [climb] 横移到位 残差=-17/补偿后 -11 → ALIGN（高速横移 vx=-61px/s → 清过冲历史 + 停稳 256ms）
+11:15:13 [vision] 均值/P95 yolo=17.0/19.1ms  bars=0.6/1.7ms  probe=4.4/5.6ms  platform=5.4/13.2ms  loop=10.9/33.5ms  capture=0.7/1.5ms  anchor=0.1/0.1ms  tracker=14.9/17.8ms  fast=691 slow=16 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:14 [climb] 精对齐完成 世界残差=-3 屏幕差=16 → JUMP
+11:15:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:15:14 [climb] 首次起跳 + 偏差≤10px（世界残差 +1px）→ 纯垂直 ↑+跳
+11:15:14 [climb] 起跳完成（y0_world=306.1592089352507）→ HOLD
+11:15:14 [climb] 掉落基准采样 3 帧 → start_wy=306.2（中位数）
+11:15:14 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(282.0,598.0) rope_above=False Δx=-8.4 wy=306.2
+11:15:14 [locate] 滚动视口匹配接管 world=(-1007,234) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=40px
+11:15:15 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:15:15 [climb] HOLD t=1s rise=72px（瞬时 +0） anchor=(282.0,598.0) rope_above=False Δx=-22.3 wy=306.2
+11:15:15 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:15:16 [climb] 抓空（1.6s 仅上升 72px）→ 扫绳 #1 交替微扫（残差 +2px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:15:16 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=65px
+11:15:16 [climb] 扫绳收尾 → 等 194ms 再采样位移
+11:15:16 [climb] 扫绳闭环：期望 +34px / 实测 +12px → 增益 1.00→0.70
+11:15:16 [climb] 已标定地图且重抓第1次（world=无）且无模板命中 → 忽略颜色掩码视野差 +24px，跳过起跳前修正
+11:15:16 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +24px，目标横移 36px，空中保持 152ms）
+11:15:16 [locate] 滚动视口匹配接管 world=(-971,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:15:16 [climb] 起跳同时斜跳 right（跳键 81ms / 方向 152ms）
+11:15:17 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:15:17 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:15:17 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(322.0,597.0) rope_above=True Δx=-24.2 wy=274.9
+11:15:17 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:15:18 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:15:18 [locate] 滚动视口匹配接管 world=(-926,151) pid=None score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:15:18 [climb] HOLD t=1s rise=158px（瞬时 +158） anchor=(348.0,450.0) rope_above=False Δx=-14.4 wy=151.0
+11:15:18 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:15:18 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:15:18 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:15:18 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:15:18 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:15:18 [climb] TOP_HOLD 首段 1.02s（保持按住 ↑）
+11:15:18 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:15:19 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:15:19 [locate] 滚动视口匹配接管 world=(-923,32) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:19 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:15:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:19 [locate] 接管平台 pid 7→None world=(-888,-26)→(-926,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:15:19 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.32s）
+11:15:19 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:19 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:20 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.62s）
+11:15:20 [vision] 均值/P95 tracker=15.0/20.8ms  yolo=16.6/19.5ms  bars=0.6/1.5ms  probe=5.5/10.2ms  platform=5.0/8.3ms  loop=10.9/33.7ms  capture=0.8/1.5ms  anchor=0.0/0.1ms  fast=719 slow=17 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:20 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:20 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:20 [climb] TOP_HOLD 1.64s 到位（平台 #7，y 稳定）→ VERIFY
+11:15:20 [climb] 到平台后踏出：按住 right 0.12s（距台沿 104px）
+11:15:20 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:20 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:15:20 [climb] 结束 ok=True
+11:15:20 [bench] R08/50 OK dir=left off=+71px phase=7 1shot=False jumps=2 scans=1 walk_ret=0 t=15.89s
+11:15:20 [pathfsm] 启动 → 目标平台 #3
+11:15:20 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:15:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:20 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:20 [pathfsm] DOWN_JUMP 起手（y0=-18.937919173245973 落差=268px 松down间隔=0ms）
+11:15:21 [locate] 滚动视口匹配接管 world=(-875,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:21 [locate] 滚动匹配试探 matched=1 score=0.61 margin=0.61 hint=1 wx=-877 Δ=36px
+11:15:21 [pathfsm] DOWN_JUMP 已穿台 y -19→16（+35px，落差 268px）→ VERIFY
+11:15:21 [locate] 接管平台 pid 7→None world=(-839,121)→(-875,151) resid=None cands=[无候选（x 超出所有平台）]
+11:15:22 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:22 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:15:22 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.74ms
+11:15:22 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:15:23 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:15:24 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:15:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:15:25 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:15:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:15:26 [vision] 均值/P95 yolo=16.8/20.1ms  bars=0.7/1.9ms  probe=4.6/7.6ms  platform=4.5/8.1ms  loop=10.8/32.3ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=14.3/17.5ms  fast=748 slow=17 慢路径占比=2%  锚点源=yolo:72,none:3 人物框=95 小地图=scrolled
+11:15:26 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:15:26 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:15:26 [climb] WALK t=0s 残差=+112 wx=-979 目标=-867
+11:15:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:15:27 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:15:27 [climb] WALK t=1s 残差=+121（补偿后 +121） wx=-988 目标=-867
+11:15:27 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:15:28 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:28 [climb] WALK t=2s 残差=+91（补偿后 +88） wx=-958 目标=-867
+11:15:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:15:29 [locate] 滚动视口匹配接管 world=(-774,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:15:29 [climb] WALK t=3s 残差=+56（补偿后 +53） wx=-923 目标=-867
+11:15:30 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:15:30 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:15:30 [climb] 近绳脉冲逼近 right 75ms（残差 +21）
+11:15:30 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:15:30 [climb] 横移到位 残差=10 → ALIGN
+11:15:30 [climb] 残差已达标但抓绳前横向余速过大(vx=+98px/s) → 等停稳（已等 0.0s）
+11:15:30 [climb] 精对齐完成 世界残差=+6 屏幕差=-15 → JUMP
+11:15:31 [climb] 已标定地图且世界已对齐（world=+6）且无模板命中 → 忽略颜色掩码视野差 +14px，跳过起跳前修正
+11:15:31 [climb] 首次起跳 + 偏差≤10px（世界残差 -2px）→ 纯垂直 ↑+跳
+11:15:31 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:15:31 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:15:31 [climb] 掉落基准采样 3 帧 → start_wy=236.0（中位数）
+11:15:31 [climb] HOLD t=0s rise=17px（瞬时 +17） anchor=(640.0,546.0) rope_above=True Δx=12.4 wy=236.0
+11:15:31 [locate] 滚动视口匹配接管 world=(-621,185) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:15:32 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:15:32 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(628.0,553.0) rope_above=False Δx=18.7 wy=253.0
+11:15:32 [vision] 均值/P95 yolo=16.8/19.3ms  bars=0.7/1.8ms  probe=4.3/6.6ms  platform=5.0/7.4ms  loop=11.1/35.5ms  capture=0.8/1.5ms  tracker=14.8/17.7ms  anchor=0.1/0.2ms  fast=778 slow=17 慢路径占比=2%  锚点源=yolo:71,none:4 人物框=94 小地图=scrolled
+11:15:32 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:15:32 [climb] 抓空（1.6s 仅上升 85px）→ 扫绳 #1 朝绳（残差 +15px/视野） 往left 150ms（目标 25px，增益 1.00）后重抓
+11:15:33 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-654 Δ=47px
+11:15:33 [climb] 扫绳收尾 → 等 221ms 再采样位移
+11:15:33 [climb] 抓空后离绳 48px > 45px 且本轮没靠近（上轮 15px）→ 放弃原地再跳，回 WALK 走近
+11:15:33 [climb] WALK t=0s 残差=-48 wx=-819 目标=-867
+11:15:34 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:15:34 [climb] WALK t=1s 残差=-57（补偿后 -56） wx=-810 目标=-867
+11:15:34 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:15:35 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:35 [climb] WALK t=2s 残差=-32（补偿后 -28） wx=-835 目标=-867
+11:15:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:35 [climb] 近绳脉冲逼近 left 75ms（残差 -19）
+11:15:35 [climb] 近绳脉冲逼近 left 75ms（残差 -17）
+11:15:35 [climb] 横移到位 残差=-3 → ALIGN
+11:15:35 [climb] 残差已达标但抓绳前横向余速过大(vx=-132px/s) → 等停稳（已等 0.0s）
+11:15:36 [climb] 精对齐过零收敛（残差=+13px，翻转 1 次）→ JUMP
+11:15:36 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:15:36 [climb] 扫绳重抓第 1 次且视野差仅 +2px → 跳过起跳前修正（保住扫绳位移）
+11:15:36 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +12px，目标横移 24px，空中保持 130ms）
+11:15:36 [climb] 起跳同时斜跳 right（跳键 78ms / 方向 130ms）
+11:15:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:15:36 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:15:36 [climb] 起跳完成（y0_world=306.1592089352507）→ HOLD
+11:15:36 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(277.0,591.0) rope_above=False Δx=-27.6 wy=306.2
+11:15:37 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:15:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:15:37 [climb] HOLD t=1s rise=87px（瞬时 +4） anchor=(344.0,590.0) rope_above=True Δx=-33.1 wy=301.9
+11:15:38 [climb] 抓空（1.6s 仅上升 87px）→ 扫绳 #2 交替微扫（残差 -2px/视野） 往left 280ms（目标 34px，增益 1.00）后重抓
+11:15:38 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=63px
+11:15:38 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=63px
+11:15:38 [climb] 扫绳收尾 → 等 233ms 再采样位移
+11:15:38 [vision] 均值/P95 yolo=17.0/19.7ms  bars=0.6/1.8ms  probe=7.7/12.7ms  platform=5.6/10.8ms  loop=11.3/35.6ms  capture=0.8/1.5ms  tracker=14.7/21.5ms  anchor=0.1/0.1ms  fast=804 slow=19 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:38 [climb] 扫绳重抓第 2 次且视野差仅 -17px → 跳过起跳前修正（保住扫绳位移）
+11:15:39 [climb] 视野差 -17px 与世界残差 +48px 反号 → 忽略噪点视野
+11:15:39 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:15:39 [climb] 扫绳闭环：期望 -34px / 实测 -11px → 增益 1.00→0.70
+11:15:39 [climb] 起跳同时斜跳 right（跳键 78ms / 方向 154ms）
+11:15:39 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:15:39 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:15:39 [climb] 疑似掉层（Δy=+73px）→ 先复核 0.20s，避免单帧抖动误判
+11:15:39 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(298.0,597.0) rope_above=False Δx=-49.9 wy=308.8
+11:15:39 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:15:39 [locate] 滚动视口匹配接管 world=(-926,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:15:40 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:15:40 [climb] HOLD t=1s rise=158px（瞬时 +158） anchor=(348.0,449.0) rope_above=False Δx=-43.5 wy=151.0
+11:15:40 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:15:40 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:15:40 [locate] 接管平台 pid 3→None world=(-889,71)→(-927,99) resid=None cands=[无候选（x 超出所有平台）]
+11:15:40 [locate] 滚动视口匹配接管 world=(-927,99) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:40 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:15:40 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:15:40 [climb] TOP_HOLD 首段 1.02s（保持按住 ↑）
+11:15:41 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:15:41 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:15:41 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:15:41 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:15:41 [locate] 接管平台 pid 7→None world=(-888,-26)→(-926,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:15:41 [locate] 滚动视口匹配接管 world=(-926,-2) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:15:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:41 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.32s）
+11:15:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:42 [climb] TOP_HOLD 1.34s 到位（平台 #7，y 稳定）→ VERIFY
+11:15:42 [climb] 到平台后踏出：按住 right 0.12s（距台沿 124px）
+11:15:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:15:42 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:15:42 [climb] 结束 ok=True
+11:15:42 [bench] R09/50 OK dir=right off=-83px phase=13 1shot=False jumps=3 scans=2 walk_ret=1 t=21.95s
+11:15:42 [pathfsm] 启动 → 目标平台 #3
+11:15:42 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:15:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-889 Δ=36px
+11:15:42 [locate] 滚动视口匹配接管 world=(-889,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:15:43 [locate] 接管平台 pid 7→None world=(-773,56)→(-807,83) resid=None cands=[无候选（x 超出所有平台）]
+11:15:43 [locate] 接管平台 pid 7→3 world=(-757,187)→(-790,219) resid=32 cands=[#3(y=289,r=32) #7(y=-0,r=257) #18(y=-420,r=677) #21(y=-807,r=1064)]
+11:15:43 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:15:43 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:15:43 [pathfsm] DOWN_JUMP 起手取消（自称 #7，实测 #3（残差 40px，非同层兄弟））→ 判失败重规划
+11:15:43 [pathfsm] 边失败 (7, 3, 'DOWN_JUMP', None)：DOWN_JUMP 起手取消（自称 #7，实测 #3（残差 40px，非同层兄弟））（累计 1 次）→ 重规划
+11:15:43 [pathfsm] 已在目标平台 #3
+11:15:43 [pathfsm] 结束 ok=True 步数=0 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=10.22ms
+11:15:44 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-671 Δ=30px
+11:15:44 [locate] 滚动视口匹配接管 world=(-671,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:15:45 [vision] 均值/P95 yolo=16.8/19.3ms  bars=0.7/2.2ms  probe=6.8/12.1ms  platform=6.7/14.0ms  loop=11.5/39.1ms  capture=0.8/1.5ms  anchor=0.1/0.2ms  tracker=14.7/18.3ms  fast=834 slow=19 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:45 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-537 Δ=26px
+11:15:45 [locate] 滚动视口匹配接管 world=(-537,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=26px
+11:15:47 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-419 Δ=22px
+11:15:47 [locate] 滚动视口匹配接管 world=(-419,234) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=22px
+11:15:48 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-400 Δ=21px
+11:15:48 [locate] 滚动视口匹配接管 world=(-400,236) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=21px
+11:15:48 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:15:48 [climb] WALK t=0s 残差=-232 wx=-635 目标=-867
+11:15:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-436 Δ=23px
+11:15:49 [locate] 滚动视口匹配接管 world=(-436,236) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=23px
+11:15:49 [climb] WALK t=1s 残差=-231（补偿后 -226） wx=-636 目标=-867
+11:15:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-571 Δ=27px
+11:15:50 [locate] 滚动视口匹配接管 world=(-571,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=27px
+11:15:50 [climb] WALK t=2s 残差=-175（补偿后 -170） wx=-692 目标=-867
+11:15:51 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:15:51 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:15:51 [vision] 均值/P95 yolo=16.6/19.5ms  bars=0.7/1.9ms  probe=6.8/11.0ms  platform=6.5/12.2ms  loop=11.6/38.6ms  capture=0.8/1.5ms  tracker=16.2/20.4ms  anchor=0.1/0.2ms  fast=865 slow=19 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:15:51 [climb] WALK t=3s 残差=-144（补偿后 -140） wx=-723 目标=-867
+11:15:52 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:15:52 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:15:52 [climb] WALK t=4s 残差=-95（补偿后 -88） wx=-772 目标=-867
+11:15:53 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:15:53 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:15:53 [climb] WALK t=5s 残差=-44（补偿后 -40） wx=-823 目标=-867
+11:15:54 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1130 Δ=44px
+11:15:54 [locate] 滚动视口匹配接管 world=(-1130,305) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:15:54 [climb] 近绳脉冲逼近 left 75ms（残差 -19）
+11:15:54 [climb] 横移到位 残差=-12 → ALIGN（高速横移 vx=-68px/s → 清过冲历史 + 停稳 251ms）
+11:15:55 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:15:55 [locate] 滚动视口匹配接管 world=(-1090,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:15:56 [climb] 精对齐完成 世界残差=+8 屏幕差=8 → JUMP
+11:15:56 [climb] 已标定地图且世界已对齐（world=+8）且无模板命中 → 忽略颜色掩码视野差 -12px，跳过起跳前修正
+11:15:56 [climb] 首次起跳微抛物线 left（屏幕差 -12px，目标横移 20px，起跳带方向保持 125ms）
+11:15:56 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:15:56 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:15:56 [climb] 起跳同时斜跳 left（跳键 90ms / 方向 125ms）
+11:15:56 [climb] 斜跳横向键 left 松开 → 只保留 ↑
+11:15:56 [climb] 起跳完成（y0_world=303.9867831577958）→ HOLD
+11:15:56 [climb] 掉落基准采样 3 帧 → start_wy=304.0（中位数）
+11:15:56 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(308.0,598.0) rope_above=False Δx=-222.8 wy=304.0
+11:15:57 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1043 Δ=41px
+11:15:57 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:15:57 [climb] HOLD t=1s rise=69px（瞬时 +1） anchor=(248.0,591.0) rope_above=False Δx=-223.9 wy=302.6
+11:15:58 [vision] 均值/P95 yolo=16.7/19.5ms  bars=0.7/2.1ms  probe=4.7/6.8ms  platform=5.7/12.3ms  loop=11.3/36.6ms  capture=0.8/1.3ms  anchor=0.1/0.2ms  tracker=15.5/18.7ms  fast=895 slow=19 慢路径占比=2%  锚点源=yolo:67,none:8 人物框=88 小地图=scrolled
+11:15:58 [climb] 抓空且离绳 220px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:15:58 [climb] WALK t=0s 残差=+220 wx=-1087 目标=-867
+11:15:58 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:15:58 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:15:59 [climb] WALK t=1s 残差=+179（补偿后 +174） wx=-1046 目标=-867
+11:15:59 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:15:59 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:16:00 [climb] WALK t=2s 残差=+111（补偿后 +101） wx=-978 目标=-867
+11:16:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:16:00 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:16:01 [climb] WALK t=3s 残差=+78（补偿后 +74） wx=-945 目标=-867
+11:16:01 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:16:01 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:16:02 [climb] WALK t=4s 残差=-226（补偿后 -224） wx=-641 目标=-867
+11:16:02 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-774 Δ=33px
+11:16:02 [locate] 滚动视口匹配接管 world=(-774,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:16:03 [climb] WALK t=5s 残差=-172（补偿后 -166） wx=-695 目标=-867
+11:16:03 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:16:03 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:16:04 [vision] 均值/P95 yolo=16.9/20.1ms  bars=0.7/2.3ms  probe=4.4/7.2ms  platform=5.8/11.1ms  loop=11.1/34.5ms  capture=0.8/1.2ms  anchor=0.1/0.2ms  tracker=15.2/18.3ms  fast=924 slow=19 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:16:04 [climb] WALK t=6s 残差=-106（补偿后 -99） wx=-761 目标=-867
+11:16:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:16:04 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:16:05 [climb] WALK t=7s 残差=-78（补偿后 -85） wx=-789 目标=-867
+11:16:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:16:06 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:16:06 [climb] WALK t=8s 残差=+239（补偿后 +236） wx=-1106 目标=-867
+11:16:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:16:07 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:16:07 [climb] WALK t=9s 残差=+183（补偿后 +173） wx=-1050 目标=-867
+11:16:08 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:16:08 [locate] 滚动视口匹配接管 world=(-795,286) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:16:08 [climb] WALK t=10s 残差=+131（补偿后 +123） wx=-998 目标=-867
+11:16:09 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-654 Δ=29px
+11:16:09 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=29px
+11:16:09 [climb] WALK t=11s 残差=-229（补偿后 -252） wx=-638 目标=-867
+11:16:10 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:16:10 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:16:10 [climb] WALK t=12s 残差=-203（补偿后 -198） wx=-664 目标=-867
+11:16:10 [vision] 均值/P95 yolo=16.8/19.9ms  bars=0.7/2.2ms  probe=5.0/7.2ms  platform=4.9/8.8ms  loop=11.0/34.1ms  capture=0.7/1.1ms  tracker=15.0/17.7ms  anchor=0.1/0.2ms  fast=954 slow=19 慢路径占比=2%  锚点源=yolo:67,none:8 人物框=90 小地图=scrolled
+11:16:11 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:16:11 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:16:11 [climb] WALK t=13s 残差=-151（补偿后 -144） wx=-716 目标=-867
+11:16:12 [climb] WALK t=14s 残差=-106（补偿后 -103） wx=-761 目标=-867
+11:16:12 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:16:12 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:16:12 [climb] 中止 总超时
+11:16:12 [bench] R10/50 FAIL dir=left off=+155px phase=5 1shot=False jumps=1 scans=1 walk_ret=1 t=30.36s reason=timeout(abort:总超时)
+11:16:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:16:13 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:16:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:16:14 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:16:15 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:16:15 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:16:16 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:16:16 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:16:16 [vision] 均值/P95 yolo=16.3/19.4ms  bars=0.6/1.7ms  probe=4.1/7.5ms  platform=4.5/7.8ms  loop=10.5/32.9ms  capture=0.8/1.1ms  anchor=0.0/0.1ms  tracker=13.9/17.5ms  fast=983 slow=19 慢路径占比=2%  锚点源=yolo:66,none:9 人物框=88 小地图=scrolled
+11:16:17 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:16:17 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:16:18 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:16:18 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:16:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:16:19 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:16:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:16:20 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:16:20 [bench] R11/50 FAIL dir=right off=-63px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=8.02s reason=timeout(错位走位超时)
+11:16:21 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:16:21 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:16:22 [vision] 均值/P95 yolo=16.6/19.8ms  bars=0.7/1.4ms  probe=5.5/9.9ms  platform=5.2/9.1ms  loop=10.9/34.1ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=14.8/18.8ms  fast=1012 slow=19 慢路径占比=2%  锚点源=yolo:71,none:4 人物框=95 小地图=scrolled
+11:16:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-823 Δ=34px
+11:16:23 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:16:24 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:16:24 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:16:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-588 Δ=27px
+11:16:25 [locate] 滚动视口匹配接管 world=(-588,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=27px
+11:16:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-588 Δ=27px
+11:16:26 [locate] 滚动视口匹配接管 world=(-588,253) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=27px
+11:16:26 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:16:26 [climb] WALK t=0s 残差=-173 wx=-694 目标=-867
+11:16:27 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:16:27 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:16:27 [climb] WALK t=1s 残差=-173（补偿后 -171） wx=-694 目标=-867
+11:16:28 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:16:28 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:16:28 [climb] WALK t=2s 残差=-143（补偿后 -138） wx=-724 目标=-867
+11:16:29 [vision] 均值/P95 yolo=17.0/20.0ms  bars=0.6/1.8ms  probe=5.1/7.1ms  platform=5.8/9.6ms  loop=11.1/32.9ms  capture=0.8/1.2ms  anchor=0.1/0.3ms  tracker=14.4/18.9ms  fast=1041 slow=19 慢路径占比=2%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:16:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:16:29 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:16:29 [climb] WALK t=3s 残差=-97（补偿后 -92） wx=-770 目标=-867
+11:16:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:16:30 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:16:30 [climb] 近绳脉冲逼近 left 75ms（残差 -20）
+11:16:30 [climb] WALK t=4s 残差=-20 wx=-847 目标=-867
+11:16:30 [climb] 横移到位 残差=-8 → ALIGN
+11:16:30 [climb] 绳不在视野（屏幕差 +114）→ 先走近（第 1 次）
+11:16:30 [climb] WALK t=0s 残差=-4 wx=-863 目标=-867
+11:16:30 [climb] 横移到位 残差=-4 → ALIGN
+11:16:31 [climb] 绳仍不在视野（屏幕差 +114）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 残差已达标但抓绳前横向余速过大(vx=-62px/s) → 等停稳（已等 0.0s）
+11:16:31 [climb] 绳仍不在视野（屏幕差 +114）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 绳仍不在视野（屏幕差 +117）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 绳仍不在视野（屏幕差 +117）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 绳仍不在视野（屏幕差 +117）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 绳仍不在视野（屏幕差 +115）→ 世界已补偿，直接盲跳
+11:16:31 [climb] 精对齐完成 世界残差=+5 屏幕差=None → JUMP
+11:16:31 [climb] 已标定地图且世界已对齐（world=+5）且无模板命中 → 忽略颜色掩码视野差 +113px，跳过起跳前修正
+11:16:31 [climb] ALIGN 已对准且绳在头顶（屏幕差 无、世界 +5）→ 纯垂直 ↑+跳
+11:16:31 [climb] 首次起跳微抛物线 right（世界残差 +10px，目标横移 18px，起跳带方向保持 125ms）
+11:16:31 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:16:31 [locate] 滚动视口匹配接管 world=(-1090,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:16:31 [climb] 起跳同时斜跳 right（跳键 86ms / 方向 125ms）
+11:16:31 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:16:31 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:16:31 [climb] 起跳完成（y0_world=302.19217055902755）→ HOLD
+11:16:31 [climb] 掉落基准采样 3 帧 → start_wy=304.9（中位数）
+11:16:31 [climb] 假 HOLD：首帧视野Δx=+112px > 45 且已落地 → 判抓绳失败，回退重对齐（第 1 次）
+11:16:33 [climb] WALK t=1s 残差=+219（补偿后 +219） wx=-1086 目标=-867
+11:16:35 [vision] 均值/P95 tracker=11.2/16.2ms  yolo=16.9/20.1ms  bars=0.6/1.5ms  probe=3.9/5.6ms  platform=5.4/10.3ms  loop=10.0/29.8ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  death=1.2/1.0ms  fast=1055 slow=30 慢路径占比=3%  锚点源=yolo:47,none:28 人物框=62 小地图=scrolled
+11:16:41 [vision] 均值/P95 yolo=15.4/19.2ms  bars=0.6/1.9ms  probe=5.0/6.5ms  platform=6.3/12.5ms  loop=10.2/30.9ms  capture=0.7/1.3ms  anchor=0.0/0.1ms  tracker=11.0/13.3ms  fast=1055 slow=58 慢路径占比=5%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:16:47 [vision] 均值/P95 yolo=13.5/16.6ms  bars=0.6/1.5ms  probe=5.1/7.3ms  platform=6.0/10.6ms  loop=9.6/27.4ms  capture=0.8/1.4ms  tracker=10.5/16.0ms  anchor=0.0/0.1ms  fast=1055 slow=86 慢路径占比=8%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:16:50 [climb] 中止 总超时
+11:16:50 [bench] R12/50 FAIL dir=left off=+136px phase=10 1shot=False jumps=1 scans=1 walk_ret=2 t=29.89s reason=timeout(abort:总超时)
+11:16:50 [pathfsm] 启动 → 目标平台 #3
+11:16:51 [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=None（视觉未提供世界坐标））
+11:16:52 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:16:53 [vision] 均值/P95 yolo=15.7/19.1ms  bars=0.6/1.5ms  probe=5.3/7.4ms  platform=6.3/11.6ms  loop=10.1/30.0ms  capture=0.8/1.4ms  tracker=9.9/13.4ms  anchor=0.0/0.1ms  death=1.0/1.0ms  fast=1055 slow=113 慢路径占比=10%  锚点源=yolo:61,none:14 人物框=81 小地图=scrolled
+11:16:53 [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=None（视觉未提供世界坐标））
+11:16:53 [pathfsm] 已在目标平台 #3
+11:16:53 [pathfsm] 结束 ok=True 步数=0 重规划=0 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=0.13ms
+11:16:57 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:16:57 [climb] WALK t=0s 残差=+65 wx=-932 目标=-867
+11:16:58 [climb] WALK t=1s 残差=+34（补偿后 +30） wx=-901 目标=-867
+11:16:58 [climb] 近绳脉冲逼近 right 75ms（残差 +23）
+11:16:59 [climb] 横移到位 残差=12 → ALIGN
+11:16:59 [climb] 精对齐完成 世界残差=+3 屏幕差=3 → JUMP
+11:16:59 [vision] 均值/P95 yolo=17.0/20.4ms  bars=0.6/1.7ms  death=0.9/0.9ms  loop=9.4/27.8ms  capture=0.7/1.3ms  tracker=2.6/4.1ms  anchor=0.0/0.1ms  platform=4.3/7.5ms  probe=4.9/10.5ms  fast=1080 slow=113 慢路径占比=9%  锚点源=yolo:63,none:12 人物框=85 小地图=scrolled
+11:16:59 [climb] ALIGN 已对准（屏幕差 +3）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:16:59 [climb] ALIGN 已对准且绳在头顶（屏幕差 +3、世界 +3）→ 纯垂直 ↑+跳
+11:16:59 [climb] 首次起跳 + 偏差≤10px（世界残差 -9px）→ 纯垂直 ↑+跳
+11:16:59 [climb] 起跳完成（y0_world=237.7209939764116）→ HOLD
+11:16:59 [climb] 掉落基准采样 3 帧 → start_wy=237.7（中位数）
+11:16:59 [climb] HOLD t=0s rise=49px（瞬时 +49） anchor=(606.0,520.0) rope_above=False Δx=20.1 wy=188.6
+11:17:00 [climb] HOLD t=1s rise=82px（瞬时 +0） anchor=(603.0,559.0) rope_above=False Δx=39.4 wy=237.7
+11:17:01 [climb] 抓空且离绳 53px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:17:01 [climb] WALK t=0s 残差=-53 wx=-814 目标=-867
+11:17:01 [locate] 滚动匹配试探 matched=1 score=0.54 margin=0.54 hint=0 wx=-670 Δ=14px
+11:17:01 [locate] 接管平台 pid None→None world=(-656,221)→(-1107,309) resid=None cands=[无候选（x 超出所有平台）]
+11:17:01 [climb] 横移到位 残差=-15/补偿后 -3 → ALIGN（高速横移 vx=-103px/s → 清过冲历史 + 停稳 265ms）
+11:17:01 [climb] 残差已达标但抓绳前横向余速过大(vx=-75px/s) → 等停稳（已等 0.3s）
+11:17:01 [climb] 精对齐完成 世界残差=-3 屏幕差=-3 → JUMP
+11:17:02 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:02 [climb] ALIGN 已对准（屏幕差 -3）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:17:02 [climb] 扫绳/微修正后抛物线斜跳 left（世界残差 -51px，目标横移 38px，空中保持 154ms）
+11:17:02 [climb] 起跳同时斜跳 left（跳键 76ms / 方向 154ms）
+11:17:02 [climb] 斜跳横向键 left 松开 → 只保留 ↑
+11:17:02 [climb] 起跳完成（y0_world=284.8938325415038）→ HOLD
+11:17:02 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(516.0,584.0) rope_above=True Δx=53.0 wy=284.9
+11:17:02 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-774 Δ=33px
+11:17:03 [locate] 滚动视口匹配接管 world=(-808,288) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:17:03 [climb] HOLD t=1s rise=66px（瞬时 -3） anchor=(456.0,588.0) rope_above=False Δx=44.9 wy=288.2
+11:17:03 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:17:04 [climb] 抓空且离绳 46px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:17:04 [locate] 滚动视口匹配接管 world=(-802,275) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:17:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-836 Δ=35px
+11:17:05 [climb] WALK t=1s 残差=-26（补偿后 -22） wx=-841 目标=-867
+11:17:05 [climb] 近绳脉冲逼近 left 75ms（残差 -21）
+11:17:05 [vision] 均值/P95 yolo=17.3/21.0ms  bars=0.6/1.7ms  probe=4.7/6.2ms  platform=5.0/9.7ms  loop=10.7/33.4ms  capture=0.8/1.4ms  tracker=11.3/23.2ms  anchor=0.0/0.1ms  fast=1105 slow=116 慢路径占比=10%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:17:05 [climb] 横移到位 残差=-11 → ALIGN
+11:17:05 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:17:05 [climb] 残差已达标但抓绳前横向余速过大(vx=-114px/s) → 等停稳（已等 0.0s）
+11:17:05 [climb] 精对齐完成 世界残差=-3 屏幕差=22 → JUMP
+11:17:05 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:17:05 [climb] 已标定地图且世界已对齐（world=-3）且无模板命中 → 忽略颜色掩码视野差 -28px，跳过起跳前修正
+11:17:05 [climb] 已标定地图无模板命中：视野差 -28px 与世界残差 +2px 相差 30px > 20 → 忽略颜色掩码视野
+11:17:05 [climb] 重抓已正对绳轴（世界残差 +2px）→ 纯垂直 ↑+跳
+11:17:06 [climb] 起跳完成（y0_world=303.9867831577958）→ HOLD
+11:17:06 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(310.0,599.0) rope_above=False Δx=-7.8 wy=304.0
+11:17:06 [locate] 滚动视口匹配接管 world=(-976,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:17:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:17:07 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(309.0,599.0) rope_above=False Δx=-18.3 wy=304.0
+11:17:07 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:17:07 [climb] 抓空但已处斜跳黄金距（残差 +29px/视野）→ 跳过地面挪步，直接朝 left 斜跳重抓
+11:17:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:17:07 [climb] 斜跳黄金距重抓（Δ=-29px）→ 保住起跳距，跳过起跳前修正
+11:17:07 [climb] 视野差 -29px 与世界残差 +30px 反号 → 忽略噪点视野
+11:17:07 [climb] 扫绳/微修正后抛物线斜跳 right（扫绳后实时残差 +30px（原 +29），目标横移 38px，空中保持 154ms）
+11:17:08 [climb] 起跳同时斜跳 right（跳键 76ms / 方向 154ms）
+11:17:08 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:17:08 [climb] 起跳完成（y0_world=303.9867831577958）→ HOLD
+11:17:08 [climb] HOLD t=0s rise=17px（瞬时 +17） anchor=(310.0,598.0) rope_above=False Δx=-33.8 wy=287.0
+11:17:08 [locate] 滚动视口匹配接管 world=(-926,202) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:17:08 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:17:09 [climb] HOLD t=1s rise=136px（瞬时 +136） anchor=(348.0,452.0) rope_above=False Δx=-34.2 wy=168.0
+11:17:09 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:17:09 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:17:09 [locate] 接管平台 pid 3→None world=(-889,71)→(-927,99) resid=None cands=[无候选（x 超出所有平台）]
+11:17:09 [locate] 滚动视口匹配接管 world=(-927,99) pid=None score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:17:09 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:17:09 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:17:09 [climb] 到顶（爬升 239px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:17:10 [climb] TOP_HOLD 首段 1.03s（保持按住 ↑）
+11:17:10 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:17:10 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:17:10 [locate] 接管平台 pid 7→None world=(-888,-27)→(-925,-3) resid=None cands=[无候选（x 超出所有平台）]
+11:17:10 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:17:10 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:17:11 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.33s）
+11:17:11 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:17:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:17:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:17:11 [climb] TOP_HOLD 1.34s 到位（平台 #7，y 稳定）→ VERIFY
+11:17:11 [climb] 到平台后踏出：按住 right 0.12s（距台沿 116px）
+11:17:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:17:11 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:17:11 [climb] 结束 ok=True
+11:17:11 [bench] R13/50 OK dir=right off=-95px phase=12 1shot=False jumps=4 scans=3 walk_ret=2 t=20.79s
+11:17:11 [pathfsm] 启动 → 目标平台 #3
+11:17:11 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:17:11 [vision] 均值/P95 yolo=17.0/19.8ms  bars=0.6/1.7ms  probe=4.8/6.8ms  platform=5.1/7.5ms  loop=11.1/35.1ms  capture=0.7/1.4ms  anchor=0.0/0.1ms  tracker=15.4/19.9ms  fast=1134 slow=116 慢路径占比=9%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:17:12 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-870 Δ=36px
+11:17:12 [locate] 滚动视口匹配接管 world=(-870,-31) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:17:12 [pathfsm] DOWN_JUMP 起手（y0=-1.941882208455354 落差=268px 松down间隔=0ms）
+11:17:12 [locate] 接管平台 pid 7→None world=(-773,105)→(-807,134) resid=None cands=[无候选（x 超出所有平台）]
+11:17:12 [pathfsm] DOWN_JUMP 已开始下穿（y -2→270）→ 立刻松 down
+11:17:12 [pathfsm] DOWN_JUMP 已穿台 y -2→270（+272px，落差 268px）→ VERIFY
+11:17:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-774 Δ=33px
+11:17:13 [locate] 滚动视口匹配接管 world=(-774,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:17:13 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:17:13 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=4.12ms
+11:17:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:14 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:15 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:17:15 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:17:16 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-537 Δ=26px
+11:17:16 [locate] 滚动视口匹配接管 world=(-537,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=26px
+11:17:17 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-537 Δ=26px
+11:17:17 [locate] 滚动视口匹配接管 world=(-537,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=26px
+11:17:17 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:17:17 [climb] WALK t=0s 残差=-174 wx=-693 目标=-867
+11:17:17 [vision] 均值/P95 yolo=16.8/19.9ms  bars=0.6/1.6ms  probe=6.1/10.9ms  platform=5.7/9.8ms  loop=11.1/37.2ms  capture=0.7/1.4ms  tracker=15.1/18.9ms  anchor=0.0/0.1ms  fast=1162 slow=117 慢路径占比=9%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:17:18 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:17:18 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:17:18 [climb] WALK t=1s 残差=-168（补偿后 -165） wx=-699 目标=-867
+11:17:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:19 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:19 [climb] WALK t=2s 残差=-135（补偿后 -128） wx=-732 目标=-867
+11:17:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:17:20 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:17:20 [climb] WALK t=3s 残差=-92（补偿后 -88） wx=-775 目标=-867
+11:17:21 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1043 Δ=41px
+11:17:21 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:17:21 [climb] WALK t=4s 残差=-55（补偿后 -51） wx=-812 目标=-867
+11:17:22 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1130 Δ=44px
+11:17:22 [locate] 滚动视口匹配接管 world=(-1130,305) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:17:22 [climb] WALK t=5s 残差=+261（补偿后 +261） wx=-1128 目标=-867
+11:17:23 [climb] WALK t=6s 残差=+241（补偿后 +239） wx=-1108 目标=-867
+11:17:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:17:23 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:17:24 [vision] 均值/P95 yolo=16.4/18.9ms  bars=0.7/1.9ms  probe=4.3/7.2ms  platform=5.2/7.8ms  loop=10.9/34.5ms  capture=0.7/1.1ms  anchor=0.0/0.1ms  tracker=16.9/20.0ms  fast=1191 slow=117 慢路径占比=9%  锚点源=yolo:66,none:9 人物框=88 小地图=scrolled
+11:17:24 [climb] WALK t=7s 残差=+206（补偿后 +201） wx=-1073 目标=-867
+11:17:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:17:24 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:17:25 [climb] WALK t=8s 残差=+138（补偿后 +129） wx=-1005 目标=-867
+11:17:25 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:17:25 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:17:26 [climb] WALK t=9s 残差=-172（补偿后 -170） wx=-695 目标=-867
+11:17:27 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:27 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:27 [climb] WALK t=10s 残差=-122（补偿后 -116） wx=-745 目标=-867
+11:17:28 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-888 Δ=36px
+11:17:28 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:17:28 [climb] WALK t=11s 残差=-75（补偿后 -71） wx=-792 目标=-867
+11:17:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1043 Δ=41px
+11:17:29 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:17:29 [climb] WALK t=12s 残差=+263（补偿后 +286） wx=-1130 目标=-867
+11:17:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1111 Δ=43px
+11:17:30 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:17:30 [vision] 均值/P95 yolo=16.8/19.7ms  bars=0.8/2.5ms  probe=4.1/5.8ms  platform=5.6/12.1ms  loop=11.2/36.5ms  capture=0.8/1.4ms  anchor=0.0/0.1ms  tracker=15.8/19.8ms  fast=1221 slow=117 慢路径占比=9%  锚点源=yolo:66,none:9 人物框=89 小地图=scrolled
+11:17:30 [climb] WALK t=13s 残差=+250（补偿后 +248） wx=-1117 目标=-867
+11:17:31 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:17:31 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:17:31 [climb] WALK t=14s 残差=+200（补偿后 +192） wx=-1067 目标=-867
+11:17:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-823 Δ=34px
+11:17:32 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:17:32 [climb] WALK t=15s 残差=+143（补偿后 +138） wx=-1010 目标=-867
+11:17:33 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:17:33 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:17:33 [climb] WALK t=16s 残差=+74（补偿后 +63） wx=-941 目标=-867
+11:17:33 [climb] 中止 横移超时
+11:17:33 [bench] R14/50 FAIL dir=left off=+124px phase=11 1shot=False jumps=0 scans=0 walk_ret=0 t=22.30s reason=timeout(abort:横移超时)
+11:17:34 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:17:34 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:17:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:17:35 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:17:36 [vision] 均值/P95 yolo=16.4/19.3ms  bars=0.7/1.7ms  probe=5.9/9.6ms  platform=4.8/9.7ms  loop=10.8/31.8ms  capture=0.8/1.5ms  anchor=0.0/0.1ms  tracker=13.9/16.4ms  fast=1249 slow=117 慢路径占比=9%  锚点源=yolo:74,none:1 人物框=99 小地图=scrolled
+11:17:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:17:36 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:17:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1130 Δ=44px
+11:17:37 [locate] 滚动视口匹配接管 world=(-1130,305) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:17:38 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:17:38 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:17:39 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:17:39 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:17:40 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:17:40 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:17:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:42 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:43 [vision] 均值/P95 yolo=16.5/19.2ms  bars=0.6/1.7ms  probe=5.7/11.5ms  platform=5.3/10.5ms  loop=11.3/37.5ms  capture=0.8/1.6ms  tracker=16.2/21.9ms  anchor=0.1/0.1ms  fast=1279 slow=117 慢路径占比=8%  锚点源=yolo:67,none:8 人物框=89 小地图=scrolled
+11:17:43 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:17:43 [climb] WALK t=0s 残差=+72 wx=-939 目标=-867
+11:17:43 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:43 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:43 [climb] 近绳脉冲逼近 right 75ms（残差 +21）
+11:17:44 [climb] WALK t=1s 残差=+20 wx=-887 目标=-867
+11:17:44 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:17:44 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:17:44 [climb] 横移到位 残差=2 → ALIGN（高速横移 vx=+76px/s → 清过冲历史 + 停稳 227ms）
+11:17:44 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.3s）
+11:17:44 [climb] 精对齐完成 世界残差=+12 屏幕差=12 → JUMP
+11:17:44 [climb] 已标定地图且世界已对齐（world=+12）且无模板命中 → 忽略颜色掩码视野差 +12px，跳过起跳前修正
+11:17:44 [climb] 首次起跳微抛物线 right（屏幕差 +12px，目标横移 20px，起跳带方向保持 125ms）
+11:17:44 [climb] 起跳同时斜跳 right（跳键 91ms / 方向 125ms）
+11:17:44 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:17:44 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:17:45 [climb] 起跳瞬间 world_y 向上跳 34px （253→219）→ 疑似观测抖动，暂不采纳为基准
+11:17:45 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(642.0,546.0) rope_above=False Δx=38.6 wy=219.0
+11:17:45 [climb] 掉落基准采样 3 帧 → start_wy=219.0（中位数）
+11:17:45 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-585 Δ=27px
+11:17:45 [locate] 滚动视口匹配接管 world=(-585,168) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=27px
+11:17:45 [climb] HOLD t=1s rise=85px（瞬时 +17） anchor=(713.0,537.0) rope_above=False Δx=84.9 wy=235.8
+11:17:46 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-552 Δ=26px
+11:17:46 [locate] 滚动视口匹配接管 world=(-552,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=26px
+11:17:46 [climb] 抓空且离绳 102px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:17:46 [climb] WALK t=0s 残差=-102 wx=-765 目标=-867
+11:17:46 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(46.9,93.7) 候选=2 → 加入排斥黑名单 TTL 8s（累计 20 次，当前黑名单 1 个）
+11:17:47 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:17:47 [locate] 滚动视口匹配接管 world=(-671,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:17:47 [climb] WALK t=1s 残差=-99（补偿后 -100） wx=-768 目标=-867
+11:17:48 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:17:48 [climb] WALK t=2s 残差=-85（补偿后 -84） wx=-782 目标=-867
+11:17:48 [locate] 滚动视口匹配接管 world=(-808,288) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:17:49 [vision] 均值/P95 yolo=16.5/19.7ms  bars=0.7/2.0ms  probe=5.9/11.8ms  platform=7.3/17.4ms  loop=11.5/40.0ms  capture=0.8/1.5ms  tracker=14.5/18.4ms  anchor=0.1/0.2ms  fast=1307 slow=118 慢路径占比=8%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:17:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:17:49 [climb] WALK t=3s 残差=-51（补偿后 -46） wx=-816 目标=-867
+11:17:49 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:17:50 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:17:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:17:50 [climb] WALK t=4s 残差=-17 wx=-850 目标=-867
+11:17:50 [climb] 近绳脉冲逼近 left 75ms（残差 -17）
+11:17:50 [locate] 滚动视口匹配接管 world=(-1075,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:17:50 [climb] 横移到位 残差=-11 → ALIGN
+11:17:50 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.0s）
+11:17:51 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:17:51 [climb] 移动中疑似受击反向击飞（按 right 却位移 -221px）→ 等落地并开无敌帧快抓 1.4s
+11:17:51 [climb] 无敌帧内离绳 221px > 48px → 回 WALK 快跑归位
+11:17:51 [climb] WALK t=0s 残差=+221 wx=-1088 目标=-867
+11:17:51 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1043 Δ=41px
+11:17:51 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:17:52 [climb] WALK t=1s 残差=+166（补偿后 +160） wx=-1033 目标=-867
+11:17:52 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-888 Δ=36px
+11:17:52 [locate] 滚动视口匹配接管 world=(-857,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:17:53 [climb] WALK t=2s 残差=+132（补偿后 +129） wx=-999 目标=-867
+11:17:53 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:17:53 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:54 [climb] WALK t=3s 残差=+81（补偿后 +75） wx=-948 目标=-867
+11:17:54 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:17:54 [locate] 滚动视口匹配接管 world=(-605,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:17:55 [climb] WALK t=4s 残差=-248（补偿后 -271） wx=-619 目标=-867
+11:17:55 [vision] 均值/P95 yolo=16.5/19.4ms  bars=0.7/1.8ms  probe=6.2/9.4ms  platform=5.4/9.4ms  loop=11.0/37.4ms  capture=0.8/1.4ms  tracker=15.2/18.9ms  anchor=0.0/0.1ms  fast=1337 slow=118 慢路径占比=8%  锚点源=yolo:68,none:7 人物框=90 小地图=scrolled
+11:17:55 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:17:56 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:17:56 [climb] WALK t=5s 残差=-206（补偿后 -199） wx=-661 目标=-867
+11:17:56 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:17:57 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:17:57 [climb] WALK t=6s 残差=-137（补偿后 -125） wx=-730 目标=-867
+11:17:57 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:17:58 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:17:58 [climb] WALK t=7s 残差=-85（补偿后 -80） wx=-782 目标=-867
+11:17:58 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1142 Δ=44px
+11:17:59 [climb] WALK t=8s 残差=+256（补偿后 +259） wx=-1123 目标=-867
+11:17:59 [locate] 滚动视口匹配接管 world=(-1111,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=43px
+11:17:59 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:18:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:18:00 [climb] WALK t=9s 残差=+197（补偿后 +195） wx=-1064 目标=-867
+11:18:00 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:18:01 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:18:01 [climb] WALK t=10s 残差=+153（补偿后 +149） wx=-1020 目标=-867
+11:18:01 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:18:01 [vision] 均值/P95 yolo=16.1/19.7ms  bars=0.7/1.9ms  probe=4.1/7.0ms  platform=4.9/11.0ms  loop=10.6/35.6ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=15.0/18.2ms  fast=1366 slow=118 慢路径占比=8%  锚点源=yolo:65,none:10 人物框=86 小地图=scrolled
+11:18:02 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:18:02 [climb] WALK t=11s 残差=+110（补偿后 +103） wx=-977 目标=-867
+11:18:02 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:03 [climb] WALK t=12s 残差=-246（补偿后 -269） wx=-621 目标=-867
+11:18:03 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-605 Δ=28px
+11:18:03 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:18:04 [climb] WALK t=13s 残差=-229（补偿后 -227） wx=-638 目标=-867
+11:18:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:18:04 [locate] 滚动视口匹配接管 world=(-774,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:18:05 [climb] WALK t=14s 残差=-186（补偿后 -181） wx=-681 目标=-867
+11:18:05 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-888 Δ=36px
+11:18:05 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:06 [climb] WALK t=15s 残差=-123（补偿后 -120） wx=-744 目标=-867
+11:18:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:18:06 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:18:07 [climb] 中止 总超时
+11:18:07 [bench] R15/50 FAIL dir=right off=-105px phase=5 1shot=False jumps=1 scans=1 walk_ret=2 t=33.17s reason=knockback_interrupted(abort:总超时)
+11:18:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:18:07 [locate] 滚动视口匹配接管 world=(-1075,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:18:08 [vision] 均值/P95 yolo=17.0/19.7ms  bars=0.7/2.1ms  probe=6.3/13.5ms  platform=5.2/9.5ms  loop=11.4/38.5ms  capture=0.8/1.2ms  tracker=15.4/18.5ms  anchor=0.0/0.1ms  fast=1396 slow=118 慢路径占比=8%  锚点源=yolo:66,none:9 人物框=89 小地图=scrolled
+11:18:08 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:18:08 [locate] 滚动视口匹配接管 world=(-926,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:09 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-823 Δ=34px
+11:18:09 [locate] 滚动视口匹配接管 world=(-795,286) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:18:10 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:18:10 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:18:11 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-571 Δ=27px
+11:18:11 [locate] 滚动视口匹配接管 world=(-588,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=27px
+11:18:12 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:18:13 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:18:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-857 Δ=35px
+11:18:14 [locate] 滚动视口匹配接管 world=(-888,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:18:14 [vision] 均值/P95 yolo=16.4/19.2ms  bars=0.6/1.7ms  probe=5.9/11.3ms  platform=5.4/11.4ms  loop=10.8/32.9ms  capture=0.8/1.1ms  anchor=0.1/0.1ms  tracker=14.1/17.0ms  fast=1425 slow=118 慢路径占比=8%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:18:15 [bench] R16/50 FAIL dir=left off=+88px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=8.02s reason=timeout(错位走位超时)
+11:18:15 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:18:15 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:18:16 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:18:16 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:18:17 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:18:17 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:18:18 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:18:18 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:18:19 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:18:19 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:18:20 [vision] 均值/P95 yolo=15.8/19.0ms  bars=0.6/1.3ms  probe=4.1/5.0ms  platform=4.5/8.2ms  loop=10.1/27.5ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=13.9/18.1ms  fast=1452 slow=118 慢路径占比=8%  锚点源=yolo:68,none:7 人物框=91 小地图=scrolled
+11:18:20 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:18:20 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:18:20 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:18:20 [climb] WALK t=0s 残差=+25 wx=-892 目标=-867
+11:18:20 [climb] 近绳脉冲逼近 right 75ms（残差 +24）
+11:18:21 [climb] 近绳脉冲逼近 right 75ms（残差 +16）
+11:18:21 [climb] 横移到位 残差=11 → ALIGN
+11:18:21 [climb] 残差已达标但抓绳前横向余速过大(vx=+47px/s) → 等停稳（已等 0.0s）
+11:18:21 [climb] 精对齐完成 世界残差=+2 屏幕差=2 → JUMP
+11:18:21 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:18:21 [climb] ALIGN 已对准（屏幕差 +2）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:18:21 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:18:21 [climb] ALIGN 已对准且绳在头顶（屏幕差 +2、世界 +2）→ 纯垂直 ↑+跳
+11:18:21 [climb] 首次起跳 + 偏差≤8px（屏幕差 +1px）→ 纯垂直 ↑+跳
+11:18:21 [climb] 起跳完成（y0_world=271.7605312505275）→ HOLD
+11:18:21 [climb] 掉落基准采样 3 帧 → start_wy=271.8（中位数）
+11:18:21 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(609.0,559.0) rope_above=False Δx=20.1 wy=271.8
+11:18:22 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:18:22 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:18:22 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(606.0,558.0) rope_above=False Δx=37.5 wy=271.8
+11:18:23 [climb] 抓空且离绳 51px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:18:23 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=49px
+11:18:23 [locate] 滚动视口匹配接管 world=(-701,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:24 [climb] WALK t=1s 残差=-49（补偿后 -49） wx=-818 目标=-867
+11:18:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-823 Δ=34px
+11:18:25 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:18:25 [climb] WALK t=2s 残差=-29（补偿后 -27） wx=-838 目标=-867
+11:18:25 [climb] 近绳脉冲逼近 left 75ms（残差 -19）
+11:18:25 [climb] 近绳脉冲逼近 left 75ms（残差 -12）
+11:18:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:18:25 [climb] 横移到位 残差=-9 → ALIGN
+11:18:25 [climb] 残差已达标但抓绳前横向余速过大(vx=-50px/s) → 等停稳（已等 0.0s）
+11:18:26 [climb] 精对齐完成 世界残差=-5 屏幕差=32 → JUMP
+11:18:26 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:18:26 [climb] 已标定地图且世界已对齐（world=-5）且无模板命中 → 忽略颜色掩码视野差 +28px，跳过起跳前修正
+11:18:26 [climb] 已标定地图无模板命中：视野差 +25px 与世界残差 -1px 相差 26px > 20 → 忽略颜色掩码视野
+11:18:26 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 -1px，目标横移 14px，空中保持 112ms）
+11:18:26 [climb] 起跳同时斜跳 right（跳键 88ms / 方向 112ms）
+11:18:26 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:18:26 [climb] 起跳完成（y0_world=303.9867831577958）→ HOLD
+11:18:26 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(324.0,598.0) rope_above=True Δx=4.8 wy=304.0
+11:18:26 [vision] 均值/P95 yolo=17.2/19.7ms  bars=0.6/1.6ms  probe=5.0/11.4ms  platform=5.1/9.7ms  loop=10.9/35.4ms  capture=0.8/1.2ms  tracker=14.0/18.4ms  anchor=0.0/0.1ms  fast=1480 slow=119 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:26 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:18:27 [locate] 滚动视口匹配接管 world=(-926,185) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:18:27 [climb] HOLD t=1s rise=136px（瞬时 +136） anchor=(348.0,453.0) rope_above=False Δx=9.3 wy=168.0
+11:18:27 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:18:27 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:18:28 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-927 Δ=37px
+11:18:28 [locate] 接管平台 pid 3→None world=(-889,71)→(-927,99) resid=None cands=[无候选（x 超出所有平台）]
+11:18:28 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:18:28 [locate] 滚动视口匹配接管 world=(-927,65) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:28 [climb] 到顶（爬升 239px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:18:28 [climb] TOP_HOLD 首段 0.91s（保持按住 ↑）
+11:18:28 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:18:28 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:18:28 [locate] 接管平台 pid 7→None world=(-887,-26)→(-924,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:18:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:18:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:18:29 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.21s）
+11:18:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:18:29 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:29 [climb] TOP_HOLD 1.21s 到位（平台 #7，y 稳定）→ VERIFY
+11:18:29 [climb] 到平台后踏出：按住 right 0.12s（距台沿 83px）
+11:18:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:18:29 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:18:29 [climb] 结束 ok=True
+11:18:29 [bench] R17/50 OK dir=right off=-89px phase=0 1shot=False jumps=2 scans=1 walk_ret=1 t=14.64s
+11:18:29 [pathfsm] 启动 → 目标平台 #3
+11:18:29 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:18:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:18:29 [pathfsm] DOWN_JUMP 起手（y0=-18.937919173245973 落差=268px 松down间隔=0ms）
+11:18:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-909 Δ=37px
+11:18:30 [locate] 滚动视口匹配接管 world=(-909,-36) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:30 [locate] 接管平台 pid 7→None world=(-872,103)→(-909,132) resid=None cands=[无候选（x 超出所有平台）]
+11:18:30 [pathfsm] DOWN_JUMP 已穿台 y -19→132（+151px，落差 268px）→ VERIFY
+11:18:31 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:18:31 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:31 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:18:31 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=1.37ms
+11:18:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:18:32 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:18:32 [vision] 均值/P95 yolo=16.1/19.1ms  bars=0.6/1.7ms  probe=5.7/11.1ms  platform=5.4/10.9ms  loop=10.7/33.8ms  capture=0.8/1.2ms  anchor=0.0/0.1ms  tracker=14.8/16.9ms  fast=1509 slow=119 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:33 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:18:33 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:34 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:18:34 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:34 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:18:34 [climb] WALK t=0s 残差=-67 wx=-800 目标=-867
+11:18:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:18:35 [locate] 滚动视口匹配接管 world=(-808,288) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:18:35 [climb] WALK t=1s 残差=-66（补偿后 -64） wx=-801 目标=-867
+11:18:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:18:36 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:18:36 [climb] WALK t=2s 残差=-22（补偿后 -18） wx=-845 目标=-867
+11:18:36 [climb] 近绳脉冲逼近 left 75ms（残差 -22）
+11:18:36 [climb] 近绳脉冲逼近 left 75ms（残差 -19）
+11:18:36 [climb] 横移到位 残差=-8 → ALIGN
+11:18:37 [climb] 残差已达标但抓绳前横向余速过大(vx=-43px/s) → 等停稳（已等 0.1s）
+11:18:37 [climb] 精对齐过零收敛（残差=+13px，翻转 1 次）→ JUMP
+11:18:37 [climb] 起跳前修正 #1 right 107ms（Δ=15px > 6）
+11:18:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=40px
+11:18:37 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:18:37 [climb] 起跳前修正已完成 → 纯垂直 ↑+跳
+11:18:38 [climb] 起跳完成（y0_world=305.75260518011055）→ HOLD
+11:18:38 [climb] 掉落基准采样 3 帧 → start_wy=305.8（中位数）
+11:18:38 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(296.0,597.0) rope_above=False Δx=-26.1 wy=305.8
+11:18:38 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:18:38 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:18:38 [vision] 均值/P95 yolo=16.6/19.2ms  bars=0.6/1.5ms  probe=4.4/6.7ms  platform=5.1/10.1ms  loop=10.6/31.2ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  tracker=14.1/17.6ms  fast=1538 slow=119 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:39 [climb] HOLD t=1s rise=71px（瞬时 +0） anchor=(296.0,597.0) rope_above=False Δx=-36.7 wy=305.8
+11:18:39 [climb] 抓空（1.6s 仅上升 71px）→ 扫绳 #1 朝绳（残差 +16px/视野） 往left 150ms（目标 26px，增益 1.00）后重抓
+11:18:39 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1008 Δ=66px
+11:18:40 [climb] 扫绳收尾 → 等 205ms 再采样位移
+11:18:40 [climb] 抓空后离绳 61px > 45px 且本轮没靠近（上轮 16px）→ 放弃原地再跳，回 WALK 走近
+11:18:40 [climb] WALK t=0s 残差=+60 wx=-927 目标=-867
+11:18:40 [locate] 滚动视口匹配接管 world=(-1005,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:18:40 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:18:41 [climb] WALK t=1s 残差=+52（补偿后 +50） wx=-919 目标=-867
+11:18:41 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:18:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-774 Δ=33px
+11:18:42 [climb] 近绳脉冲逼近 right 75ms（残差 +22）
+11:18:42 [climb] WALK t=2s 残差=+21 wx=-888 目标=-867
+11:18:42 [climb] 近绳脉冲逼近 right 75ms（残差 +16）
+11:18:42 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:18:42 [climb] 横移到位 残差=11 → ALIGN
+11:18:42 [climb] 精对齐完成 世界残差=+11 屏幕差=5 → JUMP
+11:18:42 [climb] ALIGN 已对准（屏幕差 +5）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:18:42 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 +0px，目标横移 14px，空中保持 112ms）
+11:18:42 [climb] 起跳同时斜跳 right（跳键 79ms / 方向 112ms）
+11:18:42 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:18:42 [climb] 起跳完成（y0_world=286.99074619300336）→ HOLD
+11:18:42 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(538.0,574.0) rope_above=False Δx=8.1 wy=252.8
+11:18:43 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:18:43 [locate] 滚动视口匹配接管 world=(-704,236) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:43 [climb] HOLD t=1s rise=85px（瞬时 +17） anchor=(565.0,564.0) rope_above=False Δx=46.7 wy=270.0
+11:18:44 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:18:44 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:44 [climb] 抓空且离绳 55px > 45px → 跳过原地斜跳/扫绳，直接回 WALK
+11:18:44 [climb] WALK t=0s 残差=-55 wx=-812 目标=-867
+11:18:45 [vision] 均值/P95 yolo=16.6/19.4ms  bars=0.6/1.6ms  probe=3.8/6.7ms  platform=5.0/9.3ms  loop=10.5/33.0ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=13.9/18.3ms  fast=1563 slow=121 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:45 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:18:45 [climb] WALK t=1s 残差=-49（补偿后 -47） wx=-818 目标=-867
+11:18:45 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:18:45 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:18:46 [climb] 近绳脉冲逼近 left 75ms（残差 -19）
+11:18:46 [climb] 近绳脉冲逼近 left 75ms（残差 -15）
+11:18:46 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:18:46 [climb] 横移到位 残差=-6 → ALIGN
+11:18:46 [climb] 残差已达标但抓绳前横向余速过大(vx=-107px/s) → 等停稳（已等 0.0s）
+11:18:46 [climb] 精对齐完成 世界残差=-2 屏幕差=-8 → JUMP
+11:18:46 [climb] 扫绳重抓第 2 次且视野差仅 +4px → 跳过起跳前修正（保住扫绳位移）
+11:18:46 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 +11px，目标横移 19px，空中保持 120ms）
+11:18:46 [locate] 滚动视口匹配接管 world=(-938,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:18:46 [climb] 起跳同时斜跳 right（跳键 79ms / 方向 120ms）
+11:18:46 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:18:46 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:18:46 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(341.0,592.0) rope_above=True Δx=-15.6 wy=308.8
+11:18:47 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-887 Δ=36px
+11:18:47 [locate] 滚动视口匹配接管 world=(-874,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:18:47 [climb] HOLD t=1s rise=92px（瞬时 +3） anchor=(404.0,588.0) rope_above=False Δx=0.0 wy=305.8
+11:18:48 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:18:48 [climb] 抓空（1.6s 仅上升 92px）→ 扫绳 #3 朝绳（残差 +58px/视野） 往left 150ms（目标 40px，增益 1.00）后重抓
+11:18:48 [climb] 扫绳收尾 → 等 188ms 再采样位移
+11:18:48 [locate] 滚动视口匹配接管 world=(-904,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:49 [climb] 扫绳闭环：期望 -40px / 实测 -6px → 增益 1.00→0.70
+11:18:49 [climb] 已标定地图且重抓第3次（world=无）且无模板命中 → 忽略颜色掩码视野差 -32px，跳过起跳前修正
+11:18:49 [climb] 已标定地图无模板命中：视野差 -32px 与世界残差 +6px 相差 38px > 20 → 忽略颜色掩码视野
+11:18:49 [climb] 扫绳已正对绳轴（实时残差 +6px）→ 纯垂直 ↑+跳
+11:18:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-904 Δ=37px
+11:18:49 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:18:49 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(378.0,593.0) rope_above=False Δx=-7.4 wy=308.8
+11:18:50 [locate] 滚动视口匹配接管 world=(-904,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:50 [climb] HOLD t=1s rise=90px（瞬时 +0） anchor=(378.0,594.0) rope_above=False Δx=-5.5 wy=308.8
+11:18:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-904 Δ=37px
+11:18:51 [climb] 中止 扫绳 3 次仍未抓住（本段最高上升 90px）
+11:18:51 [bench] R18/50 FAIL dir=left off=+54px phase=0 1shot=False jumps=4 scans=3 walk_ret=2 t=21.33s reason=miss_grab(abort:扫绳 3 次仍未抓住（本段最高上升 90px）)
+11:18:51 [locate] 滚动视口匹配接管 world=(-904,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:18:51 [vision] 均值/P95 yolo=16.5/19.6ms  bars=0.6/1.7ms  probe=4.2/8.2ms  platform=4.4/7.3ms  loop=10.6/33.3ms  capture=0.8/1.2ms  tracker=14.8/18.6ms  anchor=0.0/0.1ms  fast=1590 slow=122 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:18:51 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:18:52 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:18:52 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1075 Δ=42px
+11:18:53 [locate] 滚动视口匹配接管 world=(-1142,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=44px
+11:18:53 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1090 Δ=42px
+11:18:54 [locate] 滚动视口匹配接管 world=(-1008,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:18:54 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-959 Δ=38px
+11:18:55 [locate] 滚动视口匹配接管 world=(-870,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=36px
+11:18:55 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-808 Δ=34px
+11:18:56 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:18:56 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:18:57 [locate] 滚动视口匹配接管 world=(-740,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:18:57 [vision] 均值/P95 tracker=14.9/17.5ms  yolo=17.0/19.5ms  bars=0.6/1.4ms  probe=3.5/4.8ms  platform=4.4/7.2ms  loop=10.7/32.6ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  fast=1620 slow=122 慢路径占比=7%  锚点源=yolo:67,none:8 人物框=90 小地图=scrolled
+11:18:57 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:18:58 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:18:58 [climb] WALK t=0s 残差=+47 wx=-914 目标=-867
+11:18:58 [locate] 滚动视口匹配接管 world=(-723,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:18:58 [climb] 横移到位 残差=16/补偿后 +9 → ALIGN（高速横移 vx=+65px/s → 清过冲历史 + 停稳 263ms）
+11:18:58 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:18:59 [climb] 残差已达标但抓绳前横向余速过大(vx=+77px/s) → 等停稳（已等 0.3s）
+11:18:59 [climb] 精对齐完成 世界残差=-2 屏幕差=-2 → JUMP
+11:18:59 [climb] ALIGN 已对准（屏幕差 -2）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:18:59 [climb] ALIGN 已对准且绳在头顶（屏幕差 -2、世界 -2）→ 纯垂直 ↑+跳
+11:18:59 [climb] 首次起跳 + 偏差≤10px（世界残差 -2px）→ 纯垂直 ↑+跳
+11:18:59 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:18:59 [climb] 起跳完成（y0_world=271.7605312505275）→ HOLD
+11:18:59 [climb] 掉落基准采样 3 帧 → start_wy=271.8（中位数）
+11:18:59 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(614.0,555.0) rope_above=False Δx=8.3 wy=271.8
+11:19:00 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:00 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(610.0,557.0) rope_above=False Δx=26.3 wy=271.8
+11:19:00 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:01 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:01 [climb] 抓空（1.6s 仅上升 85px）→ 扫绳 #1 交替微扫（残差 -0px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:19:01 [climb] 扫绳收尾 → 等 194ms 再采样位移
+11:19:01 [climb] 抓空后离绳 64px > 45px 且本轮没靠近（上轮 0px）→ 放弃原地再跳，回 WALK 走近
+11:19:01 [locate] 滚动视口匹配接管 world=(-634,241) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:02 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-667 Δ=30px
+11:19:02 [climb] WALK t=1s 残差=-73（补偿后 -72） wx=-794 目标=-867
+11:19:03 [locate] 滚动视口匹配接管 world=(-774,287) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:19:03 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:19:03 [climb] WALK t=2s 残差=-60（补偿后 -57） wx=-807 目标=-867
+11:19:04 [vision] 均值/P95 yolo=17.2/20.2ms  bars=0.6/1.8ms  probe=6.2/16.2ms  platform=6.1/10.7ms  loop=11.6/39.3ms  capture=0.7/1.3ms  anchor=0.1/0.2ms  tracker=15.6/23.4ms  fast=1648 slow=123 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:04 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:04 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:19:04 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:19:04 [climb] 近绳脉冲逼近 left 75ms（残差 -15）
+11:19:04 [climb] WALK t=3s 残差=-15 wx=-852 目标=-867
+11:19:04 [climb] 近绳脉冲逼近 left 75ms（残差 -14）
+11:19:04 [climb] 横移到位 残差=-10 → ALIGN
+11:19:05 [climb] 残差已达标但抓绳前横向余速过大(vx=-166px/s) → 等停稳（已等 0.0s）
+11:19:05 [locate] 滚动视口匹配接管 world=(-1043,303) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=41px
+11:19:05 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:19:05 [climb] 精对齐完成 世界残差=+8 屏幕差=21 → JUMP
+11:19:05 [climb] 扫绳重抓第 1 次且视野差仅 +13px → 跳过起跳前修正（保住扫绳位移）
+11:19:05 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +13px，目标横移 25px，空中保持 141ms）
+11:19:05 [climb] 起跳同时斜跳 right（跳键 87ms / 方向 141ms）
+11:19:05 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:19:05 [climb] 起跳完成（y0_world=302.368112970672）→ HOLD
+11:19:05 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(269.0,597.0) rope_above=False Δx=-13.0 wy=302.4
+11:19:06 [locate] 滚动视口匹配接管 world=(-976,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:19:06 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-957 Δ=38px
+11:19:06 [climb] HOLD t=1s rise=83px（瞬时 +0） anchor=(340.0,594.0) rope_above=True Δx=-25.5 wy=301.9
+11:19:07 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:19:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:19:07 [climb] 抓空（1.6s 仅上升 83px）→ 扫绳 #2 交替微扫（残差 -6px/视野） 往left 280ms（目标 34px，增益 1.00）后重抓
+11:19:08 [climb] 扫绳收尾 → 等 201ms 再采样位移
+11:19:08 [climb] 扫绳闭环：期望 -34px / 实测 -8px → 增益 1.00→0.70
+11:19:08 [climb] 扫绳重抓第 2 次且视野差仅 -11px → 跳过起跳前修正（保住扫绳位移）
+11:19:08 [climb] 视野差 -11px 与世界残差 +40px 反号 → 忽略噪点视野
+11:19:08 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:19:08 [climb] 起跳同时斜跳 right（跳键 87ms / 方向 154ms）
+11:19:08 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1005 Δ=40px
+11:19:08 [locate] 滚动视口匹配接管 world=(-1005,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:19:08 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:19:08 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:19:08 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(292.0,598.0) rope_above=False Δx=-42.7 wy=308.8
+11:19:09 [climb] HOLD t=1s rise=107px（瞬时 +107） anchor=(347.0,476.0) rope_above=False Δx=-42.1 wy=202.0
+11:19:09 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:19:09 [locate] 滚动视口匹配接管 world=(-926,168) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:19:09 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:19:10 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:19:10 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:19:10 [vision] 均值/P95 yolo=17.0/19.3ms  bars=0.6/1.5ms  probe=4.0/7.3ms  platform=4.7/8.8ms  loop=10.8/33.2ms  capture=0.7/1.4ms  tracker=15.1/19.9ms  anchor=0.0/0.1ms  fast=1676 slow=124 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:10 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:19:10 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:19:10 [climb] TOP_HOLD 首段 0.95s（保持按住 ↑）
+11:19:10 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:19:10 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:19:10 [locate] 滚动视口匹配接管 world=(-927,65) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:10 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:19:11 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:19:11 [locate] 接管平台 pid 7→None world=(-888,-27)→(-925,-3) resid=None cands=[无候选（x 超出所有平台）]
+11:19:11 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.25s）
+11:19:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:11 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:19:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:11 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:11 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.55s）
+11:19:11 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:12 [climb] TOP_HOLD 1.57s 到位（平台 #7，y 稳定）→ VERIFY
+11:19:12 [climb] 到平台后踏出：按住 right 0.12s（距台沿 124px）
+11:19:12 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:12 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:19:12 [climb] 结束 ok=True
+11:19:12 [bench] R19/50 OK dir=right off=-96px phase=14 1shot=False jumps=3 scans=2 walk_ret=1 t=21.22s
+11:19:12 [pathfsm] 启动 → 目标平台 #3
+11:19:12 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:19:12 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-856 Δ=35px
+11:19:12 [locate] 滚动视口匹配接管 world=(-856,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:13 [locate] 接管平台 pid 7→None world=(-773,72)→(-807,100) resid=None cands=[无候选（x 超出所有平台）]
+11:19:13 [pathfsm] DOWN_JUMP 起手（y0=100.03433958029564 落差=268px 松down间隔=0ms）
+11:19:13 [locate] 接管平台 pid None→3 world=(-757,187)→(-790,219) resid=32 cands=[#3(y=289,r=32) #7(y=-0,r=257) #18(y=-420,r=677) #21(y=-807,r=1064)]
+11:19:13 [pathfsm] DOWN_JUMP 已开始下穿（y 100→302）→ 立刻松 down
+11:19:13 [pathfsm] DOWN_JUMP 已穿台 y 100→302（+202px，落差 268px）→ VERIFY
+11:19:13 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:19:13 [locate] 滚动视口匹配接管 world=(-795,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:19:14 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:19:14 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=2.35ms
+11:19:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-757 Δ=32px
+11:19:14 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:19:15 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:15 [locate] 滚动视口匹配接管 world=(-654,255) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:16 [vision] 均值/P95 yolo=17.0/19.4ms  bars=0.6/1.5ms  probe=5.6/9.3ms  platform=6.1/10.3ms  loop=11.4/34.8ms  capture=0.7/1.5ms  anchor=0.0/0.1ms  tracker=15.8/18.5ms  fast=1706 slow=124 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:16 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:16 [locate] 滚动视口匹配接管 world=(-654,255) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:17 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:19:17 [climb] WALK t=0s 残差=-103 wx=-764 目标=-867
+11:19:18 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-689 Δ=30px
+11:19:18 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:19:18 [climb] WALK t=1s 残差=-102（补偿后 -100） wx=-765 目标=-867
+11:19:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-840 Δ=35px
+11:19:19 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:19 [climb] WALK t=2s 残差=-73（补偿后 -69） wx=-794 目标=-867
+11:19:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-976 Δ=39px
+11:19:20 [locate] 滚动视口匹配接管 world=(-976,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:19:20 [climb] WALK t=3s 残差=-20（补偿后 -13） wx=-847 目标=-867
+11:19:20 [climb] 近绳脉冲逼近 left 75ms（残差 -20）
+11:19:20 [climb] 横移到位 残差=-11 → ALIGN（高速横移 vx=-79px/s → 清过冲历史 + 停稳 236ms）
+11:19:21 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.3s）
+11:19:21 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:19:21 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:19:21 [climb] 精对齐完成 世界残差=-8 屏幕差=23 → JUMP
+11:19:21 [climb] 首次起跳 + 偏差≤10px（世界残差 -4px）→ 纯垂直 ↑+跳
+11:19:21 [climb] 起跳完成（y0_world=305.75260518011055）→ HOLD
+11:19:22 [climb] 掉落基准采样 3 帧 → start_wy=305.8（中位数）
+11:19:22 [climb] HOLD t=0s rise=54px（瞬时 +54） anchor=(288.0,585.0) rope_above=False Δx=-1.3 wy=251.9
+11:19:22 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-993 Δ=39px
+11:19:22 [locate] 滚动视口匹配接管 world=(-993,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:19:22 [climb] HOLD t=1s rise=87px（瞬时 +0） anchor=(289.0,598.0) rope_above=False Δx=-15.0 wy=305.8
+11:19:23 [vision] 均值/P95 yolo=17.0/19.8ms  bars=0.7/1.8ms  probe=4.5/7.5ms  platform=6.1/12.6ms  loop=11.6/39.6ms  capture=0.8/1.5ms  anchor=0.1/0.1ms  tracker=16.4/22.6ms  fast=1736 slow=124 慢路径占比=7%  锚点源=yolo:72,none:3 人物框=96 小地图=scrolled
+11:19:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:19:23 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:19:23 [climb] 抓空（1.8s 仅上升 87px）→ 扫绳 #1 交替微扫（残差 +8px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:19:24 [climb] 扫绳收尾 → 等 229ms 再采样位移
+11:19:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-971 Δ=39px
+11:19:24 [climb] 扫绳重抓第 1 次且视野差仅 +17px → 跳过起跳前修正（保住扫绳位移）
+11:19:24 [climb] 扫绳/微修正后抛物线斜跳 right（视野差 +17px，目标横移 29px，空中保持 145ms）
+11:19:24 [climb] 扫绳闭环：期望 +34px / 实测 +3px → 增益 1.00→0.70
+11:19:24 [locate] 滚动视口匹配接管 world=(-971,309) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:19:24 [climb] 起跳同时斜跳 right（跳键 88ms / 方向 145ms）
+11:19:24 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:19:24 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:19:24 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(330.0,597.0) rope_above=True Δx=-23.8 wy=274.9
+11:19:25 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:19:25 [locate] 滚动视口匹配接管 world=(-926,168) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:19:25 [climb] HOLD t=1s rise=141px（瞬时 +141） anchor=(348.0,453.0) rope_above=False Δx=-28.3 wy=168.0
+11:19:25 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:19:26 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:19:26 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:19:26 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:19:26 [climb] TOP_HOLD 首段 1.01s（保持按住 ↑）
+11:19:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:19:26 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:19:26 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:19:26 [locate] 滚动视口匹配接管 world=(-926,49) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:26 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:19:27 [locate] 接管平台 pid 7→None world=(-887,-26)→(-924,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:19:27 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.31s）
+11:19:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:27 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:19:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:27 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.61s）
+11:19:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:27 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:27 [climb] TOP_HOLD 1.62s 到位（平台 #7，y 稳定）→ VERIFY
+11:19:27 [climb] 到平台后踏出：按住 right 0.12s（距台沿 111px）
+11:19:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:28 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:19:28 [climb] 结束 ok=True
+11:19:28 [bench] R20/50 OK dir=left off=+76px phase=4 1shot=False jumps=2 scans=1 walk_ret=0 t=15.85s
+11:19:28 [pathfsm] 启动 → 目标平台 #3
+11:19:28 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:19:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:28 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-875 Δ=36px
+11:19:28 [locate] 滚动视口匹配接管 world=(-856,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:29 [pathfsm] DOWN_JUMP 起手（y0=33.81601374344427 落差=268px 松down间隔=0ms）
+11:19:29 [locate] 接管平台 pid 7→None world=(-757,138)→(-790,168) resid=None cands=[无候选（x 超出所有平台）]
+11:19:29 [vision] 均值/P95 tracker=14.8/19.7ms  yolo=17.0/19.4ms  bars=0.6/1.8ms  probe=6.0/8.9ms  platform=6.1/12.2ms  loop=11.3/37.1ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  fast=1765 slow=125 慢路径占比=7%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:29 [pathfsm] DOWN_JUMP 已开始下穿（y 34→304）→ 立刻松 down
+11:19:29 [pathfsm] DOWN_JUMP 已穿台 y 34→304（+270px，落差 268px）→ VERIFY
+11:19:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:19:29 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:19:29 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:19:29 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=3.84ms
+11:19:30 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-808 Δ=34px
+11:19:30 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:19:31 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-943 Δ=38px
+11:19:31 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:19:32 [anchor] accept_jump anchor=(1176.0, 142.0) score=0.93 peaks=0
+11:19:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1063 Δ=42px
+11:19:32 [locate] 滚动视口匹配接管 world=(-1028,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=40px
+11:19:32 [anchor] accept_jump anchor=(262.0, 591.0) score=0.92 peaks=0
+11:19:33 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:19:33 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:34 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:19:35 [locate] 滚动视口匹配接管 world=(-905,300) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:35 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:19:35 [climb] WALK t=0s 残差=+119 wx=-986 目标=-867
+11:19:35 [vision] 均值/P95 yolo=16.3/19.0ms  bars=0.7/1.8ms  probe=4.3/8.0ms  platform=5.0/9.0ms  loop=11.0/33.9ms  capture=0.8/1.5ms  anchor=0.0/0.1ms  tracker=16.6/19.7ms  fast=1795 slow=125 慢路径占比=7%  锚点源=yolo:75 人物框=132 小地图=scrolled
+11:19:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:19:36 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:36 [climb] WALK t=1s 残差=+82（补偿后 +78） wx=-949 目标=-867
+11:19:36 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-723 Δ=31px
+11:19:37 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:19:37 [climb] WALK t=2s 残差=+23（补偿后 +15） wx=-890 目标=-867
+11:19:37 [climb] 近绳脉冲逼近 right 75ms（残差 +23）
+11:19:37 [climb] 近绳脉冲逼近 right 75ms（残差 +18）
+11:19:37 [climb] 近绳脉冲逼近 right 75ms（残差 +14）
+11:19:37 [climb] 横移到位 残差=7 → ALIGN
+11:19:37 [climb] 残差已达标但抓绳前横向余速过大(vx=+112px/s) → 等停稳（已等 0.0s）
+11:19:37 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:19:38 [climb] 精对齐过零收敛（残差=+16px，翻转 1 次）→ JUMP
+11:19:38 [locate] 滚动视口匹配接管 world=(-638,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:38 [climb] 起跳前修正 #1 left 79ms（Δ=-11px > 6）
+11:19:38 [climb] 起跳前修正已完成 → 纯垂直 ↑+跳
+11:19:38 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:19:38 [climb] 掉落基准采样 3 帧 → start_wy=271.8（中位数）
+11:19:38 [climb] HOLD t=0s rise=0px（瞬时 -19） anchor=(602.0,557.0) rope_above=False Δx=-5.0 wy=271.8
+11:19:39 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:39 [locate] 滚动视口匹配接管 world=(-654,238) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:39 [climb] HOLD t=1s rise=66px（瞬时 -19） anchor=(598.0,558.0) rope_above=False Δx=19.1 wy=271.8
+11:19:40 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:40 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:40 [climb] 抓空（1.6s 仅上升 66px）→ 扫绳 #1 交替微扫（残差 +3px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:19:40 [climb] 扫绳收尾 → 等 239ms 再采样位移
+11:19:40 [climb] 抓空后离绳 58px > 45px 且本轮没靠近（上轮 3px）→ 放弃原地再跳，回 WALK 走近
+11:19:40 [climb] WALK t=0s 残差=-58 wx=-809 目标=-867
+11:19:41 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-634 Δ=29px
+11:19:41 [locate] 滚动视口匹配接管 world=(-701,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:19:41 [climb] WALK t=1s 残差=-63（补偿后 -64） wx=-804 目标=-867
+11:19:42 [vision] 均值/P95 yolo=17.1/20.1ms  bars=0.8/2.3ms  probe=5.9/8.4ms  platform=6.2/11.7ms  loop=11.6/39.2ms  capture=0.8/1.5ms  anchor=0.1/0.2ms  tracker=14.9/20.0ms  fast=1823 slow=126 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:42 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-795 Δ=33px
+11:19:42 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:42 [climb] WALK t=2s 残差=-45（补偿后 -42） wx=-822 目标=-867
+11:19:43 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:19:43 [climb] 横移到位 残差=-17/补偿后 -12 → ALIGN
+11:19:43 [climb] 残差已达标但抓绳前横向余速过大(vx=-89px/s) → 等停稳（已等 0.1s）
+11:19:43 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:19:43 [climb] 精对齐完成 世界残差=-4 屏幕差=-17 → JUMP
+11:19:44 [climb] 扫绳重抓第 1 次且视野差仅 -1px → 跳过起跳前修正（保住扫绳位移）
+11:19:44 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 +2px，目标横移 14px，空中保持 112ms）
+11:19:44 [climb] 起跳同时斜跳 right（跳键 91ms / 方向 112ms）
+11:19:44 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:19:44 [climb] 起跳完成（y0_world=305.75260518011055）→ HOLD
+11:19:44 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(280.0,597.0) rope_above=False Δx=-6.2 wy=305.8
+11:19:44 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-992 Δ=39px
+11:19:44 [locate] 滚动视口匹配接管 world=(-943,268) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=38px
+11:19:45 [climb] HOLD t=1s rise=87px（瞬时 +4） anchor=(342.0,593.0) rope_above=True Δx=-7.9 wy=301.9
+11:19:45 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:19:45 [climb] 抓空（1.6s 仅上升 87px）→ 扫绳 #2 交替微扫（残差 -4px/视野） 往left 280ms（目标 34px，增益 1.00）后重抓
+11:19:45 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:19:46 [climb] 扫绳收尾 → 等 227ms 再采样位移
+11:19:46 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-971 Δ=39px
+11:19:46 [climb] 扫绳重抓第 2 次且视野差仅 -17px → 跳过起跳前修正（保住扫绳位移）
+11:19:46 [climb] 扫绳闭环：期望 -34px / 实测 -12px → 增益 1.00→0.70
+11:19:46 [climb] 视野差 -17px 与世界残差 +24px 反号 → 忽略噪点视野
+11:19:46 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:19:46 [climb] 起跳同时斜跳 right（跳键 91ms / 方向 154ms）
+11:19:46 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:19:46 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:19:46 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(298.0,597.0) rope_above=False Δx=-29.5 wy=308.8
+11:19:47 [locate] 滚动视口匹配接管 world=(-942,219) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=38px
+11:19:47 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:19:47 [climb] HOLD t=1s rise=141px（瞬时 +141） anchor=(348.0,450.0) rope_above=False Δx=-30.1 wy=168.0
+11:19:47 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:19:48 [locate] 接管平台 pid 3→None world=(-889,87)→(-926,115) resid=None cands=[无候选（x 超出所有平台）]
+11:19:48 [locate] 滚动视口匹配接管 world=(-926,115) pid=None score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:19:48 [locate] 接管平台 pid 3→None world=(-889,71)→(-927,99) resid=None cands=[无候选（x 超出所有平台）]
+11:19:48 [vision] 均值/P95 yolo=17.2/19.7ms  bars=0.7/1.7ms  probe=5.4/9.3ms  platform=5.6/9.8ms  loop=11.4/37.6ms  capture=0.8/1.5ms  anchor=0.1/0.1ms  tracker=14.4/17.5ms  fast=1851 slow=127 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:48 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:19:48 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:19:48 [climb] 到顶（爬升 244px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:19:48 [climb] TOP_HOLD 首段 0.92s（保持按住 ↑）
+11:19:48 [locate] 接管平台 pid 7→None world=(-888,23)→(-926,49) resid=None cands=[无候选（x 超出所有平台）]
+11:19:49 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:19:49 [locate] 接管平台 pid 7→None world=(-888,-27)→(-925,-3) resid=None cands=[无候选（x 超出所有平台）]
+11:19:49 [locate] 滚动视口匹配接管 world=(-925,-3) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:49 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:49 [climb] 还没站上平台（平台 #7, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.22s）
+11:19:49 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:19:49 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:49 [climb] TOP_HOLD 1.24s 到位（平台 #7，y 稳定）→ VERIFY
+11:19:49 [climb] 到平台后踏出：按住 right 0.12s（距台沿 113px）
+11:19:49 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:50 [climb] 连续 2 帧已在平台 #7（0.05s）→ 提前结束观察
+11:19:50 [climb] 结束 ok=True
+11:19:50 [bench] R21/50 OK dir=right off=-140px phase=6 1shot=False jumps=3 scans=2 walk_ret=1 t=22.04s
+11:19:50 [pathfsm] 启动 → 目标平台 #3
+11:19:50 [pathfsm] 规划 #7→#3：1 步 DOWN_JUMP
+11:19:50 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:19:50 [locate] 滚动视口匹配接管 world=(-909,-19) pid=7 score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:19:50 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-856 Δ=35px
+11:19:51 [pathfsm] DOWN_JUMP 起手（y0=-19.180719701314956 落差=268px 松down间隔=0ms）
+11:19:51 [locate] 接管平台 pid 7→None world=(-757,138)→(-790,168) resid=None cands=[无候选（x 超出所有平台）]
+11:19:51 [locate] 滚动视口匹配接管 world=(-772,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=33px
+11:19:51 [pathfsm] DOWN_JUMP 已开始下穿（y -19→304）→ 立刻松 down
+11:19:51 [pathfsm] DOWN_JUMP 已穿台 y -19→304（+323px，落差 268px）→ VERIFY
+11:19:51 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-772 Δ=33px
+11:19:51 [pathfsm] 边完成 7→3 (DOWN_JUMP)
+11:19:51 [pathfsm] 结束 ok=True 步数=1 重规划=1 偏离=0 脱困=0 快速失败=0 落点偏差=0 tick 最大=4.90ms
+11:19:52 [locate] 滚动视口匹配接管 world=(-757,285) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=32px
+11:19:52 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-706 Δ=31px
+11:19:53 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:54 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:54 [locate] 滚动视口匹配接管 world=(-654,272) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=29px
+11:19:54 [vision] 均值/P95 yolo=16.9/19.9ms  bars=0.6/1.5ms  probe=5.2/8.1ms  platform=5.6/9.4ms  loop=11.1/33.5ms  capture=0.8/1.3ms  anchor=0.0/0.1ms  tracker=14.7/19.7ms  fast=1880 slow=127 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:19:55 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-654 Δ=29px
+11:19:55 [climb] 开始 → 目标绳 world x=-867 绳顶 y=-3
+11:19:55 [climb] WALK t=0s 残差=-110 wx=-757 目标=-867
+11:19:55 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:19:56 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-757 Δ=32px
+11:19:56 [climb] WALK t=1s 残差=-107（补偿后 -106） wx=-760 目标=-867
+11:19:56 [locate] 滚动视口匹配接管 world=(-840,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:19:57 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:19:57 [climb] WALK t=2s 残差=-72（补偿后 -67） wx=-795 目标=-867
+11:19:57 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:19:58 [climb] WALK t=3s 残差=-22（补偿后 -15） wx=-845 目标=-867
+11:19:58 [climb] 近绳脉冲逼近 left 75ms（残差 -22）
+11:19:58 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1043 Δ=41px
+11:19:58 [climb] 近绳脉冲逼近 left 75ms（残差 -13）
+11:19:58 [climb] 横移到位 残差=-11 → ALIGN（高速横移 vx=-81px/s → 清过冲历史 + 停稳 239ms）
+11:19:58 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.3s）
+11:19:58 [locate] 滚动视口匹配接管 world=(-1063,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=42px
+11:19:58 [anchor] 连续 6 次定位失败 → 清空锚点，下一轮重新全局定位（多峰值+中心偏好）
+11:19:59 [climb] 移动中疑似受击反向击飞（按 right 却位移 -182px）→ 等落地并开无敌帧快抓 1.4s
+11:19:59 [climb] 无敌帧内离绳 195px > 48px → 回 WALK 快跑归位
+11:19:59 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-1028 Δ=40px
+11:19:59 [climb] WALK t=0s 残差=+188 wx=-1055 目标=-867
+11:19:59 [locate] 滚动视口匹配接管 world=(-959,304) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:00 [climb] WALK t=1s 残差=+163（补偿后 +159） wx=-1030 目标=-867
+11:20:00 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-905 Δ=37px
+11:20:00 [locate] 滚动视口匹配接管 world=(-823,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=34px
+11:20:00 [vision] 均值/P95 yolo=16.5/19.4ms  bars=0.6/1.8ms  probe=6.1/11.0ms  platform=5.5/11.7ms  loop=11.0/35.0ms  capture=0.8/1.2ms  anchor=0.0/0.2ms  tracker=15.5/21.4ms  fast=1910 slow=127 慢路径占比=6%  锚点源=yolo:69,none:6 人物框=93 小地图=scrolled
+11:20:01 [climb] WALK t=2s 残差=+131（补偿后 +127） wx=-998 目标=-867
+11:20:01 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-774 Δ=33px
+11:20:02 [locate] 滚动视口匹配接管 world=(-689,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=30px
+11:20:02 [climb] WALK t=3s 残差=+77（补偿后 +68） wx=-944 目标=-867
+11:20:02 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-638 Δ=29px
+11:20:02 [climb] 横移到位 残差=27/补偿后 +12 → ALIGN（高速横移 vx=+131px/s → 清过冲历史 + 停稳 273ms）
+11:20:02 [climb] 残差已达标但抓绳前横向余速过大(vx=+44px/s) → 等停稳（已等 0.3s）
+11:20:02 [climb] 精对齐完成 世界残差=+4 屏幕差=4 → JUMP
+11:20:02 [climb] ALIGN 已对准（屏幕差 +4）→ 跳过起跳前修正，直接按住 ↑ 起跳
+11:20:02 [climb] ALIGN 已对准且绳在头顶（屏幕差 +4、世界 +4）→ 纯垂直 ↑+跳
+11:20:02 [climb] 首次起跳 + 偏差≤10px（世界残差 +1px）→ 纯垂直 ↑+跳
+11:20:03 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:20:03 [climb] 起跳完成（y0_world=252.9986722634203）→ HOLD
+11:20:03 [climb] 掉落基准采样 3 帧 → start_wy=253.0（中位数）
+11:20:03 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(650.0,542.0) rope_above=False Δx=3.4 wy=253.0
+11:20:03 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:20:04 [locate] 滚动视口匹配接管 world=(-621,253) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=28px
+11:20:04 [climb] HOLD t=1s rise=85px（瞬时 +0） anchor=(652.0,542.0) rope_above=False Δx=34.2 wy=253.0
+11:20:04 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-621 Δ=28px
+11:20:04 [locate] 黄点冻结判定：有移动指令但 1.0s 零位移 dot=(42.7,94.7) 候选=2 → 加入排斥黑名单 TTL 8s（累计 30 次，当前黑名单 1 个）
+11:20:04 [climb] 抓空（1.6s 仅上升 85px）→ 扫绳 #1 交替微扫（残差 -4px/视野） 往right 280ms（目标 34px，增益 1.00）后重抓
+11:20:05 [climb] 扫绳收尾 → 等 226ms 再采样位移
+11:20:05 [climb] 抓空后离绳 61px > 45px 且本轮没靠近（上轮 4px）→ 放弃原地再跳，回 WALK 走近
+11:20:05 [climb] WALK t=0s 残差=-63 wx=-804 目标=-867
+11:20:05 [locate] 滚动视口匹配接管 world=(-566,241) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=26px
+11:20:05 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-600 Δ=28px
+11:20:06 [climb] WALK t=1s 残差=-78（补偿后 -78） wx=-789 目标=-867
+11:20:06 [locate] 滚动视口匹配接管 world=(-706,270) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=31px
+11:20:06 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-740 Δ=32px
+11:20:07 [vision] 均值/P95 yolo=16.7/19.7ms  bars=0.6/1.8ms  probe=7.1/12.1ms  platform=6.2/10.3ms  loop=11.2/34.3ms  capture=0.7/1.1ms  anchor=0.1/0.1ms  tracker=14.8/19.5ms  fast=1937 slow=128 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:20:07 [climb] WALK t=2s 残差=-71（补偿后 -68） wx=-796 目标=-867
+11:20:07 [locate] 滚动视口匹配接管 world=(-857,289) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=35px
+11:20:07 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-874 Δ=36px
+11:20:08 [climb] 近绳脉冲逼近 left 75ms（残差 -23）
+11:20:08 [climb] WALK t=3s 残差=-23 wx=-844 目标=-867
+11:20:08 [climb] 横移到位 残差=-12 → ALIGN
+11:20:08 [climb] 残差已达标但世界 X 仍在漂移 → 等停稳（已等 0.0s）
+11:20:08 [locate] 滚动视口匹配接管 world=(-992,306) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=39px
+11:20:08 [climb] 精对齐完成 世界残差=-3 屏幕差=-12 → JUMP
+11:20:08 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-992 Δ=39px
+11:20:08 [climb] 扫绳重抓第 1 次且视野差仅 -1px → 跳过起跳前修正（保住扫绳位移）
+11:20:08 [climb] 扫绳/微修正后抛物线斜跳 right（世界残差 +8px，目标横移 16px，空中保持 120ms）
+11:20:09 [climb] 起跳同时斜跳 right（跳键 84ms / 方向 120ms）
+11:20:09 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:20:09 [climb] 起跳完成（y0_world=305.75260518011055）→ HOLD
+11:20:09 [climb] HOLD t=0s rise=0px（瞬时 +0） anchor=(290.0,565.0) rope_above=False Δx=-12.0 wy=305.8
+11:20:09 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:09 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=38px
+11:20:10 [climb] HOLD t=1s rise=87px（瞬时 +4） anchor=(340.0,593.0) rope_above=True Δx=-10.4 wy=301.9
+11:20:10 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-943 Δ=62px
+11:20:10 [locate] 滚动视口匹配接管 world=(-943,302) pid=3 score=0.60 margin=0.60 hint=Y stable=Y Δ=62px
+11:20:10 [climb] 抓空（1.8s 仅上升 87px）→ 扫绳 #2 交替微扫（残差 -6px/视野） 往left 280ms（目标 34px，增益 1.00）后重抓
+11:20:11 [climb] 扫绳收尾 → 等 228ms 再采样位移
+11:20:11 [climb] 扫绳重抓第 2 次且视野差仅 -11px → 跳过起跳前修正（保住扫绳位移）
+11:20:11 [climb] 扫绳闭环：期望 -34px / 实测 -13px → 增益 1.00→0.70
+11:20:11 [climb] 视野差 -11px 与世界残差 +29px 反号 → 忽略噪点视野
+11:20:11 [climb] 扫绳/微修正后抛物线斜跳 right（反向扫（上次退开 left，小残差交替微扫），目标横移 38px，空中保持 154ms）
+11:20:11 [climb] 起跳同时斜跳 right（跳键 84ms / 方向 154ms）
+11:20:12 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-971 Δ=39px
+11:20:12 [locate] 滚动视口匹配接管 world=(-971,275) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=39px
+11:20:12 [climb] 斜跳横向键 right 松开 → 只保留 ↑
+11:20:12 [climb] 起跳完成（y0_world=308.84279371916455）→ HOLD
+11:20:12 [climb] HOLD t=0s rise=34px（瞬时 +34） anchor=(293.0,598.0) rope_above=False Δx=-33.5 wy=274.9
+11:20:13 [climb] HOLD t=1s rise=107px（瞬时 +107） anchor=(348.0,495.0) rope_above=False Δx=-28.9 wy=202.0
+11:20:13 [locate] 滚动匹配试探 matched=1 score=0.59 margin=0.59 hint=1 wx=-926 Δ=37px
+11:20:13 [locate] 滚动视口匹配接管 world=(-926,168) pid=3 score=0.59 margin=0.59 hint=Y stable=Y Δ=37px
+11:20:13 [locate] 接管平台 pid 3→None world=(-888,121)→(-926,151) resid=None cands=[无候选（x 超出所有平台）]
+11:20:13 [locate] 接管平台 pid 3→None world=(-888,105)→(-926,134) resid=None cands=[无候选（x 超出所有平台）]
+11:20:13 [vision] 均值/P95 yolo=16.5/19.8ms  bars=0.6/1.8ms  probe=4.3/7.9ms  platform=5.8/10.7ms  loop=11.0/38.9ms  capture=0.7/1.2ms  anchor=0.1/0.1ms  tracker=14.3/18.7ms  fast=1965 slow=129 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:20:13 [locate] 接管平台 pid 3→None world=(-889,71)→(-927,99) resid=None cands=[无候选（x 超出所有平台）]
+11:20:13 [locate] 接管平台 pid 3→None world=(-889,55)→(-927,82) resid=None cands=[无候选（x 超出所有平台）]
+11:20:13 [climb] 到顶（爬升 227px ≥ 绳长 261×0.85）→ TOP_HOLD
+11:20:13 [climb] TOP_HOLD 首段 1.09s（保持按住 ↑）
+11:20:14 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-927 Δ=37px
+11:20:14 [locate] 接管平台 pid 3→None world=(-889,38)→(-927,65) resid=None cands=[无候选（x 超出所有平台）]
+11:20:14 [locate] 滚动视口匹配接管 world=(-927,65) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:14 [locate] 接管平台 pid 7→None world=(-886,7)→(-923,32) resid=None cands=[无候选（x 超出所有平台）]
+11:20:14 [anchor] accept_jump anchor=(223.0, 591.0) score=0.94 peaks=0
+11:20:14 [locate] 接管平台 pid 7→None world=(-888,-10)→(-926,15) resid=None cands=[无候选（x 超出所有平台）]
+11:20:14 [anchor] accept_jump anchor=(348.0, 339.0) score=0.93 peaks=0
+11:20:14 [locate] 接管平台 pid 7→None world=(-888,-26)→(-926,-2) resid=None cands=[无候选（x 超出所有平台）]
+11:20:14 [anchor] accept_jump anchor=(172.0, 615.0) score=0.94 peaks=0
+11:20:14 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:15 [climb] 还没站上平台（平台 #None, 稳定=False）→ 再按住 ↑ 0.30s （第 1 次延长，总需 1.39s）
+11:20:15 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:15 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:15 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:15 [climb] 还没站上平台（平台 #None, 稳定=True）→ 再按住 ↑ 0.30s （第 2 次延长，总需 1.69s）
+11:20:15 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:15 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:15 [climb] 还没站上平台（平台 #None, 稳定=True）→ 再按住 ↑ 0.30s （第 3 次延长，总需 1.99s）
+11:20:16 [locate] 接管平台 pid 7→None world=(-864,-51)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:16 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:16 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:16 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:16 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:16 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:16 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:17 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:17 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:17 [climb] TOP_HOLD 超长结束 4.02s → VERIFY 判定
+11:20:18 [climb] 结束 ok=False rise=227.12885762039878 platform=None
+11:20:18 [bench] R22/50 FAIL dir=left off=+61px phase=11 1shot=False jumps=3 scans=2 walk_ret=2 t=27.88s reason=knockback_interrupted()
+11:20:18 [pathfsm] 启动 → 目标平台 #3
+11:20:18 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:18 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:18 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:18 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:18 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:18 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:18 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:19 [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-928,-31) 但未匹配到平台（anchor_pid=None））
+11:20:19 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:19 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:19 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:19 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:19 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:19 [vision] 均值/P95 yolo=17.0/20.3ms  bars=0.6/1.7ms  probe=5.7/12.8ms  platform=6.2/14.5ms  loop=11.0/37.2ms  capture=0.8/1.2ms  anchor=0.1/0.2ms  tracker=13.7/18.8ms  fast=1992 slow=130 慢路径占比=6%  锚点源=yolo:75 人物框=129 小地图=scrolled
+11:20:19 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:20 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:20 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:20 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:20 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:20 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:20 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:20 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:21 [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(-928,-31) 但未匹配到平台（anchor_pid=None））
+11:20:21 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:21 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:21 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:21 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:21 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:21 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:21 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:22 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:22 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:22 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:22 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:22 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:22 [locate] 滚动视口匹配接管 world=(-938,-31) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=38px
+11:20:23 [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(-928,-31) 但未匹配到平台（anchor_pid=None））
+11:20:23 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:23 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:23 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:23 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-938 Δ=38px
+11:20:23 [locate] 接管平台 pid 7→None world=(-900,-54)→(-938,-31) resid=None cands=[无候选（x 超出所有平台）]
+11:20:23 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:23 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:24 [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(-929,-19) 但未匹配到平台（anchor_pid=None））
+11:20:24 [bench] R23/50 FAIL dir=right off=-103px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=6.02s reason=descend_failed(PathFSM 归位未落在目标下层平台)
+11:20:24 [pathfsm] 启动 → 目标平台 #3
+11:20:24 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:24 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:24 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:24 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:24 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:24 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:24 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:25 [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-929,-19) 但未匹配到平台（anchor_pid=None））
+11:20:25 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:25 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:25 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:25 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:25 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:26 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:26 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:26 [vision] 均值/P95 yolo=16.7/20.1ms  bars=0.6/1.9ms  probe=7.0/10.7ms  platform=6.6/12.8ms  loop=11.2/35.1ms  capture=0.7/1.1ms  tracker=14.1/16.0ms  anchor=0.0/0.1ms  fast=2022 slow=130 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:20:26 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:26 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:26 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:26 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:26 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:27 [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:27 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:27 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:28 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:28 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:28 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:29 [pathfsm] PLAN 等待世界坐标…（已等 5.1s，wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:29 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:29 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:29 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:30 [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(-929,-19) 但未匹配到平台（anchor_pid=None））
+11:20:30 [bench] R24/50 FAIL dir=left off=+103px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=6.02s reason=descend_failed(PathFSM 归位未落在目标下层平台)
+11:20:30 [pathfsm] 启动 → 目标平台 #3
+11:20:30 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:30 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:30 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:30 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:30 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:30 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:31 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:31 [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:31 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:31 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:31 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:31 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:31 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:31 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:32 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:32 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:32 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:32 [vision] 均值/P95 yolo=16.6/19.4ms  bars=0.6/1.7ms  probe=5.9/9.8ms  platform=6.4/13.1ms  loop=11.0/34.0ms  capture=0.7/1.2ms  anchor=0.0/0.1ms  tracker=14.2/17.2ms  fast=2051 slow=130 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:20:32 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:32 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:32 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:32 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:33 [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:33 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:33 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:33 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:33 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:33 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:33 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:33 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:34 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:34 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:34 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:34 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:34 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:34 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:35 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:35 [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(-927,-19) 但未匹配到平台（anchor_pid=None））
+11:20:35 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:35 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:35 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:35 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:35 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:35 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:36 [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:36 [bench] R25/50 FAIL dir=right off=-75px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=6.02s reason=descend_failed(PathFSM 归位未落在目标下层平台)
+11:20:36 [pathfsm] 启动 → 目标平台 #3
+11:20:36 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:36 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:36 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:36 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:36 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:36 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:36 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:37 [pathfsm] PLAN 等待世界坐标…（已等 1.0s，wp=(-927,-19) 但未匹配到平台（anchor_pid=None））
+11:20:37 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:37 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:37 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:37 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:37 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:37 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:38 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:38 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:38 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:38 [vision] 均值/P95 yolo=17.2/19.8ms  bars=0.6/1.6ms  probe=5.6/6.9ms  platform=6.0/9.4ms  loop=11.1/34.1ms  capture=0.7/1.1ms  anchor=0.0/0.1ms  tracker=14.8/20.0ms  fast=2080 slow=130 慢路径占比=6%  锚点源=yolo:75 人物框=100 小地图=scrolled
+11:20:38 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:38 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:38 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:38 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:39 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:39 [pathfsm] PLAN 等待世界坐标…（已等 3.0s，wp=(-927,-19) 但未匹配到平台（anchor_pid=None））
+11:20:39 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:39 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:39 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:39 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:39 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:39 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:40 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:40 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:40 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:40 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:40 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:40 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:40 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:41 [pathfsm] PLAN 等待世界坐标…（已等 5.0s，wp=(-927,-19) 但未匹配到平台（anchor_pid=None））
+11:20:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:41 [locate] 滚动匹配试探 matched=1 score=0.60 margin=0.60 hint=1 wx=-926 Δ=37px
+11:20:41 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:42 [locate] 接管平台 pid 7→None world=(-888,-42)→(-926,-19) resid=None cands=[无候选（x 超出所有平台）]
+11:20:42 [locate] 滚动视口匹配接管 world=(-926,-19) pid=None score=0.60 margin=0.60 hint=Y stable=Y Δ=37px
+11:20:42 [pathfsm] 中止 规划阶段拿不到世界坐标（wp=(-928,-19) 但未匹配到平台（anchor_pid=None））
+11:20:42 [bench] R26/50 FAIL dir=left off=+119px phase=None 1shot=False jumps=0 scans=0 walk_ret=0 t=6.02s reason=descend_failed(PathFSM 归位未落在目标下层平台)
+11:20:42 [bench] 连续失败 5 轮（descend_failed），安全中止
+11:20:42 
+=== 双机闭环爬绳压测汇总（26 轮）===
+总爬顶成功率: 10/26 (38.5%) | 首跳一次抓住(1-shot): 0/26 (0.0%)
+剔除受击击退纯算法成功率: 41.7% (受击中断 2 次, 纯算法失败 14 次)
+单轮平均耗时: 18.51s | 平均扫绳: 1.35 次 | 平均回 WALK: 0.92 次 | 平均停稳等待: 1.43s
+16px 相位覆盖: 10/16 个相位 [0, 4, 5, 6, 7, 10, 11, 12, 13, 14]
+RopeSensor.head_roi_match: 无有效样本（0 采样）
+  来向 left: 成功 3/13 (23.1%), 1-shot 0/13 (0.0%)
+  来向 right: 成功 7/13 (53.8%), 1-shot 0/13 (0.0%)
+失败原因分布: {'fell_off': 1, 'miss_grab': 3, 'timeout': 6, 'knockback_interrupted': 2, 'descend_failed': 4}

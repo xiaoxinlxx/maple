@@ -376,6 +376,220 @@ class TestDualRopeBenchFSM(unittest.TestCase):
         rc = bench_main(["--map", "211040000", "--list-ropes"])
         self.assertEqual(rc, 0)
 
+    def test_sensor_world_fn_and_descend_strict_platform_guard(self) -> None:
+        graph = _DummyGraph()
+        target = select_bench_target(graph, ladder_id=4)
+        drv = _DummyDriver()
+        sim = {"wx": 0.0, "wy": -250.0, "pid": 6}
+        climber = _DummyClimber(drv, sim)
+        climber.world_fn = None
+
+        wfn = lambda: (sim["wx"], sim["wy"])
+        fsm = DualRopeBenchFSM(
+            graph, climber, target,
+            cfg=DualBenchConfig(rounds=2, max_consec_failures=5, seed=7),
+            world_fn=wfn,
+            platform_fn=lambda: sim["pid"],
+            log=lambda _m: None,
+        )
+        # DualRopeBenchFSM 自动同步 world_fn 给 climber，且默认关闭 golden_diag_approach
+        self.assertIs(climber.world_fn, wfn)
+        self.assertFalse(DualBenchConfig().golden_diag_approach)
+
+        now = time.perf_counter()
+        fsm.start(now)
+        self.assertEqual(fsm.state, "DESCEND")
+        # 模拟 PathFSM 尚未 done 但 coords 瞬时闪到 #1 时，不得提前掐断 PathFSM
+        sim["wy"] = 0.0
+        sim["pid"] = 1
+        fsm._path_fsm = SimpleNamespace(done=False, ok=False, tick=lambda _t: None)
+        fsm.tick(now + 0.025)
+        self.assertEqual(fsm.state, "DESCEND")
+
+        # PathFSM 结束后必须在目标底台稳定 0.35s 才进入 OFFSET_MOVE，刚到瞬间不得切走
+        fsm._path_fsm = SimpleNamespace(done=True, ok=True, tick=lambda _t: None)
+        fsm.tick(now + 0.05)
+        self.assertEqual(fsm.state, "DESCEND")
+        fsm.tick(now + 0.25)
+        self.assertEqual(fsm.state, "DESCEND")
+        fsm.tick(now + 0.42)
+        self.assertEqual(fsm.state, "OFFSET_MOVE")
+
+        # 若新轮次 PathFSM 结束后仍站在错误平台 #99，必须判 descend_failed 而非进入 OFFSET_MOVE/CLIMB
+        sim["wy"] = -250.0
+        sim["pid"] = 99
+        fsm._enter("DESCEND", now + 0.50)
+        fsm._path_fsm = SimpleNamespace(done=True, ok=True, tick=lambda _t: None)
+        fsm.tick(now + 0.525)
+        self.assertEqual(len(fsm.records), 1)
+        self.assertFalse(fsm.records[0]["ok"])
+        self.assertEqual(fsm.records[0]["failure_reason"], "descend_failed")
+
+        # 源码约束：禁止把 Thread.start() 返回值赋给 sensor，且显式设置 climber.world_fn
+        cli_src = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tools", "bench_rope_grab_dual.py",
+        )
+        with open(cli_src, encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("climber.world_fn = _world_fn", src)
+        self.assertIn("sensor.start()", src)
+        self.assertNotIn(").start()\n        climber.sensor", src.replace("\r\n", "\n"))
+
+    def test_calibrated_map_ignores_color_mask_pre_adj_without_head_template(self) -> None:
+        """C-375：已标定地图且世界对齐、无头顶模板命中时，禁止树干颜色掩码推动角色；未标定地图保留原逻辑。"""
+        from src.engine.climb_fsm import ClimbCfg, ClimbSession
+
+        def _run_case(*, x_offset: float, dxs_val: float, head_score=None):
+            drv = _DummyDriver()
+            logs: list[str] = []
+            node = SimpleNamespace(
+                id=13, x_min=-484.0, x_max=1015.0, y=-448.8, length=1499.0,
+                surface_y_at=lambda _x: -448.8,
+            )
+            graph = SimpleNamespace(
+                nodes={13: node}, edges={}, ladder_ropes={},
+                walk_siblings=lambda pid, _wx: {int(pid)}, seam_peers=lambda _pid: (),
+            )
+            sensor = SimpleNamespace(last_head=None if head_score is None else (head_score, 0.0, 99.9), HEAD_SCORE_OK=0.70)
+            rc = SimpleNamespace(
+                drv=drv, jump_key="alt", graph=graph,
+                world_fn=lambda: (710.0, -448.8),
+                platform_of=lambda _w: 13, hint_dir=None,
+                sensor=sensor, minimap_x_offset=x_offset,
+            )
+            sess = ClimbSession(rc, ClimbCfg(), log=logs.append)
+            sess.rope_x_bias = 0.0 if abs(x_offset) > 1e-3 else 6.5
+            sess.start(707.0, gap_px=80.0, top_y=-762.8, bottom_y=-488.8)
+            sess._world = lambda: (710.0, -448.8)
+            sess._sense = lambda _now: (None, None, (710.0, -448.8))
+            sess._visual_dx = lambda *a, **k: dxs_val
+            now = 100.0
+            sess._goto("JUMP", now - 0.5)
+            sess._settle_done = False
+            sess._jump_world_resid = -3.0
+            sess._tick_jump(now)
+            return sess, drv, logs
+
+        # 1) 已标定 (-7.5) + 世界残差 -3px + 无模板 + 假视野 +42px/+153px -> 不得按 right 推走或斜跳
+        for fake_dx in (42.0, 153.0):
+            sess, drv, logs = _run_case(x_offset=-7.5, dxs_val=fake_dx, head_score=None)
+            self.assertNotIn("right", drv.active_keys, logs)
+            self.assertIsNone(sess._pending_air_key, logs)
+            self.assertTrue(any("跳过起跳前修正" in m for m in logs), logs)
+
+        # 2) 已标定 (-7.5) + retry=1 + 世界残差 +25px + 假视野 +29px (C-223/C-258 原 21..45 盲区) -> 禁止起跳前地推
+        drv_r = _DummyDriver()
+        logs_r: list[str] = []
+        node_r = SimpleNamespace(
+            id=13, x_min=-484.0, x_max=1015.0, y=-448.8, length=1499.0,
+            surface_y_at=lambda _x: -448.8,
+        )
+        graph_r = SimpleNamespace(
+            nodes={13: node_r}, edges={}, ladder_ropes={},
+            walk_siblings=lambda pid, _wx: {int(pid)}, seam_peers=lambda _pid: (),
+        )
+        rc_r = SimpleNamespace(
+            drv=drv_r, jump_key="alt", graph=graph_r,
+            world_fn=lambda: (682.0, -448.8), platform_of=lambda _w: 13,
+            hint_dir=None, sensor=SimpleNamespace(last_head=None, HEAD_SCORE_OK=0.70),
+            minimap_x_offset=-7.5,
+        )
+        sess_r = ClimbSession(rc_r, ClimbCfg(), log=logs_r.append)
+        sess_r.rope_x_bias = 0.0
+        sess_r.start(707.0, gap_px=80.0, top_y=-762.8, bottom_y=-488.8)
+        sess_r._world = lambda: (682.0, -448.8)
+        sess_r._sense = lambda _now: (None, None, (682.0, -448.8))
+        sess_r._visual_dx = lambda *a, **k: 29.0
+        sess_r._goto("JUMP", 99.5)
+        sess_r._settle_done = False
+        sess_r._grab_retry = 1
+        sess_r._jump_world_resid = 25.0
+        sess_r._tick_jump(100.0)
+        self.assertNotIn("right", drv_r.active_keys, logs_r)
+        self.assertTrue(any("跳过起跳前修正" in m for m in logs_r), logs_r)
+
+        # 3) 未标定地图 (x_offset=0.0) 兼容原有逻辑：仍按视野修正
+        sess_uncal, drv_uncal, logs_uncal = _run_case(x_offset=0.0, dxs_val=20.0, head_score=None)
+        self.assertIn("right", drv_uncal.active_keys, logs_uncal)
+
+    def test_scan_round_ignores_color_mask_gap_gt_20_and_uses_pure_vertical(self) -> None:
+        """C-375：已标定无模板时，_scan_round 屏蔽与世界残差(-8)偏差>20px的假视野(-42)，转纯垂直 ↑+跳。"""
+        from src.engine.climb_fsm import ClimbCfg, ClimbSession
+
+        drv = _DummyDriver()
+        logs: list[str] = []
+        node = SimpleNamespace(
+            id=13, x_min=-484.0, x_max=1015.0, y=-448.8, length=1499.0,
+            surface_y_at=lambda _x: -448.8,
+        )
+        graph = SimpleNamespace(
+            nodes={13: node}, edges={}, ladder_ropes={},
+            walk_siblings=lambda pid, _wx: {int(pid)}, seam_peers=lambda _pid: (),
+        )
+        rc = SimpleNamespace(
+            drv=drv, jump_key="alt", graph=graph,
+            world_fn=lambda: (715.0, -448.8),
+            platform_of=lambda _w: 13, hint_dir=None,
+            sensor=SimpleNamespace(last_head=None, HEAD_SCORE_OK=0.70),
+            minimap_x_offset=-7.5,
+        )
+        sess = ClimbSession(rc, ClimbCfg(), log=logs.append)
+        sess.rope_x_bias = 0.0
+        sess.start(707.0, gap_px=80.0, top_y=-762.8, bottom_y=-488.8)
+        sess._world = lambda: (715.0, -448.8)
+        sess._sense = lambda _now: (None, None, (715.0, -448.8))
+        sess._visual_dx = lambda *a, **k: -42.0
+        sess._goto("JUMP", 119.0)
+        sess._settle_done = True
+        sess._grab_retry = 1
+        sess._from_recede = False
+        sess._scan_prev_vertical = False
+        sess._tick_jump(120.0)
+        self.assertIsNone(sess._pending_air_key, logs)
+        self.assertEqual(float(sess._air_hold_sec), 0.0, logs)
+        self.assertTrue(sess._scan_prev_vertical, logs)
+        self.assertTrue(any("忽略颜色掩码视野" in m for m in logs), logs)
+        self.assertTrue(any("纯垂直" in m for m in logs), logs)
+
+    def test_scan_round_else_pure_vertical_when_centered_after_diag_miss(self) -> None:
+        """C-375：斜跳抓空回 WALK/重抓后世界残差 <=8px 且上轮非纯垂直 -> 直接纯垂直 ↑+跳。"""
+        from src.engine.climb_fsm import ClimbCfg, ClimbSession
+
+        drv = _DummyDriver()
+        logs: list[str] = []
+        node = SimpleNamespace(
+            id=13, x_min=-484.0, x_max=1015.0, y=-448.8, length=1499.0,
+            surface_y_at=lambda _x: -448.8,
+        )
+        graph = SimpleNamespace(
+            nodes={13: node}, edges={}, ladder_ropes={},
+            walk_siblings=lambda pid, _wx: {int(pid)}, seam_peers=lambda _pid: (),
+        )
+        rc = SimpleNamespace(
+            drv=drv, jump_key="alt", graph=graph,
+            world_fn=lambda: (710.0, -448.8),
+            platform_of=lambda _w: 13, hint_dir=None,
+            sensor=None, minimap_x_offset=-7.5,
+        )
+        sess = ClimbSession(rc, ClimbCfg(), log=logs.append)
+        sess.rope_x_bias = 0.0
+        sess.start(707.0, gap_px=80.0, top_y=-762.8, bottom_y=-488.8)
+        sess._world = lambda: (710.0, -448.8)
+        sess._sense = lambda _now: (None, None, (710.0, -448.8))
+        sess._visual_dx = lambda *a, **k: None
+        now = 110.0
+        sess._goto("JUMP", now - 1.0)
+        sess._settle_done = True
+        sess._grab_retry = 1
+        sess._from_recede = False
+        sess._scan_prev_vertical = False
+        sess._tick_jump(now)
+        self.assertIsNone(sess._pending_air_key, logs)
+        self.assertEqual(float(sess._air_hold_sec), 0.0, logs)
+        self.assertTrue(sess._scan_prev_vertical, logs)
+        self.assertTrue(any("重抓已正对绳轴" in m for m in logs), logs)
+
 
 if __name__ == "__main__":
     unittest.main()

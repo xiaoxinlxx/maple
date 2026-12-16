@@ -1,0 +1,9 @@
+10:17:55 [帧源] 首帧自动定位游戏框 crop=(347, 167, 1227, 767) → 还原 1366x768
+10:17:55 [采集] 源=uvc 首帧=1366x768
+10:17:55 [地图] id=101000000 来源=single:assets\maps\101000000.json 平台=92 梯绳=37
+10:17:55 [输入] 串口 HID 桥 → COM3 @ 921600
+10:17:57 [人物] 预设=浙CB88888 模板=assets/players/浙CB88888 模型=assets/players/浙CB88888/best.onnx hat_to_feet=38.0
+10:17:58 [vision] 死亡检测 OCR 预热完成 1495ms
+10:17:58 [locate] 小地图形态=scrolled inner=178x112 canvas=174x310 x_offset=-7.5
+10:17:58 [目标绳] ladder_id=35 P#80->P#85 x=-455.0 top_y=-3790.0 bottom_y=-3117.0 return=OK
+10:17:58 [debug] 可视化线程启动 preview=True video=None

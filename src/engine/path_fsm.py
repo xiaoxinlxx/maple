@@ -1528,11 +1528,13 @@ class PathFSM:
             try:
                 _src_node = self.graph.nodes.get(from_id) if from_id is not None else None
                 _trig_x = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
-                if (_src_node is not None
+                if (bool(getattr(self.rc, "golden_diag_approach", False))
+                        and _src_node is not None
                         and (float(_src_node.x_max) - float(_src_node.x_min)) >= 180.0
                         and (_trig_x - float(_src_node.x_min)) >= 65.0
                         and (float(_src_node.x_max) - _trig_x) >= 65.0):
-                    # C-373：宽台安全绳交接提前停在 28~40px 黄金斜跳起跳区，不顶着绳子逼到 0px
+                    # 仅在显式开启 golden_diag_approach 时提前停在 40px 起跳区；
+                    # C-375 默认关闭行进间宽台黄金斜跳，恢复 WALK→ALIGN 22px 交接。
                     _tol_now = max(_tol_now, 40.0)
             except Exception:
                 pass
@@ -2485,7 +2487,7 @@ class PathFSM:
                          f"（下一条边触发点 x={float(_tx):.0f}，绳 x={float(rope_x):.0f}）")
         except Exception:
             pass
-        _golden_diag = bool(getattr(self.rc, "golden_diag_approach", True))
+        _golden_diag = bool(getattr(self.rc, "golden_diag_approach", False))
         self.climb = ClimbSession(self.rc, ClimbCfg(golden_diag_approach=_golden_diag), log=self.log,
                                   nav_state_fn=getattr(self, "_nav_state_fn", None))
         try:
