@@ -57,6 +57,7 @@ class RopeSensor(threading.Thread):
         # C-377：经过单帧高分或连续多帧共识校验后的采信结果 (score, dx, ts, reason)
         self.last_head_accepted = None
         self._head_hist = []
+        self._head_min_ts = 0.0
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -181,17 +182,29 @@ class RopeSensor(threading.Thread):
             return None
 
     HEAD_SCORE_OK = 0.70      # ≥ 此分 → 单帧高分立即采信
-    HEAD_CONSENSUS_MIN_SCORE = 0.58
+    HEAD_CONSENSUS_MIN_SCORE = 0.64
     HEAD_CONSENSUS_FRAMES = 2
     HEAD_CONSENSUS_MAX_JITTER_PX = 6.0
     HEAD_CONSENSUS_WINDOW_SEC = 0.60
 
+    def clear_head_consensus(self, min_ts: Optional[float] = None) -> None:
+        """清空头顶 ROI 共识历史与采信缓存（移动脉冲后防旧帧连击过冲，C-378）。"""
+        self._head_hist.clear()
+        self.last_head_accepted = None
+        cutoff = time.perf_counter() if min_ts is None else float(min_ts)
+        self._head_min_ts = max(float(getattr(self, "_head_min_ts", 0.0) or 0.0), cutoff)
+
     def _record_head_sample(self, score: float, ddx: float, ts: float):
-        """记录头顶 ROI 采样并执行单帧高分 / 多帧共识校验（C-377）。"""
+        """记录头顶 ROI 采样并执行单帧高分 / 多帧共识校验（C-377 / C-378）。"""
         s_val = float(score)
         dx_val = float(ddx)
         ts_val = float(ts)
         self.last_head = (s_val, dx_val, ts_val)
+
+        if ts_val <= float(getattr(self, "_head_min_ts", 0.0) or 0.0):
+            self._head_hist.clear()
+            self.last_head_accepted = None
+            return None
 
         if s_val < float(self.HEAD_CONSENSUS_MIN_SCORE):
             self._head_hist.clear()
@@ -241,6 +254,8 @@ class RopeSensor(threading.Thread):
             _sc, _dx, ts = lh
             ts_f = float(ts)
         except (TypeError, ValueError):
+            return None
+        if ts_f <= float(getattr(self, "_head_min_ts", 0.0) or 0.0):
             return None
         cur = time.perf_counter() if now is None else float(now)
         if (cur - ts_f) > float(ttl):

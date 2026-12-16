@@ -578,12 +578,28 @@ class ClimbSession:
             return True
         return False
 
-    def _head_verified_dx(self, now: float) -> Optional[float]:
-        """C-377：仅在 `head_roi_match` 稳定采信时返回主画面 `vis_dx`（超 ±95px 视为无效）。"""
+    def _head_verified_dx(self, now: float, min_ts: float = 0.0) -> Optional[float]:
+        """C-377 / C-378：仅在 `head_roi_match` 稳定采信时返回主画面 `vis_dx`（超 ±95px 或早于 min_ts 视为无效）。"""
         if self._sensor_head_ok(now) is not True:
             return None
         sens = getattr(self, "sensor", None) or getattr(self.rc, "sensor", None)
         if sens is None:
+            return None
+        acc_ts = None
+        acc = getattr(sens, "last_head_accepted", None)
+        if acc is not None and len(acc) >= 3:
+            try:
+                acc_ts = float(acc[2])
+            except (TypeError, ValueError):
+                acc_ts = None
+        if acc_ts is None:
+            hh0 = getattr(sens, "last_head", None)
+            if hh0 is not None and len(hh0) >= 3:
+                try:
+                    acc_ts = float(hh0[2])
+                except (TypeError, ValueError):
+                    acc_ts = None
+        if min_ts > 0.0 and (acc_ts is None or acc_ts <= float(min_ts)):
             return None
         dx_val = None
         fn = getattr(sens, "head_accepted_dx", None)
@@ -986,6 +1002,7 @@ class ClimbSession:
             self._align_vis_active = False
             self._align_vis_pulses = 0
             self._align_vis_lost_since = 0.0
+            self._align_vis_min_ts = 0.0
         if phase in ("HOLD", "WALK", "JUMP", "RECEDE"):
             try:
                 self._reset_hold_watchdogs(now)
@@ -1562,6 +1579,15 @@ class ClimbSession:
                 self.st.held_dir = None
             _cool = 0.18 if getattr(self, "_align_vis_active", False) else 0.12
             self._align_pulse_ready_at = now + _cool
+            if getattr(self, "_align_vis_active", False):
+                self._align_vis_min_ts = float(now)
+                _sens_clr = getattr(self, "sensor", None) or getattr(self.rc, "sensor", None)
+                _clr_fn = getattr(_sens_clr, "clear_head_consensus", None)
+                if callable(_clr_fn):
+                    try:
+                        _clr_fn(min_ts=float(now))
+                    except Exception:
+                        pass
             return
         anchor, rope, wp = self._sense(now)
         if wp is None or self.st.rope_world_x is None:
@@ -1603,6 +1629,7 @@ class ClimbSession:
         else:
             _target_x = _clamp_x0 if _clamp_x0 is not None else self.st.rope_world_x
         resid = float(_target_x) - _wx
+        _world_resid = float(resid)
         # C-225：**近场视野优先**。真机 `_run_c224_23min.log` 14:24:30：
         # `横移到位 残差=0` → `精对齐完成 世界残差=+0 屏幕差=-17` → 起跳后 Δx 一路摆到 -245px。
         # 世界残差在这里是**冻结的**（wy 恒为 -666.649），只有视野绳是实时观测。
@@ -1622,11 +1649,30 @@ class ClimbSession:
             _clamp_x0 is not None and _rope_x0 is not None
             and abs(float(_rope_x0) - float(_clamp_x0)) > 15.0
         )
-        _hvis_dx = self._head_verified_dx(now)
-        # C-377：ALIGN 阶段以主画面视觉 Δx（head_roi_match 采信值）为最高优先级：
+        _hvis_min_ts = float(getattr(self, "_align_vis_min_ts", 0.0) or 0.0)
+        _hvis_dx = self._head_verified_dx(now, min_ts=_hvis_min_ts)
+        _vis_rejected = False
+        # C-378：世界坐标一致性护栏 —— 若主画面 vis_dx 与真实世界残差偏差 > 45px
+        # （尤其世界已对齐 |world_resid|<=12 却突然报 |vis_dx|>45px），判为背景冰柱误检并拒收。
+        if _hvis_dx is not None and (
+            abs(float(_hvis_dx) - _world_resid) > 45.0
+            or (abs(_world_resid) <= 12.0 and abs(float(_hvis_dx)) > 45.0)
+        ):
+            self.log(
+                f"[climb] ALIGN 视觉误检拒收（vis_dx={float(_hvis_dx):+.1f}px vs 世界残差={_world_resid:+.0f}px，"
+                f"差={abs(float(_hvis_dx) - _world_resid):.0f}px）→ 复位视觉接管"
+            )
+            self._align_vis_active = False
+            self._align_vis_lost_since = 0.0
+            self._align_vis_min_ts = 0.0
+            _hvis_dx = None
+            _vis_rejected = True
+            resid = _world_resid
+
+        # C-377 / C-378：ALIGN 阶段以主画面视觉 Δx（head_roi_match 采信值）为最高优先级：
         # 只要 |vis_dx| > 8px，即使小地图世界残差已 <= 8px 也严禁直接 JUMP，
         # 必须脉冲走近至 |vis_dx| <= 6px 再起跳（台旁绳/平台边界护栏外）。
-        if not _vis_side_rope:
+        if not _vis_side_rope and not _vis_rejected:
             if _hvis_dx is not None:
                 self._align_vis_lost_since = 0.0
                 if abs(_hvis_dx) > 8.0:
@@ -1663,8 +1709,17 @@ class ClimbSession:
                         except Exception:
                             pass
                         self._align_pulse_key = _vkey
-                        self._align_pulse_up_at = now + _vdur
+                        _up_at = now + _vdur
+                        self._align_pulse_up_at = _up_at
                         self._align_vis_pulses = _vpulses + 1
+                        self._align_vis_min_ts = float(_up_at)
+                        _sens_clr2 = getattr(self, "sensor", None) or getattr(self.rc, "sensor", None)
+                        _clr_fn2 = getattr(_sens_clr2, "clear_head_consensus", None)
+                        if callable(_clr_fn2):
+                            try:
+                                _clr_fn2(min_ts=float(_up_at))
+                            except Exception:
+                                pass
                         self.log(
                             f"[climb] ALIGN 视觉优先脉冲 {_vkey} {_vdur * 1000:.0f}ms"
                             f"（vis_dx={_hvis_dx:+.1f}px，世界残差={resid:+.0f}px，目标<=6px）"
@@ -1695,7 +1750,10 @@ class ClimbSession:
             # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
             # C-201：`_visual_dx` 会先用世界坐标校验"看到的这条是不是目标绳"，
             # 不是就返回 None —— 否则贴边时它会拿着隔壁绳把我们往回推。
-            near = float(_hvis_dx) if (_hvis_dx is not None and abs(_hvis_dx) <= 6.0) else self._visual_dx(anchor, rope, wp)
+            near = (
+                None if _vis_rejected
+                else (float(_hvis_dx) if (_hvis_dx is not None and abs(_hvis_dx) <= 6.0) else self._visual_dx(anchor, rope, wp))
+            )
             # 绳子必须在视野内（屏幕差 ≤60）；但世界坐标已对齐时反复"先走近"会死循环，
             # 因此最多退回 WALK 2 次，之后强制盲跳（世界残差已 ≤tol，位置是对的）
             # C-213：绳在台子旁边（|off_edge_dx| > 15）时**禁止**退回 WALK ——

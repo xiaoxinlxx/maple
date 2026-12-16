@@ -504,7 +504,7 @@ def match_head_roi(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
         return None
 
     exp_x = float(expected_x)
-    cand_min = 0.58
+    cand_min = 0.64
     global_best: Optional[Tuple[float, int, int, float]] = None
     cands: List[Tuple[float, int, int, float]] = []
 

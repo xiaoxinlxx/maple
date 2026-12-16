@@ -135,15 +135,21 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
     def test_rope_sensor_consensus_accept_and_reject_rules(self):
         rc = SimpleNamespace(world_fn=lambda: (787.0, -216.0))
         sens = RopeSensor(rc, frame_fn=lambda: None)
+        self.assertAlmostEqual(float(sens.HEAD_CONSENSUS_MIN_SCORE), 0.64, places=3)
         t0 = 100.0
 
-        # 1. Single frame below 0.70 (0.62 >= 0.58) is NOT accepted yet
-        self.assertIsNone(sens._record_head_sample(0.62, 18.0, t0))
+        # 0. False snow/ice pillar range 0.58~0.62 must be rejected even across consecutive frames
+        self.assertIsNone(sens._record_head_sample(0.60, 18.0, t0 - 0.30))
+        self.assertIsNone(sens._record_head_sample(0.62, 19.0, t0 - 0.20))
+        self.assertIs(sens.is_head_accepted(now=t0 - 0.15), False)
+
+        # 1. Single frame below 0.70 (0.65 >= 0.64) is NOT accepted yet
+        self.assertIsNone(sens._record_head_sample(0.65, 18.0, t0))
         self.assertIs(sens.is_head_accepted(now=t0 + 0.05), False)
         self.assertIsNone(sens.head_accepted_dx(now=t0 + 0.05))
 
-        # 2. Second consecutive frame >= 0.58 within 6px jitter IS accepted
-        acc = sens._record_head_sample(0.60, 22.0, t0 + 0.10)
+        # 2. Second consecutive frame >= 0.64 within 6px jitter IS accepted
+        acc = sens._record_head_sample(0.66, 22.0, t0 + 0.10)
         self.assertIsNotNone(acc)
         self.assertEqual(acc[3], "consensus")
         self.assertAlmostEqual(acc[1], 20.0, places=3)
@@ -151,21 +157,21 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
         self.assertAlmostEqual(sens.head_accepted_dx(now=t0 + 0.15), 20.0, places=3)
 
         # 3. Jitter > 6px breaks consensus
-        self.assertIsNone(sens._record_head_sample(0.61, 35.0, t0 + 0.20))
+        self.assertIsNone(sens._record_head_sample(0.65, 35.0, t0 + 0.20))
         self.assertIs(sens.is_head_accepted(now=t0 + 0.25), False)
 
-        # 4. Score < 0.58 clears history & rejects
-        self.assertIsNone(sens._record_head_sample(0.55, 35.0, t0 + 0.30))
-        self.assertIsNone(sens._record_head_sample(0.64, 35.0, t0 + 0.40))
+        # 4. Score < 0.64 clears history & rejects
+        self.assertIsNone(sens._record_head_sample(0.61, 35.0, t0 + 0.30))
+        self.assertIsNone(sens._record_head_sample(0.66, 35.0, t0 + 0.40))
         self.assertIs(sens.is_head_accepted(now=t0 + 0.41), False)
 
         # 5. Next frame restores consensus
-        acc2 = sens._record_head_sample(0.63, 37.0, t0 + 0.50)
+        acc2 = sens._record_head_sample(0.65, 37.0, t0 + 0.50)
         self.assertIsNotNone(acc2)
         self.assertAlmostEqual(acc2[1], 36.0, places=3)
 
         # 6. Window gap > 0.60s resets history so 1st post-gap frame isn't paired with stale history
-        self.assertIsNone(sens._record_head_sample(0.63, 37.0, t0 + 1.30))
+        self.assertIsNone(sens._record_head_sample(0.65, 37.0, t0 + 1.30))
         self.assertIs(sens.is_head_accepted(now=t0 + 1.31), False)
 
         # 7. Single frame >= 0.70 is immediately accepted ("high")
@@ -177,12 +183,12 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
     def test_rope_near_anchor_accepts_consensus_hit(self):
         rc = SimpleNamespace(world_fn=lambda: (787.0, -216.0))
         sens = RopeSensor(rc, frame_fn=lambda: None)
-        sens._record_head_sample(0.60, 24.0, 99.9)
+        sens._record_head_sample(0.64, 24.0, 99.9)
         sens._find_cols = lambda *a, **kw: []
 
         def _fake_head_roi_match(_f, _anchor, expect_x=None):
-            sens._record_head_sample(0.61, 26.0, 100.0)
-            return (0.61, 26.0)
+            sens._record_head_sample(0.66, 26.0, 100.0)
+            return (0.66, 26.0)
 
         sens.head_roi_match = _fake_head_roi_match
         hit = sens._rope_near_anchor(np.zeros((10, 10, 3), np.uint8), (683.0, 500.0))
@@ -244,6 +250,88 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
         self.assertEqual(s.st.phase, "JUMP")
         self.assertAlmostEqual(float(s._jump_screen_diff), 4.0, places=3)
         self.assertTrue(any("ALIGN 视觉优先脉冲" in m for m in logs), logs)
+
+    def test_align_rejects_vis_dx_inconsistent_with_world_resid(self):
+        # Reproduce 13:56:53 bug: world_resid = -4px (already centered), false ice-pillar hit vis_dx = -63px
+        # even when world_x appears frozen and _visual_dx returns HeadRopeHit(delta_x=-63)
+        world_box = [(791.0, -216.0)]  # resid = 787 - 791 = -4px
+        t = 300.0
+        sens = _ConsensusMockSensor(score=0.66, dx=-63.0, ts=t, accepted=True)
+        rc = _DummyRc(world_box, sensor=sens)
+        logs = []
+        s = ClimbSession(rc, log=logs.append)
+        s.sensor = sens
+        s.st.phase = "ALIGN"
+        s.st.t_start = t - 1.0
+        s.st.t_phase = t
+        s.st.rope_world_x = 787.0
+        s._clamped_target_x = 787.0
+        s._off_edge_dx = 0.0
+        s._last_wx_obs = 791.0
+        s._align_wx_prev = 791.0
+        s._align_stable_n = 3
+        s._align_vis_active = True
+
+        # Replace _sense with frozen world + HeadRopeHit(delta_x=-63) to also test resid restore
+        bad_hit = HeadRopeHit(x=620.0, score=0.66, delta_x=-63.0)
+        s._sense = lambda _now: ((683.0, 500.0), bad_hit, world_box[0])
+        s._tick_align(t)
+
+        self.assertFalse(getattr(s, "_align_vis_active", False))
+        self.assertNotIn("left", rc.drv.down)
+        self.assertEqual(s.st.phase, "JUMP")
+        self.assertIsNone(s._jump_screen_diff)
+        self.assertTrue(any("ALIGN 视觉误检拒收" in m for m in logs), logs)
+
+    def test_align_visual_pulse_clears_consensus_and_blocks_stale_retrigger(self):
+        world_box = [(770.0, -216.0)]  # resid = +17px
+        t = 400.0
+        rc = _DummyRc(world_box)
+        sens = RopeSensor(rc, frame_fn=lambda: None)
+        rc.sensor = sens
+        sens._record_head_sample(0.65, +21.0, t - 0.10)
+        sens._record_head_sample(0.66, +23.0, t)
+
+        logs = []
+        s = ClimbSession(rc, log=logs.append)
+        s.sensor = sens
+        s.st.phase = "ALIGN"
+        s.st.t_start = t - 1.0
+        s.st.t_phase = t
+        s.st.rope_world_x = 787.0
+        s._clamped_target_x = 787.0
+        s._off_edge_dx = 0.0
+
+        # Trigger first visual pulse -> must immediately clear RopeSensor._head_hist & last_head_accepted
+        s._tick_align(t)
+        self.assertEqual(s.st.phase, "ALIGN")
+        self.assertEqual(s._align_pulse_key, "right")
+        self.assertEqual(len(sens._head_hist), 0)
+        self.assertIsNone(sens.last_head_accepted)
+
+        # Finish pulse release at t + 0.08
+        t_up = t + 0.08
+        s._tick_align(t_up)
+        self.assertIsNone(s._align_pulse_key)
+
+        # Old timestamp sample arriving before release or without a 2nd consensus frame must NOT retrigger pulse
+        sens._record_head_sample(0.66, +20.0, t + 0.05)  # stale during key press -> dropped by _head_min_ts
+        self.assertIsNone(sens.last_head_accepted)
+        sens._record_head_sample(0.66, +12.0, t_up + 0.10)  # only 1 post-pulse sample -> consensus not ready
+        self.assertIsNone(sens.last_head_accepted)
+
+        # Wait past 0.18s cooldown; without 2nd consensus frame, second visual pulse is forbidden
+        t_after = t_up + 0.22
+        down_before = list(rc.drv.down)
+        s._tick_align(t_after)
+        self.assertEqual(rc.drv.down, down_before)
+        self.assertIsNone(s._align_pulse_key)
+
+        # Once 2nd consecutive post-pulse sample arrives within jitter, consensus is restored
+        sens._record_head_sample(0.67, +14.0, t_after + 0.02)
+        self.assertIs(sens.is_head_accepted(now=t_after + 0.03), True)
+        s._tick_align(t_after + 0.20)
+        self.assertEqual(s._align_pulse_key, "right")
 
     def test_align_visual_le_6px_bypasses_small_world_drift_and_side_rope_guard(self):
         # Case A: world_resid = +14px (> 8px), but head_roi vis_dx = +3px <= 6px -> enter JUMP directly
