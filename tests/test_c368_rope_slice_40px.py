@@ -86,6 +86,41 @@ class TestC368RopeSlice40px(unittest.TestCase):
         neg = rs.head_roi_match(f, (300.0, 300.0), expect_x=300)
         self.assertTrue(neg is None or neg[0] < HEAD_SCORE_HIGH, f"天空误报: {neg}")
 
+    def test_index_211040000_uvc_variant_40px_and_rope_sensor_load(self):
+        idx_path = os.path.join(ROOT, "assets", "templates", "ropes", "index.json")
+        with open(idx_path, encoding="utf-8") as fp:
+            data = json.load(fp)
+        meta = (data.get("templates") or {}).get("shot_211040000_rope_uvc_40") or {}
+        self.assertEqual(int(meta.get("width", 0)), 16)
+        self.assertEqual(int(meta.get("height", 0)), 40)
+        tpl_path = os.path.join(ROOT, meta["path"])
+        raw = cv2.imdecode(np.fromfile(tpl_path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        self.assertIsNotNone(raw)
+        self.assertEqual(raw.shape, (40, 16, 4))
+        self.assertEqual(int((raw[:, :, 3] == 255).sum()), 240)
+        self.assertEqual(int((raw[:, :, 3] == 0).sum()), 400)
+
+        tpls = templates_for(211040000, rope_id=4, limit=3)
+        names = [os.path.basename(t.path) for t in tpls]
+        self.assertIn("shot_211040000_rope_40.png", names)
+        self.assertIn("shot_211040000_rope_uvc_40.png", names)
+
+        uvc_tpl = next(t for t in tpls if os.path.basename(t.path) == "shot_211040000_rope_uvc_40.png")
+        for bg in (235, 28):
+            frame = np.full((768, 1366, 3), bg, dtype=np.uint8)
+            x0, y0 = 700 - uvc_tpl.w // 2, 490
+            af = (uvc_tpl.alpha.astype(np.float32) / 255.0)[:, :, None]
+            roi = frame[y0:y0 + uvc_tpl.h, x0:x0 + uvc_tpl.w].astype(np.float32)
+            frame[y0:y0 + uvc_tpl.h, x0:x0 + uvc_tpl.w] = (
+                uvc_tpl.image.astype(np.float32) * af + roi * (1.0 - af)
+            ).astype(np.uint8)
+            rs = RopeSensor(None, lambda f=frame: f,
+                            map_id_fn=lambda: 211040000, rope_id_fn=lambda: 4)
+            hit = rs.head_roi_match(frame, (700.0, 600.0), expect_x=700)
+            self.assertIsNotNone(hit, f"UVC variant bg={bg} 应命中")
+            self.assertGreaterEqual(hit[0], HEAD_SCORE_HIGH)
+            self.assertLessEqual(abs(hit[1]), 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,7 +164,13 @@ def resolve_templates(map_id: Optional[int], rope_id=None,
         if tid and str(tid) in tpls_tbl:
             e = dict(tpls_tbl[str(tid)])
             e.setdefault("path", e.get("path"))
-            _entries_to_templates([e], 1, out, seen, base=_base)
+            cands = [e]
+            for vid in (e.get("variants") or []):
+                if str(vid) in tpls_tbl:
+                    ve = dict(tpls_tbl[str(vid)])
+                    ve.setdefault("path", ve.get("path"))
+                    cands.append(ve)
+            _entries_to_templates(cands, min(limit, len(cands)), out, seen, base=_base)
             if out:
                 return out
 

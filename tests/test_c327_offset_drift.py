@@ -57,22 +57,31 @@ def group_a():
     cfg = json.loads(open(os.path.join(ROOT, "config.json"), encoding="utf-8").read())
     cal = (cfg.get("minimap_calibration") or {}).get("211040000") or {}
     y_off = float(cal.get("y_offset") or 0.0)
-    check("A1 config 里 211040000 有 y_offset=-54", abs(y_off + 54.0) < 1e-9, f"y_offset={y_off}")
+    check("A1 config 里 211040000 有 y_offset=-4.0 (C-376 retro_unity 209x91)", abs(y_off + 4.0) < 1e-9, f"y_offset={y_off}")
 
     d = json.loads(open(MAP_JSON, encoding="utf-8").read())
     g = PlatformGraphBuilder().build_from_map_dict(d)
 
+    # C-327 旧端采样对比保留使用 -54.0；同时验证 C-376 怀旧服 209x91 实机采样使用当前 config y_off=-4.0
     ok_all = True
     detail = []
+    old_y_off = -54.0
     for x, wy, tag, want in SAMPLES:
-        wy2 = wy - y_off                       # `_thumb_world` 是 `- resolve_y_offset()`
+        wy2 = wy - old_y_off                   # `_thumb_world` 是 `- resolve_y_offset()`
         hit = resolve_platform(g, x, wy2, foot_offset=FOOT)
         pid = None if hit is None else int(hit.pid)
         resid = None if hit is None else float(hit.resid)
         good = (pid == want and resid is not None and resid <= LAND_RESID_PX)
         ok_all = ok_all and good
         detail.append(f"{tag}:pid={pid},r={resid:.1f}")
-    check("A2 五个采样点全部落回正确平台且残差 ≤52px", ok_all, " | ".join(detail))
+    for x, raw_wy, tag, want in [(787.0, -190.5, "C376_#1", 1), (787.0, -497.1, "C376_#6", 6)]:
+        hit = resolve_platform(g, x, raw_wy - y_off, foot_offset=FOOT)
+        pid = None if hit is None else int(hit.pid)
+        resid = None if hit is None else float(hit.resid)
+        good = (pid == want and resid is not None and resid <= 8.0)
+        ok_all = ok_all and good
+        detail.append(f"{tag}:pid={pid},r={resid:.1f}")
+    check("A2 旧端样本(-54)与 C-376 怀旧服样本(-4)均落回正确平台且后者残差 ≤8px", ok_all, " | ".join(detail))
 
     # 反例对照：不加 y_offset 时，卡死点必须判不出来（≤ accept）
     bad = []
@@ -83,7 +92,7 @@ def group_a():
           all(bad), str(bad))
 
     # #6 不误判到别层
-    hit6 = resolve_platform(g, 789.0, -549.0 - y_off, foot_offset=FOOT)
+    hit6 = resolve_platform(g, 787.0, -497.1 - y_off, foot_offset=FOOT)
     check("A4 #6 采样点仍判成 #6（没有误判到其它层）",
           hit6 is not None and int(hit6.pid) == 6, f"pid={None if hit6 is None else hit6.pid}")
 
