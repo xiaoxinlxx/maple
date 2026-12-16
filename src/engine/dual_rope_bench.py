@@ -333,6 +333,8 @@ def summarize_bench_records(
             "head_samples": 0,
             "head_hits": 0,
             "head_hit_rate": 0.0,
+            "head_accepted_hits": 0,
+            "head_accepted_rate": 0.0,
             "head_score_thr": float(head_score_thr),
             "head_score_mean": None,
             "head_score_min": None,
@@ -358,6 +360,7 @@ def summarize_bench_records(
     all_scores: List[float] = []
     head_samples = 0
     head_hits = 0
+    head_accepted_hits = 0
     for r in records:
         sc = [float(x) for x in (r.get("head_scores") or [])]
         all_scores.extend(sc)
@@ -367,6 +370,13 @@ def summarize_bench_records(
         else:
             head_samples += int(r.get("head_samples", 0) or 0)
             head_hits += int(r.get("head_hits", 0) or 0)
+        if r.get("head_accepted_hits") is not None:
+            head_accepted_hits += int(r.get("head_accepted_hits", 0) or 0)
+        else:
+            head_accepted_hits += (
+                sum(1 for x in sc if x >= float(head_score_thr))
+                if sc else int(r.get("head_hits", 0) or 0)
+            )
     sorted_scores = sorted(all_scores)
 
     knock_fail = 0
@@ -414,6 +424,8 @@ def summarize_bench_records(
         "head_samples": head_samples,
         "head_hits": head_hits,
         "head_hit_rate": (head_hits / head_samples) if head_samples > 0 else 0.0,
+        "head_accepted_hits": head_accepted_hits,
+        "head_accepted_rate": (head_accepted_hits / head_samples) if head_samples > 0 else 0.0,
         "head_score_thr": float(head_score_thr),
         "head_score_mean": (sum(sorted_scores) / len(sorted_scores)) if sorted_scores else None,
         "head_score_min": sorted_scores[0] if sorted_scores else None,
@@ -448,9 +460,12 @@ def format_bench_summary(summary: Dict[str, Any]) -> str:
         f"16px 相位覆盖: {len(summary['phase_coverage'])}/16 个相位 {summary['phase_coverage']}",
     ]
     if summary["head_samples"] > 0:
+        acc_hits = int(summary.get("head_accepted_hits", summary["head_hits"]) or 0)
+        acc_rate = float(summary.get("head_accepted_rate", summary["head_hit_rate"]) or 0.0)
         lines.append(
             f"RopeSensor.head_roi_match (>={summary['head_score_thr']:.2f}): "
             f"{summary['head_hits']}/{summary['head_samples']} ({summary['head_hit_rate']:.1%}) | "
+            f"共识采信: {acc_hits}/{summary['head_samples']} ({acc_rate:.1%}) | "
             f"得分分布 min={summary['head_score_min']:.3f} p10={summary['head_score_p10']:.3f} "
             f"p50={summary['head_score_p50']:.3f} p90={summary['head_score_p90']:.3f} "
             f"max={summary['head_score_max']:.3f}"
@@ -666,6 +681,7 @@ class DualRopeBenchFSM:
         self._last_head_ts = -1.0
         self._head_scores = []
         self._head_hits = 0
+        self._head_accepted_hits = 0
         self._head_samples = 0
         self._settle_ok_since = None
         self._prev_wx = None
@@ -752,6 +768,16 @@ class DualRopeBenchFSM:
         self._head_samples += 1
         if score >= float(self.cfg.head_score_thr):
             self._head_hits += 1
+        fn_acc = getattr(sens, "is_head_accepted", None)
+        if callable(fn_acc):
+            try:
+                if fn_acc(now=hts, ttl=0.6) is True:
+                    self._head_accepted_hits += 1
+            except Exception:
+                if score >= float(self.cfg.head_score_thr):
+                    self._head_accepted_hits += 1
+        elif score >= float(self.cfg.head_score_thr):
+            self._head_accepted_hits += 1
 
     def _finish_round(
         self,
@@ -799,6 +825,7 @@ class DualRopeBenchFSM:
             "abort_reason": abort_reason,
             "head_samples": self._head_samples,
             "head_hits": self._head_hits,
+            "head_accepted_hits": self._head_accepted_hits,
             "head_scores": [round(x, 4) for x in self._head_scores],
             "end_wx": None if w is None else round(w[0], 2),
             "end_wy": None if w is None else round(w[1], 2),

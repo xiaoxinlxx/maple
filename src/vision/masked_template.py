@@ -31,9 +31,9 @@ ALPHA_MIN = 128
 # C-351：《梯绳视觉对齐设计》——长条模板（180px）易被遮挡、得分低（0.41）。
 # 改为**短循环切片**（32~48px 高）+ **头顶安全 ROI**，露出一小段即可匹配。
 SHORT_SLICE_H = (32, 48)
-HEAD_ROI_W = 100          # 脚底左右各 50px
+HEAD_ROI_W = 170          # 脚底左右各 85px
 HEAD_ROI_H = 70           # 脚底上方 120 → 50
-HEAD_ROI_DX = 50
+HEAD_ROI_DX = 85
 HEAD_ROI_TOP = 120
 HEAD_ROI_BOTTOM = 50
 HEAD_SCALES = (0.94, 1.0, 1.06)
@@ -453,7 +453,7 @@ def make_short_templates(tpls: Sequence[MaskedTemplate], h_target: Optional[int]
 def head_safe_roi(feet_x: float, feet_y: float,
                   frame_shape: Optional[Tuple[int, ...]] = None,
                   ) -> Tuple[int, int, int, int]:
-    """脚底上方的**头顶安全 ROI**：`[feet_x-50, feet_x+50] × [feet_y-120, feet_y-50]`。
+    """脚底上方的**头顶安全 ROI**：`[feet_x-85, feet_x+85] × [feet_y-120, feet_y-50]`。
 
     避开头发/时装/披风（人物上半身）与脚下怪堆，只留绳梯穿过的那条窄带。
     """
@@ -480,6 +480,9 @@ def match_head_roi(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
 
     `delta_x = ladder_vp_x - feet_x`（主视口像素，直接可用于非阻塞微步对齐）。
     先用短切片（露出一小段即可命中）；`short=False` 时用原长模板。
+    C-377：ROI 放宽至 ±85px 后，同框可能同时出现目标绳与 46~55px 外的邻绳，
+    因此当头顶 `expected_x ± 18px` 内已有 ≥0.70 高分峰时优先锁定近距真绳，
+    其余 ≥0.58 峰按轻微距离偏置 (`score - 0.002*|cx-expected_x|`) 决胜。
     """
     if frame is None or frame.size == 0 or not tpls:
         return None
@@ -487,9 +490,75 @@ def match_head_roi(frame: np.ndarray, tpls: Sequence[MaskedTemplate],
     if not use:
         return None
     roi = head_safe_roi(feet[0], feet[1], frame.shape)
-    hit = match_best(frame, use, roi=roi, expect_x=int(expected_x) if expected_x else None,
-                     threshold=threshold, scales=scales)
-    if hit is None:
+    if expected_x is None:
+        hit = match_best(frame, use, roi=roi, expect_x=None,
+                         threshold=threshold, scales=scales)
+        if hit is None:
+            return None
+        score, cx, _cy, _s = hit
+        return float(score), float(cx), float(cx) - float(feet[0])
+
+    x0, x1, y0, y1 = _roi_bounds(frame, roi, int(expected_x))
+    sub = _grad(frame[y0:y1, x0:x1]).astype(np.float32)
+    if sub.shape[0] < 12 or sub.shape[1] < 12:
         return None
-    score, cx, _cy, _s = hit
+
+    exp_x = float(expected_x)
+    cand_min = 0.58
+    global_best: Optional[Tuple[float, int, int, float]] = None
+    cands: List[Tuple[float, int, int, float]] = []
+
+    for tpl in use:
+        for s in scales:
+            tg, w = _tpl_assets(tpl, float(s))
+            th, tw = tg.shape[:2]
+            if tw >= sub.shape[1] or th >= sub.shape[0] or float(w.sum()) <= 1e-6:
+                continue
+            try:
+                res = cv2.matchTemplate(sub, tg, cv2.TM_CCOEFF_NORMED)
+            except cv2.error:
+                continue
+            _mn, _mx, _mnl, mxl = cv2.minMaxLoc(res)
+            mx_sc = float(_mx)
+            mx_cx = int(x0 + mxl[0] + tw / 2)
+            mx_cy = int(y0 + mxl[1] + th / 2)
+            if global_best is None or mx_sc > global_best[0]:
+                global_best = (mx_sc, mx_cx, mx_cy, float(s))
+            if mx_sc < cand_min:
+                continue
+            col_max = res.max(axis=0)
+            col_y = res.argmax(axis=0)
+            xs_ok = np.where(col_max >= cand_min)[0]
+            if xs_ok.size == 0:
+                continue
+            order = xs_ok[np.argsort(-col_max[xs_ok])]
+            picked_ix: List[int] = []
+            for ix_raw in order:
+                ix = int(ix_raw)
+                if all(abs(ix - px) >= 18 for px in picked_ix):
+                    picked_ix.append(ix)
+                    sc = float(col_max[ix])
+                    iy = int(col_y[ix])
+                    cands.append((
+                        sc,
+                        int(x0 + ix + tw / 2),
+                        int(y0 + iy + th / 2),
+                        float(s),
+                    ))
+                    if len(picked_ix) >= 4:
+                        break
+
+    best: Optional[Tuple[float, int, int, float]] = None
+    if cands:
+        near_high = [c for c in cands if abs(float(c[1]) - exp_x) <= 18.0 and c[0] >= HEAD_SCORE_HIGH]
+        if near_high:
+            best = max(near_high, key=lambda c: c[0])
+        else:
+            best = max(cands, key=lambda c: c[0] - 0.002 * abs(float(c[1]) - exp_x))
+    else:
+        best = global_best
+
+    if best is None or best[0] < float(threshold):
+        return None
+    score, cx, _cy, _s = best
     return float(score), float(cx), float(cx) - float(feet[0])

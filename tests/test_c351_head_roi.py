@@ -73,8 +73,8 @@ def group_a():
           f"anchor_x={getattr(seg, 'anchor_x', None)}")
 
     x0, x1, y0, y1 = head_safe_roi(700, 600, (768, 1366))
-    check("A5 头顶 ROI = [feet_x±50] × [feet_y-120, feet_y-50]",
-          (x0, x1, y0, y1) == (650, 750, 480, 550), f"{(x0, x1, y0, y1)}")
+    check("A5 头顶 ROI = [feet_x±85] × [feet_y-120, feet_y-50]",
+          (x0, x1, y0, y1) == (615, 785, 480, 550), f"{(x0, x1, y0, y1)}")
 
 
 def group_b():

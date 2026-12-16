@@ -538,9 +538,27 @@ class ClimbSession:
     HEAD_VIS_TTL = 0.6       # C-354：头顶 ROI 命中结果的有效期
 
     def _sensor_head_ok(self, now: float) -> Optional[bool]:
-        """C-354：传感器头顶 ROI 命中且分数够 → 直接判定"绳在头顶"。"""
+        """C-354 / C-377：传感器头顶 ROI 单帧高分或连续多帧共识命中 → 直接判定"绳在头顶"。"""
         sens = getattr(self, "sensor", None) or getattr(self.rc, "sensor", None)
         if sens is None:
+            return None
+        fn = getattr(sens, "is_head_accepted", None)
+        if callable(fn):
+            try:
+                res = fn(now=now, ttl=self.HEAD_VIS_TTL)
+            except Exception:
+                res = None
+            if res is True:
+                acc = getattr(sens, "last_head_accepted", None) or getattr(sens, "last_head", None)
+                if acc is not None:
+                    try:
+                        self.dbg["head_roi_score"] = round(float(acc[0]), 3)
+                        self.dbg["head_roi_dx"] = round(float(acc[1]), 1)
+                    except Exception:
+                        pass
+                return True
+            if res is False:
+                return False
             return None
         hh = getattr(sens, "last_head", None)
         if not hh:
@@ -559,6 +577,38 @@ class ClimbSession:
                 pass
             return True
         return False
+
+    def _head_verified_dx(self, now: float) -> Optional[float]:
+        """C-377：仅在 `head_roi_match` 稳定采信时返回主画面 `vis_dx`（超 ±95px 视为无效）。"""
+        if self._sensor_head_ok(now) is not True:
+            return None
+        sens = getattr(self, "sensor", None) or getattr(self.rc, "sensor", None)
+        if sens is None:
+            return None
+        dx_val = None
+        fn = getattr(sens, "head_accepted_dx", None)
+        if callable(fn):
+            try:
+                dx_val = fn(now=now, ttl=self.HEAD_VIS_TTL)
+            except Exception:
+                dx_val = None
+        if dx_val is None:
+            hh = getattr(sens, "last_head", None)
+            if hh and len(hh) >= 3:
+                try:
+                    if (now - float(hh[2])) <= self.HEAD_VIS_TTL:
+                        dx_val = float(hh[1])
+                except (TypeError, ValueError):
+                    dx_val = None
+        if dx_val is None:
+            return None
+        try:
+            dx_f = float(dx_val)
+        except (TypeError, ValueError):
+            return None
+        if abs(dx_f) > 95.0:
+            return None
+        return dx_f
 
     def _rope_above(self, now: float, expect_x) -> Optional[bool]:
         hit = getattr(self, "_ra_cache", None)
@@ -933,6 +983,9 @@ class ClimbSession:
             self._align_pulse_ready_at = 0.0
             self._align_prev_resid = None
             self._align_flips = 0
+            self._align_vis_active = False
+            self._align_vis_pulses = 0
+            self._align_vis_lost_since = 0.0
         if phase in ("HOLD", "WALK", "JUMP", "RECEDE"):
             try:
                 self._reset_hold_watchdogs(now)
@@ -1507,7 +1560,8 @@ class ClimbSession:
             self._align_pulse_key = None
             if self.st.held_dir == _apk:
                 self.st.held_dir = None
-            self._align_pulse_ready_at = now + 0.12
+            _cool = 0.18 if getattr(self, "_align_vis_active", False) else 0.12
+            self._align_pulse_ready_at = now + _cool
             return
         anchor, rope, wp = self._sense(now)
         if wp is None or self.st.rope_world_x is None:
@@ -1563,6 +1617,76 @@ class ClimbSession:
             pass
         # 与绳的真实偏差（用于 JUMP 阶段的斜跳方向判定）
         self._off_edge_dx = float(self.st.rope_world_x) - float(_target_x)
+        _side_rope = abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) > 15.0
+        _vis_side_rope = _side_rope or (
+            _clamp_x0 is not None and _rope_x0 is not None
+            and abs(float(_rope_x0) - float(_clamp_x0)) > 15.0
+        )
+        _hvis_dx = self._head_verified_dx(now)
+        # C-377：ALIGN 阶段以主画面视觉 Δx（head_roi_match 采信值）为最高优先级：
+        # 只要 |vis_dx| > 8px，即使小地图世界残差已 <= 8px 也严禁直接 JUMP，
+        # 必须脉冲走近至 |vis_dx| <= 6px 再起跳（台旁绳/平台边界护栏外）。
+        if not _vis_side_rope:
+            if _hvis_dx is not None:
+                self._align_vis_lost_since = 0.0
+                if abs(_hvis_dx) > 8.0:
+                    self._align_vis_active = True
+                if getattr(self, "_align_vis_active", False) and abs(_hvis_dx) > 6.0:
+                    if now < float(getattr(self, "_align_pulse_ready_at", 0.0) or 0.0):
+                        return
+                    _vkey = "right" if _hvis_dx > 0.0 else "left"
+                    _lo_p = getattr(self, "_plat_lo", None)
+                    _hi_p = getattr(self, "_plat_hi", None)
+                    _edge_blocked = (
+                        (_vkey == "left" and _lo_p is not None and float(_wx) <= float(_lo_p) + 12.0)
+                        or (_vkey == "right" and _hi_p is not None and float(_wx) >= float(_hi_p) - 12.0)
+                    )
+                    _vpulses = int(getattr(self, "_align_vis_pulses", 0) or 0)
+                    _cap_reached = (_vpulses >= 12) or ((now - self.st.t_phase) >= 5.0)
+                    if _edge_blocked or _cap_reached:
+                        _why_v = "平台边界保护" if _edge_blocked else f"视觉脉冲上限({_vpulses})"
+                        self.log(
+                            f"[climb] ALIGN 视觉优先让行（{_why_v}，vis_dx={_hvis_dx:+.1f}px，"
+                            f"世界残差={resid:+.0f}px）"
+                        )
+                        self._align_vis_active = False
+                    else:
+                        if abs(_hvis_dx) <= 14.0:
+                            _vdur = 0.050
+                        elif abs(_hvis_dx) <= 28.0:
+                            _vdur = 0.070
+                        else:
+                            _vdur = 0.105
+                        self._release_all(now)
+                        try:
+                            self.rc.drv.key_down(_vkey)
+                        except Exception:
+                            pass
+                        self._align_pulse_key = _vkey
+                        self._align_pulse_up_at = now + _vdur
+                        self._align_vis_pulses = _vpulses + 1
+                        self.log(
+                            f"[climb] ALIGN 视觉优先脉冲 {_vkey} {_vdur * 1000:.0f}ms"
+                            f"（vis_dx={_hvis_dx:+.1f}px，世界残差={resid:+.0f}px，目标<=6px）"
+                        )
+                        return
+                elif abs(_hvis_dx) <= 6.0:
+                    self._align_vis_active = False
+                    if abs(float(resid)) <= 45.0:
+                        resid = float(_hvis_dx)
+                        _stable_ok = True
+            elif getattr(self, "_align_vis_active", False):
+                if now < float(getattr(self, "_align_pulse_ready_at", 0.0) or 0.0):
+                    return
+                _lost_at = float(getattr(self, "_align_vis_lost_since", 0.0) or 0.0)
+                if _lost_at <= 0.0:
+                    self._align_vis_lost_since = float(now)
+                    return
+                if (now - _lost_at) <= 0.35:
+                    return
+                self._align_vis_active = False
+                self._align_vis_lost_since = 0.0
+
         _align_tol_use = max(8.0, self.cfg.walk_tol)
         if abs(float(self._off_edge_dx)) > 15.0 and (float(resid) * float(self._off_edge_dx)) > 0.0:
             _align_tol_use = min(_align_tol_use, 7.0)
@@ -1571,7 +1695,7 @@ class ClimbSession:
             # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
             # C-201：`_visual_dx` 会先用世界坐标校验"看到的这条是不是目标绳"，
             # 不是就返回 None —— 否则贴边时它会拿着隔壁绳把我们往回推。
-            near = self._visual_dx(anchor, rope, wp)
+            near = float(_hvis_dx) if (_hvis_dx is not None and abs(_hvis_dx) <= 6.0) else self._visual_dx(anchor, rope, wp)
             # 绳子必须在视野内（屏幕差 ≤60）；但世界坐标已对齐时反复"先走近"会死循环，
             # 因此最多退回 WALK 2 次，之后强制盲跳（世界残差已 ≤tol，位置是对的）
             # C-213：绳在台子旁边（|off_edge_dx| > 15）时**禁止**退回 WALK ——

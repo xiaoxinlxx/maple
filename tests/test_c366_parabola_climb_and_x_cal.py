@@ -206,7 +206,7 @@ class TestC366ParabolaClimbAndXCal(unittest.TestCase):
         with open(os.path.join(root, "config.json"), encoding="utf-8") as f:
             cfg = json.load(f)
         cal = cfg["minimap_calibration"]["211040000"]
-        self.assertAlmostEqual(float(cal["x_offset"]), -35.7, places=3)
+        self.assertAlmostEqual(float(cal["x_offset"]), -15.3, places=3)
         self.assertAlmostEqual(float(cal["y_offset"]), -4.0, places=3)
         self.assertIs(bool(cfg["grind"]["potions"]["enabled"]), False)
 

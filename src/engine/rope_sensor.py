@@ -54,6 +54,9 @@ class RopeSensor(threading.Thread):
         self.rope_id_fn = rope_id_fn
         # C-354：头顶安全 ROI 的最近一次匹配结果 (score, delta_x, ts)
         self.last_head = None
+        # C-377：经过单帧高分或连续多帧共识校验后的采信结果 (score, dx, ts, reason)
+        self.last_head_accepted = None
+        self._head_hist = []
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -177,7 +180,91 @@ class RopeSensor(threading.Thread):
         except (TypeError, ValueError, IndexError):
             return None
 
-    HEAD_SCORE_OK = 0.70      # ≥ 此分 → 认为"已用主视口确认在绳下"
+    HEAD_SCORE_OK = 0.70      # ≥ 此分 → 单帧高分立即采信
+    HEAD_CONSENSUS_MIN_SCORE = 0.58
+    HEAD_CONSENSUS_FRAMES = 2
+    HEAD_CONSENSUS_MAX_JITTER_PX = 6.0
+    HEAD_CONSENSUS_WINDOW_SEC = 0.60
+
+    def _record_head_sample(self, score: float, ddx: float, ts: float):
+        """记录头顶 ROI 采样并执行单帧高分 / 多帧共识校验（C-377）。"""
+        s_val = float(score)
+        dx_val = float(ddx)
+        ts_val = float(ts)
+        self.last_head = (s_val, dx_val, ts_val)
+
+        if s_val < float(self.HEAD_CONSENSUS_MIN_SCORE):
+            self._head_hist.clear()
+            self.last_head_accepted = None
+            return None
+
+        if (
+            self._head_hist
+            and (ts_val - float(self._head_hist[-1][0])) > float(self.HEAD_CONSENSUS_WINDOW_SEC)
+        ):
+            self._head_hist.clear()
+
+        self._head_hist.append((ts_val, s_val, dx_val))
+        win = float(self.HEAD_CONSENSUS_WINDOW_SEC)
+        keep_n = max(int(self.HEAD_CONSENSUS_FRAMES), 3)
+        self._head_hist = [
+            item for item in self._head_hist[-keep_n:]
+            if (ts_val - float(item[0])) <= win
+        ]
+
+        if s_val >= float(self.HEAD_SCORE_OK):
+            self.last_head_accepted = (s_val, dx_val, ts_val, "high")
+            return self.last_head_accepted
+
+        k = int(self.HEAD_CONSENSUS_FRAMES)
+        if len(self._head_hist) >= k:
+            recent = self._head_hist[-k:]
+            scores = [float(item[1]) for item in recent]
+            dxs = [float(item[2]) for item in recent]
+            if (
+                all(sc >= float(self.HEAD_CONSENSUS_MIN_SCORE) for sc in scores)
+                and (max(dxs) - min(dxs)) <= float(self.HEAD_CONSENSUS_MAX_JITTER_PX)
+            ):
+                avg_dx = sum(dxs) / float(len(dxs))
+                self.last_head_accepted = (s_val, float(avg_dx), ts_val, "consensus")
+                return self.last_head_accepted
+
+        self.last_head_accepted = None
+        return None
+
+    def is_head_accepted(self, now: Optional[float] = None, ttl: float = 0.6) -> Optional[bool]:
+        """判断最近一次头顶 ROI 样本是否已被采信（TTL 内有效）。"""
+        lh = getattr(self, "last_head", None)
+        if not lh:
+            return None
+        try:
+            _sc, _dx, ts = lh
+            ts_f = float(ts)
+        except (TypeError, ValueError):
+            return None
+        cur = time.perf_counter() if now is None else float(now)
+        if (cur - ts_f) > float(ttl):
+            return None
+        acc = getattr(self, "last_head_accepted", None)
+        if acc is not None:
+            try:
+                if abs(float(acc[2]) - ts_f) <= 1e-6:
+                    return True
+            except (TypeError, ValueError, IndexError):
+                pass
+        return False
+
+    def head_accepted_dx(self, now: Optional[float] = None, ttl: float = 0.6) -> Optional[float]:
+        """返回最近一次通过校验的头顶 ROI `delta_x`；未采信返回 `None`。"""
+        if self.is_head_accepted(now=now, ttl=ttl) is not True:
+            return None
+        acc = getattr(self, "last_head_accepted", None)
+        if acc is None:
+            return None
+        try:
+            return float(acc[1])
+        except (TypeError, ValueError, IndexError):
+            return None
 
     def head_roi_match(self, frame, anchor, expect_x=None):
         """C-354：**只在头顶安全 ROI 里**做掩码匹配（不再扫远处 x=150 的杆子）。
@@ -206,9 +293,11 @@ class RopeSensor(threading.Thread):
             hit = match_head_roi(frame, tpls, (float(anchor[0]), float(anchor[1])),
                                  expected_x=expect_x, threshold=0.0)
             if hit is None:
+                self._head_hist.clear()
+                self.last_head_accepted = None
                 return None
             score, _cx, ddx = hit
-            self.last_head = (float(score), float(ddx), time.perf_counter())
+            self._record_head_sample(float(score), float(ddx), time.perf_counter())
             return float(score), float(ddx)
         except Exception:
             return None
@@ -231,10 +320,17 @@ class RopeSensor(threading.Thread):
                     _rid = self.rope_id_fn()
                 except Exception:
                     _rid = None
-            # C-354：先做**头顶安全 ROI** 掩码匹配（贴图模板），命中即用；
-            # 未命中再退回原来的"锚点上方整列扫描"（保旧地图兼容）。
+            # C-354 / C-377：先做**头顶安全 ROI** 掩码匹配（单帧高分或连续多帧共识采信）；
+            # 未采信再退回原来的"锚点上方整列扫描"（保旧地图兼容）。
             _head = self.head_roi_match(frame, anchor, expect_x=int(float(anchor[0])))
-            if _head is not None and _head[0] >= self.HEAD_SCORE_OK:
+            _acc = getattr(self, "last_head_accepted", None)
+            if _head is not None and _acc is not None:
+                return HeadRopeHit(
+                    x=float(anchor[0]) + float(_acc[1]),
+                    score=float(_acc[0]),
+                    delta_x=float(_acc[1]),
+                )
+            if _head is not None and float(_head[0]) >= self.HEAD_SCORE_OK:
                 return HeadRopeHit(
                     x=float(anchor[0]) + float(_head[1]),
                     score=float(_head[0]),

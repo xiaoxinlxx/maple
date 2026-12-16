@@ -152,8 +152,8 @@ def group_c():
           f"hit={None if hit2 is None else (round(hit2[0], 3), round(hit2[1]))}")
 
     x0, x1, y0, y1 = head_safe_roi(*feet)
-    check("C5 ROI 严格限定 [feet±50]×[feet-120,-50]",
-          (x0, x1, y0, y1) == (650, 750, 480, 550), f"{(x0, x1, y0, y1)}")
+    check("C5 ROI 严格限定 [feet±85]×[feet-120,-50]",
+          (x0, x1, y0, y1) == (615, 785, 480, 550), f"{(x0, x1, y0, y1)}")
 
 
 # ---------------------------------------------------------------- D
