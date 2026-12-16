@@ -1525,6 +1525,17 @@ class PathFSM:
         _tol_now = self._walk_tol_now(from_id, _target_narrow)
         if _is_climb_edge and not _from_narrow:
             _tol_now = max(_tol_now, 22.0)
+            try:
+                _src_node = self.graph.nodes.get(from_id) if from_id is not None else None
+                _trig_x = float(getattr(self.edge, "trigger_x", 0.0) or 0.0)
+                if (_src_node is not None
+                        and (float(_src_node.x_max) - float(_src_node.x_min)) >= 180.0
+                        and (_trig_x - float(_src_node.x_min)) >= 65.0
+                        and (float(_src_node.x_max) - _trig_x) >= 65.0):
+                    # C-373：宽台安全绳交接提前停在 28~40px 黄金斜跳起跳区，不顶着绳子逼到 0px
+                    _tol_now = max(_tol_now, 40.0)
+            except Exception:
+                pass
         if abs(d) <= _tol_now:
             if walk_drop:
                 # C-221：`d` 用的是**带 obs_lag 前馈**的估计位置，提前量在 16px 量化下
@@ -2474,7 +2485,8 @@ class PathFSM:
                          f"（下一条边触发点 x={float(_tx):.0f}，绳 x={float(rope_x):.0f}）")
         except Exception:
             pass
-        self.climb = ClimbSession(self.rc, ClimbCfg(), log=self.log,
+        _golden_diag = bool(getattr(self.rc, "golden_diag_approach", True))
+        self.climb = ClimbSession(self.rc, ClimbCfg(golden_diag_approach=_golden_diag), log=self.log,
                                   nav_state_fn=getattr(self, "_nav_state_fn", None))
         try:
             _rc_xo = float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)

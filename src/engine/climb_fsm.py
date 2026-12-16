@@ -77,6 +77,10 @@ class ClimbCfg:
     # 就说明"人根本没换位置"，此时必须换成交替抛物线横穿绳轴。
     scan_vertical_stuck_px: float = 4.0   # 残差变化 ≤ 此值视为"原地没动"
     scan_alt_wide_px: float = 30.0        # 交替扫绳的最小横向跨度
+    # ---- C-373：宽台黄金斜跳起跳（提前在 24~44px 黄金距直接起跳，不再逼到 0px） ----
+    golden_diag_approach: bool = False
+    golden_diag_min_px: float = 24.0
+    golden_diag_max_px: float = 44.0
 
 
 @dataclass
@@ -128,7 +132,10 @@ class ClimbSession:
         try:
             wp0 = self.rc.world_fn() if self.rc.world_fn else None
             self.st.start_platform = self.rc.platform_of(wp0) if wp0 else None
+            if wp0 is not None:
+                self.st.walk_y0 = float(wp0[1])
         except Exception:
+            wp0 = None
             self.st.start_platform = None
         self.done = self.ok = False
         self._unstuck = 0
@@ -199,9 +206,14 @@ class ClimbSession:
         self._knock_at = 0.0
         self._knock_land_until = 0.0
         self._hold_knock_off_n = 0
+        self._knock_recover_n = 0
         self._climbed_on_rope = False
         self._high_hold_since = 0.0
         self._from_walk_align_retry = False
+        self._golden_diag_jump = False
+        self._golden_diag_dir = None
+        self._walk_align_fall_n = 0
+        self._hold_last_wx = None
         self._hold_miss = 0
         self._from_recede = False
         self._dir_released_at = 0.0
@@ -243,6 +255,14 @@ class ClimbSession:
         self.result = {}
         self.log(f"[climb] 开始 → 目标绳 world x={rope_world_x:.0f}"
                  + ("" if top_y is None else f" 绳顶 y={float(top_y):.0f}"))
+        # C-373：起步即低于绳底 >110px（已掉层，目标绳够不到）→ 立刻止损交回重规划
+        try:
+            if (self.st.bottom_y is not None and wp0 is not None
+                    and (float(wp0[1]) - float(self.st.bottom_y)) > 110.0):
+                _below = float(wp0[1]) - float(self.st.bottom_y)
+                self.abort(f"起步位置低于绳底 {_below:.0f}px（不可达）")
+        except Exception:
+            pass
 
     # ---------------- 视觉绳可信度 ----------------
     @staticmethod
@@ -886,6 +906,7 @@ class ClimbSession:
         if phase == "WALK":
             self._from_recede = False
             self._from_walk_align_retry = False
+            self._walk_align_fall_n = 0
             self._world_bias = 0.0
             self._reanchor_prev_err = None
             self._walk_prev_d = None
@@ -901,7 +922,11 @@ class ClimbSession:
             self._hold_knock_off_n = 0
             self._climbed_on_rope = False
             self._high_hold_since = 0.0
+        if phase in ("WALK", "ALIGN", "HOLD", "RECEDE"):
+            self._golden_diag_jump = False
+            self._golden_diag_dir = None
         if phase == "ALIGN":
+            self._walk_align_fall_n = 0
             self._align_feas_since = 0.0
             self._align_pulse_key = None
             self._align_pulse_up_at = 0.0
@@ -1085,6 +1110,17 @@ class ClimbSession:
         if _in_iframe_w and now < float(getattr(self, "_knock_land_until", 0.0) or 0.0):
             self._release_all(now)
             return
+        # C-373：WALK 期连续 2 帧掉层（wy - walk_y0 > 72px）→ 不等 0.8s，立刻止损
+        if self.st.walk_y0 is None:
+            self.st.walk_y0 = float(wp[1])
+        if (float(wp[1]) - float(self.st.walk_y0)) > 72.0:
+            self._walk_align_fall_n = int(getattr(self, "_walk_align_fall_n", 0) or 0) + 1
+            if self._walk_align_fall_n >= 2:
+                self.log(f"[climb] WALK 期连续掉层（wy={wp[1]:.0f} vs 基线={self.st.walk_y0:.0f}）→ 立刻止损")
+                self.abort("WALK/ALIGN 掉层")
+                return
+        else:
+            self._walk_align_fall_n = 0
         # 补偿黄点→世界坐标的系统性偏差（实测残差均值 +6.2px，见 D-096 的 50 次统计）
         target_x = self.st.rope_world_x - float(getattr(self, "rope_x_bias", 6.5))
         # 参考 `05_战斗状态机` §walk_to_x：把目标夹进 [x_min+margin, x_max-margin]，
@@ -1154,7 +1190,47 @@ class ClimbSession:
             self.log(f"[climb] WALK t={now - self.st.t_phase:.0f}s 残差={d:+.0f}"
                      f"{'' if _eff is None else f'（补偿后 {d_eff:+.0f}）'} "
                      f"wx={wp[0]:.0f} 目标={target_x:.0f}")
-        if abs(d_eff) <= self.cfg.walk_tol:
+        # C-373：宽台安全绳首跳在 24~44px 黄金距直接松键进 JUMP 斜跳（不再逼到 0px 死区）
+        try:
+            _gd_lo = getattr(self, "_plat_lo", None)
+            _gd_hi = getattr(self, "_plat_hi", None)
+            _gd_gap = self._conservative_gap(getattr(self, "_gap_px", None), wp)
+            _gd_stand = (_gd_gap is not None and _gd_gap <= float(self.cfg.stand_grab_gap))
+            if (bool(getattr(self.cfg, "golden_diag_approach", False))
+                    and int(getattr(self, "_grab_retry", 0) or 0) == 0
+                    and not getattr(self, "_narrow_walk", False)
+                    and abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) <= 15.0
+                    and not _gd_stand
+                    and _gd_lo is not None and _gd_hi is not None
+                    and (float(_gd_hi) - float(_gd_lo)) >= 180.0
+                    and (float(self.st.rope_world_x) - float(_gd_lo)) >= 65.0
+                    and (float(_gd_hi) - float(self.st.rope_world_x)) >= 65.0):
+                _gd_pos = float(_eff) if (_moving and _eff is not None) else float(_wx)
+                _gd_dx = float(self.st.rope_world_x) - _gd_pos
+                _gd_min = float(getattr(self.cfg, "golden_diag_min_px", 24.0) or 24.0)
+                _gd_max = float(getattr(self.cfg, "golden_diag_max_px", 44.0) or 44.0)
+                if _gd_min <= abs(_gd_dx) <= _gd_max:
+                    self._release_all(now)
+                    self._clear_wx_history()
+                    self._golden_diag_jump = True
+                    self._golden_diag_dir = "right" if _gd_dx > 0.0 else "left"
+                    self._up_pressed = False
+                    self._settle_done = False
+                    self.st.jump_done = False
+                    self._jump_screen_diff = None
+                    self._jump_world_resid = None
+                    self.log(f"[climb] 宽台黄金斜跳起跳准备 {self._golden_diag_dir}"
+                             f"（距绳 {abs(_gd_dx):.0f}px ∈ [{_gd_min:.0f},{_gd_max:.0f}]）→ JUMP")
+                    self._goto("JUMP", now)
+                    return
+        except Exception:
+            pass
+        # C-373：台旁绳远离绳一侧收紧容差到 <=7px，避免停太远从绳底下方飞过
+        _off_w_now = float(getattr(self, "_off_edge_dx", 0.0) or 0.0)
+        _walk_tol_use = float(self.cfg.walk_tol)
+        if abs(_off_w_now) > 15.0 and (float(d_eff) * _off_w_now) > 0.0:
+            _walk_tol_use = min(_walk_tol_use, 7.0)
+        if abs(d_eff) <= _walk_tol_use:
             self._release_all(now)
             _vx = self._wx_velocity()
             _fast = (_vx is not None
@@ -1277,14 +1353,29 @@ class ClimbSession:
                     self._dir_released_at = float(now)
                 except Exception:
                     pass
-                self._pulse_ready_at = now + 0.10             # 停稳 + 小地图刷新窗口
+                _is_cliff_narrow = (bool(getattr(self, "_narrow_walk", False))
+                                    and abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) > 15.0)
+                # C-373：台旁窄台脉冲冷却拉到 220ms（覆盖 5Hz 小地图 200ms 周期，防同秒连按冲下悬崖）
+                self._pulse_ready_at = now + (0.22 if _is_cliff_narrow else 0.10)
                 return
             if now >= float(getattr(self, "_pulse_ready_at", 0.0)):
                 key = "right" if d > 0 else "left"
                 self._release_all(now)
                 self.rc.drv.key_down(key)
                 self._pulse_key = key
-                self._pulse_up_at = now + (0.055 if abs(d) < 12 else 0.075)
+                _phold = 0.055 if abs(d) < 12 else 0.075
+                if (bool(getattr(self, "_narrow_walk", False))
+                        and abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) > 15.0):
+                    _lo_pk = getattr(self, "_plat_lo", None)
+                    _hi_pk = getattr(self, "_plat_hi", None)
+                    _room_pk = None
+                    if _lo_pk is not None and key == "left":
+                        _room_pk = float(_wx) - float(_lo_pk)
+                    elif _hi_pk is not None and key == "right":
+                        _room_pk = float(_hi_pk) - float(_wx)
+                    if _room_pk is not None and _room_pk < 35.0:
+                        _phold = 0.055
+                self._pulse_up_at = now + _phold
                 _plabel = "窄台脉冲逼近" if getattr(self, "_narrow_walk", False) else "近绳脉冲逼近"
                 self.log(f"[climb] {_plabel} {key} "
                          f"{int((self._pulse_up_at-now)*1000)}ms（残差 {d:+.0f}）")
@@ -1422,6 +1513,16 @@ class ClimbSession:
         if wp is None or self.st.rope_world_x is None:
             return
         self._detect_knock(now, wp, anchor)  # C-243：受击无敌帧检测
+        if self.st.walk_y0 is None:
+            self.st.walk_y0 = float(wp[1])
+        if (float(wp[1]) - float(self.st.walk_y0)) > 72.0:
+            self._walk_align_fall_n = int(getattr(self, "_walk_align_fall_n", 0) or 0) + 1
+            if self._walk_align_fall_n >= 2:
+                self.log(f"[climb] ALIGN 期连续掉层（wy={wp[1]:.0f} vs 基线={self.st.walk_y0:.0f}）→ 立刻止损")
+                self.abort("WALK/ALIGN 掉层")
+                return
+        else:
+            self._walk_align_fall_n = 0
         _wx = self._wx(wp)
         if _wx is None:
             return
@@ -1462,7 +1563,10 @@ class ClimbSession:
             pass
         # 与绳的真实偏差（用于 JUMP 阶段的斜跳方向判定）
         self._off_edge_dx = float(self.st.rope_world_x) - float(_target_x)
-        if abs(resid) <= max(8.0, self.cfg.walk_tol):
+        _align_tol_use = max(8.0, self.cfg.walk_tol)
+        if abs(float(self._off_edge_dx)) > 15.0 and (float(resid) * float(self._off_edge_dx)) > 0.0:
+            _align_tol_use = min(_align_tol_use, 7.0)
+        if abs(resid) <= _align_tol_use:
             self._release_all(now)
             # 屏幕确认：视野里是否有一条绳在角色附近（±40px），没有也不阻塞。
             # C-201：`_visual_dx` 会先用世界坐标校验"看到的这条是不是目标绳"，
@@ -2069,6 +2173,9 @@ class ClimbSession:
             # C-226：12 → **6px**。7~12px 的偏差必须修，否则起跳后 HOLD 首帧 Δx 常落 18~54px。
             _pre_aligned = (getattr(self, "_jump_screen_diff", None) is not None
                             and abs(float(self._jump_screen_diff)) <= 6.0)
+            if dxs is not None and bool(getattr(self, "_golden_diag_jump", False)):
+                self.log("[climb] 宽台黄金斜跳准备 → 跳过起跳前微修正，保住助跑距")
+                dxs = None
             # C-243：无敌帧内阈值放宽到 14px —— 别为 8px 误差再罚站一次
             if _in_iframe and getattr(self, "_jump_screen_diff", None) is not None:
                 if abs(float(self._jump_screen_diff)) <= 14.0:
@@ -2332,6 +2439,44 @@ class ClimbSession:
                         self._jump_at = now + prehold
                         self._up_pressed = True
                         return
+                    # C-373：消费宽台黄金斜跳（在 24~44px 黄金起跳距直接朝绳斜跳）
+                    if bool(getattr(self, "_golden_diag_jump", False)) and not _scan_round:
+                        self._golden_diag_jump = False
+                        _gd_dir0 = getattr(self, "_golden_diag_dir", None)
+                        self._golden_diag_dir = None
+                        _r_gd = None
+                        if self.st.rope_world_x is not None and _i_w is not None:
+                            _e_gd = self._eff_wx(_i_w)
+                            if _e_gd is not None:
+                                _r_gd = float(self.st.rope_world_x) - float(_e_gd)
+                        if _r_gd is not None and abs(float(_r_gd)) > 54.0:
+                            self.log(f"[climb] 宽台黄金斜跳前已偏离 {abs(float(_r_gd)):.0f}px > 54px → 回 WALK")
+                            self._release_all(now)
+                            self._goto("WALK", now)
+                            return
+                        if _r_gd is not None and abs(float(_r_gd)) <= 10.0:
+                            self._pending_air_key = None
+                            self._air_hold_sec = 0.0
+                            self._scan_prev_vertical = True
+                            self._reset_air_press()
+                            self.log(f"[climb] 宽台起跳前已滑至正下方（残差 {_r_gd:+.0f}px）→ 纯垂直 ↑+跳")
+                            self._jump_at = now + prehold
+                            self._up_pressed = True
+                            return
+                        _gd_dist = 34.0 if _r_gd is None else abs(float(_r_gd))
+                        _gd_side = ("right" if _r_gd > 0.0 else "left") if _r_gd is not None else (_gd_dir0 or "right")
+                        _pw_gd = min(float(self.cfg.parabola_sweep_px), max(28.0, _gd_dist + 8.0))
+                        _fk_gd, _fhold_gd, _fok_gd = self._parabola_plan(now, _pw_gd, _gd_side)
+                        self._reset_air_press()
+                        self._pending_air_key = _fk_gd
+                        self._scan_prev_vertical = False
+                        self._air_hold_sec = self._air_hold_for(_pw_gd, _fhold_gd, "world")
+                        self.log(f"[climb] 宽台黄金斜跳 {_fk_gd}（距绳 {_gd_dist:.0f}px，"
+                                 f"目标横移 {_pw_gd:.0f}px，空中保持 {self._air_hold_sec * 1000:.0f}ms"
+                                 f"{'' if _fok_gd else '，空间不足已缩短'}）")
+                        self._jump_at = now + prehold
+                        self._up_pressed = True
+                        return
                     if _scan_round:
                         _wa_retry = bool(getattr(self, "_from_walk_align_retry", False))
                         self._from_walk_align_retry = False
@@ -2354,6 +2499,15 @@ class ClimbSession:
                         # 抓空重抓轮次（retry>=1）一律走抛物线扫绳，严禁再赌原地纯垂直。
                         _pkey, _pwant, _psrc = None, 0.0, ""
                         _pkind = ""
+                        # C-373：_scan_round 禁用与世界残差大幅反号的噪点视野（根治 J34/J37 反跳甩飞）
+                        if _vis_ok and abs(float(_vis_dx)) > 8.0 and self.st.rope_world_x is not None:
+                            _e_chk = self._eff_wx(_i_w)
+                            if _e_chk is not None:
+                                _wr_chk = float(self.st.rope_world_x) - float(_e_chk)
+                                if abs(_wr_chk) >= 20.0 and (_wr_chk * float(_vis_dx)) < 0.0:
+                                    self.log(f"[climb] 视野差 {float(_vis_dx):+.0f}px 与世界残差 {_wr_chk:+.0f}px "
+                                             f"反号 → 忽略噪点视野")
+                                    _vis_ok = False
                         if _vis_ok and abs(float(_vis_dx)) > 8.0:
                             # 视野可信：朝绳方向扫（越过中心一点点）
                             _pkey = "right" if float(_vis_dx) > 0 else "left"
@@ -2391,6 +2545,15 @@ class ClimbSession:
                                     except Exception:
                                         _live_r = None
                                 if _live_r is not None and abs(_live_r) <= 8.0:
+                                    if abs(_live_r) <= 6.0 and self._scan_prev_vertical is False:
+                                        self._pending_air_key = None
+                                        self._air_hold_sec = 0.0
+                                        self._scan_prev_vertical = True
+                                        self._reset_air_press()
+                                        self.log(f"[climb] 扫绳已正对绳轴（实时残差 {_live_r:+.0f}px）→ 纯垂直 ↑+跳")
+                                        self._jump_at = now + prehold
+                                        self._up_pressed = True
+                                        return
                                     _alt_pd = (getattr(self, "_retry_alt_dir", None)
                                                or str(getattr(self, "_scan_prev_dir", "") or ""))
                                     _pkey = "left" if _alt_pd == "right" else "right"
@@ -2893,12 +3056,24 @@ class ClimbSession:
         """
         if el <= 1.6:
             return False
-        if float(rise_now) >= float(self.cfg.grab_rise_min):
-            return False
-        # `rise` 是历史最高点，但"跳起 79px 又落回"同样会让它 ≥50（老单测 B8 就是这一场景）。
-        # 真正的判据是**当前仍在高处**：`rise_now` 也 ≥50 才说明人挂在绳上。
-        if float(rise) >= 50.0 and float(rise_now) >= 50.0:
-            return False
+        _side_ledge_miss = False
+        try:
+            _hwx = getattr(self, "_hold_last_wx", None)
+            if (float(rise) < 95.0
+                    and not bool(getattr(self, "_climbed_on_rope", False))
+                    and (now - self.st.last_progress) > 1.0
+                    and _hwx is not None and self.st.rope_world_x is not None
+                    and abs(float(_hwx) - float(self.st.rope_world_x)) >= 24.0):
+                _side_ledge_miss = True
+        except Exception:
+            _side_ledge_miss = False
+        if not _side_ledge_miss:
+            if float(rise_now) >= float(self.cfg.grab_rise_min):
+                return False
+            # `rise` 是历史最高点，但"跳起 79px 又落回"同样会让它 ≥50（老单测 B8 就是这一场景）。
+            # 真正的判据是**当前仍在高处**：`rise_now` 也 ≥50 才说明人挂在绳上。
+            if float(rise) >= 50.0 and float(rise_now) >= 50.0:
+                return False
         if (now - self.st.last_progress) <= 1.2:
             return False
         return getattr(self, "_grab_retry", 0) < int(self.cfg.grab_retry)
@@ -2934,6 +3109,7 @@ class ClimbSession:
     # ---- C-292：扫绳步长收紧 ----
     # 0.22s 在地面约 27px（45~85px 过冲的成因之一），收紧到 0.15s ≈ 19px。
     SCAN_HOLD_MAX = 0.15
+    RETREAT_HOLD_MAX = 0.28       # C-373：小残差主动后撤拉出 30~38px 黄金斜跳起跳距
     SCAN_EDGE_KEEP_PX = 20.0      # 距台沿不足此值 → 禁止朝台外扫绳
 
     def _tick_hold(self, now: float):
@@ -3056,10 +3232,10 @@ class ClimbSession:
         else:
             rise = 0
         el = now - self.st.t_phase
-        if rise_now >= 45.0:
+        if rise_now >= 88.0:
             if float(getattr(self, "_high_hold_since", 0.0) or 0.0) <= 0.0:
                 self._high_hold_since = float(now)
-            if rise >= 95.0 or (now - float(self._high_hold_since)) >= 0.75:
+            if rise >= 108.0 or (now - float(self._high_hold_since)) >= 0.85:
                 self._climbed_on_rope = True
         else:
             self._high_hold_since = 0.0
@@ -3185,10 +3361,11 @@ class ClimbSession:
         if self._dropped_layer():
             self.abort("起跳/扫绳掉层")
             return
-        # C-372：爬升中途被怪撞落绳秒级恢复（真上过绳后跌回地面且远离绳 ≥32px 连续 ≥2 帧）
+        # C-372 / C-373：爬升中途被怪撞落绳秒级恢复（严格区分普通跳空 ~82px 与真上过绳 >=108px）
         _locked_ko = now < float(getattr(self, "_grab_lock_until", 0.0) or 0.0)
         _was_climbing = bool(
-            (rise >= 95.0) or (bool(getattr(self, "_climbed_on_rope", False)) and el >= 0.90)
+            (rise >= 108.0)
+            or (bool(getattr(self, "_climbed_on_rope", False)) and rise >= 95.0 and el >= 1.0)
         )
         _r_ko = None
         if wp is not None and self.st.rope_world_x is not None:
@@ -3196,10 +3373,13 @@ class ClimbSession:
             if _wx_ko is not None:
                 _r_ko = float(self.st.rope_world_x) - float(_wx_ko)
         if (not _locked_ko and _was_climbing and rise_now <= 15.0
+                and int(getattr(self, "_knock_recover_n", 0) or 0) < 3
                 and _r_ko is not None and abs(_r_ko) >= 32.0):
             self._hold_knock_off_n = int(getattr(self, "_hold_knock_off_n", 0) or 0) + 1
             if self._hold_knock_off_n >= 2:
                 self._hold_knock_off_n = 0
+                self._knock_recover_n = int(getattr(self, "_knock_recover_n", 0) or 0) + 1
+                self._grab_retry = int(getattr(self, "_grab_retry", 0) or 0) + 1
                 self._knock_events = getattr(self, "_knock_events", 0) + 1
                 self._iframe_until = now + float(self.IFRAME_SEC)
                 self._knock_at = float(now)
@@ -3233,6 +3413,7 @@ class ClimbSession:
                 return
         else:
             self._hold_knock_off_n = 0
+        self._hold_last_wx = None if wp is None else self._wx(wp)
         if self._scan_allowed(rise, rise_now, el, now):
             # C-335：**抓空判定处就先看残差**。被怪撞飞到 60~144px 外时，
             # 旧流程还要先原地斜跳一次（再扫绳）才发现"离太远"，
@@ -3357,6 +3538,7 @@ class ClimbSession:
                 _toward_side = "right" if float(resid) < 0 else "left"
             _pd = getattr(self, "_scan_prev_dir", None)
             _slo, _shi = self._plat_bounds(wp)
+            _retreat_wide = False
             if _toward_side is not None:
                 back = _toward_side
                 # 目标位移 = 残差 + 一点余量（越过绳轴），受 scan_max_px 约束
@@ -3375,12 +3557,26 @@ class ClimbSession:
                         back = "right"
                     elif _room_r < 45.0 and _room_l >= 55.0:
                         back = "left"
-                _want_off = max(30.0, float(getattr(self.cfg, "parabola_offset_px", 28.0) or 28.0) + 4.0)
+                _room_ret = None
+                if _slo is not None and _shi is not None and wp is not None:
+                    _wxs_r = self._wx_smooth(wp[0])
+                    if _wxs_r is None:
+                        _wxs_r = float(wp[0])
+                    _room_ret = (float(_shi) - float(_wxs_r)) if back == "right" else (float(_wxs_r) - float(_slo))
+                if (abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) <= 15.0
+                        and (_room_ret is None or _room_ret >= 65.0)):
+                    _retreat_wide = True
+                    _want_off = max(34.0, float(getattr(self.cfg, "parabola_offset_px", 28.0) or 28.0) + 6.0)
+                else:
+                    _want_off = max(30.0, float(getattr(self.cfg, "parabola_offset_px", 28.0) or 28.0) + 4.0)
                 want = min(float(self.cfg.scan_max_px), _want_off)
                 mode = f"交替微扫（残差 {'?' if resid is None else f'{resid:+.0f}px{_src}'}）"
             # 闭环：按实测增益修正目标位移 → hold（scan_step_sec 带拟人微抖动且 >= 基准下限）
             want = max(12.0, want / _gain)
-            hold = max(self._eff_scan_step_sec(), min(self.SCAN_HOLD_MAX, want / _v))
+            if _retreat_wide:
+                hold = max(self._eff_scan_step_sec(), min(self.RETREAT_HOLD_MAX, (want + 6.0) / _v))
+            else:
+                hold = max(self._eff_scan_step_sec(), min(self.SCAN_HOLD_MAX, want / _v))
             if _toward_side is None and _pd in ("left", "right") and back == _pd:
                 back = "left" if _pd == "right" else "right"
                 mode += f"［强制换向，上次 {_pd}］"
@@ -3405,9 +3601,9 @@ class ClimbSession:
                     back = "right"
                     mode += (f"［左侧距台沿 {_wxs_e - _slo:.0f}px < "
                              f"{self.SCAN_EDGE_KEEP_PX:.0f}px→改向右，防掉层］")
-            # C-371：最佳斜跳起跳区 [26, 45]px 直接跳过地面走近，保留助跑距并直接斜跳
+            # C-371 / C-373：最佳斜跳起跳区 [22, 46]px 直接跳过地面走近，保留助跑距并直接斜跳
             if (_toward_side is not None and not flipped and back == _toward_side
-                    and 26.0 <= abs(float(resid)) <= 45.0
+                    and 22.0 <= abs(float(resid)) <= 46.0
                     and abs(float(getattr(self, "_off_edge_dx", 0.0))) <= 15.0
                     and not (bool(getattr(self, "_last_direct_diag", False))
                              and (str(getattr(self, "_scan_prev_dir", "") or "") == back

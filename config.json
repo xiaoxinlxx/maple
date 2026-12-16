@@ -310,11 +310,11 @@
     "101000000": {
       "mode": "scrolled",
       "note": "魔法密林（超高纵向滚动图，怀旧服 canvas 174x310 / trim=(3,9) / 2^mag=16；测试端 BeiDou 为 179x322 禁止混用）。C-202 结论：**不要给这张图加 y_offset**。",
-      "x_offset": 0.0,
+      "x_offset": -7.5,
       "y_offset": 0.0,
       "calibrated_at": "2026-12-03",
-      "x_calibrated_at": "2026-12-15",
-      "x_note": "C-372 恢复零偏置：修复 offline_maps 误载 BeiDou 179x322 WZ 覆盖怀旧服 assets/maps/101000000.json (174x310, trim=(3,9)) 后切回怀旧服地图，恢复 C-306 实测零偏置（x_offset=0.0）。"
+      "x_calibrated_at": "2026-12-16",
+      "x_note": "C-373 水平标定：retro_unity (174x310, trim=(3,9)) 下 7 根绳 15 帧真爬升(rise_inst>=100px) 实测 Δx 均值 -7.5px（中位数 -7.7px，恰合 0.5*2^4=8px 像素格中心偏置），由 0.0 校准为 -7.5。"
     },
     "211040000": {
       "x_offset": -35.7,

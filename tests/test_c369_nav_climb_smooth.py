@@ -248,8 +248,8 @@ class TestC369NavClimbSmooth(unittest.TestCase):
         with open(os.path.join(root, "config.json"), "r", encoding="utf-8") as f:
             cfg = json.load(f)
         cal = cfg["minimap_calibration"]["101000000"]
-        # C-372：切回怀旧服 retro_unity 地图（174x310 + trim=(3,9)），恢复 C-306 实测零偏置
-        self.assertEqual(float(cal["x_offset"]), 0.0)
+        # C-373：怀旧服 retro_unity (174x310 + trim=(3,9)) 真爬升实测均值 -7.5px 校准
+        self.assertEqual(float(cal["x_offset"]), -7.5)
         self.assertEqual(float(cal["y_offset"]), 0.0)
         self.assertIs(bool(cfg["grind"]["potions"]["enabled"]), False)
 

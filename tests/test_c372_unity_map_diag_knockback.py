@@ -124,7 +124,7 @@ class TestC372MapPriorityAndConfig(unittest.TestCase):
         with open(os.path.join(ROOT, "config.json"), "r", encoding="utf-8") as f:
             cfg = json.load(f)
         cal = cfg["minimap_calibration"]
-        self.assertEqual(float(cal["101000000"]["x_offset"]), 0.0)
+        self.assertEqual(float(cal["101000000"]["x_offset"]), -7.5)
         self.assertEqual(float(cal["101000000"]["y_offset"]), 0.0)
         self.assertEqual(float(cal["211040000"]["x_offset"]), -35.7)
         self.assertIs(bool(cfg["grind"]["potions"]["enabled"]), False)
