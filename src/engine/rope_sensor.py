@@ -58,6 +58,7 @@ class RopeSensor(threading.Thread):
         self.last_head_accepted = None
         self._head_hist = []
         self._head_min_ts = 0.0
+        self._head_tpl_available = None
         self.interval = 1.0 / max(2.0, float(hz))
         self.log = log
         self.latest = None
@@ -304,7 +305,9 @@ class RopeSensor(threading.Thread):
                     _rid = None
             tpls = templates_for(_mid, rope_id=_rid, limit=3)
             if not tpls:
+                self._head_tpl_available = False
                 return None
+            self._head_tpl_available = True
             hit = match_head_roi(frame, tpls, (float(anchor[0]), float(anchor[1])),
                                  expected_x=expect_x, threshold=0.0)
             if hit is None:
