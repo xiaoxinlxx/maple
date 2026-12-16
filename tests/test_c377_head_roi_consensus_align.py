@@ -438,6 +438,51 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
         self.assertAlmostEqual(float(fsm._climb.cfg.speed_pct), 105.0, places=3)
         self.assertAlmostEqual(fsm._climb._walk_speed(), 125.0 * 1.05, places=3)
 
+    def test_run_grind_and_control_worker_wire_map_id_and_rope_id_to_rope_sensor(self):
+        from src.engine.grind_bot import ControlWorker, Snapshot
+        from tools import run_grind as RG
+
+        grind = RG.assemble_grind_config({"map_id": 211040000, "grind": {}})
+        self.assertEqual(grind.get("map_id"), 211040000)
+
+        with open(os.path.join(ROOT, "tools", "run_grind.py"), encoding="utf-8") as f:
+            rg_src = f.read()
+        self.assertIn('grind["map_id"] = int(map_id)', rg_src)
+
+        vision = SimpleNamespace(
+            latest=lambda: Snapshot(ts=0.0),
+            latest_frame=lambda: None,
+            snapshot=lambda: None,
+        )
+        driver = SimpleNamespace(
+            key_down=lambda _k: None,
+            key_up=lambda _k: None,
+            press_key=lambda _k, ms=60: None,
+            release_all_keys=lambda: None,
+        )
+        graph = SimpleNamespace(map_id=211040000, nodes={}, edges={}, ladder_ropes={})
+        logs = []
+        cw = ControlWorker(vision, driver, graph, {}, dry_run=True, log=logs.append)
+        self.assertEqual(cw.map_id, "211040000")
+        self.assertIsNone(cw._active_rope_id())
+        cw.path_fsm = SimpleNamespace(edge=SimpleNamespace(ladder_id=4))
+        self.assertEqual(cw._active_rope_id(), 4)
+
+        rc = SimpleNamespace(world_fn=None, sensor=None)
+        sens = cw._ensure_rope_sensor(rc)
+        try:
+            self.assertIsNotNone(sens)
+            self.assertEqual(sens.map_id_fn(), "211040000")
+            self.assertEqual(sens.rope_id_fn(), 4)
+            tpls = templates_for(int(sens.map_id_fn()), rope_id=sens.rope_id_fn(), limit=3)
+            names = [os.path.basename(t.path) for t in tpls]
+            self.assertIn("shot_211040000_rope_40.png", names)
+            self.assertNotIn("connect_ladder_0_0.png", names)
+            self.assertTrue(any("map_id=211040000" in m for m in logs), logs)
+        finally:
+            if sens is not None:
+                sens.stop()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

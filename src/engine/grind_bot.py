@@ -1777,10 +1777,14 @@ class ControlWorker(threading.Thread):
         self._recover_clear_until: float = 0.0
         self._recover_clear_idle_since: float = 0.0
         self._recover_clear_next_tap: float = 0.0
-        # C-246：map_id 用于 custom_fence_bounds 查表（由 run_grind 注入 cfg["map_id"]）
+        # C-246 / C-382：map_id 用于 custom_fence_bounds 与 RopeSensor 专属绳梯模板加载
         try:
             _mid = cfg.get("map_id")
-            self.map_id = None if _mid in (None, "") else str(_mid)
+            if _mid in (None, "", 0, "0") and self.graph is not None:
+                _gmid = getattr(self.graph, "map_id", None)
+                if _gmid not in (None, "", 0, "0"):
+                    _mid = _gmid
+            self.map_id = None if _mid in (None, "", 0, "0") else str(_mid)
         except Exception:
             self.map_id = None
         # C-238：需要从攻击目标里排除的类别（模型里有 dying/drop 等时自动生效）。
@@ -3532,6 +3536,21 @@ class ControlWorker(threading.Thread):
         except Exception:
             pass
 
+    def _active_rope_id(self):
+        """C-382：动态返回 PathFSM 当前正在执行爬绳边的 ladder_id，供 RopeSensor 精确选模板。"""
+        pf = getattr(self, "path_fsm", None)
+        if pf is not None:
+            edge = getattr(pf, "edge", None)
+            lid = getattr(edge, "ladder_id", None)
+            if lid is not None:
+                return lid
+        cs = getattr(self, "climb_sess", None)
+        if cs is not None:
+            lid = getattr(cs, "ladder_id", None)
+            if lid is not None:
+                return lid
+        return None
+
     def _ensure_rope_sensor(self, rc):
         """惰性创建后台绳索感知线程，并把结果同时挂到 rc 与后续 ClimbSession。"""
         sens = getattr(self, "_rope_sensor", None)
@@ -3552,19 +3571,26 @@ class ControlWorker(threading.Thread):
             if not callable(_snap_fn):
                 _snap_fn = None
                 self.log("[path] VisionWorker 无 snapshot 可复用 → 绳索感知退回 CV 铭牌")
-            # C-339：把当前地图 ID 传给 sensor（加载该图专属绳梯模板）
+            # C-339 / C-382：把当前地图 ID 与当前爬绳 ladder_id 传给 sensor（加载该图/该绳专属短切片）
             _map_fn = getattr(self, "_current_map_id", None)
             if not callable(_map_fn):
-                _mid = getattr(self, "map_id", None)
-                _map_fn = (lambda _m=_mid: _m)
-            sens = RopeSensor(rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log,
-                              snapshot_fn=_snap_fn, map_id_fn=_map_fn)   # C-337/339
+                def _map_fn():
+                    _m = getattr(self, "map_id", None)
+                    if _m not in (None, "", 0, "0"):
+                        return _m
+                    _gm = getattr(getattr(self, "graph", None), "map_id", None)
+                    return None if _gm in (None, "", 0, "0") else _gm
+            sens = RopeSensor(
+                rc, frame_fn, world_fn=self._world_fn, hz=hz, log=self.log,
+                snapshot_fn=_snap_fn, map_id_fn=_map_fn,
+                rope_id_fn=self._active_rope_id,
+            )   # C-337/339/382
             # 首帧未就绪时 sensor 会连续 miss；等视觉线程起来后自动转正常，无需重试逻辑。
             _ = age_fn
             sens.start()
             self._rope_sensor = sens
             rc.sensor = sens
-            self.log(f"[path] 绳索感知线程启动（{hz:.0f}Hz，复用视觉帧）")
+            self.log(f"[path] 绳索感知线程启动（{hz:.0f}Hz，复用视觉帧，map_id={_map_fn()}）")
             return sens
         except Exception as exc:
             self.log(f"[path] 绳索感知线程启动失败，回退同步感知：{exc}")

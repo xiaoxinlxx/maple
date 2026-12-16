@@ -393,6 +393,8 @@ def assemble_grind_config(cfg: dict) -> dict:
         grind.setdefault("physics", cfg.get("physics"))
     if isinstance((cfg or {}).get("skills"), dict):
         grind.setdefault("skills", cfg.get("skills"))
+    if (cfg or {}).get("map_id") not in (None, "", 0, "0"):
+        grind.setdefault("map_id", cfg.get("map_id"))
     return grind
 
 
@@ -880,6 +882,7 @@ def main():
         log(f"[定位] feet_offset 配置注入失败（忽略，用默认 45）：{_exc}")
     try:
         cfg["map_id"] = int(map_id)          # C-246：供 custom_fence_bounds 查表
+        grind["map_id"] = int(map_id)        # C-382：供 ControlWorker / RopeSensor 加载本图专属绳梯模板
     except Exception:
         pass
 
