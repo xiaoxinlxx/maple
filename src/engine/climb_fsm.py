@@ -81,6 +81,7 @@ class ClimbCfg:
     golden_diag_approach: bool = False
     golden_diag_min_px: float = 24.0
     golden_diag_max_px: float = 44.0
+    speed_pct: float = 100.0        # C-381：角色移速百分比（如 105.0），供 _walk_speed() 换算
 
 
 @dataclass

@@ -2488,8 +2488,13 @@ class PathFSM:
         except Exception:
             pass
         _golden_diag = bool(getattr(self.rc, "golden_diag_approach", False))
-        self.climb = ClimbSession(self.rc, ClimbCfg(golden_diag_approach=_golden_diag), log=self.log,
-                                  nav_state_fn=getattr(self, "_nav_state_fn", None))
+        _sp_pct = float(getattr(self.graph, "character_speed_pct", 1.0) or 1.0) * 100.0
+        self.climb = ClimbSession(
+            self.rc,
+            ClimbCfg(golden_diag_approach=_golden_diag, speed_pct=_sp_pct),
+            log=self.log,
+            nav_state_fn=getattr(self, "_nav_state_fn", None),
+        )
         try:
             _rc_xo = float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)
             if abs(_rc_xo) <= 1e-3:

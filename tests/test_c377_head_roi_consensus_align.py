@@ -110,7 +110,7 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
     def test_head_roi_widened_to_85px_and_hits_at_plus70px(self):
         self.assertEqual(HEAD_ROI_DX, 85)
         self.assertEqual(HEAD_ROI_W, 170)
-        self.assertEqual(head_safe_roi(700, 600, (768, 1366)), (615, 785, 480, 550))
+        self.assertEqual(head_safe_roi(700, 600, (768, 1366)), (615, 785, 430, 550))
 
         idx = load_index()
         tpls = templates_for(211040000, idx, rope_id=4, limit=3)
@@ -380,6 +380,63 @@ class C377HeadRoiConsensusAlignTests(unittest.TestCase):
         self.assertAlmostEqual(float(cal["x_offset"]), -15.3, places=3)
         self.assertAlmostEqual(float(cal["y_offset"]), -4.0, places=3)
         self.assertIs(bool(cfg["grind"]["potions"]["enabled"]), False)
+
+    def test_head_roi_top_170_catches_high_gap_rope_above_ground(self):
+        # C-381: rope slice ending 110px above ground feet_y=600 (y=450..490)
+        # was completely clipped by old HEAD_ROI_TOP=120 (y0=480), but hits >=0.70 with 170.
+        from src.vision.masked_template import make_short_templates
+        idx = load_index()
+        tpls = templates_for(211040000, idx, rope_id=4, limit=3)
+        if not tpls:
+            self.skipTest("rope templates not present")
+        st = make_short_templates([tpls[0]])[0]
+        frame = np.full((768, 1366, 3), 235, np.uint8)
+        cx = 700
+        x0 = cx - st.w // 2
+        y0 = 450  # 110..150px above feet_y=600
+        roi = frame[y0:y0 + st.h, x0:x0 + st.w].astype(np.float32)
+        a = (st.alpha.astype(np.float32) / 255.0)[:, :, None]
+        frame[y0:y0 + st.h, x0:x0 + st.w] = (
+            st.image.astype(np.float32) * a + roi * (1.0 - a)
+        ).astype(np.uint8)
+
+        hit = match_head_roi(frame, tpls, (700.0, 600.0), expected_x=700.0, threshold=0.0)
+        self.assertIsNotNone(hit)
+        self.assertGreaterEqual(hit[0], 0.70)
+        self.assertLessEqual(abs(hit[2]), 3.0)
+
+    def test_movement_speed_105_config_and_climb_cfg_propagation(self):
+        from src.engine.climb_fsm import ClimbCfg
+        from src.engine.dual_rope_bench import BenchTarget, DualRopeBenchFSM
+        with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.assertEqual(int(cfg["movement_speed_percent"]), 105)
+        self.assertAlmostEqual(float(cfg["physics"]["speed_pct"]), 105.0, places=3)
+
+        world_box = [(785.0, -216.0)]
+        rc = _DummyRc(world_box)
+        rc.graph.character_speed_pct = 1.05
+        s = ClimbSession(rc, cfg=ClimbCfg(speed_pct=105.0), log=lambda _m: None)
+        self.assertAlmostEqual(s._walk_speed(), 125.0 * 1.05, places=3)
+
+        tgt = BenchTarget(
+            ladder_id=4,
+            bottom_pid=1,
+            top_pid=6,
+            rope_x=787.0,
+            top_y=-455.0,
+            bottom_y=-202.0,
+            gap_px=56.0,
+            low_x_min=500.0,
+            low_x_max=1000.0,
+            top_x_min=600.0,
+            top_x_max=900.0,
+        )
+        fsm = DualRopeBenchFSM(rc.graph, rc, tgt, log=lambda _m: None)
+        fsm._start_climb(100.0)
+        self.assertIsNotNone(fsm._climb)
+        self.assertAlmostEqual(float(fsm._climb.cfg.speed_pct), 105.0, places=3)
+        self.assertAlmostEqual(fsm._climb._walk_speed(), 125.0 * 1.05, places=3)
 
 
 if __name__ == "__main__":

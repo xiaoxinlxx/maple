@@ -18,7 +18,7 @@
   "player_model_every": 2,
   "player_infer_imgsz": 640,
   "input_mode": "foreground",
-  "movement_speed_percent": 100,
+  "movement_speed_percent": 105,
   "compute_device": "auto",
   "monster_backend": "yolo",
   "monster_models": {

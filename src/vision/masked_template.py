@@ -32,9 +32,9 @@ ALPHA_MIN = 128
 # 改为**短循环切片**（32~48px 高）+ **头顶安全 ROI**，露出一小段即可匹配。
 SHORT_SLICE_H = (32, 48)
 HEAD_ROI_W = 170          # 脚底左右各 85px
-HEAD_ROI_H = 70           # 脚底上方 120 → 50
+HEAD_ROI_H = 120          # 脚底上方 170 → 50，覆盖离地 54~94px 的高悬绳梯
 HEAD_ROI_DX = 85
-HEAD_ROI_TOP = 120
+HEAD_ROI_TOP = 170
 HEAD_ROI_BOTTOM = 50
 HEAD_SCALES = (0.94, 1.0, 1.06)
 HEAD_SCORE_HIGH = 0.70    # ≥ 此分 → 直接用主视口 ΔX 微调
@@ -453,7 +453,7 @@ def make_short_templates(tpls: Sequence[MaskedTemplate], h_target: Optional[int]
 def head_safe_roi(feet_x: float, feet_y: float,
                   frame_shape: Optional[Tuple[int, ...]] = None,
                   ) -> Tuple[int, int, int, int]:
-    """脚底上方的**头顶安全 ROI**：`[feet_x-85, feet_x+85] × [feet_y-120, feet_y-50]`。
+    """脚底上方的**头顶安全 ROI**：`[feet_x-85, feet_x+85] × [feet_y-170, feet_y-50]`。
 
     避开头发/时装/披风（人物上半身）与脚下怪堆，只留绳梯穿过的那条窄带。
     """

@@ -730,7 +730,8 @@ class DualRopeBenchFSM:
         if w is not None:
             self._start_wx = float(w[0])
             self._quant_phase = int(round(float(w[0]))) % 16
-        c_cfg = ClimbCfg(golden_diag_approach=bool(self.cfg.golden_diag_approach))
+        _sp_pct = float(getattr(self.graph, "character_speed_pct", 1.0) or 1.0) * 100.0
+        c_cfg = ClimbCfg(golden_diag_approach=bool(self.cfg.golden_diag_approach), speed_pct=_sp_pct)
         cs = ClimbSession(self.rc, cfg=c_cfg, log=self.log, nav_state_fn=self.nav_state_fn)
         try:
             _rc_xo = float(getattr(self.rc, "minimap_x_offset", 0.0) or 0.0)
