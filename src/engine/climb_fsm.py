@@ -2146,6 +2146,8 @@ class ClimbSession:
         # C-243：**受击无敌帧内快抓** —— 不在怪堆里罚站。
         _in_iframe = now < float(getattr(self, "_iframe_until", 0.0))
         settle = 0.04 if _in_iframe else 0.18
+        if not _in_iframe and bool(getattr(self, "_golden_diag_jump", False)):
+            settle = 0.10
         prehold = 0.06 if _in_iframe else max(0.06, self._eff_prehold())
 
         # 0) 停稳（刚到绳下时角色可能还在滑行，立刻按 UP 容易被吃键）
@@ -2454,12 +2456,12 @@ class ClimbSession:
                             self._release_all(now)
                             self._goto("WALK", now)
                             return
-                        if _r_gd is not None and abs(float(_r_gd)) <= 10.0:
+                        if _r_gd is not None and abs(float(_r_gd)) <= 14.0:
                             self._pending_air_key = None
                             self._air_hold_sec = 0.0
                             self._scan_prev_vertical = True
                             self._reset_air_press()
-                            self.log(f"[climb] 宽台起跳前已滑至正下方（残差 {_r_gd:+.0f}px）→ 纯垂直 ↑+跳")
+                            self.log(f"[climb] 宽台起跳前已滑至正下方（残差 {_r_gd:+.0f}px ≤ 14）→ 纯垂直 ↑+跳")
                             self._jump_at = now + prehold
                             self._up_pressed = True
                             return
@@ -3741,7 +3743,8 @@ class ClimbSession:
                 self.log(f"[climb] 爬到顶：世界上升 {rise:.0f}px → TOP_HOLD（继续按住↑踏上平台）")
                 self._goto("TOP_HOLD", now)
                 return
-        elif span and span > 40.0 and rise >= span * 0.60:
+        elif (span and span > 40.0 and rise >= span * 0.60
+              and rise_now >= max(45.0, float(self.cfg.grab_rise_min))):
             # C-202 兜底：已经爬过绳长的 60%，但最后那 25% 卡住了（绳数据比游戏
             # 里的实际绳短 / 定位在最后一格量化不动）。此时停滞 1.3s 就认到顶，
             # 交给 TOP_HOLD 继续按住 ↑ 踏上平台。60% 这个门槛专门防止老 bug
