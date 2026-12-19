@@ -82,6 +82,17 @@ class ClimbCfg:
     golden_diag_min_px: float = 24.0
     golden_diag_max_px: float = 44.0
     speed_pct: float = 100.0        # C-381：角色移速百分比（如 105.0），供 _walk_speed() 换算
+    # ---- C-383：静态边 vs 惯性边分流（顺向助跑斜跳免刹车罚站） ----
+    # C-383 实机（rope_bench_211040000_20261218_204055）：头顶绳 L#4 上 9/9 次惯性直跳飞出 59~145px
+    # （105% 移速 + 空中无阻尼），故默认关闭，仅显式开启做对比实验。
+    momentum_edge_enabled: bool = False
+    momentum_min_px: float = 15.0
+    momentum_max_px: float = 42.0
+    momentum_min_plat_w: float = 120.0
+    momentum_min_clearance_px: float = 45.0
+    momentum_min_vx: float = 55.0
+    momentum_air_hold_min: float = 0.055
+    momentum_air_hold_max: float = 0.105
 
 
 @dataclass
@@ -102,6 +113,8 @@ class ClimbState:
     # 角色贴地图边缘 / 绳在屏幕外时根本看不见，靠视觉会"爬到 30px 就误判到顶"。
     top_y: Optional[float] = None
     bottom_y: Optional[float] = None
+    dst_y: Optional[float] = None
+    dst_pid: Optional[int] = None
     log_tail: List[str] = field(default_factory=list)
 
 
@@ -122,13 +135,16 @@ class ClimbSession:
 
     # ---------------- 生命周期 ----------------
     def start(self, rope_world_x: float, gap_px: Optional[float] = None,
-              top_y: Optional[float] = None, bottom_y: Optional[float] = None):
+              top_y: Optional[float] = None, bottom_y: Optional[float] = None,
+              dst_y: Optional[float] = None, dst_pid: Optional[int] = None):
         now = time.perf_counter()
         self._gap_px = gap_px
         self.st = ClimbState(phase="WALK", t_phase=now, rope_world_x=float(rope_world_x),
                              t_start=now, last_progress=now,
                              top_y=None if top_y is None else float(top_y),
-                             bottom_y=None if bottom_y is None else float(bottom_y))
+                             bottom_y=None if bottom_y is None else float(bottom_y),
+                             dst_y=None if dst_y is None else float(dst_y),
+                             dst_pid=None if dst_pid is None else int(dst_pid))
         self.rc.rope_world_x = float(rope_world_x)
         try:
             wp0 = self.rc.world_fn() if self.rc.world_fn else None
@@ -213,6 +229,23 @@ class ClimbSession:
         self._from_walk_align_retry = False
         self._golden_diag_jump = False
         self._golden_diag_dir = None
+        # C-383：惯性边直跳 / 脱困保护窗 / 撞墙反向轻拉状态
+        self._momentum_jump = False
+        self._momentum_dir = None
+        self._mom_vx_hist = []
+        self._stuck_jump_until = 0.0
+        self._sj_dir = None
+        self._sj_jump_at = 0.0
+        self._sj_jump_down = False
+        self._sj_jump_up_at = 0.0
+        self._sj_jump_released = False
+        self._sj_dir_up_at = 0.0
+        self._wall_bump_x0 = None
+        self._wall_bump_at = 0.0
+        self._wall_bump_dir = None
+        self._wall_pull_key = None
+        self._wall_pull_until = 0.0
+        self._wall_pull_done_dir = None
         self._walk_align_fall_n = 0
         self._hold_last_wx = None
         self._hold_miss = 0
@@ -992,6 +1025,14 @@ class ClimbSession:
         if phase in ("WALK", "ALIGN", "HOLD", "RECEDE"):
             self._golden_diag_jump = False
             self._golden_diag_dir = None
+        if phase == "WALK":
+            self._momentum_jump = False
+            self._momentum_dir = None
+            self._wall_bump_x0 = None
+            self._wall_bump_at = 0.0
+            self._wall_bump_dir = None
+            self._wall_pull_key = None
+            self._wall_pull_until = 0.0
         if phase == "ALIGN":
             self._walk_align_fall_n = 0
             self._align_feas_since = 0.0
@@ -1146,7 +1187,263 @@ class ClimbSession:
             self._tick_top_hold(now)
         elif ph == "STEP_OFF":
             self._tick_step_off(now)
+        elif ph == "STUCK_JUMP_WAIT":
+            self._tick_stuck_jump_wait(now)
         return self.st.phase
+
+    MOMENTUM_STAGGER_SEC = 0.025
+    TOP_SIGNED_ABOVE_PX = 24.0
+    TOP_SIGNED_BELOW_PX = 8.0
+    STUCK_JUMP_HOLD_SEC = 0.085
+    STUCK_JUMP_STAGGER_SEC = 0.025
+    STUCK_JUMP_WAIT_SEC = 0.38
+    WALL_BUMP_SEC = 0.70
+    WALL_BUMP_PX = 5.0
+    WALL_PULL_BACK_SEC = 0.20
+
+    WALL_BUMP_ENTRY_GRACE_SEC = 0.90
+    WALL_BUMP_KNOCK_GRACE_SEC = 1.50
+    WALL_BUMP_NEAR_ROPE_PX = 45.0
+
+    def _wall_bump_suppressed(self, now: float, d) -> bool:
+        """C-383 修订：WALK 入场/受击硬直/近绳脉冲区不判撞墙（实机 204055 L36/L223 误触发）。"""
+        try:
+            if (float(now) - float(self.st.t_phase)) < float(self.WALL_BUMP_ENTRY_GRACE_SEC):
+                return True
+            if float(now) < float(getattr(self, "_iframe_until", 0.0) or 0.0):
+                return True
+            if float(now) < float(getattr(self, "_knock_land_until", 0.0) or 0.0):
+                return True
+            _ka = float(getattr(self, "_knock_at", 0.0) or 0.0)
+            if _ka > 0.0 and (float(now) - _ka) < float(self.WALL_BUMP_KNOCK_GRACE_SEC):
+                return True
+            if d is not None and abs(float(d)) <= float(self.WALL_BUMP_NEAR_ROPE_PX):
+                return True
+        except (TypeError, ValueError):
+            return False
+        return False
+
+    def _note_mom_vx(self, now: float, wx: float) -> None:
+        hist = getattr(self, "_mom_vx_hist", None)
+        if hist is None:
+            hist = self._mom_vx_hist = []
+        hist.append((float(now), float(wx)))
+        if len(hist) > 24:
+            del hist[:-24]
+
+    def _cur_vx(self, now: float) -> Optional[float]:
+        _nav_fn = getattr(self, "_nav_state_fn", None)
+        if callable(_nav_fn):
+            try:
+                _ns = _nav_fn()
+                if _ns is not None and bool(getattr(_ns, "micro_active", False)):
+                    return float(getattr(_ns, "vx", 0.0) or 0.0)
+            except Exception:
+                pass
+        v = self._wx_velocity()
+        if v is not None:
+            return float(v)
+        try:
+            hist = [item for item in getattr(self, "_mom_vx_hist", []) if float(now) - float(item[0]) <= 0.4]
+            if len(hist) < 3:
+                return None
+            t0, x0 = hist[0]
+            t1, x1 = hist[-1]
+            dt = float(t1) - float(t0)
+            if dt < 0.12:
+                return None
+            v_est = (float(x1) - float(x0)) / dt
+            lim = float(getattr(self, "VX_MAX", 200.0))
+            return max(-lim, min(lim, v_est))
+        except Exception:
+            return None
+
+    def _can_momentum_takeoff(self, now: float, wp, _wx: float, _eff, _moving: bool):
+        """C-383：惯性边顺向助跑斜跳前置条件检查；不满足则走静态停稳对齐。"""
+        if not bool(getattr(self.cfg, "momentum_edge_enabled", True)):
+            return None
+        if not _moving:
+            return None
+        if int(getattr(self, "_grab_retry", 0) or 0) > 0:
+            return None
+        _held = str(getattr(self.st, "held_dir", "") or "")
+        if _held not in ("left", "right"):
+            return None
+        _gap_m = self._conservative_gap(getattr(self, "_gap_px", None), wp)
+        if _gap_m is not None and _gap_m <= float(self.cfg.stand_grab_gap):
+            return None
+        _lo = getattr(self, "_plat_lo", None)
+        _hi = getattr(self, "_plat_hi", None)
+        if _lo is None or _hi is None:
+            return None
+        plat_w = float(_hi) - float(_lo)
+        if plat_w < float(getattr(self.cfg, "momentum_min_plat_w", 120.0) or 120.0):
+            return None
+        _off_abs = abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0))
+        if bool(getattr(self, "_narrow_walk", False)) and _off_abs <= 15.0:
+            return None
+        if self.st.rope_world_x is None:
+            return None
+        pos_x = float(_eff) if _eff is not None else float(_wx)
+        resid_rope = float(self.st.rope_world_x) - pos_x
+        if abs(resid_rope) <= 10.0:
+            return None
+        vis_dx = None
+        _hvis = self._head_verified_dx(now)
+        if _hvis is not None and abs(float(_hvis) - resid_rope) <= 45.0 and (float(_hvis) * resid_rope) > 0.0:
+            vis_dx = float(_hvis)
+        dx_use = float(vis_dx) if vis_dx is not None else resid_rope
+        if abs(dx_use) <= 10.0:
+            return None
+        _min_px = float(getattr(self.cfg, "momentum_min_px", 15.0) or 15.0)
+        _max_px = float(getattr(self.cfg, "momentum_max_px", 42.0) or 42.0)
+        if not (_min_px <= abs(dx_use) <= _max_px):
+            return None
+        dir_key = "right" if dx_use > 0.0 else "left"
+        if dir_key != _held:
+            return None
+        vx = self._cur_vx(now)
+        if vx is None or (float(vx) * dx_use) <= 0.0:
+            return None
+        if abs(float(vx)) < float(getattr(self.cfg, "momentum_min_vx", 55.0) or 55.0):
+            return None
+        room_ahead = (float(_hi) - pos_x) if dir_key == "right" else (pos_x - float(_lo))
+        if room_ahead < float(getattr(self.cfg, "momentum_min_clearance_px", 45.0) or 45.0):
+            return None
+        return (dir_key, dx_use, vis_dx, float(vx), plat_w, room_ahead)
+
+    def _feet_wy(self, wp) -> Optional[float]:
+        if wp is None:
+            return None
+        try:
+            _fo = getattr(self.rc, "feet_offset_world", 38.0)
+            _fo_val = 38.0 if _fo is None else float(_fo)
+            return float(wp[1]) + _fo_val
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _resolve_dst_y(self, wp, pid_now) -> Optional[float]:
+        if getattr(self.st, "dst_y", None) is not None:
+            return float(self.st.dst_y)
+        g = getattr(self.rc, "graph", None)
+        nodes = getattr(g, "nodes", None) or {}
+        if getattr(self.st, "dst_pid", None) is not None:
+            dn = nodes.get(int(self.st.dst_pid))
+            if dn is not None:
+                try:
+                    rx = float(self.st.rope_world_x) if self.st.rope_world_x is not None else float(wp[0])
+                    return float(dn.surface_y_at(rx))
+                except Exception:
+                    return float(getattr(dn, "y", 0.0))
+        if getattr(self.st, "top_y", None) is not None:
+            return float(self.st.top_y)
+        return None
+
+    def _platform_is_top(self, pid_now, wp) -> bool:
+        if pid_now is None:
+            return False
+        try:
+            if getattr(self.st, "dst_pid", None) is not None:
+                return int(pid_now) == int(self.st.dst_pid)
+            g = getattr(self.rc, "graph", None)
+            nodes = getattr(g, "nodes", None) or {}
+            n1 = nodes.get(pid_now)
+            if self.st.start_platform is not None:
+                n0 = nodes.get(self.st.start_platform)
+                if n0 is not None and n1 is not None and int(pid_now) != int(self.st.start_platform):
+                    return bool(float(n1.y) < float(n0.y) - 20.0)
+            else:
+                dy = self._resolve_dst_y(wp, pid_now)
+                if n1 is not None and dy is not None and wp is not None:
+                    _climbed = (self.st.y0_world is None or (float(self.st.y0_world) - float(wp[1])) >= 40.0)
+                    return bool(abs(float(n1.y) - float(dy)) <= 16.0 and _climbed)
+        except Exception:
+            return False
+        return False
+
+    def _in_top_signed_band(self, wp, pid_now):
+        """C-383：有符号到顶高度区间 `(dst_y - 24) <= feet_wy <= (dst_y + 8)` 配合平台归属确认。"""
+        fwy = self._feet_wy(wp)
+        dy = self._resolve_dst_y(wp, pid_now)
+        if fwy is None or dy is None:
+            return (False, fwy, dy)
+        _lo = float(dy) - float(self.TOP_SIGNED_ABOVE_PX)
+        _hi = float(dy) + float(self.TOP_SIGNED_BELOW_PX)
+        if not (_lo <= float(fwy) <= _hi):
+            return (False, fwy, dy)
+        return (bool(self._platform_is_top(pid_now, wp)), fwy, dy)
+
+    def _start_stuck_jump(self, now: float, dir_key: Optional[str], reason: str = "") -> None:
+        """C-383：启动非阻塞脱困原子跳并进入 `STUCK_JUMP_WAIT`（0.38s 内禁止被掐断）。"""
+        self._release_all(now)
+        self._sj_dir = dir_key if dir_key in ("left", "right") else None
+        if self._sj_dir is not None:
+            self._hold(self._sj_dir)
+            self._sj_jump_at = float(now) + float(self.STUCK_JUMP_STAGGER_SEC)
+            self._sj_dir_up_at = float(now) + 0.18
+        else:
+            self._sj_jump_at = float(now)
+            self._sj_dir_up_at = 0.0
+        self._sj_jump_down = False
+        self._sj_jump_up_at = 0.0
+        self._sj_jump_released = False
+        self._stuck_jump_until = float(now) + float(self.STUCK_JUMP_WAIT_SEC)
+        self.log(
+            f"[climb] 卡死脱困原子跳 {self._sj_dir or '原地'}（{reason}，"
+            f"保护窗 {self.STUCK_JUMP_WAIT_SEC:.2f}s）→ STUCK_JUMP_WAIT"
+        )
+        self._goto("STUCK_JUMP_WAIT", now)
+
+    def _tick_stuck_jump_wait(self, now: float) -> None:
+        """C-383：STUCK_JUMP_WAIT 保护窗，按最小脉宽/错峰完成脱困跳，期间严禁提前松键或中止。"""
+        drv = self.rc.drv
+        if not getattr(self, "_sj_jump_down", False) and now >= float(getattr(self, "_sj_jump_at", 0.0)):
+            try:
+                drv.key_down(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_down = True
+            self._sj_jump_up_at = float(now) + float(self.STUCK_JUMP_HOLD_SEC)
+        if (getattr(self, "_sj_jump_down", False)
+                and not getattr(self, "_sj_jump_released", False)
+                and now >= float(getattr(self, "_sj_jump_up_at", 0.0))):
+            try:
+                drv.key_up(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_released = True
+        _sd = getattr(self, "_sj_dir", None)
+        if _sd is not None and now >= float(getattr(self, "_sj_dir_up_at", 0.0)):
+            try:
+                drv.key_up(_sd)
+            except Exception:
+                pass
+            if self.st.held_dir == _sd:
+                self.st.held_dir = None
+            self._sj_dir = None
+        if now < float(getattr(self, "_stuck_jump_until", 0.0)):
+            return
+        if getattr(self, "_sj_jump_down", False) and not getattr(self, "_sj_jump_released", False):
+            try:
+                drv.key_up(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_released = True
+        if getattr(self, "_sj_dir", None) is not None:
+            try:
+                drv.key_up(self._sj_dir)
+            except Exception:
+                pass
+            if self.st.held_dir == self._sj_dir:
+                self.st.held_dir = None
+            self._sj_dir = None
+        self._stuck_jump_until = 0.0
+        wp = self._world()
+        if wp is not None:
+            self._last_wx = wp[0]
+        self._last_progress_wx = float(now)
+        self.st.phase = "WALK"
+        self.st.t_phase = float(now)
 
     # ---------------- 各相位 ----------------
     def _world(self):
@@ -1160,6 +1457,27 @@ class ClimbSession:
         return wp
 
     def _tick_walk(self, now: float):
+        if (self.st.phase == "STUCK_JUMP_WAIT"
+                or now < float(getattr(self, "_stuck_jump_until", 0.0) or 0.0)):
+            self._tick_stuck_jump_wait(now)
+            return
+        # C-383：撞墙反向轻拉收尾
+        _wp_key = getattr(self, "_wall_pull_key", None)
+        if _wp_key is not None:
+            if now < float(getattr(self, "_wall_pull_until", 0.0) or 0.0):
+                return
+            try:
+                self.rc.drv.key_up(_wp_key)
+            except Exception:
+                pass
+            if self.st.held_dir == _wp_key:
+                self.st.held_dir = None
+            self._wall_pull_key = None
+            self._wall_pull_until = 0.0
+            self._wall_bump_x0 = None
+            self._wall_bump_at = float(now)
+            self._last_progress_wx = float(now)
+            return
         _a, _r, wp = self._sense(now)
         if wp is None:
             return
@@ -1242,6 +1560,7 @@ class ClimbSession:
         _wx = self._wx(wp)
         if _wx is None:
             return
+        self._note_mom_vx(now, _wx)
         d = target_x - _wx
         # ---- C-298：移动中用「滞后补偿位置」判到达（`SKILL.md` Phase 3 / D-245）----
         # `obs_lag_sec≈0.115s` + 小地图 16px 量化，让**按住方向键**时真实位置比
@@ -1296,6 +1615,40 @@ class ClimbSession:
                     return
         except Exception:
             pass
+        # C-383：惯性边顺向助跑斜跳（宽台 >=120px + 前向安全空间 >=45px + 15~42px + 顺向速度）
+        _mom = self._can_momentum_takeoff(now, wp, _wx, _eff, _moving)
+        if _mom is not None:
+            _mdir, _mdx, _mvis, _mvx, _mpw, _mroom = _mom
+            _spd = max(80.0, float(self._walk_speed()))
+            _t_air = max(
+                float(getattr(self.cfg, "momentum_air_hold_min", 0.055) or 0.055),
+                min(
+                    float(getattr(self.cfg, "momentum_air_hold_max", 0.105) or 0.105),
+                    (abs(float(_mdx)) / _spd) * 0.45,
+                ),
+            )
+            try:
+                self.rc.drv.key_down("up")
+            except Exception:
+                pass
+            self._momentum_jump = True
+            self._momentum_dir = _mdir
+            self._up_pressed = True
+            self._settle_done = True
+            self.st.jump_done = False
+            self._jump_at = float(now) + float(self.MOMENTUM_STAGGER_SEC)
+            self._pending_air_key = _mdir
+            self._air_hold_sec = _t_air
+            self._scan_prev_vertical = False
+            self._jump_screen_diff = _mvis
+            self._jump_world_resid = float(self.st.rope_world_x) - (float(_eff) if _eff is not None else float(_wx))
+            self._walk_prev_d = None
+            self.log(
+                f"[climb] 惯性边顺向斜跳 {_mdir}（残差 {_mdx:+.0f}px，vx={_mvx:+.0f}px/s，"
+                f"台宽 {_mpw:.0f}px，前余量 {_mroom:.0f}px，空中保持 {_t_air * 1000:.0f}ms）→ JUMP"
+            )
+            self._goto("JUMP", now)
+            return
         # C-373：台旁绳远离绳一侧收紧容差到 <=7px，避免停太远从绳底下方飞过
         _off_w_now = float(getattr(self, "_off_edge_dx", 0.0) or 0.0)
         _walk_tol_use = float(self.cfg.walk_tol)
@@ -1481,6 +1834,42 @@ class ClimbSession:
             self._last_wx = cur_wx
             self._last_progress_wx = now
             stalled = 0.0
+        # C-383：按住连续方向键但位移 < 5px（撞墙/顶台阶沿）→ 先反向轻拉 ~0.20s 脱身
+        _held_wb = str(getattr(self.st, "held_dir", "") or "")
+        if _held_wb in ("left", "right"):
+            if (getattr(self, "_wall_bump_dir", None) != _held_wb
+                    or getattr(self, "_wall_bump_x0", None) is None
+                    or abs(float(cur_wx) - float(self._wall_bump_x0)) >= float(self.WALL_BUMP_PX)
+                    or self._wall_bump_suppressed(now, d)):
+                self._wall_bump_dir = _held_wb
+                self._wall_bump_x0 = float(cur_wx)
+                self._wall_bump_at = float(now)
+            elif ((float(now) - float(getattr(self, "_wall_bump_at", now))) >= float(self.WALL_BUMP_SEC)
+                  and not getattr(self, "_narrow_walk", False)
+                  and getattr(self, "_wall_pull_done_dir", None) != _held_wb):
+                _back_wb = "left" if _held_wb == "right" else "right"
+                _lo_wb = getattr(self, "_plat_lo", None)
+                _hi_wb = getattr(self, "_plat_hi", None)
+                _room_wb = None
+                if _lo_wb is not None and _hi_wb is not None:
+                    _room_wb = (float(_hi_wb) - float(cur_wx)) if _back_wb == "right" else (float(cur_wx) - float(_lo_wb))
+                if _room_wb is None or _room_wb >= 25.0:
+                    self._release_all(now)
+                    self._hold(_back_wb)
+                    self._wall_pull_key = _back_wb
+                    self._wall_pull_until = float(now) + float(self.WALL_PULL_BACK_SEC)
+                    self._wall_pull_done_dir = _held_wb
+                    self._wall_bump_x0 = float(cur_wx)
+                    self._wall_bump_at = float(now)
+                    self.log(
+                        f"[climb] WALK 顶墙（按住 {_held_wb} 位移 < {self.WALL_BUMP_PX:.0f}px）"
+                        f"→ 反向轻拉 {_back_wb} {self.WALL_PULL_BACK_SEC * 1000:.0f}ms"
+                    )
+                    return
+        else:
+            self._wall_bump_dir = None
+            self._wall_bump_x0 = None
+            self._wall_bump_at = float(now)
         if stalled > 1.2:
             self._unstuck = getattr(self, "_unstuck", 0) + 1
             if self._unstuck > 3:
@@ -1489,23 +1878,12 @@ class ClimbSession:
             dir_key = "right" if d > 0 else "left"
             n = self._unstuck
             if n == 1:
-                # 第 1 次：方向+跳（实测：挂在绳上时纯方向无效，方向+跳才能离开）
-                self.log(f"[climb] 卡死脱困 #1：{dir_key}+跳")
-                self._hold(dir_key)
-                self.rc.drv.key_down(self.rc.jump_key)
-                self.rc.drv.key_up(self.rc.jump_key)
+                self._start_stuck_jump(now, dir_key, reason=f"脱困 #1 {dir_key}+跳")
             elif n == 2:
-                self.log("[climb] 卡死脱困 #2：原地跳")
-                self._release_all()
-                self.rc.drv.key_down(self.rc.jump_key)
-                self.rc.drv.key_up(self.rc.jump_key)
+                self._start_stuck_jump(now, None, reason="脱困 #2 原地跳")
             else:
                 back = "left" if dir_key == "right" else "right"
-                self.log(f"[climb] 卡死脱困 #3：{back}+跳")
-                self._hold(back)
-                self.rc.drv.key_down(self.rc.jump_key)
-                self.rc.drv.key_up(self.rc.jump_key)
-            self._last_progress_wx = now
+                self._start_stuck_jump(now, back, reason=f"脱困 #3 {back}+跳")
             return
         self._hold("right" if d > 0 else "left")
 
@@ -2700,6 +3078,28 @@ class ClimbSession:
                     if _scan_round:
                         _wa_retry = bool(getattr(self, "_from_walk_align_retry", False))
                         self._from_walk_align_retry = False
+                        # C-383 修订：ALIGN 出口已双确认居中（屏幕差 ≤6 且世界残差 ≤12、头顶绳）→ 重抓也纯垂直，
+                        # 禁止被抛物线斜跳甩飞（实机 204055 R02/R03：精对齐 +3 后又斜跳 38px）。
+                        _jsd_wa = getattr(self, "_jump_screen_diff", None)
+                        _jwr_wa = getattr(self, "_jump_world_resid", None)
+                        try:
+                            _align_ok_wa = bool(
+                                _wa_retry and _jsd_wa is not None and abs(float(_jsd_wa)) <= 6.0
+                                and _jwr_wa is not None and abs(float(_jwr_wa)) <= 12.0
+                                and abs(float(getattr(self, "_off_edge_dx", 0.0) or 0.0)) <= 15.0
+                                and self._scan_prev_vertical is not True)
+                        except (TypeError, ValueError):
+                            _align_ok_wa = False
+                        if _align_ok_wa:
+                            self._pending_air_key = None
+                            self._air_hold_sec = 0.0
+                            self._scan_prev_vertical = True
+                            self._reset_air_press()
+                            self.log(f"[climb] 重对齐 ALIGN 已确认居中（屏幕差 {float(_jsd_wa):+.0f}px、"
+                                     f"世界 {float(_jwr_wa):+.0f}px）→ 纯垂直 ↑+跳")
+                            self._jump_at = now + prehold
+                            self._up_pressed = True
+                            return
                         if _wa_retry and self.st.rope_world_x is not None:
                             _e_wa = self._eff_wx(_i_w)
                             _r_wa = None if _e_wa is None else (float(self.st.rope_world_x) - float(_e_wa))
@@ -3578,6 +3978,27 @@ class ClimbSession:
             self._goto("TOP_HOLD", now)
             return
 
+        # C-383：有符号高度区间 (dst_y - 24) <= feet_wy <= (dst_y + 8) 配合平台归属确认辅助判到顶
+        if (wp is not None
+                and rise >= max(45.0, float(self.cfg.grab_rise_min))
+                and (span is None or rise >= span * 0.70)):
+            _pid_h = None
+            try:
+                _pid_h = self.rc.platform_of(wp) if hasattr(self.rc, "platform_of") else None
+            except Exception:
+                _pid_h = None
+            _in_band_h, _fwy_h, _dy_h = self._in_top_signed_band(wp, _pid_h)
+            if _in_band_h:
+                _vis_h = self._rope_above(now, self._expect_rope_screen_x(anchor, wp))
+                if _vis_h is not True:
+                    self.log(
+                        f"[climb] 到顶（有符号高度区间 feet_wy={_fwy_h:.0f} ∈ "
+                        f"[{_dy_h - self.TOP_SIGNED_ABOVE_PX:.0f},{_dy_h + self.TOP_SIGNED_BELOW_PX:.0f}]，"
+                        f"平台 #{_pid_h}）→ TOP_HOLD"
+                    )
+                    self._goto("TOP_HOLD", now)
+                    return
+
         # 到顶（C-201 备选，**只在拿不到绳长时**才用）：世界 y 到达绳顶。
         #
         # C-202：绝对 y 判定绝不能和"相对量"并存于 y 不可信的图上 ——
@@ -4271,18 +4692,25 @@ class ClimbSession:
                              f"rope_above=False）→ 提前 VERIFY")
                     self._goto("VERIFY", now)
                     return
-        if el >= self._th_need:
-            pid_now = None
+        pid_now = None
+        if wp is not None:
             try:
-                pid_now = self.rc.platform_of(wp) if wp else None
+                pid_now = self.rc.platform_of(wp)
             except Exception:
-                pass
-            stable = (self._th_stable_at is not None and now - self._th_stable_at >= 0.30)
-            g = getattr(self.rc, "graph", None)
-            moved = False
-            if g is not None and pid_now is not None and self.st.start_platform is not None:
-                n0, n1 = g.nodes.get(self.st.start_platform), g.nodes.get(pid_now)
-                moved = bool(n0 and n1 and n1.y < n0.y - 20)
+                pid_now = None
+        in_band, fwy_top, dy_top = self._in_top_signed_band(wp, pid_now)
+        stable = (self._th_stable_at is not None and now - self._th_stable_at >= 0.30)
+        if in_band and el >= min(0.45, self._th_need) and (stable or el >= self._th_need):
+            self.rc.drv.key_up("up")
+            self.log(
+                f"[climb] TOP_HOLD {el:.2f}s 有符号区间到位（平台 #{pid_now}，"
+                f"feet_wy={fwy_top:.0f} ∈ [{dy_top - self.TOP_SIGNED_ABOVE_PX:.0f},"
+                f"{dy_top + self.TOP_SIGNED_BELOW_PX:.0f}]）→ VERIFY"
+            )
+            self._goto("VERIFY", now)
+            return
+        if el >= self._th_need:
+            moved = self._platform_is_top(pid_now, wp)
             if moved and stable:
                 self.rc.drv.key_up("up")
                 self.log(f"[climb] TOP_HOLD {el:.2f}s 到位（平台 #{pid_now}，y 稳定）→ VERIFY")
@@ -4353,11 +4781,7 @@ class ClimbSession:
             # 提前收工 —— 爬完绳后那半秒机械僵直在连跳链上很显眼。
             wp = self._world()
             pid_now = self.rc.platform_of(wp) if (wp and hasattr(self.rc, "platform_of")) else None
-            g = getattr(self.rc, "graph", None)
-            ok = False
-            if g is not None and pid_now is not None and self.st.start_platform is not None:
-                n0, n1 = g.nodes.get(self.st.start_platform), g.nodes.get(pid_now)
-                ok = bool(n0 and n1 and n1.y < n0.y - 20)
+            ok = self._platform_is_top(pid_now, wp)
             if ok:
                 self._so_ok_frames = int(getattr(self, "_so_ok_frames", 0) or 0) + 1
                 if self._so_ok_frames >= 2:
@@ -4392,11 +4816,7 @@ class ClimbSession:
             return
         wp = self._world()
         pid_now = self.rc.platform_of(wp) if (wp and hasattr(self.rc, "platform_of")) else None
-        g = getattr(self.rc, "graph", None)
-        ok = False
-        if g is not None and pid_now is not None and self.st.start_platform is not None:
-            n0, n1 = g.nodes.get(self.st.start_platform), g.nodes.get(pid_now)
-            ok = bool(n0 and n1 and n1.y < n0.y - 20)
+        ok = self._platform_is_top(pid_now, wp)
         self.log(f"[climb] 落地确认（补跳后）：平台 {self.st.start_platform}→{pid_now} ok={ok}")
         self._finish_step(ok=ok)
 
@@ -4435,17 +4855,8 @@ class ClimbSession:
         rise = None
         if self.st.y0_world is not None and self.st.best_y_world is not None:
             rise = self.st.y0_world - self.st.best_y_world
-        # 成功判据：**平台 id 变高**（唯一可信信号）；世界 y 仅作参考（1px≈16 世界px，噪声大）
-        moved_up = False
-        try:
-            if pid is not None and self.st.start_platform is not None and pid != self.st.start_platform:
-                g = getattr(self.rc, "graph", None)
-                if g is not None:
-                    n0 = g.nodes.get(self.st.start_platform)
-                    n1 = g.nodes.get(pid)
-                    moved_up = bool(n0 is not None and n1 is not None and n1.y < n0.y - 20)
-        except Exception:
-            moved_up = False
+        # 成功判据：**平台 id 变高 / 命中有符号目标平台**（含 start_platform 缺失兜底）
+        moved_up = self._platform_is_top(pid, wp)
         self.ok = bool(moved_up)
         if moved_up:
             # 站在绳上时横向键无效 → 必须先踏出

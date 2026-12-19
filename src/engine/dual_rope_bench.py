@@ -741,11 +741,23 @@ class DualRopeBenchFSM:
             pass
         if self.sensor is not None:
             cs.sensor = self.sensor
+        _dst_y = None
+        try:
+            _dn = self.graph.nodes.get(self.target.top_pid)
+            if _dn is not None:
+                try:
+                    _dst_y = float(_dn.surface_y_at(self.target.rope_x))
+                except Exception:
+                    _dst_y = float(_dn.y)
+        except Exception:
+            _dst_y = None
         cs.start(
             self.target.rope_x,
             gap_px=self.target.gap_px,
             top_y=self.target.top_y,
             bottom_y=self.target.bottom_y,
+            dst_y=_dst_y,
+            dst_pid=self.target.top_pid,
         )
         self._climb = cs
         self._climb_prev_phase = str(getattr(cs.st, "phase", ""))

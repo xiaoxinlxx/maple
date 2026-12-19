@@ -368,6 +368,20 @@ class PathFSM:
         self._dj_gap = self.DJ_RELEASE_GAP       # 本次下跳"松 jump → 松 down"的间隔
         self._dj_down_at = 0.0                   # down 按下的时刻（0=未按）
         self._verify_below_since: Optional[float] = None   # 落点低于目标的起始时刻
+        # C-383：脱困原子跳保护窗（STUCK_JUMP_WAIT）与撞墙反向轻拉状态
+        self._stuck_jump_until: float = 0.0
+        self._sj_dir: Optional[str] = None
+        self._sj_jump_at: float = 0.0
+        self._sj_jump_down: bool = False
+        self._sj_jump_up_at: float = 0.0
+        self._sj_jump_released: bool = False
+        self._sj_dir_up_at: float = 0.0
+        self._sj_return_state: str = "WALK"
+        self._wall_bump_x0: Optional[float] = None
+        self._wall_bump_at: float = 0.0
+        self._wall_bump_dir: Optional[str] = None
+        self._wall_pull_until: float = 0.0
+        self._wall_pull_done_dir: Optional[str] = None
         # C-198：Y 稳定性采样（(t, y) 队列），JUMP→VERIFY 之间连续复用，
         # 这样"落错平台"不需要在 VERIFY 里重新攒够 0.28s。
         self._y_hist: List[Tuple[float, float]] = []
@@ -844,6 +858,14 @@ class PathFSM:
         self._walk_off_pid = None
         self._plan_rope_key = None
         self._plan_rope_y = None
+        self._stuck_jump_until = 0.0
+        self._sj_dir = None
+        self._sj_jump_down = False
+        self._sj_jump_released = False
+        self._wall_bump_x0 = None
+        self._wall_bump_at = 0.0
+        self._wall_bump_dir = None
+        self._wall_pull_until = 0.0
 
     # ---------------- 主 tick ----------------
     def tick(self, now: Optional[float] = None):
@@ -904,8 +926,88 @@ class PathFSM:
             self._prof_phase("TELEPORT", self._tick_teleport, now)
         elif st == "PORTAL":
             self._prof_phase("PORTAL", self._tick_portal, now)
+        elif st == "STUCK_JUMP_WAIT":
+            self._prof_phase("STUCK_JUMP_WAIT", self._tick_stuck_jump_wait, now)
         elif st == "VERIFY":
             self._prof_phase("VERIFY", self._tick_verify, now)
+
+    STUCK_JUMP_HOLD_SEC = 0.085
+    STUCK_JUMP_STAGGER_SEC = 0.025
+    STUCK_JUMP_WAIT_SEC = 0.38
+    WALL_BUMP_SEC = 0.70
+    WALL_BUMP_PX = 5.0
+    WALL_PULL_BACK_SEC = 0.20
+
+    def _start_stuck_jump(self, now: float, dir_key: Optional[str],
+                          return_state: str = "WALK", reason: str = "") -> None:
+        """C-383：启动非阻塞脱困原子跳并进入 `STUCK_JUMP_WAIT`（0.38s 内禁止被重规划掐断）。"""
+        self._release_walk_key()
+        dk = dir_key if dir_key in ("left", "right") else None
+        self._sj_dir = dk
+        if dk is not None:
+            try:
+                self.rc.drv.key_down(dk)
+            except Exception:
+                pass
+            self._walk_dir = dk
+            self._last_walk_dir = dk
+            self._sj_jump_at = float(now) + float(self.STUCK_JUMP_STAGGER_SEC)
+            self._sj_dir_up_at = float(now) + float(self.WALK_RECOVER_JUMP)
+        else:
+            self._sj_jump_at = float(now)
+            self._sj_dir_up_at = 0.0
+        self._sj_jump_down = False
+        self._sj_jump_up_at = 0.0
+        self._sj_jump_released = False
+        self._sj_return_state = str(return_state or "WALK")
+        self._stuck_jump_until = float(now) + float(self.STUCK_JUMP_WAIT_SEC)
+        self.log(
+            f"[pathfsm] {reason or '脱困小跳'} → 原子跳 {dk or '原地'}（保护窗 {self.STUCK_JUMP_WAIT_SEC:.2f}s）"
+        )
+        self._goto("STUCK_JUMP_WAIT", now)
+
+    def _tick_stuck_jump_wait(self, now: float) -> None:
+        """C-383：STUCK_JUMP_WAIT 原子保护窗（按最小脉宽 85ms / 错峰 25ms 执行并屏蔽中途重规划）。"""
+        drv = self.rc.drv
+        if not getattr(self, "_sj_jump_down", False) and now >= float(getattr(self, "_sj_jump_at", 0.0)):
+            try:
+                drv.key_down(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_down = True
+            self._sj_jump_up_at = float(now) + float(self.STUCK_JUMP_HOLD_SEC)
+        if (getattr(self, "_sj_jump_down", False)
+                and not getattr(self, "_sj_jump_released", False)
+                and now >= float(getattr(self, "_sj_jump_up_at", 0.0))):
+            try:
+                drv.key_up(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_released = True
+        _sd = getattr(self, "_sj_dir", None)
+        if _sd is not None and now >= float(getattr(self, "_sj_dir_up_at", 0.0)):
+            self._release_walk_key()
+            self._sj_dir = None
+        if now < float(getattr(self, "_stuck_jump_until", 0.0)):
+            return
+        if getattr(self, "_sj_jump_down", False) and not getattr(self, "_sj_jump_released", False):
+            try:
+                drv.key_up(self.rc.jump_key)
+            except Exception:
+                pass
+            self._sj_jump_released = True
+        if getattr(self, "_sj_dir", None) is not None:
+            self._release_walk_key()
+            self._sj_dir = None
+        self._stuck_jump_until = 0.0
+        wp = self._world()
+        self._walk_mode = "drive"
+        if wp is not None:
+            self._walk_last_x = wp[0]
+        self._walk_progress_at = float(now)
+        self._wall_bump_x0 = None
+        self._wall_bump_at = float(now)
+        self._goto(getattr(self, "_sj_return_state", "WALK"), now)
 
     def _finish(self, ok: bool):
         self._stop_probe = True
@@ -1168,6 +1270,11 @@ class PathFSM:
         self._wrong_way_dir = None
         self._walk_off_pid = None
         self._walk_off_since = None
+        self._wall_bump_x0 = None
+        self._wall_bump_at = float(now)
+        self._wall_bump_dir = None
+        self._wall_pull_until = 0.0
+        self._wall_pull_done_dir = None
         # C-207：新边 → 辨识抖动日志与"起跳重按"计数都归零
         self._walk_sib_logged = False
         self._verify_sib_logged = False
@@ -1401,6 +1508,10 @@ class PathFSM:
         return True
 
     def _tick_walk(self, now: float):
+        if (self.state == "STUCK_JUMP_WAIT"
+                or now < float(getattr(self, "_stuck_jump_until", 0.0) or 0.0)):
+            self._tick_stuck_jump_wait(now)
+            return
         self._pulse_tick(now)
         # C-234：窄台落地泄速窗口内 → 全松键静置（不发任何方向键）
         if now < float(getattr(self, "_settle_until", 0.0)):
@@ -1664,18 +1775,79 @@ class PathFSM:
             self._release_walk_key()
             if self._walk_stalls >= 2:
                 key = "right" if d > 0 else "left"
-                self.rc.drv.key_down(key)
-                self.rc.drv.key_down(self.rc.jump_key)
-                self.rc.drv.key_up(self.rc.jump_key)
-                self._walk_dir = key
-                self._last_walk_dir = key
-                self._hold_until = now + self.WALK_RECOVER_JUMP
-                self.log(f"[pathfsm] 连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} "
-                         f"目标={self._walk_target:.0f}）→ 方向+小跳脱困")
+                self._start_stuck_jump(now, key, return_state="WALK",
+                                       reason=f"连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} 目标={self._walk_target:.0f}）")
+                return
             self._walk_mode = "drive"
             self._walk_last_x = wp[0]
             self._walk_progress_at = now
             return
+        if self._walk_mode == "wall_pull":
+            if now < float(getattr(self, "_wall_pull_until", 0.0) or 0.0):
+                return
+            self._release_walk_key()
+            self._walk_mode = "drive"
+            self._wall_bump_x0 = None
+            self._wall_bump_at = float(now)
+            self._walk_last_x = wp[0]
+            self._walk_progress_at = now
+            self.log("[pathfsm] 反向轻拉完成 → 交回 PLAN 重规划")
+            self._goto("PLAN", now)
+            return
+        # C-383：按住连续方向键但位移 < 5px（撞墙/顶台阶沿）→ 先反向轻拉 ~0.20s 再重规划
+        _held_w = self._walk_dir
+        if (_held_w in ("left", "right")
+                and self._walk_mode == "drive"
+                and not walk_drop
+                and not _narrow_ok
+                and now >= float(getattr(self, "_walk_grace_until", 0.0) or 0.0)):
+            if (getattr(self, "_wall_bump_dir", None) != _held_w
+                    or getattr(self, "_wall_bump_x0", None) is None
+                    or abs(float(wp[0]) - float(self._wall_bump_x0)) >= float(self.WALL_BUMP_PX)):
+                self._wall_bump_dir = _held_w
+                self._wall_bump_x0 = float(wp[0])
+                self._wall_bump_at = float(now)
+            elif ((float(now) - float(getattr(self, "_wall_bump_at", now))) >= float(self.WALL_BUMP_SEC)
+                  and getattr(self, "_wall_pull_done_dir", None) != _held_w):
+                _moved_wb = abs(float(wp[0]) - float(self._wall_bump_x0))
+                _dur_wb = float(now) - float(getattr(self, "_wall_bump_at", now))
+                _back_wb = "left" if _held_w == "right" else "right"
+                _node_wb = (getattr(self.graph, "nodes", None) or {}).get(from_id) if from_id is not None else None
+                _room_wb = None
+                if _node_wb is not None:
+                    try:
+                        _room_wb = (
+                            (float(_node_wb.x_max) - float(wp[0]))
+                            if _back_wb == "right"
+                            else (float(wp[0]) - float(_node_wb.x_min))
+                        )
+                    except (TypeError, ValueError):
+                        _room_wb = None
+                self._wall_pull_done_dir = _held_w
+                self._wall_bump_x0 = None
+                self._wall_bump_at = float(now)
+                self._release_walk_key()
+                if _room_wb is None or _room_wb >= 20.0:
+                    try:
+                        self.rc.drv.key_down(_back_wb)
+                    except Exception:
+                        pass
+                    self._walk_dir = _back_wb
+                    self._last_walk_dir = _back_wb
+                    self._walk_mode = "wall_pull"
+                    self._wall_pull_until = float(now) + float(self.WALL_PULL_BACK_SEC)
+                    self.log(
+                        f"[pathfsm] WALK 撞墙/顶边（按住 {_held_w} {_dur_wb:.2f}s 位移 {_moved_wb:.1f}px < 5px）"
+                        f"→ 反向轻拉 {_back_wb} {self.WALL_PULL_BACK_SEC * 1000:.0f}ms 后重规划"
+                    )
+                    return
+                self.log(f"[pathfsm] WALK 顶死角落无回拉空间 → 直接重规划")
+                self._goto("PLAN", now)
+                return
+        elif _held_w is None:
+            self._wall_bump_dir = None
+            self._wall_bump_x0 = None
+            self._wall_bump_at = float(now)
         # 停滞判定：只有**实打实地接近目标**才算进展（"反向轻退"不算），
         # 否则脱困第二步永远等不到——轻退本身就会让 x 变化 > 3px。
         ad = abs(d)
@@ -2075,14 +2247,9 @@ class PathFSM:
             self._release_walk_key()
             if self._walk_stalls >= 2:
                 key = "right" if d > 0 else "left"
-                self.rc.drv.key_down(key)
-                self.rc.drv.key_down(self.rc.jump_key)
-                self.rc.drv.key_up(self.rc.jump_key)
-                self._walk_dir = key
-                self._last_walk_dir = key
-                self._hold_until = now + self.WALK_RECOVER_JUMP
-                self.log(f"[pathfsm] 连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} "
-                         f"目标={self._walk_target:.0f}）→ 方向+小跳脱困")
+                self._start_stuck_jump(now, key, return_state="WALK",
+                                       reason=f"连续停滞 {self._walk_stalls} 次（x={wp[0]:.0f} 目标={self._walk_target:.0f}）")
+                return True
             self._walk_mode = "drive"
             self._walk_last_x = wp[0]
             self._walk_progress_at = now
@@ -2507,9 +2674,22 @@ class PathFSM:
             pass
         # C-173：把后台绳索感知线程挂上去，CLIMB 相位不再同步抓帧。
         self.climb.sensor = getattr(self.rc, "sensor", None)
-        # C-201：把绳顶/绳底世界坐标交给 ClimbSession —— "到顶"必须靠这个判，
-        # 不能靠"视觉上绳子消失"（角色贴图边时目标绳根本不在屏幕里）。
-        self.climb.start(rope_x, gap_px=gap, top_y=top_y, bottom_y=bottom_y)
+        # C-201 / C-383：把绳顶/绳底及目标平台有符号高度传入 ClimbSession
+        _dst_y = None
+        _dst_pid = getattr(self.edge, "to_id", None)
+        try:
+            _dst_n = self.graph.nodes.get(_dst_pid) if _dst_pid is not None else None
+            if _dst_n is not None:
+                try:
+                    _dst_y = float(_dst_n.surface_y_at(rope_x))
+                except Exception:
+                    _dst_y = float(_dst_n.y)
+        except Exception:
+            _dst_y = None
+        self.climb.start(
+            rope_x, gap_px=gap, top_y=top_y, bottom_y=bottom_y,
+            dst_y=_dst_y, dst_pid=_dst_pid,
+        )
         self._goto("CLIMB", now)
 
     def _tick_climb(self, now: float):
